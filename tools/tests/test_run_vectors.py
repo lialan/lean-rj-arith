@@ -11,13 +11,15 @@ reserved mode. The test checks the per-entry counts in the results file against 
 decided-gap counts (G1/G3 (entry, mode) pairs of inventory/db/gaps.jsonl), --registered,
 --entries, --family, --oracle-only, the exit status, and lean_status.py's statuses:
 passing, failing (a failure; a notTranslated outside decided gaps; no replayed record), partial
-(only decided-gap notTranslated) and not-started (not registered).
+(only decided-gap notTranslated) and not-started (not registered). A truncated vector file must
+make run_vectors.sh exit 2 without results.
 
 Usage: test_run_vectors.py   (from the repository root)
 """
 import gzip
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -107,9 +109,9 @@ def expected(recs, src, e):
     return c
 
 
-def run(tmp, *args):
+def run(tmp, *args, oracle='oracle'):
     env = dict(os.environ, RJTEST=f'{sys.executable} {tmp}/stub.py',
-               UPSTREAM_VECTORS=f'{tmp}/upstream', ORACLE_VECTORS=f'{tmp}/oracle',
+               UPSTREAM_VECTORS=f'{tmp}/upstream', ORACLE_VECTORS=f'{tmp}/{oracle}',
                RESULTS=f'{tmp}/results.jsonl')
     p = subprocess.run([os.path.join(ROOT, 'scripts', 'run_vectors.sh'), *args], cwd=ROOT,
                        env=env, capture_output=True, text=True)
@@ -150,6 +152,15 @@ def main():
         assert p.returncode == 1  # GAP_PART has a notTranslated record outside its decided gap
         p, res = run(tmp, '--entries', 'no_such_entry')
         assert p.returncode == 2, p.returncode
+
+        # A file that does not decompress: exit 2, and an earlier results file is removed.
+        shutil.copytree(f'{tmp}/oracle', f'{tmp}/oracle_bad')
+        data = open(f'{tmp}/oracle_bad/integer.jsonl.gz', 'rb').read()
+        with open(f'{tmp}/oracle_bad/integer.jsonl.gz', 'wb') as f:
+            f.write(data[:len(data) // 2])
+        open(f'{tmp}/results.jsonl', 'w').write('stale\n')
+        p, res = run(tmp, '--registered', oracle='oracle_bad')
+        assert p.returncode == 2 and res == {} and 'zcat 1' in p.stderr, (p.returncode, p.stderr)
 
         with open(f'{tmp}/results.jsonl', 'w') as f:
             for e in REGISTERED:

@@ -6,7 +6,9 @@
 # Every selected family file of each source is streamed through `zcat | grep | rjtest
 # --per-entry -` (files in parallel): grep keeps the records of the selected entries. The
 # per-entry lines of rjtest are folded into $RESULTS (default build/vector_results.jsonl), one
-# line per selected entry in inventory order:
+# line per selected entry in inventory order (written only when every replay succeeded: a file
+# that does not decompress, a grep error, a runner exit status other than 0 or 1, or a runner
+# summary that disagrees with its per-entry lines exits 2 and removes $RESULTS):
 #   {"entry": E, "upstream": {"pass", "fail", "notTranslated", "notTranslatedDecided"},
 #    "oracle": {...}}
 # A source key is present when that source was replayed (zeros when it holds no record of the
@@ -106,7 +108,7 @@ print(f'run_vectors: {len(entries)} entries selected, {len(set(gaps))} decided-g
 PY
 [ -s "$WORK/entries.tsv" ] || { echo "run_vectors: no entry selected" >&2; exit 2; }
 
-# Jobs: "<source> <pass> <file>"; pass "all" replays every selected record, "gap" the
+# Jobs: "<source>\t<pass>\t<file>"; pass "all" replays every selected record, "gap" the
 # decided-gap records only.
 : > "$WORK/jobs.txt"
 for src in $SOURCES; do
@@ -115,35 +117,56 @@ for src in $SOURCES; do
     fam=$(basename "$f" .jsonl.gz)
     [ -n "$FAMILY" ] && [ "$fam" != "$FAMILY" ] && continue
     grep -qx "$fam" "$WORK/families.txt" || continue
-    echo "$src all $f" >> "$WORK/jobs.txt"
-    if grep -qx "$fam" "$WORK/gap_families.txt"; then echo "$src gap $f" >> "$WORK/jobs.txt"; fi
+    printf '%s\tall\t%s\n' "$src" "$f" >> "$WORK/jobs.txt"
+    if grep -qx "$fam" "$WORK/gap_families.txt"; then printf '%s\tgap\t%s\n' "$src" "$f" >> "$WORK/jobs.txt"; fi
   done
 done
+# Job k (line k of jobs.txt) writes out.<source>.<pass>.<family>.{jsonl,log,zlog,status}; status
+# holds the exit codes of zcat, grep and the runner.
 replay() {
-  local src=$1 pass=$2 file=$3 out
+  local src pass file out
+  IFS=$'\t' read -r src pass file < <(sed -n "${1}p" "$WORK/jobs.txt")
   out="$WORK/out.$src.$pass.$(basename "$file" .jsonl.gz)"
   if [ "$pass" = all ]; then
-    zcat "$file" | { grep -F -f "$WORK/patterns.txt" || true; } | $RJTEST --per-entry - \
-      > "$out.jsonl" 2> "$out.log" || true
+    zcat -- "$file" 2> "$out.zlog" | grep -F -f "$WORK/patterns.txt" \
+      | $RJTEST --per-entry - > "$out.jsonl" 2> "$out.log"
   else
-    zcat "$file" | { grep -E -f "$WORK/gaps.txt" || true; } | $RJTEST --per-entry - \
-      > "$out.jsonl" 2> "$out.log" || true
+    zcat -- "$file" 2> "$out.zlog" | grep -E -f "$WORK/gaps.txt" \
+      | $RJTEST --per-entry - > "$out.jsonl" 2> "$out.log"
   fi
+  echo "${PIPESTATUS[*]}" > "$out.status"
 }
 export -f replay
 export WORK RJTEST
-xargs -P "$JOBS" -L1 bash -c 'replay "$0" "$1" "$2"' < "$WORK/jobs.txt"
+seq "$(wc -l < "$WORK/jobs.txt")" | xargs -P "$JOBS" -n1 bash -c 'replay "$0"'
 
 python3 -I - "$WORK" "$RESULTS" "$SOURCES" "$STRICT" <<'PY'
-import glob, json, os, re, sys
+import json, os, re, sys
 work, results, sources, strict = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4] == '1'
 SUMMARY = re.compile(r'pass (\d+), fail (\d+), notTranslated (\d+)\Z')
 entries = [l.split('\t')[0] for l in open(f'{work}/entries.tsv')]
 keys = ('pass', 'fail', 'notTranslated', 'notTranslatedDecided')
 res = {e: {s: dict.fromkeys(keys, 0) for s in sources} for e in entries}
 errors = []
-for path in sorted(glob.glob(f'{work}/out.*.jsonl')):
-    _, src, pas, fam = os.path.basename(path)[:-6].split('.', 3)
+
+
+def tail(p, n=1500):
+    return open(p, errors='replace').read()[-n:] if os.path.exists(p) else ''
+
+
+for job in open(f'{work}/jobs.txt').read().splitlines():
+    src, pas, file = job.split('\t')
+    fam = os.path.basename(file)[:-len('.jsonl.gz')]
+    base = f'{work}/out.{src}.{pas}.{fam}'
+    path = base + '.jsonl'
+    if not os.path.exists(base + '.status'):
+        errors.append(f'{src}/{fam} ({pas}): replay did not run')
+        continue
+    zst, gst, rst = (int(x) for x in open(base + '.status').read().split())
+    if zst or gst > 1 or rst > 1:
+        errors.append(f'{src}/{fam} ({pas}): {file}: exit status zcat {zst}, grep {gst}, runner '
+                      f'{rst}\n{tail(base + ".zlog")}{tail(base + ".log")}')
+        continue
     lines = open(path).read().splitlines()
     total = [0, 0, 0]
     summary = None
@@ -163,12 +186,20 @@ for path in sorted(glob.glob(f'{work}/out.*.jsonl')):
         elif SUMMARY.match(line):
             summary = [int(x) for x in SUMMARY.match(line).groups()]
     if summary is None or summary != total:
-        log = open(path[:-6] + '.log').read()[-1500:]
-        errors.append(f'{src}/{fam} ({pas}): runner summary {summary}, per-entry total {total}\n{log}')
+        errors.append(f'{src}/{fam} ({pas}): runner summary {summary}, per-entry total {total}\n'
+                      f'{tail(base + ".log")}')
+if errors:
+    for e in errors:
+        print(f'run_vectors: error: {e}', file=sys.stderr)
+    if os.path.exists(results):
+        os.remove(results)  # never leave results of an earlier run in place
+    print(f'run_vectors: {len(errors)} replay error(s); no results written', file=sys.stderr)
+    sys.exit(2)
 os.makedirs(os.path.dirname(results), exist_ok=True)
-with open(results, 'w') as f:
+with open(results + '.tmp', 'w') as f:
     for e in entries:
         f.write(json.dumps({'entry': e, **res[e]}) + '\n')
+os.replace(results + '.tmp', results)
 fails = nt = 0
 for s in sources:
     t = {k: sum(res[e][s][k] for e in entries) for k in keys}
@@ -177,12 +208,11 @@ for s in sources:
     print(f'run_vectors: {s}: pass {t["pass"]:,}, fail {t["fail"]:,}, notTranslated '
           f'{t["notTranslated"]:,} ({t["notTranslatedDecided"]:,} in decided gaps) over '
           f'{sum(1 for e in entries if any(res[e][s][k] for k in keys)):,} entries')
-for e in errors:
-    print(f'run_vectors: error: {e}', file=sys.stderr)
-for log in sorted(glob.glob(f'{work}/out.*.all.*.log')):
-    text = open(log).read()
-    if 'FAIL' in text or 'ERROR' in text:
-        print(f'--- {os.path.basename(log)[4:-4]}\n{text[:2000]}', file=sys.stderr)
+for name in sorted(os.listdir(work)):
+    if name.startswith('out.') and '.all.' in name and name.endswith('.log'):
+        text = open(os.path.join(work, name)).read()
+        if 'FAIL' in text or 'ERROR' in text:
+            print(f'--- {name[4:-4]}\n{text[:2000]}', file=sys.stderr)
 print(f'run_vectors: {len(entries)} entries -> {results}')
-sys.exit(2 if errors else 1 if fails or (strict and nt) else 0)
+sys.exit(1 if fails or (strict and nt) else 0)
 PY
