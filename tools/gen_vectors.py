@@ -24,8 +24,9 @@ Plan of an entry (deterministic: std::minstd_rand high bits seeded from the entr
 are those with an rc-0 M8 input set (semantic_mapping modes[m].any_success). Accepted control
 bits are the M8 bits accepted alone in mode 0 (entry_probe accepted_controls["0"]); the control
 word is instruction_flags, or the controls/mode parameter of matrix and CDNA FP8 forms.
-  default        every semantic mode with default controls: 12 calls per supported mode, 4 per
-                 other mode, cycling the EXEC patterns and input densities
+  default        every semantic mode with default controls and every input set (the four
+                 densities below and the M8 probe's constant sets qnan, snan, denorm, zero,
+                 ones): 14 calls per supported mode, 9 per other mode, cycling the EXEC patterns
   control_bit    each accepted control bit alone, 3 calls in rotating supported modes
   fp_field       each value of each accepted guest FP field alone (FP16_OVFL, input and output
                  flushing, IEEE, DX10_CLAMP_OFF, rounding 1..3, F16 input-denormal override 1..2,
@@ -44,7 +45,8 @@ The fixed categories come first (round-robin across them when they exceed the bu
 random calls up to --budget. EXEC (entries with exec_mask): all ones, random, zero,
 alternating, single lane; Wave64 adds low half, high half, random low half, random high half.
 Inputs: per call a fresh seed; every input word random, then each element of the operand's
-format replaced by a special value with probability 0, 1/4, 3/4 or 1 (density). The format of
+format replaced by a special value with probability 0, 1/4, 3/4 or 1 (density); or, for the
+constant sets, every word of every operand that constant. The format of
 an operand comes from the mnemonic's type tokens (a: first source type, b: second, c: the
 destination type of multi-type mnemonics such as MAD/DOT/MFMA accumulators; FP8/BF8 are FNUZ on
 gfx942), outputs read before written (reads_output) use their nan_layout, other outputs get
@@ -77,6 +79,9 @@ import gen_wrappers  # noqa: E402  (operand classification and the descriptor ta
 VERSION = 1
 SEM_MODES = (0, 1, 2, 3, 7)
 RESERVED_MODE = 4
+# Input sets of a call: densities 0..3 of special values in random words, then the M8 probe's
+# constant sets 4..8 (oracle/gen/gen_vectors.cpp CONSTANT_SETS: qnan, snan, denorm, zero, ones).
+INPUT_SETS = [0, 1, 2, 3, 4, 5, 6, 7, 8]
 JOB_ENTRIES = 8
 SOURCES = ['tools/gen_vectors.py', 'oracle/gen/gen_vectors.cpp', 'tools/record_tests/reference.h',
            'tools/record_tests/recorder.h', 'tools/record_tests/gen_wrappers.py',
@@ -270,7 +275,7 @@ def rand_bits(r, bits):
 
 
 def plan_entry(info, budget, seed):
-    """[(category, flags, control, exec, density)] for one entry."""
+    """[(category, flags, control, exec, input set)] for one entry."""
     r = Minstd(seed)
     pats = exec_patterns(info.exec_bits) if info.has_exec else []
     S = info.supported
@@ -322,8 +327,8 @@ def plan_entry(info, budget, seed):
     cats = []
     c = []
     for m in SEM_MODES:
-        for k in range(12 if m in S else 4):
-            c.append(call('default', m, exec_=ex(k), density=k % 4))
+        for k in range(14 if m in S else 9):
+            c.append(call('default', m, exec_=ex(k), density=INPUT_SETS[k % len(INPUT_SETS)]))
     cats.append(c)
     cats.append([call('control_bit', S[(k + b) % len(S)], 1 << b)
                  for b in info.accepted for k in range(3)])

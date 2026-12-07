@@ -10,13 +10,15 @@
 //
 // Plan (stdin), one entry block after another:
 //   E <entry index> <entry name> <seed> <fill>...   one fill token per operand (below)
-//   C <index> <flags> <control> <exec> <density>    one call; hex numbers, density 0..3
+//   C <index> <flags> <control> <exec> <inputs>     one call; hex numbers, inputs 0..8
 // Per call the word stream (std::minstd_rand high bits, probe_inputs.h next32) is seeded from
-// (seed, index) and warmed up, then every operand gets fresh caller memory in operand order:
+// (seed, index) and warmed up; inputs 4..8 are the M8 probe's constant input sets (every word
+// 0x7fc00000, 0x7f800001, 1, 0 or 0xffffffff, specials off). Then every operand gets fresh caller
+// memory in operand order:
 //   rand                 random words (outputs whose pre-call contents are not read)
 //   f16 bf16 f32 f64 fp8 bf8 fp8n bf8n e8m0 i8 i16 i32 i64
 //                        random words, then each element of that width replaced by a special
-//                        value of the format with probability 0, 1/4, 3/4 or 1 (density 0..3);
+//                        value of the format with probability 0, 1/4, 3/4 or 1 (inputs 0..3);
 //                        64-bit elements of a VGPR operand span two VGPRs (VGPR 2k low)
 //   status               FP status: 0, random exception bits 6..0, or a random word
 //   shape:<NAME>         a value shaped as the probe shapes it (VCOUNT, BASE, M0, STRIDE, ...)
@@ -377,6 +379,9 @@ void seed_call(uint64_t seed, uint64_t index) {
   for (int i = 0; i < 4; ++i) next32();
 }
 
+// The probe's constant input sets (probe_runtime.h SETS qnan, snan, denorm, zero, ones).
+const uint32_t CONSTANT_SETS[] = {0x7fc00000u, 0x7f800001u, 1u, 0u, 0xffffffffu};
+
 std::string run_block(const Block &b) {
   const Entry &e = rec::ENTRIES[b.id];
   std::string out;
@@ -387,13 +392,19 @@ std::string run_block(const Block &b) {
   for (const Call &c : b.calls) {
     if (c.flags & rec::CPU_MASK) die("plan flags carry a CPU level", e.name);
     seed_call(b.seed, c.index);
+    int density = c.density;
+    if (density >= 4) {
+      FILLING = 1;
+      FILLVAL = CONSTANT_SETS[density - 4];
+      density = 0;
+    }
     rec::Args a{};
     a.flags = c.flags;
     for (int i = 0; i < e.nop; ++i) {
       const uint8_t k = e.op[i].kind;
       if (k == rec::K_EXEC) a.val[i] = c.exec;
       if (k == rec::K_IFLAGS || k == rec::K_CTRL) a.val[i] = c.ctrl;
-      fill_operand(e, i, b.fills[i], c.density, a);
+      fill_operand(e, i, b.fills[i], density, a);
     }
     const int mode = (int)(c.flags >> 16) & 7;
     const rec::Fail fail = rec::reference(e, a, c.flags, mode == 3 || mode == 7, base);
@@ -523,7 +534,8 @@ int main(int argc, char **) {
     } else if (line[0] == 'C') {
       Call c;
       if (b.id < 0 || sscanf(line, "C %" SCNu64 " %" SCNx64 " %" SCNx64 " %" SCNx64 " %d", &c.index,
-                             &c.flags, &c.ctrl, &c.exec, &c.density) != 5) {
+                             &c.flags, &c.ctrl, &c.exec, &c.density) != 5 ||
+                 c.density < 0 || c.density > 8) {
         die("bad call line", line);
       }
       b.calls.push_back(c);
