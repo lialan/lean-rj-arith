@@ -10,5 +10,14 @@ import RjArith.Core.Output
 import RjArith.Core.Frame
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
+import RjArith.Int.Wide
+import RjArith.Int.Mul
+import RjArith.Int.Mad
+import RjArith.Int.Mad64
+import RjArith.Int.Int64
+import RjArith.Int.Carry
+import RjArith.Int.Sad
+import RjArith.Int.PackedU64
 import RjArith.Api.Integer
+import RjArith.Api.IntegerWide
 import RjArith.Api.Registry
