@@ -1,0 +1,21 @@
+name = "lean-rj-arith"
+version = "0.1.0"
+defaultTargets = ["RjArith", "rjlint"]
+
+[[lean_lib]]
+name = "RjArith"
+
+[[lean_lib]]
+name = "RjArithLint"
+
+[[lean_exe]]
+name = "rjlint"
+root = "RjArithLint.Main"
+supportInterpreter = true
+
+[[lean_lib]]
+name = "RjArithTest"
+
+[[lean_exe]]
+name = "rjtest"
+root = "RjArithTest.Main"

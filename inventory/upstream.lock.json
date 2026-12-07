@@ -1,0 +1,94 @@
+{
+  "build": {
+    "arith_flag_sets": {
+      "baseline": {
+        "-DNDEBUG -DRJ_ARITH_HAVE_AVX512VNNI=1 -DRJ_ARITH_HAVE_X86_64_V3=1 -DRJ_ARITH_HAVE_X86_64_V4=1 -DRJ_ARITH_HAVE_X86_64_V4_BF16=1 -DRJ_ARITH_IMPL_NAMESPACE=baseline -O3 -fPIC -ffp-contract=off -fno-exceptions -fno-math-errno -fvisibility-inlines-hidden -fvisibility=hidden -march=x86-64 -std=gnu++20": 1,
+        "-DNDEBUG -DRJ_ARITH_HAVE_AVX512VNNI=1 -DRJ_ARITH_HAVE_X86_64_V3=1 -DRJ_ARITH_HAVE_X86_64_V4=1 -DRJ_ARITH_HAVE_X86_64_V4_BF16=1 -DRJ_ARITH_IMPL_NAMESPACE=baseline -O3 -fPIC -ffp-contract=off -fno-exceptions -fvisibility-inlines-hidden -fvisibility=hidden -march=x86-64 -std=gnu++20": 148
+      },
+      "simd": {
+        "-DNDEBUG -DRJ_ARITH_HAVE_AVX512VNNI=1 -DRJ_ARITH_HAVE_X86_64_V3=1 -DRJ_ARITH_HAVE_X86_64_V4=1 -DRJ_ARITH_HAVE_X86_64_V4_BF16=1 -DRJ_ARITH_IMPL_NAMESPACE=x86_64_v3 -DRJ_ARITH_TARGET_X86_64_V3=1 -O3 -fPIC -ffp-contract=off -fno-exceptions -fvisibility-inlines-hidden -fvisibility=hidden -march=x86-64 -march=x86-64-v3 -std=gnu++20": 119,
+        "-DNDEBUG -DRJ_ARITH_HAVE_AVX512VNNI=1 -DRJ_ARITH_HAVE_X86_64_V3=1 -DRJ_ARITH_HAVE_X86_64_V4=1 -DRJ_ARITH_HAVE_X86_64_V4_BF16=1 -DRJ_ARITH_IMPL_NAMESPACE=x86_64_v4 -DRJ_ARITH_TARGET_X86_64_V3=1 -DRJ_ARITH_TARGET_X86_64_V4=1 -O3 -fPIC -ffp-contract=off -fno-exceptions -fvisibility-inlines-hidden -fvisibility=hidden -march=x86-64 -march=x86-64-v4 -mno-gather -mno-scatter -std=gnu++20": 3,
+        "-DNDEBUG -DRJ_ARITH_HAVE_AVX512VNNI=1 -DRJ_ARITH_HAVE_X86_64_V3=1 -DRJ_ARITH_HAVE_X86_64_V4=1 -DRJ_ARITH_HAVE_X86_64_V4_BF16=1 -DRJ_ARITH_IMPL_NAMESPACE=x86_64_v4 -DRJ_ARITH_TARGET_X86_64_V3=1 -DRJ_ARITH_TARGET_X86_64_V4=1 -O3 -fPIC -ffp-contract=off -fno-exceptions -fvisibility-inlines-hidden -fvisibility=hidden -march=x86-64 -march=x86-64-v4 -std=gnu++20": 116,
+        "-DNDEBUG -DRJ_ARITH_HAVE_AVX512VNNI=1 -DRJ_ARITH_HAVE_X86_64_V3=1 -DRJ_ARITH_HAVE_X86_64_V4=1 -DRJ_ARITH_HAVE_X86_64_V4_BF16=1 -DRJ_ARITH_IMPL_NAMESPACE=x86_64_v4_bf16 -DRJ_ARITH_TARGET_X86_64_V3=1 -DRJ_ARITH_TARGET_X86_64_V4=1 -DRJ_ARITH_TARGET_X86_64_V4_BF16=1 -O3 -fPIC -ffp-contract=off -fno-exceptions -fvisibility-inlines-hidden -fvisibility=hidden -march=x86-64 -march=x86-64-v4 -mavx512bf16 -std=gnu++20": 8,
+        "-DNDEBUG -DRJ_ARITH_HAVE_AVX512VNNI=1 -DRJ_ARITH_HAVE_X86_64_V3=1 -DRJ_ARITH_HAVE_X86_64_V4=1 -DRJ_ARITH_HAVE_X86_64_V4_BF16=1 -DRJ_ARITH_IMPL_NAMESPACE=x86_64_v4_vnni -DRJ_ARITH_TARGET_AVX512VNNI=1 -DRJ_ARITH_TARGET_X86_64_V3=1 -DRJ_ARITH_TARGET_X86_64_V4=1 -O3 -fPIC -ffp-contract=off -fno-exceptions -fvisibility-inlines-hidden -fvisibility=hidden -march=x86-64 -march=x86-64-v4 -mavx512vnni -std=gnu++20": 7
+      }
+    },
+    "cmake_cache": {
+      "BUILD_TESTING": "ON",
+      "CMAKE_BUILD_TYPE": "Release",
+      "CMAKE_COMMAND": "/home/nod/.local/lib/python3.10/site-packages/cmake/data/bin/cmake",
+      "CMAKE_CXX_COMPILER": "/usr/bin/g++-13",
+      "CMAKE_CXX_FLAGS": "",
+      "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG",
+      "CMAKE_C_COMPILER": "/usr/bin/gcc-13",
+      "CMAKE_MAKE_PROGRAM": "/home/nod/.local/bin/ninja"
+    },
+    "dir": "/home/nod/rj-arith-upstream/build-e74d2436",
+    "librj_arith_sha256": "5b70e8a151252f0fe55fdd2acc855f943c9c578d9dad9bbbc8b67928fdd0921f"
+  },
+  "host": {
+    "cpu": "AMD Ryzen Threadripper PRO 7975WX 32-Cores",
+    "uname": "Linux Shark19 6.8.0-149-generic #149~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Wed Oct 28 20:58:45 UTC  x86_64 x86_64"
+  },
+  "mr_isa": {
+    "files": {
+      "amdgpu_isa_cdna1.xml": "7522b4fdb5b388153450abd3470e6eafa82b87d3ffed13929ea090ee93ddb815",
+      "amdgpu_isa_cdna1_ds_src2.xml": "7836f76da39b256b8ea542b7892444c209213a3c4e27a8f8f6272745d564195b",
+      "amdgpu_isa_cdna1_legacy_math.xml": "5f6731496c0ba5b071526de4ce6c0c779fb95e002f0fbd38ad02d3194dbf3597",
+      "amdgpu_isa_cdna2.xml": "4d19245e6e1ee4faa682b560b7e2a35a3532e4e5828464931a96eb957a3a0f0f",
+      "amdgpu_isa_cdna2_legacy_math.xml": "2c30bcd7633d880b0cc657fed288309acdb705bd20dd8867c8186598b755635a",
+      "amdgpu_isa_cdna3.xml": "af24feb95c9230a87f694c814b0035e7448a57f8503b059f0282dba1e5f20d9c",
+      "amdgpu_isa_cdna3_legacy_math.xml": "337713c8217512a71509f3dbc4812788e93063c8c5c086e9e603df9674b5d87f",
+      "amdgpu_isa_cdna4.xml": "bb2a96f3db5c67d7c9b90e34559045c272f3536acdb03d16bc455f2f5b0a1597",
+      "amdgpu_isa_cdna4_legacy_math.xml": "e3542e66f451580ae5cf63194fcebbc7bd59a7d4232f5c6cbbd037fbdee947b0",
+      "amdgpu_isa_cdna5.xml": "0f2895ac52907c40dc81f26301933dcaa1d95e0327f19965ad105cc7168b22a2",
+      "amdgpu_isa_cdna5_gfx1251_delta.xml": "30be3cfdd0d3f13ee59ebe531b39ba02c19e03758855b72b17e66a0c2828697b",
+      "amdgpu_isa_cdna5_gfx1251_provenance.json": "a3045f6ede22c0f9006ed2b200d08bb1a90d4ca614fc44cc71c4eec8cf272645",
+      "amdgpu_isa_cdna5_variants.json": "dba9098cbb644d3f175e996c5ce0b3b924e2a56d60e130bda9f76510c8645536",
+      "amdgpu_isa_rdna1.xml": "f60248605e8c4cb9ae29130ce3114142467d953a3f1c57a1b0ca6d8de014e722",
+      "amdgpu_isa_rdna2.xml": "d671ecbc36543674ab59e9b2feffd56718fd2137e7ad913c314f2e2508b9f4f7",
+      "amdgpu_isa_rdna2_atc_probe.xml": "b9da9159b00838a8381e14bca2f78e9daae0e8877af64c817265cbd5df8e618f",
+      "amdgpu_isa_rdna3.xml": "6eee5f8737172adf08c0e7d5994ea916e9555b9c23ccb9ec80d9ee38678733b4",
+      "amdgpu_isa_rdna3_5.xml": "c36b6d79b1e940d74107221c985f5a7fde248025da251d2c6ef756c4cd31391a",
+      "amdgpu_isa_rdna4.xml": "f8a290c8471e26a1071b08b61a33e4d9efa46ec6cedcdb8e5ba57d7969b60692",
+      "amdgpu_isa_rdna4_barrier_state.xml": "9c8488622e9df38a71b165ffc3b68dbe88b925037512092e133d3ba2a0c5a24f",
+      "isa_additions_sources.md": "18c41d87ba7ba884b17ffbd9e976642efba9ae84ee1befe08287599c04873dc9",
+      "verify_amdgpu_isa_cdna5_gfx1251_delta.py": "3cbcd8244a6099388bb91b87484cbc678ff4f72d979f2f411acd391fa995feec"
+    },
+    "source": "https://gpuopen.com/download/AMD_GPU_MR_ISA_XML_2026_08_06.zip"
+  },
+  "reference_model": {
+    "cpu_level": "RJ_CPU_BASELINE (flags[3:0] = 0)",
+    "host_fp_environment": "round-to-nearest-even, denormals enabled, exceptions masked"
+  },
+  "rocjitsu_test_corpus": {
+    "branch": "develop",
+    "commit": "bd34554d56fcc708ab291fcaa5e8a8b0a7f22dfa",
+    "commit_date": "2026-12-04T12:43:59-08:00",
+    "dirty": false,
+    "sparse_paths": [],
+    "url": "https://github.com/ROCm/rocjitsu-test-corpus"
+  },
+  "rocm_systems": {
+    "branch": "develop",
+    "commit": "e74d2436033fa1b00b26d3fbff0d9a7fbd70b9d3",
+    "commit_date": "2026-12-07T09:33:30-05:00",
+    "dirty": false,
+    "sparse_paths": [
+      "--cone",
+      "emulation/rocjitsu",
+      "shared/machine-readable-isa",
+      "runtimes/api-headers"
+    ],
+    "url": "https://github.com/ROCm/rocm-systems"
+  },
+  "toolchain": {
+    "binutils_nm": "GNU nm (GNU Binutils for Ubuntu) 2.38",
+    "cmake": "cmake version 3.31.10",
+    "cxx": "g++-13 (Ubuntu 13.4.0-6ubuntu1~22~ppa2) 13.4.0",
+    "glibc": "ldd (Ubuntu GLIBC 2.35-0ubuntu3.18) 2.35",
+    "ir_clang": "clang version 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)",
+    "lean": "leanprover/lean4:v4.36.0",
+    "ninja": "1.13.0.git.kitware.jobserver-pipe-1"
+  }
+}
