@@ -31,7 +31,7 @@ def cpuLevelMask : BitVec 64 := 0xf
 def cpuBaseline : BitVec 64 := 0
 def cpuX86_64V3 : BitVec 64 := 1
 def cpuX86_64V4 : BitVec 64 := 2
-def cpuZen4 : BitVec 64 := 3
+def cpuX86_64Zen4 : BitVec 64 := 3
 /-- Bits 4..15: reserved CPU feature bits; none is defined, so `validate` rejects them. -/
 def cpuFeaturesMask : BitVec 64 := 0xfff0
 
@@ -78,6 +78,7 @@ def aluAbsA : BitVec 64 := 0x8
 def aluAbsB : BitVec 64 := 0x10
 def aluAbsC : BitVec 64 := 0x20
 /-- Bits 6..7: OMOD, an enumeration (`Omod`). -/
+def aluOmodShift : Nat := 6
 def aluOmodMask : BitVec 64 := 0xc0
 def aluOmod2 : BitVec 64 := 0x40
 def aluOmod4 : BitVec 64 := 0x80
@@ -120,14 +121,18 @@ def pkHiCLow : BitVec 64 := 0x1000
 def dpp8 : BitVec 64 := 0x100000000
 def dppFi : BitVec 64 := 0x200000000
 /-- Bits 40..63: eight 3-bit DPP8 lane selectors, selector 0 lowest. -/
+def dpp8SelectShift : Nat := 40
 def dpp8SelectMask : BitVec 64 := 0xffffff0000000000
 def dpp16 : BitVec 64 := 0x400000000
 def dppBoundCtrl : BitVec 64 := 0x800000000
 /-- Bits 40..48: the architectural 9-bit DPP16 control. -/
+def dppCtrlShift : Nat := 40
 def dppCtrlMask : BitVec 64 := 0x1ff0000000000
 /-- Bits 49..52: DPP16 row mask. -/
+def dppRowShift : Nat := 49
 def dppRowMask : BitVec 64 := 0x1e000000000000
 /-- Bits 53..56: DPP16 bank mask. -/
+def dppBankShift : Nat := 53
 def dppBankMask : BitVec 64 := 0x1e0000000000000
 
 /-! ## FP exception causes (`rj_arith_common.h:148-156`), bits of 32-bit status words -/
@@ -295,16 +300,16 @@ def PackedModifiers.decode (inst : BitVec 64) : PackedModifiers where
 lane `i` of the group reads.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:118-126 @ e74d2436 -/
 def dpp8Selector (inst : BitVec 64) (i : Fin 8) : BitVec 3 :=
-  inst.extractLsb' (40 + 3 * i.val) 3
+  inst.extractLsb' (dpp8SelectShift + 3 * i.val) 3
 
 /-- The 9-bit DPP16 control (bits 40..48). -/
-def dppCtrl (inst : BitVec 64) : BitVec 9 := inst.extractLsb' 40 9
+def dppCtrl (inst : BitVec 64) : BitVec 9 := inst.extractLsb' dppCtrlShift 9
 
 /-- The DPP16 row mask (bits 49..52): bit `r` enables destination row `r` (16 lanes). -/
-def dppRows (inst : BitVec 64) : BitVec 4 := inst.extractLsb' 49 4
+def dppRows (inst : BitVec 64) : BitVec 4 := inst.extractLsb' dppRowShift 4
 
 /-- The DPP16 bank mask (bits 53..56): bit `k` enables lanes `4k..4k+3` of every row. -/
-def dppBanks (inst : BitVec 64) : BitVec 4 := inst.extractLsb' 53 4
+def dppBanks (inst : BitVec 64) : BitVec 4 := inst.extractLsb' dppBankShift 4
 
 /-- A decoded DPP16 control: the architectural encoding of `rj_arith_common.h:128-133`.
 Shift and rotate amounts are 1..15.
@@ -458,7 +463,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/common/validation.h:101-114 @ e74d243
 def validate (flags unsupportedInstructionFlags : BitVec 64) (supportedFpFlags : BitVec 64 := 0) :
     Except RjError Unit :=
   let known := cpuLevelMask ||| semanticsMask ||| fp16Ovfl
-  if flags &&& ~~~(known ||| supportedFpFlags) != 0 || cpuZen4 < flags &&& cpuLevelMask ||
+  if flags &&& ~~~(known ||| supportedFpFlags) != 0 || cpuX86_64Zen4 < flags &&& cpuLevelMask ||
       unsupportedInstructionFlags != 0 || semStrictWithFpStatus < flags &&& semanticsMask then
     .error .invalidFlags
   else .ok ()

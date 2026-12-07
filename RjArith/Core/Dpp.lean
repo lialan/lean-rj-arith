@@ -61,7 +61,7 @@ def dpp8Lane (selectors : BitVec 32) (lane : BitVec 5) : BitVec 5 :=
 outside EXEC supplies positive zero unless FI is set. Destinations are not read.
 Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:18-40 @ e74d2436 -/
 def dpp8Source (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) : Vgpr 32 :=
-  let selectors : BitVec 32 := (inst >>> 40).setWidth 32
+  let selectors : BitVec 32 := (inst >>> dpp8SelectShift).setWidth 32
   let fi := inst &&& dppFi != 0
   Vector.ofFn fun lane =>
     let src := dpp8Lane selectors (BitVec.ofNat 5 lane.val)
@@ -158,8 +158,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.h:52-60 @ e74d2436 -/
 def halfWaveFlags (inst : BitVec 64) (half : Nat) : BitVec 64 :=
   if inst &&& dpp16 == 0 then inst
   else
-    let rows := (inst &&& dppRowMask) >>> 49
-    (inst &&& ~~~dppRowMask) ||| (((rows >>> (half * 2)) &&& 3) <<< 49)
+    let rows := (inst &&& dppRowMask) >>> dppRowShift
+    (inst &&& ~~~dppRowMask) ||| (((rows >>> (half * 2)) &&& 3) <<< dppRowShift)
 
 /-- The Wave64 template: validate the full controls on one Wave32 with EXEC 0 (`run 0 mode 0`,
 whose result is discarded), return `empty` for an empty EXEC, otherwise run the low and the high
