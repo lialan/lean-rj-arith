@@ -31,9 +31,6 @@ enum Shape : uint8_t {
   S_LODCTL, // one rj_arith_image_lod_controls
 };
 
-// Compatibility (mode 7) resolution measured by M8 (entry_probe mode7_matches).
-enum Resolve7 : uint8_t { R7_EXACT, R7_BEST_EFFORT, R7_LOOSE, R7_DEDICATED };
-
 constexpr int MAXOP = 16;
 
 struct Operand {
@@ -54,7 +51,6 @@ struct Entry {
   int (*call)(const Args &);
   uint8_t lanes, nop;
   int8_t ctrl, stride; // operand index of the control word / node_stride, or -1
-  uint8_t resolve7;
   Operand op[MAXOP];
 };
 

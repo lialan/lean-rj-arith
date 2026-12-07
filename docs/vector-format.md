@@ -32,12 +32,20 @@ One JSON object per line, keys in this order:
 | `src` | provenance (below) |
 
 The reference is `R(e, m)` of [SPEC §3](SPEC.md): the pinned upstream library called at CPU
-level 0, with every operand in its own storage (no aliasing between operands).
+level 0 in the default host FP environment, with every operand in its own storage (no aliasing
+between operands).
+
+`lake exe rjtest` rejects, as a failure, any line outside this format: an unknown or missing
+key (top level, `in`, `out`), a missing `src`, a nonzero CPU level in `flags`, an output in
+`out` when `rc` is not 0, and any number that is not canonical hex or is wider than its
+parameter (`tools/tests/test_rjtest_malformed.py` checks this).
 
 ## Values
 
-All numbers are lowercase hexadecimal strings with a `0x` prefix and no leading zeros
-(`"0x0"`, `"0x3f800000"`). Operands are keyed by their C parameter name.
+All numbers are canonical hexadecimal strings: a `0x` prefix, lowercase digits, no leading
+zeros (`"0x0"`, `"0x3f800000"`), and no wider than the parameter (64 bits for `flags` and
+`instruction_flags`, the wave size for `exec`, 32 bits for lane words). Operands are keyed by
+their C parameter name.
 
 | Parameter | Encoding |
 |---|---|
@@ -50,6 +58,7 @@ All numbers are lowercase hexadecimal strings with a `0x` prefix and no leading 
 | struct array (`rj_arith_bvh_ray` per lane, `rj_arith_image_gradients` per quad) | list of such objects |
 | BVH `nodes` (`const void *`) | flat list of 32-bit words; `node_stride` bytes per record |
 | null pointer | `null` (upstream tests pass null pointers to check that validation errors, and EXEC = 0 where allowed, return before operand access) |
+| operand not accessed | `[]` for multi-element operands (VGPR lists, element arrays, struct arrays, nodes); see Extents |
 
 Structure field names follow `rj_arith_graphics.h` and `image_footprint.h`: rays
 `origin`, `direction`, `inverse` (lists of 3), `extent`, `flags`, `node_type`; BVH controls
@@ -60,14 +69,19 @@ of 3 doubles), `rounding` (list of 4), `unbounded`; LOD controls `extents` (list
 
 ## Extents
 
-The number of VGPRs or elements of a pointer operand is its extent. Recorded vectors start
-from the M8 extent of the operand (`inventory/db/entry_modes.jsonl`, maximized over modes:
-read extents for inputs, write and output-read extents for outputs, one element for scalars
-and status) and grow it whenever the reference execution touches a guard page beyond it;
-`d_count`/`a_count` bound register-file operands. An output has the same extent in `in` and
-`out`. BVH `nodes` extents count `node_stride`-byte records. Because the start is the default-control extent, an operand may carry VGPRs that a
-particular call does not access (for example FP4/FP6 formats of the F8F6F4 matrix
-instructions); the reference does not depend on them. `src.extents` gives the extents used.
+The number of VGPRs or elements of a pointer operand is its extent, and recorded extents are
+exact per call: a multi-element operand (VGPR list, element array, struct array, BVH nodes)
+holds exactly the prefix that the reference execution accesses, read or written. The recorder
+starts from the M8 extent (`inventory/db/entry_modes.jsonl`, maximized over modes) as a hint,
+grows it whenever the reference execution touches a guard page beyond it, then shrinks it by
+binary search to the smallest extent that still runs without touching a guard. An operand the
+call does not access is therefore `[]`: errors return before operand access, so error records
+usually have empty operands, and so do destinations when EXEC is 0. Single-pointee operands
+(scalar pointers, status, `rj_arith_bvh_controls`, `rj_arith_image_lod_controls`) always carry
+their one element; a record whose non-null single pointee cannot be read is dropped (counted as
+`unreadable_scalar`). `d_count`/`a_count` bound register-file operands. An output has the same
+extent in `in` and `out`; a touched VGPR is recorded with all its lanes. BVH `nodes` extents
+count `node_stride`-byte records. `src.extents` gives the extents.
 
 ## Provenance (`src`)
 
@@ -79,7 +93,7 @@ Recorded upstream test calls (`tools/record_tests/`):
 | `cpu_level_in_test` | CPU level (`flags` bits 3..0) of that call |
 | `baseline_matches_test` | whether that call's own rc and outputs equal `out` |
 | `extents` | extent of every pointer operand present in `in` |
-| `aliased` | optional: pairs of operands whose test storage overlapped (`["d", "d"]`: two VGPRs of `d`). The reference uses separate storage; when two outputs overlap the test result depends on store order, so `baseline_matches_test` can be false by construction |
+| `aliased` | optional: pairs of operands whose test storage overlapped (`["d", "d"]`: two VGPRs of `d`). The reference uses separate storage; when two outputs overlap the test result depends on store order, so `baseline_matches_test` can be false by construction. The recorder then re-runs the call at CPU level 0 with the test's overlap layout reproduced in private memory and reports a mismatch only if that re-run differs from the test's result |
 
 Generated oracle vectors: `{"generator": "<source>", "seed": n, "index": n}`.
 
@@ -92,8 +106,10 @@ per (entry, semantics mode, control word) and 2,000 per entry, where the control
 `inventory/upstream_vectors.manifest.json` records per-file counts and SHA-256 hashes, the
 drops, and the baseline-versus-test comparison.
 
-Recorded files are reproducible except where a test passes an uninitialized output buffer:
-its pre-call contents are stale stack words, and some of them (stack-protector canaries, timer
-readings) differ in every process even with address randomization disabled, which
-`tools/record_tests/run.sh` does. On nod two runs differed in 244 of the 1,350,451 records
-(conversion 1, fp 2, math 238, mfma 3); the manifest hashes identify one run's files.
+Recorded files are reproducible except where a test passes an uninitialized output buffer
+whose VGPRs the call accesses: their pre-call contents (in `in`, and in `out` for lanes or
+halves the call preserves) are stale stack words, and some of them (stack-protector canaries,
+timer readings) differ in every process even with address randomization disabled, which
+`tools/record_tests/run.sh` does. On nod two runs differed in 248 of the 1,231,686 records
+(conversion 2, fp 2, graphics 1, math 240, mfma 3), each only in such a destination; the
+manifest hashes identify one run's files.

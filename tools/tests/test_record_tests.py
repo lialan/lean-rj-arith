@@ -2,13 +2,18 @@
 """Checks the V1 recorded upstream vectors (vectors/upstream) against their manifest.
 
 Every record must parse as vector format v1 (docs/vector-format.md) with the operand shapes
-of its entry point (tools/record_tests/gen_wrappers.py classification); the manifest's file
-hashes, counts and totals must hold; three records are checked by hand against the
-documented semantics: a BITOP3 truth table, an FMAC whose tied accumulator is the old `d` in
-`in`, and a Wave64 comparison that reports FP status in mode 3.
+of its entry point (tools/record_tests/gen_wrappers.py classification) and be unique on
+(entry, flags, instruction_flags, exec, in); the manifest's file hashes, counts, totals and
+records_by_entry must hold; every V1 row needs an explanation; extents are exact (the BVH
+NaNVertices test passes one 64-byte node record and its vectors hold exactly that record);
+three records are checked by hand against the documented semantics: a BITOP3 truth table, an
+FMAC whose tied accumulator is the old `d` in `in`, and a Wave64 comparison that reports FP
+status in mode 3.
 
-Usage: test_record_tests.py   (from the repository root, after tools/record_tests/run.sh)
+Usage: test_record_tests.py [--manifest FILE] [--vectors DIR] [--discrepancies DIR]
+       (defaults: this repository's locations, filled by tools/record_tests/run.sh)
 """
+import argparse
 import gzip
 import hashlib
 import json
@@ -45,17 +50,14 @@ def hexv(s, bits, what):
 
 def load_entries():
     db = os.path.join(ROOT, 'inventory', 'db')
-    modes, probe, ops = {}, {}, {}
+    modes, ops = {}, {}
     for line in open(os.path.join(db, 'entry_modes.jsonl')):
         r = json.loads(line)
         modes.setdefault(r['entry'], {})[r['mode']] = r
-    for line in open(os.path.join(db, 'entry_probe.jsonl')):
-        r = json.loads(line)
-        probe[r['entry']] = r
     for line in open(os.path.join(db, 'entry_points.jsonl')):
         r = json.loads(line)
         if r['category'] == 'arithmetic':
-            desc, _, _, _, _ = gen_wrappers.describe(r, modes[r['entry']], probe[r['entry']])
+            desc, _, _, _ = gen_wrappers.describe(r, modes[r['entry']])
             ops[r['entry']] = (r['wave'], r['family'], desc)
     return ops
 
@@ -326,8 +328,15 @@ def check_cmp_status(r):
 
 # ---- driver --------------------------------------------------------------------------------
 
+def identity(r):
+    """Digest of what identifies a record: (entry, flags, instruction_flags, exec, in)."""
+    key = [r['entry'], r['flags'], r.get('instruction_flags'), r.get('exec'), r['in']]
+    return hashlib.sha1(json.dumps(key, sort_keys=True).encode()).digest()
+
+
 def scan(path):
-    """Validate one vector file; return (sha256, records, entries, cases, mismatches by mode)."""
+    """Validate one vector file; return (sha256, records, records per entry and mode, cases,
+    mismatches by mode, identity digests)."""
     global ENTRIES
     if ENTRIES is None:
         ENTRIES = load_entries()
@@ -335,42 +344,59 @@ def scan(path):
     with open(path, 'rb') as f:
         for chunk in iter(lambda: f.read(1 << 20), b''):
             h.update(chunk)
-    n, entries, cases, mismatch = 0, set(), {}, [0] * 8
+    n, entries, cases, mismatch, ids = 0, {}, {}, [0] * 8, []
     with gzip.open(path, 'rt') as f:
         for line in f:
             r = json.loads(line)
             mode = check_record(r)
             n += 1
-            entries.add(r['entry'])
+            entries.setdefault(r['entry'], [0] * 8)[mode] += 1
+            ids.append(identity(r))
+            if r['src']['test'].endswith(':BvhIntersection.NaNVertices'):
+                # bvh_test.cpp: `uint32_t node[16]`, node_stride sizeof(node), fetch_mask 1.
+                assert r['src']['extents']['nodes'] == 1 and len(r['in']['nodes']) == 16, r['src']
             assert ENTRIES[r['entry']][1] + '.jsonl.gz' == os.path.basename(path), r['entry']
             if not r['src']['baseline_matches_test']:
                 mismatch[mode] += 1
             for name, pred in CASES.items():
                 if name not in cases and pred(r):
                     cases[name] = r
-    return h.hexdigest(), n, entries, cases, mismatch
+    return h.hexdigest(), n, entries, cases, mismatch, ids
 
 
 def main():
     global ENTRIES
-    man = json.load(open(os.path.join(ROOT, 'inventory', 'upstream_vectors.manifest.json')))
-    vec = os.path.join(ROOT, 'vectors', 'upstream')
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--manifest', default=os.path.join(ROOT, 'inventory',
+                                                       'upstream_vectors.manifest.json'))
+    ap.add_argument('--vectors', default=os.path.join(ROOT, 'vectors', 'upstream'))
+    ap.add_argument('--discrepancies', default=os.path.join(ROOT, 'inventory', 'db',
+                                                            'discrepancies'))
+    args = ap.parse_args()
+    man = json.load(open(args.manifest))
+    vec = args.vectors
     files = sorted(man['files'])
     assert files and sorted(f for f in os.listdir(vec) if f.endswith('.jsonl.gz')) == files
     with multiprocessing.Pool(min(len(files), os.cpu_count() or 1)) as pool:
         results = dict(zip(files, pool.map(scan, [os.path.join(vec, f) for f in files])))
     ENTRIES = load_entries()
 
-    # Manifest: hashes, counts, totals.
-    recorded, cases, mismatch = set(), {}, [0] * 8
-    for f, (sha, n, entries, c, mm) in results.items():
+    # Manifest: hashes, counts, totals; records unique across files.
+    recorded, cases, mismatch, ids = {}, {}, [0] * 8, set()
+    for f, (sha, n, entries, c, mm, digests) in results.items():
         assert man['files'][f]['sha256'] == sha, f
         assert man['files'][f]['records'] == n, (f, n)
         assert man['files'][f]['bytes'] == os.path.getsize(os.path.join(vec, f)), f
-        recorded |= entries
+        assert not set(entries) & set(recorded)  # an entry lives in one family file
+        recorded.update(entries)
         for k, r in c.items():
             cases.setdefault(k, r)
         mismatch = [x + y for x, y in zip(mismatch, mm)]
+        ids.update(digests)
+        assert len(ids) == sum(results[g][1] for g in files if g <= f), ('duplicate records', f)
+    assert man['records_by_entry'] == {
+        e: {'total': sum(v), 'by_mode': {str(m): v[m] for m in range(8)}}
+        for e, v in sorted(recorded.items())}
     t = man['totals']
     assert t['records'] == sum(v['records'] for v in man['files'].values())
     assert t['bytes_gz'] == sum(v['bytes'] for v in man['files'].values())
@@ -383,17 +409,16 @@ def main():
     assert e['arithmetic'] == len(ENTRIES) == 4064
     assert e['exercised'] + len(e['not_exercised']) == e['arithmetic'], e
     assert e['exercised'] == 4032 and len(e['not_exercised']) == 32, e
-    assert set(e['not_exercised']) <= set(ENTRIES) and not set(e['not_exercised']) & recorded
+    assert set(e['not_exercised']) <= set(ENTRIES) and not set(e['not_exercised']) & set(recorded)
     assert e['recorded'] == len(recorded) and not e['exercised_not_recorded'], e
     b = man['baseline_matches_test_false']
     assert b['records_by_mode'] == {str(m): mismatch[m] for m in range(8)}, b['records_by_mode']
     assert sum(b['calls_by_mode'].values()) == sum(b['calls_by_category'].values())
     assert sum(b['calls_by_mode_and_category'].values()) == sum(b['calls_by_mode'].values())
-    rows = [json.loads(l) for l in open(os.path.join(ROOT, 'inventory', 'db', 'discrepancies',
-                                                     'V1.jsonl'))]
+    rows = [json.loads(l) for l in open(os.path.join(args.discrepancies, 'V1.jsonl'))]
     assert len(rows) == b['discrepancy_rows'], (len(rows), b['discrepancy_rows'])
-    assert all(r['method'] == 'V1' and r['explanation'] for r in rows), \
-        [r['subject'] for r in rows if not r['explanation']]
+    assert all(r['method'] == 'V1' and r['explanation'] and r['count'] > 0 and r['example']
+               for r in rows), [r['subject'] for r in rows if not r['explanation']]
     g = man['gtest']
     assert g['identical'] and g['tests'] == g['plain_passed'] == g['recorded_passed'] > 0, g
 

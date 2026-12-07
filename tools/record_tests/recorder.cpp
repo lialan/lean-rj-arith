@@ -4,23 +4,34 @@
 // For each outermost rj_arith call of a test (thread-local depth counter; calls that the
 // library makes to other public entries, and calls made while recording, pass through):
 //   1. snapshot every input operand and the pre-call contents of every output operand from
-//      test memory, with the M8 extents of the entry, reading test memory through
-//      process_vm_readv on self so that a short or invalid test buffer only shortens the
-//      snapshot (the recorder never faults on test memory);
+//      test memory, starting from the M8 extents of the entry (a hint), reading test memory
+//      through process_vm_readv on self so that a short or invalid test buffer only shortens
+//      the snapshot (the recorder never faults on test memory);
 //   2. re-execute the call at CPU level 0 (flags bits 3..0 cleared) on private copies: VGPR
 //      slots beyond the snapshot point at distinct PROT_NONE windows, element arrays end at a
-//      PROT_NONE page, status pointers are PROT_NONE in modes 0..2. A fault on a guard extends
-//      that operand's snapshot (from the still unmodified test memory) and restarts; a fault
-//      elsewhere, or an extension the test memory cannot satisfy, drops the record;
-//   3. call the real entry with the test's own arguments and return its rc unchanged;
-//   4. compare the test's rc and outputs with the baseline (baseline_matches_test) and
-//      classify a mismatch: aliased_outputs (two output ranges of the test call overlap, so
-//      the result depends on store order), aliased_partial (an input partially overlaps an
-//      output), invalid_cpu_level, level0, or simd. A simd mismatch in Best-effort or
-//      Compatibility mode is re-run in strict and loose modes; when strict rejects the call
-//      and both paths equal their own Loose result it is simd_loose_fallback;
-//   5. deduplicate on (entry, flags, instruction_flags, exec, in) and keep at most CAP_KEY
-//      records per (entry, mode, control word) and CAP_ENTRY per entry.
+//      large PROT_NONE region, status pointers are PROT_NONE in modes 0..2. A fault on a guard
+//      extends that operand's snapshot (from the still unmodified test memory) and restarts; a
+//      fault elsewhere, or an extension the test memory cannot satisfy, drops the record;
+//   3. shrink every multi-element operand (VGPR list, element array, struct array, BVH nodes)
+//      to the smallest extent that still runs without a guard fault, by binary search, so the
+//      record holds exactly the accessed prefix; single-pointee operands (scalars, status,
+//      single structs) keep their one element. The run at the exact extents is the reference;
+//   4. call the real entry with the test's own arguments, errno and host FP environment, and
+//      return its rc unchanged, restoring the errno and FP environment it left. The
+//      recorder's own executions run in the default FP environment (SPEC section 3) and may
+//      leave the library through a guard fault, so they never touch the test's environment;
+//   5. compare the test's rc and outputs with the reference (baseline_matches_test). When
+//      test operands overlap (two outputs, or an input partially overlapping an output), the
+//      call is also re-run at CPU level 0 with the test's overlap layout reproduced in private
+//      memory: equal to the test's result means the separate-operand reference differs only by
+//      construction (aliased_outputs / aliased_partial); otherwise the mismatch is classified
+//      by CPU level (level0, simd, invalid_cpu_level) against that aliased re-run. A simd
+//      mismatch in Best-effort or Compatibility mode is a per-call Loose fallback
+//      (simd_loose_fallback) when the level-0 result equals Loose at level 0 and the test's
+//      result equals Loose at the test's level; the nature of a difference (rc, status, NaN
+//      sign or payload per format, value) is recorded with the first differing word;
+//   6. deduplicate on what is recorded (entry, flags, instruction_flags, exec, in) and keep at
+//      most CAP_KEY records per (entry, mode, control word) and CAP_ENTRY per entry.
 // The baseline runs before the test's call, so extensions read pre-call memory even when the
 // test aliases operands.
 //
@@ -36,6 +47,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <fenv.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdio.h>
@@ -62,9 +74,12 @@ namespace {
 constexpr int NPTRMAX = 1024;     // private VGPR pointer slots per operand
 constexpr size_t SLOTWIN = 256;   // guard window per VGPR slot (64 lanes x 4 bytes)
 constexpr size_t ECAP = 1 << 16;  // bytes per private element buffer
+constexpr size_t EGUARD = 1 << 20; // PROT_NONE bytes after every element buffer (16 x ECAP)
+constexpr size_t PGUARD = 1 << 16; // PROT_NONE bytes after every VGPR pointer array
+constexpr size_t ACAP = 1 << 22;  // bytes for the aliased-layout re-execution
 constexpr uint32_t CAP_KEY = 64, CAP_ENTRY = 2000;
 constexpr int MAX_RESTART = 1100; // enough to grow one VGPR operand slot by slot to NPTRMAX
-constexpr int SAMPLES = 4;        // mismatch samples per (entry, mode, category)
+constexpr int SAMPLES = 4;        // mismatch samples per (entry, mode, category, nature)
 constexpr uint64_t CPU_MASK = 0xf;
 constexpr int CPU_MAX = 3; // RJ_CPU_ZEN4
 
@@ -90,7 +105,9 @@ void on_fault(int sig, siginfo_t *si, void *) {
     siglongjmp(t_jb, sig);
   }
   // Not ours: restore the previous disposition; the faulting instruction re-executes.
+  const int saved = errno;
   sigaction(sig, sig == SIGSEGV ? &OLD_SEGV : &OLD_BUS, nullptr);
+  errno = saved;
 }
 
 unsigned char *map_region(size_t bytes, int prot) {
@@ -102,11 +119,11 @@ unsigned char *map_region(size_t bytes, int prot) {
   return (unsigned char *)p;
 }
 
-// RW pages for `bytes` (rounded up) followed by one PROT_NONE page; returns the guard page.
-unsigned char *guarded(size_t bytes) {
+// RW pages for `bytes` (rounded up) followed by `guard` PROT_NONE bytes; returns the guard start.
+unsigned char *guarded(size_t bytes, size_t guard) {
   const size_t rw = (bytes + PAGE - 1) / PAGE * PAGE;
-  unsigned char *p = map_region(rw + PAGE, PROT_READ | PROT_WRITE);
-  if (mprotect(p + rw, PAGE, PROT_NONE) != 0) {
+  unsigned char *p = map_region(rw + guard, PROT_READ | PROT_WRITE);
+  if (mprotect(p + rw, guard, PROT_NONE) != 0) {
     perror("rj_record: mprotect");
     abort();
   }
@@ -115,24 +132,30 @@ unsigned char *guarded(size_t bytes) {
 
 // Private storage of one thread, one set of buffers per operand index.
 struct Arena {
-  uint32_t **ptrs[MAXOP];      // NPTRMAX slot pointers ending at a guard page
+  uint32_t **ptrs[MAXOP];      // NPTRMAX slot pointers followed by PGUARD bytes of guard
+  uint32_t **aptrs[MAXOP];     // the same for the aliased layout
   uint32_t *data[MAXOP];       // NPTRMAX x 64 lane words
   unsigned char *gwin[MAXOP];  // NPTRMAX x SLOTWIN bytes, PROT_NONE
-  unsigned char *eend[MAXOP];  // end of an ECAP-byte element buffer (guard page)
+  unsigned char *eend[MAXOP];  // end of an ECAP-byte element buffer (EGUARD bytes of guard)
+  unsigned char *alias;        // ACAP bytes for the aliased layout, then EGUARD bytes of guard
 };
 thread_local Arena *t_arena;
 
 Arena *arena() {
   if (!t_arena) {
     Arena *a = new Arena;
+    const size_t pbytes = NPTRMAX * sizeof(uint32_t *);
     for (int i = 0; i < MAXOP; ++i) {
-      a->ptrs[i] = (uint32_t **)(guarded(NPTRMAX * sizeof(uint32_t *)) -
-                                 NPTRMAX * sizeof(uint32_t *));
+      a->ptrs[i] = (uint32_t **)(guarded(pbytes, PGUARD) - pbytes);
+      a->aptrs[i] = (uint32_t **)(guarded(pbytes, PGUARD) - pbytes);
       a->data[i] = (uint32_t *)map_region(NPTRMAX * 64 * 4, PROT_READ | PROT_WRITE);
       a->gwin[i] = map_region(NPTRMAX * SLOTWIN, PROT_NONE);
-      a->eend[i] = guarded(ECAP);
-      for (int s = 0; s < NPTRMAX; ++s) a->ptrs[i][s] = (uint32_t *)(a->gwin[i] + s * SLOTWIN);
+      a->eend[i] = guarded(ECAP, EGUARD);
+      for (int s = 0; s < NPTRMAX; ++s) {
+        a->ptrs[i][s] = a->aptrs[i][s] = (uint32_t *)(a->gwin[i] + s * SLOTWIN);
+      }
     }
+    a->alias = guarded(ACAP, EGUARD) - ACAP;
     t_arena = a;
   }
   return t_arena;
@@ -176,16 +199,16 @@ size_t struct_size(uint8_t shape) {
   }
 }
 
+bool single(uint8_t shape) { return shape == S_SCALAR || shape == S_BVHCTL || shape == S_LODCTL; }
+
 struct Op {
-  bool null = false, recorded = false, clipped = false, extended = false;
+  bool null = false, recorded = false, clipped = false, extended = false, shrunk = false;
   uint32_t ext = 0, esize = 0, bound = 0; // extent in VGPRs or elements; element bytes
   std::vector<const uint32_t *> slots;    // VGPR: test lane-word pointers
   std::vector<uint32_t> words;            // VGPR snapshot (ext x lanes)
   std::vector<unsigned char> bytes;       // element snapshot (ext x esize)
-  std::vector<uint32_t> after;            // test outputs after the call (comparison)
-  std::vector<unsigned char> after_bytes;
   void reset() {
-    null = recorded = clipped = extended = false;
+    null = recorded = clipped = extended = shrunk = false;
     ext = esize = bound = 0;
     slots.clear();
     words.clear();
@@ -307,7 +330,7 @@ struct State {
   std::vector<std::array<uint64_t, 8>> calls, calls_simd;
   std::vector<uint64_t> n_kept, n_dup, n_cap, n_status_low;
   uint64_t nested = 0, levels[16] = {};
-  std::map<std::pair<int, std::string>, uint64_t> fail, extended, clipped;
+  std::map<std::pair<int, std::string>, uint64_t> fail, extended, clipped, shrunk, alias;
   std::map<std::tuple<int, int, std::string>, uint64_t> mismatch;
   std::map<std::tuple<int, int, std::string>, int> samples;
   std::map<std::pair<int, int>, uint32_t> max_ext;
@@ -405,6 +428,8 @@ void write_stats() {
     put_map("fail", G->fail);
     put_map("extended", G->extended);
     put_map("clipped", G->clipped);
+    put_map("shrunk", G->shrunk);
+    put_map("alias", G->alias);
     s += ",\"max_ext\":{";
     bool f = true;
     for (int i = 0; i < ENTRIES[id].nop; ++i) {
@@ -676,8 +701,10 @@ void put_key(std::string &s, const char *k) {
 
 // ---- the recording ------------------------------------------------------------------------
 
-const char *const REASONS[] = {"", "baseline_fault", "extent_limit", "unreadable", "restarts"};
-enum Fail { OK, BASELINE_FAULT, EXTENT_LIMIT, UNREADABLE, RESTARTS };
+const char *const REASONS[] = {"",           "baseline_fault", "extent_limit",
+                               "unreadable", "restarts",       "unreadable_scalar",
+                               "nondeterministic_rerun"};
+enum Fail { OK, BASELINE_FAULT, EXTENT_LIMIT, UNREADABLE, RESTARTS, UNREADABLE_SCALAR, NONDET };
 
 __attribute__((noinline)) int guarded_call(const Entry &e, const Args &b, bool *faulted) {
   *faulted = false;
@@ -690,6 +717,7 @@ __attribute__((noinline)) int guarded_call(const Entry &e, const Args &b, bool *
   t_armed = 0;
   return rc;
 }
+
 
 
 // Private pointers for every pointer operand; outputs start from their pre-call snapshot.
@@ -724,19 +752,24 @@ void unplace(const Entry &e) {
   }
 }
 
-constexpr int FAULTED = -1000;
+constexpr int FAULTED = -1000, NOFIT = -1001;
 
-// Run the entry with `flags` on private copies of the snapshot; FAULTED on a fault (address in
-// t_fault). The outputs stay in private storage until the next run.
-int run_private(const Entry &e, const Args &a, uint64_t flags) {
-  Args b;
-  place(e, b, a, flags);
+int call_private(const Entry &e, const Args &b) {
   bool faulted;
   t_depth = 1;
   const int rc = guarded_call(e, b, &faulted);
   t_depth = 0;
-  unplace(e);
   return faulted ? FAULTED : rc;
+}
+
+// Run the entry with `flags` on separate private copies of the snapshot; FAULTED on a fault
+// (address in t_fault). The outputs stay in private storage until the next run.
+int run_private(const Entry &e, const Args &a, uint64_t flags) {
+  Args b;
+  place(e, b, a, flags);
+  const int rc = call_private(e, b);
+  unplace(e);
+  return rc;
 }
 
 // Map a fault address to (operand, extent needed); -1 if it is not a guard of this call.
@@ -753,13 +786,13 @@ int classify(const Entry &e, uintptr_t addr, uint32_t *need) {
         return i;
       }
       const uintptr_t p = (uintptr_t)(ar->ptrs[i] + NPTRMAX);
-      if (addr - p < PAGE) {
+      if (addr - p < PGUARD) {
         *need = NPTRMAX + 1;
         return i;
       }
     } else {
       const uintptr_t g = (uintptr_t)ar->eend[i];
-      if (addr - g < PAGE) {
+      if (addr - g < EGUARD) {
         *need = o.ext + (uint32_t)((addr - g) / o.esize) + 1;
         return i;
       }
@@ -778,73 +811,269 @@ int pass_through(const Entry &e, const Args &a) {
 
 bool in_record(const Operand &d, const Op &o) { return is_output(d.kind) && o.recorded && !o.null; }
 
-// Recorded outputs, concatenated in operand order, from private storage or from the test's
-// memory read after its call (o.after / o.after_bytes).
-void flat_private(const Entry &e, bool with_status, std::vector<unsigned char> &v) {
-  Arena *ar = arena();
-  v.clear();
-  for (int i = 0; i < e.nop; ++i) {
-    const Operand &d = e.op[i];
-    const Op &o = t_op[i];
-    if (!in_record(d, o) || (d.kind == K_STATUS && !with_status)) continue;
-    const unsigned char *p = is_vgpr(d.kind) ? (const unsigned char *)ar->data[i]
-                                             : ar->eend[i] - (size_t)o.ext * o.esize;
-    v.insert(v.end(), p, p + (size_t)o.ext * o.esize);
-  }
-}
+// rc and recorded outputs (bytes per operand) of one execution.
+struct Outs {
+  int rc = 0;
+  std::vector<unsigned char> op[MAXOP];
+};
+thread_local Outs t_base, t_test, t_x, t_y, t_z;
 
-void flat_after(const Entry &e, bool with_status, std::vector<unsigned char> &v) {
-  v.clear();
+// Outputs of the last separate-layout run.
+void outs_private(const Entry &e, int rc, Outs &out) {
+  Arena *ar = arena();
+  out.rc = rc;
   for (int i = 0; i < e.nop; ++i) {
-    const Operand &d = e.op[i];
     const Op &o = t_op[i];
-    if (!in_record(d, o) || (d.kind == K_STATUS && !with_status)) continue;
-    const unsigned char *p = is_vgpr(d.kind) ? (const unsigned char *)o.after.data()
-                                             : o.after_bytes.data();
-    v.insert(v.end(), p, p + (size_t)o.ext * o.esize);
+    out.op[i].clear();
+    if (!in_record(e.op[i], o)) continue;
+    const unsigned char *p = is_vgpr(e.op[i].kind) ? (const unsigned char *)ar->data[i]
+                                                   : ar->eend[i] - (size_t)o.ext * o.esize;
+    out.op[i].assign(p, p + (size_t)o.ext * o.esize);
   }
 }
 
 // Read every recorded output of the test after its call; false if any is unreadable.
-bool read_after(const Entry &e, const Args &a) {
+bool outs_test(const Entry &e, const Args &a, int rc, Outs &out) {
   bool ok = true;
+  out.rc = rc;
   for (int i = 0; i < e.nop; ++i) {
     const Operand &d = e.op[i];
     Op &o = t_op[i];
+    out.op[i].clear();
     if (!in_record(d, o)) continue;
+    out.op[i].assign((size_t)o.ext * o.esize, 0);
+    std::vector<iovec> &l = t_iov_l, &r = t_iov_r;
+    l.clear();
+    r.clear();
     if (is_vgpr(d.kind)) {
-      o.after.assign((size_t)o.ext * e.lanes, 0);
-      std::vector<iovec> &l = t_iov_l, &r = t_iov_r;
-      l.clear();
-      r.clear();
       for (uint32_t s = 0; s < o.ext; ++s) {
-        l.push_back({&o.after[(size_t)s * e.lanes], (size_t)e.lanes * 4});
-        r.push_back({(void *)o.slots[s], (size_t)e.lanes * 4});
+        l.push_back({&out.op[i][(size_t)s * o.esize], o.esize});
+        r.push_back({(void *)o.slots[s], o.esize});
       }
-      ok &= read_prefix(l.data(), r.data(), l.size()) == l.size();
-    } else {
-      o.after_bytes.assign((size_t)o.ext * o.esize, 0);
-      iovec l = {o.after_bytes.data(), o.after_bytes.size()};
-      iovec r = {(void *)a.ptr[i], o.after_bytes.size()};
-      ok &= o.after_bytes.empty() || read_prefix(&l, &r, 1) == 1;
+    } else if (o.ext) {
+      l.push_back({out.op[i].data(), out.op[i].size()});
+      r.push_back({(void *)a.ptr[i], out.op[i].size()});
     }
+    ok &= read_prefix(l.data(), r.data(), l.size()) == l.size();
   }
   return ok;
 }
 
-thread_local std::vector<unsigned char> t_flat_a, t_flat_b, t_flat_c, t_flat_d;
+// Same rc and, on success, the same recorded outputs (status optional).
+bool same_outs(const Entry &e, const Outs &x, const Outs &y, bool with_status) {
+  if (x.rc != y.rc) return false;
+  if (x.rc != 0) return true;
+  for (int i = 0; i < e.nop; ++i) {
+    if (!with_status && e.op[i].kind == K_STATUS) continue;
+    if (x.op[i] != y.op[i]) return false;
+  }
+  return true;
+}
+
+// Kind of a 32-bit word difference: a NaN-versus-NaN difference in sign only or in payload,
+// per format (f32 word, else f16 or bf16 halves), or a value difference.
+void word_nature(uint32_t x, uint32_t y, std::vector<std::string> &kinds) {
+  auto add = [&](const char *k) {
+    if (std::find(kinds.begin(), kinds.end(), k) == kinds.end()) kinds.push_back(k);
+  };
+  auto nan32 = [](uint32_t v) { return (v & 0x7f800000u) == 0x7f800000u && (v & 0x7fffffu); };
+  if (nan32(x) && nan32(y)) {
+    add((x ^ y) == 0x80000000u ? "f32_nan_sign" : "f32_nan_payload");
+    return;
+  }
+  for (int half = 0; half < 2; ++half) {
+    const uint32_t hx = x >> (16 * half) & 0xffff, hy = y >> (16 * half) & 0xffff;
+    if (hx == hy) continue;
+    auto f16 = [](uint32_t v) { return (v & 0x7c00) == 0x7c00 && (v & 0x3ff); };
+    auto bf16 = [](uint32_t v) { return (v & 0x7f80) == 0x7f80 && (v & 0x7f); };
+    if (f16(hx) && f16(hy)) {
+      add((hx ^ hy) == 0x8000 ? "f16_nan_sign" : "f16_nan_payload");
+    } else if (bf16(hx) && bf16(hy)) {
+      add((hx ^ hy) == 0x8000 ? "bf16_nan_sign" : "bf16_nan_payload");
+    } else {
+      add("value");
+    }
+  }
+}
+
+// Nature of the difference between the test's result t and a level-0 result b, and the first
+// differing word as {"operand", "at", "test", "baseline"} JSON.
+std::string nature(const Entry &e, const Outs &t, const Outs &b, std::string *first) {
+  first->clear();
+  if (t.rc != b.rc) return "rc";
+  std::vector<std::string> kinds;
+  for (int i = 0; i < e.nop; ++i) {
+    const std::vector<unsigned char> &x = t.op[i], &y = b.op[i];
+    if (x == y) continue;
+    const Op &o = t_op[i];
+    for (size_t off = 0; off + 4 <= x.size() && off + 4 <= y.size(); off += 4) {
+      uint32_t wx, wy;
+      memcpy(&wx, &x[off], 4);
+      memcpy(&wy, &y[off], 4);
+      if (wx == wy) continue;
+      if (e.op[i].kind == K_STATUS) {
+        if (std::find(kinds.begin(), kinds.end(), "status") == kinds.end()) kinds.push_back("status");
+      } else {
+        word_nature(wx, wy, kinds);
+      }
+      if (first->empty()) {
+        std::string at;
+        if (is_vgpr(e.op[i].kind)) {
+          const size_t w = off / 4;
+          at = "[" + std::to_string(w / e.lanes) + "][" + std::to_string(w % e.lanes) + "]";
+        } else {
+          at = "[" + std::to_string(off / o.esize) + "]+" + std::to_string(off % o.esize);
+        }
+        *first = "{\"operand\":";
+        quote(*first, e.op[i].name);
+        *first += ",\"at\":";
+        quote(*first, at.c_str());
+        *first += ",\"test\":";
+        hex(*first, wx);
+        *first += ",\"baseline\":";
+        hex(*first, wy);
+        *first += "}";
+      }
+    }
+  }
+  std::sort(kinds.begin(), kinds.end());
+  std::string s;
+  for (const std::string &k : kinds) s += (s.empty() ? "" : "+") + k;
+  return s.empty() ? "none" : s;
+}
+
+// Test-memory ranges of the pointer operands (one per VGPR slot, one per element array) and,
+// after place_alias, their private addresses in the aliased layout.
+struct Range {
+  uintptr_t lo, hi;
+  int op;
+  uint32_t slot;
+  unsigned char *priv;
+  bool operator<(const Range &r) const {
+    return lo != r.lo ? lo < r.lo : hi != r.hi ? hi < r.hi : op != r.op ? op < r.op : slot < r.slot;
+  }
+};
+thread_local std::vector<Range> t_ranges;
+
+void collect_ranges(const Entry &e, const Args &a, std::vector<Range> &v) {
+  v.clear();
+  for (int i = 0; i < e.nop; ++i) {
+    const Op &o = t_op[i];
+    if (!is_ptr(e.op[i].kind) || o.null || o.ext == 0) continue;
+    if (is_vgpr(e.op[i].kind)) {
+      for (uint32_t s = 0; s < o.ext; ++s)
+        v.push_back({(uintptr_t)o.slots[s], (uintptr_t)o.slots[s] + o.esize, i, s, nullptr});
+    } else {
+      v.push_back({(uintptr_t)a.ptr[i], (uintptr_t)a.ptr[i] + (size_t)o.ext * o.esize, i, 0,
+                   nullptr});
+    }
+  }
+  std::sort(v.begin(), v.end());
+}
+
+// Private copies that overlap exactly as the test's operands do (each cluster of overlapping
+// ranges keeps its layout and its address modulo 64); false if they do not fit.
+bool place_alias(const Entry &e, Args &b, const Args &a, uint64_t flags) {
+  Arena *ar = arena();
+  std::vector<Range> &v = t_ranges;
+  b = a;
+  b.flags = flags;
+  size_t used = 0;
+  for (size_t k = 0; k < v.size();) {
+    const uintptr_t lo = v[k].lo;
+    uintptr_t hi = v[k].hi;
+    size_t end = k + 1;
+    while (end < v.size() && v[end].lo < hi) hi = std::max(hi, v[end++].hi);
+    used = (used + 63) / 64 * 64 + lo % 64;
+    if (used + (hi - lo) > ACAP) return false;
+    for (size_t j = k; j < end; ++j) v[j].priv = ar->alias + used + (v[j].lo - lo);
+    used += hi - lo;
+    k = end;
+  }
+  for (const Range &r : v) {
+    const Op &o = t_op[r.op];
+    const unsigned char *src = is_vgpr(e.op[r.op].kind)
+                                   ? (const unsigned char *)&o.words[(size_t)r.slot * e.lanes]
+                                   : o.bytes.data();
+    memcpy(r.priv, src, r.hi - r.lo);
+  }
+  for (int i = 0; i < e.nop; ++i) {
+    const Op &o = t_op[i];
+    if (!is_ptr(e.op[i].kind)) continue;
+    if (o.null) {
+      b.ptr[i] = nullptr;
+    } else if (is_vgpr(e.op[i].kind)) {
+      b.ptr[i] = ar->aptrs[i];
+    } else {
+      b.ptr[i] = ar->eend[i]; // replaced below when the extent is nonzero
+    }
+  }
+  for (const Range &r : v) {
+    if (is_vgpr(e.op[r.op].kind)) {
+      ar->aptrs[r.op][r.slot] = (uint32_t *)r.priv;
+    } else {
+      b.ptr[r.op] = r.priv;
+    }
+  }
+  return true;
+}
+
+// Run with the aliased layout; outputs are read back through each operand's own addresses.
+int run_alias(const Entry &e, const Args &a, uint64_t flags, Outs &out) {
+  Arena *ar = arena();
+  Args b;
+  int rc = NOFIT;
+  if (place_alias(e, b, a, flags)) rc = call_private(e, b);
+  out.rc = rc;
+  for (int i = 0; i < e.nop; ++i) out.op[i].clear();
+  if (rc != NOFIT && rc != FAULTED) {
+    for (const Range &r : t_ranges) {
+      if (!in_record(e.op[r.op], t_op[r.op])) continue;
+      std::vector<unsigned char> &dst = out.op[r.op];
+      const size_t at = is_vgpr(e.op[r.op].kind) ? (size_t)r.slot * t_op[r.op].esize : 0;
+      if (dst.size() < at + (r.hi - r.lo)) dst.resize(at + (r.hi - r.lo));
+      memcpy(&dst[at], r.priv, r.hi - r.lo);
+    }
+  }
+  for (const Range &r : t_ranges) {
+    if (is_vgpr(e.op[r.op].kind)) ar->aptrs[r.op][r.slot] = (uint32_t *)(ar->gwin[r.op] + r.slot * SLOTWIN);
+  }
+  return rc;
+}
+
+// Run with the given layout and return the outputs (separate layout: private storage).
+int run_layout(const Entry &e, const Args &a, uint64_t flags, bool aliased, Outs &out) {
+  if (aliased) return run_alias(e, a, flags, out);
+  const int rc = run_private(e, a, flags);
+  outs_private(e, rc, out);
+  return rc;
+}
+
+struct ErrnoKeeper {
+  int value;
+  ~ErrnoKeeper() { errno = value; }
+};
+
+struct FenvKeeper {
+  fenv_t env;
+  ~FenvKeeper() { fesetenv(&env); }
+};
 
 } // namespace
 
 int record(int id, Args &a) {
   const Entry &e = ENTRIES[id];
   if (!ENABLED || t_depth > 0) return pass_through(e, a);
+  const int test_errno = errno;
+  fenv_t test_env;
+  fegetenv(&test_env);
+  fesetenv(FE_DFL_ENV);
   const int mode = (int)(a.flags >> 16) & 7;
   const int level = (int)(a.flags & CPU_MASK);
   const bool status_mode = mode == 3 || mode == 7;
   const uint64_t base_flags = a.flags & ~CPU_MASK;
 
-  // 1. Initial extents and snapshot (before the test's call, which may overwrite inputs).
+  // 1. Initial extents (M8 hint) and snapshot, before the test's call may overwrite inputs.
   for (int i = 0; i < e.nop; ++i) {
     const Operand &d = e.op[i];
     Op &o = t_op[i];
@@ -866,9 +1095,7 @@ int record(int id, Args &a) {
       o.bound = (uint32_t)(ECAP / o.esize);
     }
     if (d.bound >= 0) o.bound = std::min<uint32_t>(o.bound, (uint32_t)a.val[d.bound]);
-    if (d.shape == S_SCALAR || d.shape == S_BVHCTL || d.shape == S_LODCTL) {
-      o.bound = std::min<uint32_t>(o.bound, 1); // one pointee by contract
-    }
+    if (single(d.shape)) o.bound = std::min<uint32_t>(o.bound, 1); // one pointee by contract
     const uint32_t e0 = std::min<uint32_t>(o.recorded ? d.e0 : 0, o.bound);
     if (!o.null) {
       o.ext = read_units(e, a, i, 0, e0);
@@ -906,10 +1133,55 @@ int record(int id, Args &a) {
     o.recorded = true;
   }
 
-  // 3. The test's own call, exactly as made.
+  // 3. Exact extents: shrink every multi-element operand to the accessed prefix. A non-null
+  // single pointee that could not be read was not accessed either; it cannot be recorded.
+  for (int i = 0; i < e.nop && fail == OK; ++i) {
+    const Operand &d = e.op[i];
+    Op &o = t_op[i];
+    if (!is_ptr(d.kind) || o.null || !o.recorded) continue;
+    if (single(d.shape)) {
+      if (o.ext == 0) fail = UNREADABLE_SCALAR;
+      continue;
+    }
+    if (o.ext == 0) continue;
+    const uint32_t full = o.ext;
+    uint32_t lo = 0, hi = full;
+    while (lo < hi) {
+      const uint32_t mid = lo + (hi - lo) / 2;
+      o.ext = mid;
+      if (run_private(e, a, base_flags) == FAULTED) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    o.ext = lo;
+    if (lo < full) {
+      o.shrunk = true;
+      if (is_vgpr(d.kind)) {
+        o.slots.resize(lo);
+        o.words.resize((size_t)lo * e.lanes);
+      } else {
+        o.bytes.resize((size_t)lo * o.esize);
+      }
+    }
+  }
+  if (fail == OK) {
+    const int rc = run_private(e, a, base_flags); // the reference, at the exact extents
+    if (rc != rc_b) fail = NONDET;
+    outs_private(e, rc, t_base);
+  }
+
+  // 4. The test's own call, exactly as made, with its errno and FP environment.
   t_depth = 1;
   t_real = true;
+  fesetenv(&test_env);
+  errno = test_errno;
   const int rc_t = e.call(a);
+  const ErrnoKeeper keep_errno{errno};
+  FenvKeeper keep_env;
+  fegetenv(&keep_env.env);
+  fesetenv(FE_DFL_ENV);
   t_real = false;
   t_depth = 0;
 
@@ -924,6 +1196,7 @@ int record(int id, Args &a) {
     if (!is_ptr(e.op[i].kind)) continue;
     if (o.clipped) G->clipped[{id, e.op[i].name}]++;
     if (o.extended) G->extended[{id, e.op[i].name}]++;
+    if (o.shrunk) G->shrunk[{id, e.op[i].name}]++;
     if (e.op[i].kind == K_STATUS && !status_mode && o.recorded) G->n_status_low[id]++;
     uint32_t &m = G->max_ext[{id, i}];
     m = std::max(m, o.ext);
@@ -933,85 +1206,68 @@ int record(int id, Args &a) {
     return rc_t;
   }
 
-  // 4. Compare the test's result with the baseline.
-  const bool readable = read_after(e, a);
-  bool same = rc_t == rc_b;
-  if (same && rc_b == 0) {
-    flat_private(e, true, t_flat_a);
-    flat_after(e, true, t_flat_b);
-    same = readable && t_flat_a == t_flat_b;
-  }
+  // 5. Compare the test's result with the reference.
+  const bool readable = outs_test(e, a, rc_t, t_test);
+  bool same = readable && same_outs(e, t_test, t_base, true);
 
-  // Aliasing between test operands, and between VGPRs of one operand (overlapping lane words
-  // or element ranges). Two overlapping output ranges make the result depend on store order;
-  // an input overlapping an output partially violates the whole-VGPR aliasing contract.
-  // Whole-VGPR input/output aliasing is allowed and must not change the result.
-  std::vector<std::pair<std::pair<uintptr_t, uintptr_t>, int>> ranges;
-  for (int i = 0; i < e.nop; ++i) {
-    const Op &o = t_op[i];
-    if (!is_ptr(e.op[i].kind) || o.null) continue;
-    if (is_vgpr(e.op[i].kind)) {
-      for (uint32_t s = 0; s < o.ext; ++s)
-        ranges.push_back({{(uintptr_t)o.slots[s], (uintptr_t)o.slots[s] + e.lanes * 4u}, i});
-    } else if (o.ext) {
-      ranges.push_back({{(uintptr_t)a.ptr[i], (uintptr_t)a.ptr[i] + (size_t)o.ext * o.esize}, i});
-    }
-  }
-  std::sort(ranges.begin(), ranges.end());
+  // Overlaps between test operands, and between VGPRs of one operand.
+  collect_ranges(e, a, t_ranges);
   std::vector<std::pair<int, int>> aliases;
   bool outputs_overlap = false, partial = false;
-  std::vector<std::pair<std::pair<uintptr_t, uintptr_t>, int>> active; // ranges still open
-  for (auto &rg : ranges) {
-    const int i = rg.second;
-    size_t k = 0;
-    for (size_t j = 0; j < active.size(); ++j) {
-      if (active[j].first.second <= rg.first.first) continue;
-      active[k++] = active[j];
-      const int o = active[j].second;
-      const bool out_i = is_output(e.op[i].kind), out_o = is_output(e.op[o].kind);
-      if (out_i && out_o) outputs_overlap = true;
-      if ((out_i || out_o) && active[j].first != rg.first) partial = true;
-      const std::pair<int, int> p(std::min(o, i), std::max(o, i));
+  for (size_t k = 0; k < t_ranges.size(); ++k) {
+    for (size_t j = k + 1; j < t_ranges.size() && t_ranges[j].lo < t_ranges[k].hi; ++j) {
+      const Range &x = t_ranges[k], &y = t_ranges[j];
+      const bool ox = is_output(e.op[x.op].kind), oy = is_output(e.op[y.op].kind);
+      if (ox && oy) outputs_overlap = true;
+      if ((ox || oy) && (x.lo != y.lo || x.hi != y.hi)) partial = true;
+      const std::pair<int, int> p(std::min(x.op, y.op), std::max(x.op, y.op));
       if (std::find(aliases.begin(), aliases.end(), p) == aliases.end()) aliases.push_back(p);
     }
-    active.resize(k);
-    active.push_back(rg);
   }
   std::sort(aliases.begin(), aliases.end());
 
-  std::string category, diagnosis;
+  std::string category, kind, first, diagnosis;
+  bool aliased_layout = false;
   if (!same) {
-    category = outputs_overlap   ? "aliased_outputs"
-               : partial         ? "aliased_partial"
-               : level > CPU_MAX ? "invalid_cpu_level"
-               : level == 0      ? "level0"
-                                 : "simd";
-    // Best-effort and Compatibility calls resolve per call: when strict rejects the same call
-    // and both paths reproduce their own Loose result, the call took the Loose fallback.
+    const Outs *ref = &t_base;
+    if (outputs_overlap || partial) {
+      // Reproduce the test's overlap layout at CPU level 0.
+      const int rc = run_alias(e, a, base_flags, t_x);
+      if (rc == FAULTED || rc == NOFIT) {
+        category = "aliased_unverified";
+        G->alias[{id, "unverified"}]++;
+      } else if (readable && same_outs(e, t_test, t_x, true)) {
+        category = outputs_overlap ? "aliased_outputs" : "aliased_partial";
+        G->alias[{id, "reproduced"}]++;
+      } else {
+        G->alias[{id, "differs"}]++;
+        aliased_layout = true;
+        ref = &t_x;
+      }
+    }
+    if (category.empty()) {
+      category = level > CPU_MAX ? "invalid_cpu_level" : level == 0 ? "level0" : "simd";
+    }
+    kind = nature(e, t_test, *ref, &first);
+    // Best-effort and Compatibility calls resolve per call: the call took the Loose fallback
+    // when its level-0 result equals Loose at level 0 and the test's result equals Loose at
+    // the test's CPU level (same layout).
     if (category == "simd" && (mode == 1 || mode == 7)) {
       const uint64_t loose = a.flags & ~(CPU_MASK | 0x70000ull);
-      flat_private(e, false, t_flat_a); // this mode at the baseline
-      flat_after(e, false, t_flat_b);   // this mode at the test's level
-      const int rc_s = run_private(e, a, loose | 2ull << 16);
-      const int rc_l0 = run_private(e, a, loose);
-      flat_private(e, false, t_flat_c);
-      const int rc_ln = run_private(e, a, loose | (uint64_t)level);
-      flat_private(e, false, t_flat_d);
-      const bool base_loose = rc_l0 == rc_b && t_flat_c == t_flat_a;
-      const bool test_loose = rc_ln == rc_t && t_flat_d == t_flat_b;
-      if (rc_s != 0 && rc_s != FAULTED && base_loose && test_loose) category = "simd_loose_fallback";
+      const int rc_s = run_layout(e, a, loose | 2ull << 16, aliased_layout, t_y);
+      run_layout(e, a, loose, aliased_layout, t_y);
+      const bool base_loose = same_outs(e, t_y, *ref, false);
+      run_layout(e, a, loose | (uint64_t)level, aliased_layout, t_z);
+      const bool test_loose = readable && same_outs(e, t_z, t_test, false);
+      if (base_loose && test_loose) category = "simd_loose_fallback";
       diagnosis = "{\"rc_strict\":" + std::to_string(rc_s) +
                   ",\"baseline_equals_loose\":" + (base_loose ? "true" : "false") +
                   ",\"test_equals_loose_at_test_level\":" + (test_loose ? "true" : "false") + "}";
-      if (run_private(e, a, base_flags) != rc_b) {
-        G->fail[{id, "nondeterministic_rerun"}]++;
-        return rc_t;
-      }
     }
-    G->mismatch[{id, mode, category}]++;
+    G->mismatch[{id, mode, category + "/" + kind}]++;
   }
 
-  // 5. Key, dedup and caps.
+  // 6. Key on what is recorded, dedup and caps.
   const uint64_t ctrl = e.ctrl >= 0 ? a.val[e.ctrl] : 0;
   Hasher h;
   h.word((uint64_t)id);
@@ -1023,8 +1279,9 @@ int record(int id, Args &a) {
       h.word(a.val[i]);
       continue;
     }
-    h.word((uint64_t)o.recorded << 1 | o.null);
-    if (!o.recorded || o.null) continue;
+    if (!o.recorded) continue; // status in modes 0..2: not part of the record
+    h.word(o.null ? 1 : 2);
+    if (o.null) continue;
     h.word(o.ext);
     if (is_vgpr(d.kind)) {
       h.bytes(o.words.data(), o.words.size() * 4);
@@ -1051,7 +1308,7 @@ int record(int id, Args &a) {
   }
   bool sample = false;
   if (!same) {
-    int &n = G->samples[{id, mode, category}];
+    int &n = G->samples[{id, mode, category + "/" + kind}];
     if (n < SAMPLES) {
       ++n;
       sample = true;
@@ -1059,8 +1316,7 @@ int record(int id, Args &a) {
   }
   if (!keep && !sample) return rc_t;
 
-  // 6. Serialize the record.
-  Arena *ar = arena();
+  // 7. Serialize the record.
   std::string s = "{\"v\":1,\"entry\":";
   quote(s, e.name);
   s += ",\"flags\":";
@@ -1073,13 +1329,13 @@ int record(int id, Args &a) {
     }
   }
   s += ",\"in\":{";
-  bool first = true;
+  bool first_key = true;
   for (int i = 0; i < e.nop; ++i) {
     const Operand &d = e.op[i];
     const Op &o = t_op[i];
     if (d.kind == K_EXEC || d.kind == K_IFLAGS || (is_ptr(d.kind) && !o.recorded)) continue;
-    if (!first) s += ',';
-    first = false;
+    if (!first_key) s += ',';
+    first_key = false;
     put_key(s, d.name);
     if (!is_ptr(d.kind)) {
       hex(s, a.val[i]);
@@ -1087,15 +1343,16 @@ int record(int id, Args &a) {
       put_value(s, e, i, o.words.data(), o.bytes.data());
     }
   }
-  s += "},\"out\":{\"rc\":" + std::to_string(rc_b);
-  if (rc_b == 0) {
+  s += "},\"out\":{\"rc\":" + std::to_string(t_base.rc);
+  if (t_base.rc == 0) {
     for (int i = 0; i < e.nop; ++i) {
       const Operand &d = e.op[i];
       const Op &o = t_op[i];
       if (!is_output(d.kind) || !o.recorded) continue;
       s += ',';
       put_key(s, d.name);
-      put_value(s, e, i, ar->data[i], ar->eend[i] - (size_t)o.ext * o.esize);
+      const unsigned char *p = t_base.op[i].data();
+      put_value(s, e, i, (const uint32_t *)p, p);
     }
   }
   s += "},\"src\":{\"test\":";
@@ -1103,12 +1360,12 @@ int record(int id, Args &a) {
   s += ",\"cpu_level_in_test\":" + std::to_string(level);
   s += same ? ",\"baseline_matches_test\":true" : ",\"baseline_matches_test\":false";
   s += ",\"extents\":{";
-  first = true;
+  first_key = true;
   for (int i = 0; i < e.nop; ++i) {
     const Op &o = t_op[i];
     if (!is_ptr(e.op[i].kind) || !o.recorded || o.null) continue;
-    if (!first) s += ',';
-    first = false;
+    if (!first_key) s += ',';
+    first_key = false;
     put_key(s, e.op[i].name);
     s += std::to_string(o.ext);
   }
@@ -1141,8 +1398,13 @@ int record(int id, Args &a) {
   if (sample) {
     std::string m = "{\"category\":";
     quote(m, category.c_str());
+    m += ",\"nature\":";
+    quote(m, kind.c_str());
     m += ",\"mode\":" + std::to_string(mode) + ",\"cpu_level\":" + std::to_string(level) +
-         ",\"rc_test\":" + std::to_string(rc_t) + ",\"rc_baseline\":" + std::to_string(rc_b);
+         ",\"rc_test\":" + std::to_string(rc_t) + ",\"rc_baseline\":" + std::to_string(t_base.rc);
+    m += ",\"layout\":";
+    m += aliased_layout ? "\"aliased\"" : "\"separate\"";
+    if (!first.empty()) m += ",\"first_difference\":" + first;
     if (!diagnosis.empty()) m += ",\"diagnosis\":" + diagnosis;
     m += ",\"test_out\":{";
     if (rc_t == 0 && readable) {
@@ -1154,7 +1416,8 @@ int record(int id, Args &a) {
         m += f ? "" : ",";
         f = false;
         put_key(m, d.name);
-        put_value(m, e, i, o.after.data(), o.after_bytes.data());
+        const unsigned char *p = t_test.op[i].data();
+        put_value(m, e, i, (const uint32_t *)p, p);
       }
     }
     m += "},\"record\":" + s + "}\n";
@@ -1165,4 +1428,3 @@ int record(int id, Args &a) {
 }
 
 } // namespace rec
-

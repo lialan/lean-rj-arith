@@ -2,19 +2,20 @@
 # SPDX-License-Identifier: MIT
 # V1: relink every upstream rj_arith test executable with the recording wrappers.
 #
-# Generates build/record/gen/{wrappers.cpp,wrap.rsp} (gen_wrappers.py), compiles the wrappers
+# Generates $RECORD_DIR/gen/{wrappers.cpp,wrap.rsp} (gen_wrappers.py), compiles the wrappers
 # and recorder.cpp, and relinks each $BUILD/lib/arith/tests/rj_arith_* executable into
-# build/record/bin/ with its own ninja link command plus the objects, the --wrap response file
+# $RECORD_DIR/bin/ with its own ninja link command plus the objects, the --wrap response file
 # and the archives again (so that __real_ references resolve). $BUILD is not modified.
 #
-# Usage: relink.sh [JOBS]    (environment: RJ, BUILD)
+# Usage: relink.sh [JOBS]
+# Environment: RJ, BUILD; RECORD_DIR (default build/record of this repository).
 set -euo pipefail
 : "${RJ:?set RJ to emulation/rocjitsu of the pinned rocm-systems checkout}"
 : "${BUILD:?set BUILD to the pinned upstream build directory}"
 JOBS=${1:-32}
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
-OUT=$ROOT/build/record
+OUT=$(realpath -m "${RECORD_DIR:-$ROOT/build/record}")
 NINJA=${NINJA:-$(command -v ninja || echo "$HOME/.local/bin/ninja")}
 rm -rf "$OUT/gen" "$OUT/obj" "$OUT/bin"
 mkdir -p "$OUT/gen" "$OUT/obj" "$OUT/bin"

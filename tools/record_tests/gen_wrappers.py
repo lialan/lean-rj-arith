@@ -14,14 +14,16 @@ outputs (scalars or per-lane arrays), status pointers (including CDNA fp_status/
 pointer inputs (uint32 arrays, BVH nodes/rays/controls, image gradients/LOD controls), values,
 and the control word (`instruction_flags`, or a uint64 `controls`/`mode` value).
 
-Initial snapshot extents come from M8 (entry_modes.jsonl), maximized over modes:
+Initial snapshot extents (a hint) come from M8 (entry_modes.jsonl), maximized over modes:
   VGPR input          read_extent (VGPRs)
   VGPR output         max(write_extent VGPRs, output_read_extent)
   pointer output      max(write_extent, output_read_extent) elements; an output whose extent
                       exceeds 1 is a per-lane or register-file array, otherwise a scalar
   pointer input       read_extent_elems (pointee elements; BVH nodes in records)
   status              1 element
-The recorder grows them per call when the baseline re-execution touches a guard page.
+The recorder grows them per call when the baseline re-execution touches a guard page, then
+shrinks multi-element operands to the accessed prefix (single pointees keep one element).
+The M8 maxima also decide the shape: a pointer output whose extent exceeds 1 is an array.
 `d_count`/`a_count` values bound the extents of `d`/`a` (register files).
 
 Usage: gen_wrappers.py DB_DIR OUT_DIR
@@ -51,22 +53,9 @@ def extent(modes, key, name, index=None):
     return best
 
 
-def mode7_class(matches):
-    """How Compatibility resolves for an entry, from the M8 output comparison."""
-    s = set(matches)
-    if s & {2, 3}:
-        return 'R7_EXACT'
-    if s == {1}:
-        return 'R7_BEST_EFFORT'
-    if 0 in s:
-        return 'R7_LOOSE'
-    return 'R7_DEDICATED'
-
-
-def describe(rec, modes, probe):
+def describe(rec, modes):
     """Operand descriptors (name, kind, shape, size, bound, e0) in parameter order without
-    flags, the C prototype, the control-word and node_stride operand indexes, and the mode-7
-    resolution class."""
+    flags, the C prototype, and the control-word and node_stride operand indexes."""
     args, ops, _ctrl = gen_probe.adapt(rec)
     ops = iter(ops)
     params = rec['params']
@@ -113,7 +102,7 @@ def describe(rec, modes, probe):
     stride = names.index('node_stride') - 1 if 'node_stride' in names else -1
     ctrl_index = next((i for i, o in enumerate(out) if o[1] in ('K_IFLAGS', 'K_CTRL')), -1)
     assert len(out) <= 16, rec['entry']
-    return out, proto, ctrl_index, stride, mode7_class(probe['mode7_matches'])
+    return out, proto, ctrl_index, stride
 
 
 def main():
@@ -124,10 +113,6 @@ def main():
     for l in open(os.path.join(db, 'entry_modes.jsonl')):
         r = json.loads(l)
         modes.setdefault(r['entry'], {})[r['mode']] = r
-    probe = {}
-    for l in open(os.path.join(db, 'entry_probe.jsonl')):
-        r = json.loads(l)
-        probe[r['entry']] = r
     os.makedirs(out_dir, exist_ok=True)
     lines = [
         '// SPDX-License-Identifier: MIT',
@@ -141,7 +126,7 @@ def main():
     table = []
     for i, r in enumerate(recs):
         e = r['entry']
-        ops, proto, ctrl, stride, r7 = describe(r, modes[e], probe[e])
+        ops, proto, ctrl, stride = describe(r, modes[e])
         decl = ', '.join(f'{t} {n}' for t, n in proto)
         types = ', '.join(t for t, _ in proto)
         lines.append(f'extern "C" int __real_{e}({types});')
@@ -164,7 +149,7 @@ def main():
         lines.append(f'static_assert(std::is_same_v<decltype(&{e}), decltype(&__wrap_{e})>);')
         desc = ', '.join(f'{{"{n}", rec::{k}, rec::{s}, {z}, {b}, {e0}}}' for n, k, s, z, b, e0 in ops)
         table.append(f'    {{"{e}", "{r["family"]}", call_{i}, {r["wave"] or 0}, {len(ops)}, {ctrl}, '
-                     f'{stride}, rec::{r7}, {{{desc}}}}},')
+                     f'{stride}, {{{desc}}}}},')
     lines += ['', 'namespace rec {', 'const Entry ENTRIES[] = {'] + table + [
         '};', 'const int NENTRY = int(sizeof ENTRIES / sizeof ENTRIES[0]);', '} // namespace rec']
     with open(os.path.join(out_dir, 'wrappers.cpp'), 'w') as f:
