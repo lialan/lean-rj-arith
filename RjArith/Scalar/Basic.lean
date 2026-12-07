@@ -83,6 +83,12 @@ theorem wordsOut_exact {n : Nat} (name : String) (v : Vector (BitVec 32) n) :
 
 /-! ## Lemmas -/
 
+/-- `Frame.readWord_ofWord` with `Operand.ofWord` unfolded: `frame_simp` calls that unfold
+`Operand.ofWord` to decide `Frame.isNull` (optional output pointers) still read words back. -/
+theorem readWord_word {w : Nat} (fill : Option (String → Nat → Nat)) (name : String)
+    (x : BitVec w) : Frame.readWord fill name (some (.word x.toNat)) w = .ok x :=
+  Frame.readWord_ofWord fill name x
+
 theorem signedImmediate_eq (imm : BitVec 16) : signedImmediate imm = imm.signExtend 32 := by
   unfold signedImmediate
   bv_decide

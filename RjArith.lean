@@ -22,4 +22,5 @@ import RjArith.Scalar.Exec
 import RjArith.Scalar.Pack
 import RjArith.Scalar.GuestMode
 import RjArith.Api.Integer
+import RjArith.Api.ScalarInt
 import RjArith.Api.Registry

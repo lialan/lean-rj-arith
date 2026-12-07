@@ -14,6 +14,10 @@ namespace RjArith.Scalar
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_move.cpp:17-28 @ e74d2436 -/
 def move {w : Nat} (d a : BitVec w) (write : Bool) : BitVec w := if write then a else d
 
+/-- `S_MOV_B32`/`S_MOV_B64`: `move` with `write = true`, i.e. `d = a`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_move.cpp:39-55 @ e74d2436 -/
+def mov {w : Nat} (a : BitVec w) : BitVec w := a
+
 /-- `S_CMOV_B32`/`S_CMOV_B64`: `d = a` when bit 0 of `input_scc` is set, else the old `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_move.cpp:59-77 @ e74d2436 -/
 def cmov {w : Nat} (d a : BitVec w) (sccIn : BitVec 32) : BitVec w :=
