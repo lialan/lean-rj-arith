@@ -456,7 +456,8 @@ def rj_arith_s_clz_i32_u64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   return Scalar.out [.mask "d" (Scalar.clz (← f.word "a" 64))]
 
-/-- `S_CLS_I32`: leading bits equal to the sign bit after it, `UINT32_MAX` for 0 and -1.
+/-- `S_CLS_I32`: the number of leading bits equal to the sign bit, sign bit included (CLZ of `a` or
+`~a`); `UINT32_MAX` for 0 and -1.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_count.cpp:173-188 @ e74d2436 -/
 def rj_arith_s_cls_i32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
@@ -1022,72 +1023,83 @@ def rj_arith_s_andn2_wrexec_b64 : Mirror := fun f => do
   let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
   return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
 
-/-- `S_PACK_LL_B32_B16`: `d = {b[15:0], a[15:0]}`.
+/-- `S_PACK_LL_B32_B16`: `d = {b[15:0], a[15:0]}`. Accepts (and ignores) the input and output flush
+controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:44-59 @ e74d2436 -/
 def rj_arith_s_pack_ll_b32_b16 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   return Scalar.out [.mask "d" (Scalar.packLL (← f.word "a" 32) (← f.word "b" 32))]
 
-/-- `S_PACK_LH_B32_B16`: `d = {b[31:16], a[15:0]}`.
+/-- `S_PACK_LH_B32_B16`: `d = {b[31:16], a[15:0]}`. Accepts (and ignores) the input and output flush
+controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:63-78 @ e74d2436 -/
 def rj_arith_s_pack_lh_b32_b16 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   return Scalar.out [.mask "d" (Scalar.packLH (← f.word "a" 32) (← f.word "b" 32))]
 
-/-- `S_PACK_HL_B32_B16`: `d = {b[15:0], a[31:16]}`.
+/-- `S_PACK_HL_B32_B16`: `d = {b[15:0], a[31:16]}`. Accepts (and ignores) the input and output flush
+controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:82-97 @ e74d2436 -/
 def rj_arith_s_pack_hl_b32_b16 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   return Scalar.out [.mask "d" (Scalar.packHL (← f.word "a" 32) (← f.word "b" 32))]
 
-/-- `S_PACK_HH_B32_B16`: `d = {b[31:16], a[31:16]}`.
+/-- `S_PACK_HH_B32_B16`: `d = {b[31:16], a[31:16]}`. Accepts (and ignores) the input and output
+flush controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:101-116 @ e74d2436 -/
 def rj_arith_s_pack_hh_b32_b16 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   return Scalar.out [.mask "d" (Scalar.packHH (← f.word "a" 32) (← f.word "b" 32))]
 
-/-- `S_BITREPLICATE_B64_B32`: every bit of `a` doubled.
+/-- `S_BITREPLICATE_B64_B32`: every bit of `a` doubled. Accepts (and ignores) the input and output
+flush controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:120-141 @ e74d2436 -/
 def rj_arith_s_bitreplicate_b64_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   return Scalar.out [.mask "d" (Scalar.bitreplicate (← f.word "a" 32))]
 
-/-- `S_CSELECT_B32`: `a` when `input_scc[0]` is set, else `b`.
+/-- `S_CSELECT_B32`: `a` when `input_scc[0]` is set, else `b`. Accepts (and ignores) the input and
+output flush controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:145-160 @ e74d2436 -/
 def rj_arith_s_cselect_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   let r := Scalar.cselect (← f.word "a" 32) (← f.word "b" 32) (← f.word "input_scc" 32)
   return Scalar.out [.mask "d" r]
 
-/-- `S_CSELECT_B64`: `a` when `input_scc[0]` is set, else `b`.
+/-- `S_CSELECT_B64`: `a` when `input_scc[0]` is set, else `b`. Accepts (and ignores) the input and
+output flush controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:164-179 @ e74d2436 -/
 def rj_arith_s_cselect_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   let r := Scalar.cselect (← f.word "a" 64) (← f.word "b" 64) (← f.word "input_scc" 32)
   return Scalar.out [.mask "d" r]
 
-/-- `S_QUADMASK_B32`: one bit per quad of `a` that has a set bit; SCC is `d != 0`.
+/-- `S_QUADMASK_B32`: one bit per quad of `a` that has a set bit; SCC is `d != 0`. Accepts (and
+ignores) the input and output flush controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:183-200 @ e74d2436 -/
 def rj_arith_s_quadmask_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   let r := Scalar.quadmask (← f.word "a" 32)
   return Scalar.out [.mask "d" r.1, .mask "scc" r.2]
 
-/-- `S_QUADMASK_B64`: one bit per quad of `a` that has a set bit; SCC is `d != 0`.
+/-- `S_QUADMASK_B64`: one bit per quad of `a` that has a set bit; SCC is `d != 0`. Accepts (and
+ignores) the input and output flush controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:204-221 @ e74d2436 -/
 def rj_arith_s_quadmask_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   let r := Scalar.quadmask (← f.word "a" 64)
   return Scalar.out [.mask "d" r.1, .mask "scc" r.2]
 
-/-- `S_WQM_B32`: every quad of `a` with a set bit becomes all ones; SCC is `d != 0`.
+/-- `S_WQM_B32`: every quad of `a` with a set bit becomes all ones; SCC is `d != 0`. Accepts (and
+ignores) the input and output flush controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:225-242 @ e74d2436 -/
 def rj_arith_s_wqm_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
   let r := Scalar.wqm (← f.word "a" 32)
   return Scalar.out [.mask "d" r.1, .mask "scc" r.2]
 
-/-- `S_WQM_B64`: every quad of `a` with a set bit becomes all ones; SCC is `d != 0`.
+/-- `S_WQM_B64`: every quad of `a` with a set bit becomes all ones; SCC is `d != 0`. Accepts (and
+ignores) the input and output flush controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_pack.cpp:246-263 @ e74d2436 -/
 def rj_arith_s_wqm_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags) Scalar.packFpFlags
