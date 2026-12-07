@@ -54,9 +54,12 @@ read before written (reads_output) use their nan_layout, other outputs get rando
 contents, scalar value parameters keep the probe's domain shapes and struct inputs the probe's
 fills (oracle/probe/probe_inputs.h).
 
---entries (re.search over entry names) and --family select entries; the output directory's
-*.jsonl.gz files are replaced by the selection's and the manifest describes exactly them. An
-entry's records do not depend on the selection. vectors/oracle and
+--entries (re.search over entry names) and --family select entries; the selection's family
+files are written to --out (replacing files of the same names) and the manifest describes exactly
+them. Family files that the previous manifest (the --manifest file before it is rewritten; the
+committed one under --check) lists and this run does not write are deleted; no other file is
+touched. --out must not be the upstream vector directory (vectors/upstream, $UPSTREAM_VECTORS).
+An entry's records do not depend on the selection. vectors/oracle and
 inventory/oracle_vectors.manifest.json hold the full set (selection null): a selection needs
 another --out and --manifest, and --check rejects the default manifest when it is partial.
 
@@ -142,6 +145,7 @@ def path(*parts):
 
 
 DEFAULT_OUT = path('vectors', 'oracle')
+FAMILY_FILE = re.compile(r'[a-z0-9_]+\.jsonl\.gz')
 DEFAULT_MANIFEST = path('inventory', 'oracle_vectors.manifest.json')
 
 
@@ -565,8 +569,9 @@ def load_infos(entries_re, family):
     return infos
 
 
-def generate(args, entries, family, seed, budget, manifest_path):
-    """Generate the selection into args.out and write its manifest; return (manifest, status)."""
+def generate(args, entries, family, seed, budget, manifest_path, previous):
+    """Generate the selection into args.out and write its manifest; return (manifest, status).
+    previous: the manifest whose files this run replaces, or None."""
     start = time.time()
     exe = build(args.work)
     infos = load_infos(entries, family)
@@ -596,9 +601,11 @@ def generate(args, entries, family, seed, budget, manifest_path):
         list(pool.map(lambda j: run_job(exe, *j), jobs))
     run_time = time.time() - start - plan_time
     os.makedirs(args.out, exist_ok=True)
-    for name in os.listdir(args.out):
-        if name.endswith('.jsonl.gz'):
-            os.remove(os.path.join(args.out, name))
+    written = {f'{fam}.jsonl.gz' for fam in parts}
+    for name in (previous or {}).get('files', {}):
+        p = os.path.join(args.out, name)
+        if name not in written and FAMILY_FILE.fullmatch(name) and os.path.isfile(p):
+            os.remove(p)
     work = [(fam, parts[fam], os.path.join(args.out, f'{fam}.jsonl.gz')) for fam in sorted(parts)]
     with multiprocessing.Pool(min(len(work), args.jobs)) as pool:
         results = pool.map(write_family, work)
@@ -701,7 +708,7 @@ def check(args):
     sel = g['selection'] or {}
     regenerated = os.path.join(args.work, 'check.manifest.json')
     new, status = generate(args, sel.get('entries'), sel.get('family'), g['seed'], g['budget'],
-                           regenerated)
+                           regenerated, committed)
     diff = content_diff(content_view(committed), content_view(new))
     if diff:
         print(f'gen_vectors: the regenerated records differ from {args.manifest} (new manifest: '
@@ -729,6 +736,9 @@ def main():
     ap.add_argument('--check', action='store_true',
                     help='verify --out against --manifest, regenerating when needed')
     args = ap.parse_args()
+    upstream = [path('vectors', 'upstream')] + [p for p in [os.environ.get('UPSTREAM_VECTORS')] if p]
+    if any(same_path(args.out, u) for u in upstream):
+        ap.error(f'--out {args.out} is the upstream (V1) vector directory')
     if args.check:
         if args.entries or args.family:
             ap.error('--check takes the selection from the manifest')
@@ -737,7 +747,12 @@ def main():
                                           same_path(args.manifest, DEFAULT_MANIFEST)):
         ap.error('--entries/--family generate a partial set: pass --out and --manifest outside '
                  'vectors/oracle and inventory/oracle_vectors.manifest.json (the full set)')
-    return generate(args, args.entries, args.family, args.seed, args.budget, args.manifest)[1]
+    try:
+        previous = json.load(open(args.manifest))
+    except (OSError, ValueError):
+        previous = None
+    return generate(args, args.entries, args.family, args.seed, args.budget, args.manifest,
+                    previous)[1]
 
 
 if __name__ == '__main__':

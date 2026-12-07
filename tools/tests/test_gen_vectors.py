@@ -8,7 +8,9 @@
    the uncompressed records); another seed gives other records. --check accepts the output,
    accepts a manifest whose sources hash and gzip sizes differ (it regenerates, the records are
    identical), restores a corrupt file, and rejects a manifest whose records_by_entry differs.
-   A selection without both --out and --manifest is refused.
+   A selection without both --out and --manifest is refused. Regenerating a smaller selection
+   deletes only the family files of the previous manifest (other files stay), and --out at the
+   upstream vector directory is refused.
 2. Every sample record parses as format v1 with its entry's operand shapes
    (test_record_tests.check_value): key order, canonical hex within the parameter widths, CPU
    level 0, out operands with the extents of their in values, src {"generator", "seed",
@@ -245,6 +247,23 @@ def check_mfma_i8(rs):
     return n
 
 
+def check_outputs(tmp, out, man):
+    """Only family files of the previous manifest are deleted; vectors/upstream is refused."""
+    mpath = os.path.join(out, 'manifest.json')
+    subprocess.run([sys.executable, '-I', GEN, '--entries', f'^{SADD}$', '--out', out,
+                    '--manifest', mpath], check=True, stdout=subprocess.DEVNULL)
+    left = sorted(os.listdir(out))
+    assert left == ['manifest.json', 'notes.txt', 'scalar.jsonl.gz', 'stray.jsonl.gz'], left
+    assert len(man['files']) > 1 and 'scalar.jsonl.gz' in man['files']
+    up = os.path.join(tmp, 'up')
+    for out_dir, env in ((os.path.join(ROOT, 'vectors', 'upstream'), {}), (up, {'UPSTREAM_VECTORS': up})):
+        p = subprocess.run([sys.executable, '-I', GEN, '--entries', SADD, '--out', out_dir, '--manifest',
+                            os.path.join(tmp, 'x.json')], env=dict(os.environ, **env),
+                           capture_output=True, text=True)
+        assert p.returncode == 2 and 'upstream (V1) vector directory' in p.stderr, (out_dir, p)
+    assert not os.path.exists(up) and not os.path.exists(os.path.join(tmp, 'x.json'))
+
+
 # ---- the full run --------------------------------------------------------------------------
 
 def scan_full(path):
@@ -313,6 +332,9 @@ def main():
     assert set(entries) == set(SAMPLE), set(SAMPLE) - set(entries)
     with tempfile.TemporaryDirectory() as tmp:
         dirs = [os.path.join(tmp, x) for x in ('a', 'b', 'c')]
+        os.makedirs(dirs[1])
+        for name in ('stray.jsonl.gz', 'notes.txt'):
+            open(os.path.join(dirs[1], name), 'w').close()
         man_a = generate(dirs[0], 1, SAMPLE)
         man_b = generate(dirs[1], 1, SAMPLE)
         man_c = generate(dirs[2], 2, SAMPLE)
@@ -359,6 +381,8 @@ def main():
         print(f'test_gen_vectors: spot checks: {SADD} {n1}, {FMA} {n2} strict records, {MFMA} {n3}')
         check_cli(dirs[0], man_a)
         print('test_gen_vectors: --check accepts, regenerates and rejects as expected')
+        check_outputs(tmp, dirs[1], man_b)
+        print('test_gen_vectors: output directory handling as expected')
         if not args.no_full:
             check_full(by)
     print('test_gen_vectors: ok')
