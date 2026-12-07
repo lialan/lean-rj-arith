@@ -2,128 +2,204 @@
 
 # Batch candidates
 
-Batch 1: gfx1250-reachable wave32 entries (M7 `rj_wave32_reachable`) whose M5b dynamic closure in every mode with an rc-0 input set has no host FP operation and no libm call. Batch 1b: the same, except that `fcmp` is the only host FP operation. Dynamic closures are lower bounds (default controls only); static closures are listed for comparison.
+Candidates among the gfx1250-reachable wave32 entries (M7 `rj_wave32_reachable`), from the M5b dynamic closures of every mode with an rc-0 input set (lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0):
 
-- Batch 1: 584 / 873 (66.9%) of the reachable entries; static closure also free of host FP: 584 / 584 (100.0%)
-- Batch 1b: 61 / 873 (7.0%) of the reachable entries
-- Exhaustive candidates (per-lane input at most 24 bits) in Batch 1: 51 / 584 (8.7%); in Batch 1b: 0 / 61 (0.0%)
+- Batch 1: no host FP operation and no libm call, integer/bit/lane mnemonic (no FP element type in the mnemonic).
+- Batch 1b: the same condition, FP-typed mnemonic (FP compares/class, integer-coded conversions and selections).
+- Batch 2 selection candidates: FP min/max/med3/minimum/maximum whose only host FP operation is `fcmp`, no libm call.
+- Other fcmp-only: the remaining entries whose only host FP operation is `fcmp`.
 
-## Batch 1 by family
+| Set | Entries | Mode 2 supported (default controls) | Exhaustive candidates |
+|---|---|---|---|
+| Batch 1 | 409 / 873 (46.8%) | 409 / 409 (100.0%) | 7 / 409 (1.7%) |
+| Batch 1b | 175 / 873 (20.0%) | 116 / 175 (66.3%) | 14 / 175 (8.0%) |
+| Batch 2 selection candidates | 42 / 873 (4.8%) | 28 / 42 (66.7%) | 0 / 42 (0.0%) |
+| Other fcmp-only | 19 / 873 (2.2%) | 5 / 19 (26.3%) | 0 / 19 (0.0%) |
+
+## Batch 1
+
+| Mode 7 resolution (probe) | Entries |
+|---|---|
+| strict | 409 / 409 (100.0%) |
+
+| Mode 2 support | Entries |
+|---|---|
+| ok | 409 / 409 (100.0%) |
 
 | Family | Entries |
 |---|---|
-| scalar | 162 / 584 (27.7%) |
-| compare | 162 / 584 (27.7%) |
-| integer | 150 / 584 (25.7%) |
-| conversion | 39 / 584 (6.7%) |
-| register | 30 / 584 (5.1%) |
-| math | 11 / 584 (1.9%) |
-| fp | 10 / 584 (1.7%) |
-| dual | 10 / 584 (1.7%) |
-| graphics | 4 / 584 (0.7%) |
-| dot | 4 / 584 (0.7%) |
-| wmma | 2 / 584 (0.3%) |
+| integer | 150 / 409 (36.7%) |
+| scalar | 134 / 409 (32.8%) |
+| compare | 72 / 409 (17.6%) |
+| register | 30 / 409 (7.3%) |
+| dual | 10 / 409 (2.4%) |
+| conversion | 7 / 409 (1.7%) |
+| dot | 4 / 409 (1.0%) |
+| wmma | 2 / 409 (0.5%) |
 
-## Batch 1 by family and forwarding target
+| Family | Forward kind | Target | Entries | Mode 2 supported | Entry points |
+|---|---|---|---|---|---|
+| compare | explicit-template | `compare_wave32` | 72 / 409 (17.6%) | 72 / 72 (100.0%) | `rj_arith_v_cmp_eq_i16_w32` `rj_arith_v_cmp_eq_i32_w32` `rj_arith_v_cmp_eq_i64_w32` `rj_arith_v_cmp_eq_u16_w32` `rj_arith_v_cmp_eq_u32_w32` `rj_arith_v_cmp_eq_u64_w32` `rj_arith_v_cmp_ge_i16_w32` `rj_arith_v_cmp_ge_i32_w32` `rj_arith_v_cmp_ge_i64_w32` `rj_arith_v_cmp_ge_u16_w32` `rj_arith_v_cmp_ge_u32_w32` `rj_arith_v_cmp_ge_u64_w32` `rj_arith_v_cmp_gt_i16_w32` `rj_arith_v_cmp_gt_i32_w32` `rj_arith_v_cmp_gt_i64_w32` `rj_arith_v_cmp_gt_u16_w32` `rj_arith_v_cmp_gt_u32_w32` `rj_arith_v_cmp_gt_u64_w32` `rj_arith_v_cmp_le_i16_w32` `rj_arith_v_cmp_le_i32_w32` `rj_arith_v_cmp_le_i64_w32` `rj_arith_v_cmp_le_u16_w32` `rj_arith_v_cmp_le_u32_w32` `rj_arith_v_cmp_le_u64_w32` `rj_arith_v_cmp_lt_i16_w32` `rj_arith_v_cmp_lt_i32_w32` `rj_arith_v_cmp_lt_i64_w32` `rj_arith_v_cmp_lt_u16_w32` `rj_arith_v_cmp_lt_u32_w32` `rj_arith_v_cmp_lt_u64_w32` `rj_arith_v_cmp_ne_i16_w32` `rj_arith_v_cmp_ne_i32_w32` `rj_arith_v_cmp_ne_i64_w32` `rj_arith_v_cmp_ne_u16_w32` `rj_arith_v_cmp_ne_u32_w32` `rj_arith_v_cmp_ne_u64_w32` `rj_arith_v_cmpx_eq_i16_w32` `rj_arith_v_cmpx_eq_i32_w32` `rj_arith_v_cmpx_eq_i64_w32` `rj_arith_v_cmpx_eq_u16_w32` `rj_arith_v_cmpx_eq_u32_w32` `rj_arith_v_cmpx_eq_u64_w32` `rj_arith_v_cmpx_ge_i16_w32` `rj_arith_v_cmpx_ge_i32_w32` `rj_arith_v_cmpx_ge_i64_w32` `rj_arith_v_cmpx_ge_u16_w32` `rj_arith_v_cmpx_ge_u32_w32` `rj_arith_v_cmpx_ge_u64_w32` `rj_arith_v_cmpx_gt_i16_w32` `rj_arith_v_cmpx_gt_i32_w32` `rj_arith_v_cmpx_gt_i64_w32` `rj_arith_v_cmpx_gt_u16_w32` `rj_arith_v_cmpx_gt_u32_w32` `rj_arith_v_cmpx_gt_u64_w32` `rj_arith_v_cmpx_le_i16_w32` `rj_arith_v_cmpx_le_i32_w32` `rj_arith_v_cmpx_le_i64_w32` `rj_arith_v_cmpx_le_u16_w32` `rj_arith_v_cmpx_le_u32_w32` `rj_arith_v_cmpx_le_u64_w32` `rj_arith_v_cmpx_lt_i16_w32` `rj_arith_v_cmpx_lt_i32_w32` `rj_arith_v_cmpx_lt_i64_w32` `rj_arith_v_cmpx_lt_u16_w32` `rj_arith_v_cmpx_lt_u32_w32` `rj_arith_v_cmpx_lt_u64_w32` `rj_arith_v_cmpx_ne_i16_w32` `rj_arith_v_cmpx_ne_i32_w32` `rj_arith_v_cmpx_ne_i64_w32` `rj_arith_v_cmpx_ne_u16_w32` `rj_arith_v_cmpx_ne_u32_w32` `rj_arith_v_cmpx_ne_u64_w32` |
+| conversion | explicit-template | `convert` | 4 / 409 (1.0%) | 4 / 4 (100.0%) | `rj_arith_v_cvt_i32_i16_w32` `rj_arith_v_cvt_pk_i16_i32_w32` `rj_arith_v_cvt_pk_u16_u32_w32` `rj_arith_v_cvt_u32_u16_w32` |
+| conversion | explicit-template | `run` | 3 / 409 (0.7%) | 3 / 3 (100.0%) | `rj_arith_v_sat_pk4_i4_i8_w32` `rj_arith_v_sat_pk4_u4_u8_w32` `rj_arith_v_sat_pk_u8_i16_w32` |
+| dot | explicit-template | `run` | 4 / 409 (1.0%) | 4 / 4 (100.0%) | `rj_arith_v_dot4_i32_iu8_w32_gfx1250` `rj_arith_v_dot4_u32_u8_w32_gfx1250` `rj_arith_v_dot8_i32_iu4_w32` `rj_arith_v_dot8_u32_u4_w32` |
+| dual | explicit-template | `execute` | 6 / 409 (1.5%) | 6 / 6 (100.0%) | `rj_arith_v_dual_ashrrev_i32_w32` `rj_arith_v_dual_cndmask_b32_w32_gfx1250` `rj_arith_v_dual_lshrrev_b32_w32` `rj_arith_v_dual_max_i32_w32` `rj_arith_v_dual_min_i32_w32` `rj_arith_v_dual_sub_nc_u32_w32` |
+| dual | inline | `(inline)` | 4 / 409 (1.0%) | 4 / 4 (100.0%) | `rj_arith_v_dual_add_nc_u32_w32` `rj_arith_v_dual_bitop2_b32_w32` `rj_arith_v_dual_lshlrev_b32_w32` `rj_arith_v_dual_mov_b32_w32` |
+| integer | explicit-template | `arithmetic` | 18 / 409 (4.4%) | 18 / 18 (100.0%) | `rj_arith_v_add3_u32_w32` `rj_arith_v_add_nc_i16_w32` `rj_arith_v_add_nc_i32_w32` `rj_arith_v_add_nc_u16_w32` `rj_arith_v_add_nc_u32_w32` `rj_arith_v_ashrrev_i16_w32` `rj_arith_v_lshlrev_b16_w32` `rj_arith_v_lshrrev_b16_w32` `rj_arith_v_max_i16_w32` `rj_arith_v_max_u16_w32` `rj_arith_v_min_i16_w32` `rj_arith_v_min_u16_w32` `rj_arith_v_mul_lo_u16_w32` `rj_arith_v_sub_nc_i16_w32` `rj_arith_v_sub_nc_i32_w32` `rj_arith_v_sub_nc_u16_w32` `rj_arith_v_sub_nc_u32_w32` `rj_arith_v_subrev_nc_u32_w32` |
+| integer | explicit-template | `bit_count` | 6 / 409 (1.5%) | 6 / 6 (100.0%) | `rj_arith_v_bcnt_u32_b32_w32` `rj_arith_v_cls_i32_w32` `rj_arith_v_clz_i32_u32_w32` `rj_arith_v_ctz_i32_b32_w32` `rj_arith_v_mbcnt_hi_u32_b32_w32` `rj_arith_v_mbcnt_lo_u32_b32_w32` |
+| integer | explicit-template | `bitfield` | 8 / 409 (2.0%) | 8 / 8 (100.0%) | `rj_arith_v_alignbit_b32_w32` `rj_arith_v_alignbyte_b32_w32` `rj_arith_v_bfe_i32_w32` `rj_arith_v_bfe_u32_w32` `rj_arith_v_bfi_b32_w32` `rj_arith_v_bfm_b32_w32` `rj_arith_v_bfrev_b32_w32` `rj_arith_v_perm_b32_w32` |
+| integer | explicit-template | `bitop3` | 2 / 409 (0.5%) | 2 / 2 (100.0%) | `rj_arith_v_bitop3_b16_w32` `rj_arith_v_bitop3_b32_w32` |
+| integer | explicit-template | `boolean` | 10 / 409 (2.4%) | 10 / 10 (100.0%) | `rj_arith_v_and_b16_w32` `rj_arith_v_and_b32_w32` `rj_arith_v_not_b16_w32` `rj_arith_v_not_b32_w32` `rj_arith_v_or_b16_w32` `rj_arith_v_or_b32_w32` `rj_arith_v_prng_b32_w32` `rj_arith_v_xnor_b32_w32` `rj_arith_v_xor_b16_w32` `rj_arith_v_xor_b32_w32` |
+| integer | explicit-template | `evaluate` | 3 / 409 (0.7%) | 3 / 3 (100.0%) | `rj_arith_v_pk_add_nc_u64_w32` `rj_arith_v_pk_lshl_add_u64_w32` `rj_arith_v_pk_sub_nc_u64_w32` |
+| integer | explicit-template | `mad` | 4 / 409 (1.0%) | 4 / 4 (100.0%) | `rj_arith_v_mad_i32_i16_w32` `rj_arith_v_mad_i32_i24_w32` `rj_arith_v_mad_u32_u16_w32` `rj_arith_v_mad_u32_u24_w32` |
+| integer | explicit-template | `minmax` | 18 / 409 (4.4%) | 18 / 18 (100.0%) | `rj_arith_v_add_max_i32_w32` `rj_arith_v_add_max_u32_w32` `rj_arith_v_add_min_i32_w32` `rj_arith_v_add_min_u32_w32` `rj_arith_v_max3_i32_w32` `rj_arith_v_max3_u32_w32` `rj_arith_v_max_i32_w32` `rj_arith_v_max_u32_w32` `rj_arith_v_maxmin_i32_w32` `rj_arith_v_maxmin_u32_w32` `rj_arith_v_med3_i32_w32` `rj_arith_v_med3_u32_w32` `rj_arith_v_min3_i32_w32` `rj_arith_v_min3_u32_w32` `rj_arith_v_min_i32_w32` `rj_arith_v_min_u32_w32` `rj_arith_v_minmax_i32_w32` `rj_arith_v_minmax_u32_w32` |
+| integer | explicit-template | `multiply` | 4 / 409 (1.0%) | 4 / 4 (100.0%) | `rj_arith_v_mul_hi_i32_i24_w32` `rj_arith_v_mul_hi_u32_u24_w32` `rj_arith_v_mul_i32_i24_w32` `rj_arith_v_mul_u32_u24_w32` |
+| integer | explicit-template | `pack` | 2 / 409 (0.5%) | 2 / 2 (100.0%) | `rj_arith_v_ashr_pk_i8_i32_w32` `rj_arith_v_ashr_pk_u8_i32_w32` |
+| integer | explicit-template | `run` | 14 / 409 (3.4%) | 14 / 14 (100.0%) | `rj_arith_v_add_co_ci_u32_w32` `rj_arith_v_add_co_u32_w32` `rj_arith_v_add_nc_u64_w32` `rj_arith_v_lshl_add_u64_w32` `rj_arith_v_max_i64_w32` `rj_arith_v_max_u64_w32` `rj_arith_v_min_i64_w32` `rj_arith_v_min_u64_w32` `rj_arith_v_mul_u64_w32` `rj_arith_v_sub_co_ci_u32_w32` `rj_arith_v_sub_co_u32_w32` `rj_arith_v_sub_nc_u64_w32` `rj_arith_v_subrev_co_ci_u32_w32` `rj_arith_v_subrev_co_u32_w32` |
+| integer | explicit-template | `sad` | 8 / 409 (2.0%) | 8 / 8 (100.0%) | `rj_arith_v_mqsad_pk_u16_u8_w32` `rj_arith_v_mqsad_u32_u8_w32` `rj_arith_v_msad_u8_w32` `rj_arith_v_qsad_pk_u16_u8_w32` `rj_arith_v_sad_hi_u8_w32` `rj_arith_v_sad_u16_w32` `rj_arith_v_sad_u32_w32` `rj_arith_v_sad_u8_w32` |
+| integer | explicit-template | `shift` | 3 / 409 (0.7%) | 3 / 3 (100.0%) | `rj_arith_v_ashrrev_i32_w32` `rj_arith_v_lshlrev_b32_w32` `rj_arith_v_lshrrev_b32_w32` |
+| integer | explicit-template | `ternary` | 17 / 409 (4.2%) | 17 / 17 (100.0%) | `rj_arith_v_add_lshl_u32_w32` `rj_arith_v_and_or_b32_w32` `rj_arith_v_lerp_u8_w32` `rj_arith_v_lshl_add_u32_w32` `rj_arith_v_lshl_or_b32_w32` `rj_arith_v_mad_i16_w32` `rj_arith_v_mad_u16_w32` `rj_arith_v_mad_u32_w32` `rj_arith_v_max3_i16_w32` `rj_arith_v_max3_u16_w32` `rj_arith_v_med3_i16_w32` `rj_arith_v_med3_u16_w32` `rj_arith_v_min3_i16_w32` `rj_arith_v_min3_u16_w32` `rj_arith_v_or3_b32_w32` `rj_arith_v_xad_u32_w32` `rj_arith_v_xor3_b32_w32` |
+| integer | inline | `(inline)` | 33 / 409 (8.1%) | 33 / 33 (100.0%) | `rj_arith_v_add_lshl_u32_s_v_2_w32` `rj_arith_v_ashrrev_i64_w32` `rj_arith_v_lshlrev_b64_w32` `rj_arith_v_lshrrev_b64_w32` `rj_arith_v_mad_co_i64_i32_w32` `rj_arith_v_mad_co_u64_u32_w32` `rj_arith_v_mad_nc_i64_i32_w32` `rj_arith_v_mad_nc_u64_u32_w32` `rj_arith_v_mul_hi_i32_w32` `rj_arith_v_mul_hi_u32_w32` `rj_arith_v_mul_lo_u32_w32` `rj_arith_v_pk_add_i16_w32` `rj_arith_v_pk_add_max_i16_w32` `rj_arith_v_pk_add_max_u16_w32` `rj_arith_v_pk_add_min_i16_w32` `rj_arith_v_pk_add_min_u16_w32` `rj_arith_v_pk_add_u16_w32` `rj_arith_v_pk_ashrrev_i16_w32` `rj_arith_v_pk_lshlrev_b16_w32` `rj_arith_v_pk_lshrrev_b16_w32` `rj_arith_v_pk_mad_i16_w32` `rj_arith_v_pk_mad_u16_w32` `rj_arith_v_pk_max3_i16_w32` `rj_arith_v_pk_max3_u16_w32` `rj_arith_v_pk_max_i16_w32` `rj_arith_v_pk_max_u16_w32` `rj_arith_v_pk_min3_i16_w32` `rj_arith_v_pk_min3_u16_w32` `rj_arith_v_pk_min_i16_w32` `rj_arith_v_pk_min_u16_w32` `rj_arith_v_pk_mul_lo_u16_w32` `rj_arith_v_pk_sub_i16_w32` `rj_arith_v_pk_sub_u16_w32` |
+| register | explicit-template | `group_permutation` | 4 / 409 (1.0%) | 4 / 4 (100.0%) | `rj_arith_v_permlane_bcast_b32_w32` `rj_arith_v_permlane_down_b32_w32` `rj_arith_v_permlane_up_b32_w32` `rj_arith_v_permlane_xor_b32_w32` |
+| register | explicit-template | `index_generation` | 1 / 409 (0.2%) | 1 / 1 (100.0%) | `rj_arith_v_permlane_idx_gen_b32_w32` |
+| register | explicit-template | `move` | 2 / 409 (0.5%) | 2 / 2 (100.0%) | `rj_arith_v_mov_b64_w32` `rj_arith_v_pk_mov_b32_w32` |
+| register | explicit-template | `permute` | 6 / 409 (1.5%) | 6 / 6 (100.0%) | `rj_arith_ds_bpermute_b32_w32` `rj_arith_ds_bpermute_fi_b32_w32` `rj_arith_ds_permute_b32_w32` `rj_arith_v_perm_pk16_b4_u4_w32` `rj_arith_v_perm_pk16_b6_u4_w32` `rj_arith_v_perm_pk16_b8_u4_w32` |
+| register | explicit-template | `run` | 2 / 409 (0.5%) | 2 / 2 (100.0%) | `rj_arith_v_cndmask_b16_w32` `rj_arith_v_cndmask_b32_w32` |
+| register | explicit-template | `swap` | 1 / 409 (0.2%) | 1 / 1 (100.0%) | `rj_arith_v_swap_b32_w32` |
+| register | explicit-template | `swap_half` | 1 / 409 (0.2%) | 1 / 1 (100.0%) | `rj_arith_v_swap_b16_w32` |
+| register | explicit-template | `swap_rows` | 1 / 409 (0.2%) | 1 / 1 (100.0%) | `rj_arith_v_permlane16_swap_b32_w32` |
+| register | explicit-template | `swizzle` | 1 / 409 (0.2%) | 1 / 1 (100.0%) | `rj_arith_ds_swizzle_b32_w32` |
+| register | inline | `(inline)` | 11 / 409 (2.7%) | 11 / 11 (100.0%) | `rj_arith_v_cndmask_b32_inplace_ones_w32` `rj_arith_v_mov_b16_w32` `rj_arith_v_mov_b32_w32` `rj_arith_v_permlane16_b32_w32` `rj_arith_v_permlane16_var_b32_w32` `rj_arith_v_permlane64_b32_w32` `rj_arith_v_permlanex16_b32_w32` `rj_arith_v_permlanex16_var_b32_w32` `rj_arith_v_readfirstlane_b32_w32` `rj_arith_v_readlane_b32_w32` `rj_arith_v_writelane_b32_w32` |
+| scalar | explicit-template | `set_mode` | 2 / 409 (0.5%) | 2 / 2 (100.0%) | `rj_arith_s_denorm_mode` `rj_arith_s_round_mode` |
+| scalar | inline | `(inline)` | 126 / 409 (30.8%) | 126 / 126 (100.0%) | `rj_arith_s_abs_i32` `rj_arith_s_absdiff_i32` `rj_arith_s_add_co_ci_u32` `rj_arith_s_add_co_i32` `rj_arith_s_add_co_u32` `rj_arith_s_add_nc_u64` `rj_arith_s_addk_co_i32` `rj_arith_s_and_b32` `rj_arith_s_and_b64` `rj_arith_s_and_not0_saveexec_b32` `rj_arith_s_and_not0_saveexec_b64` `rj_arith_s_and_not0_wrexec_b32` `rj_arith_s_and_not0_wrexec_b64` `rj_arith_s_and_not1_b32` `rj_arith_s_and_not1_b64` `rj_arith_s_and_not1_saveexec_b32` `rj_arith_s_and_not1_saveexec_b64` `rj_arith_s_and_not1_wrexec_b32` `rj_arith_s_and_not1_wrexec_b64` `rj_arith_s_and_saveexec_b32` `rj_arith_s_and_saveexec_b64` `rj_arith_s_ashr_i32` `rj_arith_s_ashr_i64` `rj_arith_s_bcnt0_i32_b32` `rj_arith_s_bcnt0_i32_b64` `rj_arith_s_bcnt1_i32_b32` `rj_arith_s_bcnt1_i32_b64` `rj_arith_s_bfe_i32` `rj_arith_s_bfe_i64` `rj_arith_s_bfe_u32` `rj_arith_s_bfe_u64` `rj_arith_s_bfm_b32` `rj_arith_s_bfm_b64` `rj_arith_s_bitcmp0_b32` `rj_arith_s_bitcmp0_b64` `rj_arith_s_bitcmp1_b32` `rj_arith_s_bitcmp1_b64` `rj_arith_s_bitreplicate_b64_b32` `rj_arith_s_bitset0_b32` `rj_arith_s_bitset0_b64` `rj_arith_s_bitset1_b32` `rj_arith_s_bitset1_b64` `rj_arith_s_brev_b32` `rj_arith_s_brev_b64` `rj_arith_s_cls_i32` `rj_arith_s_cls_i32_i64` `rj_arith_s_clz_i32_u32` `rj_arith_s_clz_i32_u64` `rj_arith_s_cmp_eq_i32` `rj_arith_s_cmp_eq_u32` `rj_arith_s_cmp_eq_u64` `rj_arith_s_cmp_ge_i32` `rj_arith_s_cmp_ge_u32` `rj_arith_s_cmp_gt_i32` `rj_arith_s_cmp_gt_u32` `rj_arith_s_cmp_le_i32` `rj_arith_s_cmp_le_u32` `rj_arith_s_cmp_lg_i32` `rj_arith_s_cmp_lg_u32` `rj_arith_s_cmp_lg_u64` `rj_arith_s_cmp_lt_i32` `rj_arith_s_cmp_lt_u32` `rj_arith_s_cselect_b32` `rj_arith_s_cselect_b64` `rj_arith_s_ctz_i32_b32` `rj_arith_s_ctz_i32_b64` `rj_arith_s_get_pc_i64` `rj_arith_s_lshl1_add_u32` `rj_arith_s_lshl2_add_u32` `rj_arith_s_lshl3_add_u32` `rj_arith_s_lshl4_add_u32` `rj_arith_s_lshl_b32` `rj_arith_s_lshl_b64` `rj_arith_s_lshr_b32` `rj_arith_s_lshr_b64` `rj_arith_s_max_i32` `rj_arith_s_max_u32` `rj_arith_s_min_i32` `rj_arith_s_min_u32` `rj_arith_s_mul_hi_i32` `rj_arith_s_mul_hi_u32` `rj_arith_s_mul_i32` `rj_arith_s_mul_u64` `rj_arith_s_mulk_i32` `rj_arith_s_nand_b32` `rj_arith_s_nand_b64` `rj_arith_s_nand_saveexec_b32` `rj_arith_s_nand_saveexec_b64` `rj_arith_s_nor_b32` `rj_arith_s_nor_b64` `rj_arith_s_nor_saveexec_b32` `rj_arith_s_nor_saveexec_b64` `rj_arith_s_not_b32` `rj_arith_s_not_b64` `rj_arith_s_or_b32` `rj_arith_s_or_b64` `rj_arith_s_or_not0_saveexec_b32` `rj_arith_s_or_not0_saveexec_b64` `rj_arith_s_or_not1_b32` `rj_arith_s_or_not1_b64` `rj_arith_s_or_not1_saveexec_b32` `rj_arith_s_or_not1_saveexec_b64` `rj_arith_s_or_saveexec_b32` `rj_arith_s_or_saveexec_b64` `rj_arith_s_pack_hh_b32_b16` `rj_arith_s_pack_hl_b32_b16` `rj_arith_s_pack_lh_b32_b16` `rj_arith_s_pack_ll_b32_b16` `rj_arith_s_quadmask_b32` `rj_arith_s_quadmask_b64` `rj_arith_s_sext_i32_i16` `rj_arith_s_sext_i32_i8` `rj_arith_s_sub_co_ci_u32` `rj_arith_s_sub_co_i32` `rj_arith_s_sub_co_u32` `rj_arith_s_sub_nc_u64` `rj_arith_s_wqm_b32` `rj_arith_s_wqm_b64` `rj_arith_s_xnor_b32` `rj_arith_s_xnor_b64` `rj_arith_s_xnor_saveexec_b32` `rj_arith_s_xnor_saveexec_b64` `rj_arith_s_xor_b32` `rj_arith_s_xor_b64` `rj_arith_s_xor_saveexec_b32` `rj_arith_s_xor_saveexec_b64` |
+| scalar | internal | `move` | 6 / 409 (1.5%) | 6 / 6 (100.0%) | `rj_arith_s_cmov_b32` `rj_arith_s_cmov_b64` `rj_arith_s_cmovk_i32` `rj_arith_s_mov_b32` `rj_arith_s_mov_b64` `rj_arith_s_movk_i32` |
+| wmma | explicit-template | `evaluate` | 2 / 409 (0.5%) | 2 / 2 (100.0%) | `rj_arith_v_swmmac_i32_16x16x128_iu8_w32` `rj_arith_v_wmma_i32_16x16x64_iu8_w32` |
 
-| Family | Forward kind | Target | Entries | Entry points |
-|---|---|---|---|---|
-| compare | explicit-template | `compare_wave32` | 72 / 584 (12.3%) | `rj_arith_v_cmp_eq_i16_w32` `rj_arith_v_cmp_eq_i32_w32` `rj_arith_v_cmp_eq_i64_w32` `rj_arith_v_cmp_eq_u16_w32` `rj_arith_v_cmp_eq_u32_w32` `rj_arith_v_cmp_eq_u64_w32` `rj_arith_v_cmp_ge_i16_w32` `rj_arith_v_cmp_ge_i32_w32` `rj_arith_v_cmp_ge_i64_w32` `rj_arith_v_cmp_ge_u16_w32` `rj_arith_v_cmp_ge_u32_w32` `rj_arith_v_cmp_ge_u64_w32` `rj_arith_v_cmp_gt_i16_w32` `rj_arith_v_cmp_gt_i32_w32` `rj_arith_v_cmp_gt_i64_w32` `rj_arith_v_cmp_gt_u16_w32` `rj_arith_v_cmp_gt_u32_w32` `rj_arith_v_cmp_gt_u64_w32` `rj_arith_v_cmp_le_i16_w32` `rj_arith_v_cmp_le_i32_w32` `rj_arith_v_cmp_le_i64_w32` `rj_arith_v_cmp_le_u16_w32` `rj_arith_v_cmp_le_u32_w32` `rj_arith_v_cmp_le_u64_w32` `rj_arith_v_cmp_lt_i16_w32` `rj_arith_v_cmp_lt_i32_w32` `rj_arith_v_cmp_lt_i64_w32` `rj_arith_v_cmp_lt_u16_w32` `rj_arith_v_cmp_lt_u32_w32` `rj_arith_v_cmp_lt_u64_w32` `rj_arith_v_cmp_ne_i16_w32` `rj_arith_v_cmp_ne_i32_w32` `rj_arith_v_cmp_ne_i64_w32` `rj_arith_v_cmp_ne_u16_w32` `rj_arith_v_cmp_ne_u32_w32` `rj_arith_v_cmp_ne_u64_w32` `rj_arith_v_cmpx_eq_i16_w32` `rj_arith_v_cmpx_eq_i32_w32` `rj_arith_v_cmpx_eq_i64_w32` `rj_arith_v_cmpx_eq_u16_w32` `rj_arith_v_cmpx_eq_u32_w32` `rj_arith_v_cmpx_eq_u64_w32` `rj_arith_v_cmpx_ge_i16_w32` `rj_arith_v_cmpx_ge_i32_w32` `rj_arith_v_cmpx_ge_i64_w32` `rj_arith_v_cmpx_ge_u16_w32` `rj_arith_v_cmpx_ge_u32_w32` `rj_arith_v_cmpx_ge_u64_w32` `rj_arith_v_cmpx_gt_i16_w32` `rj_arith_v_cmpx_gt_i32_w32` `rj_arith_v_cmpx_gt_i64_w32` `rj_arith_v_cmpx_gt_u16_w32` `rj_arith_v_cmpx_gt_u32_w32` `rj_arith_v_cmpx_gt_u64_w32` `rj_arith_v_cmpx_le_i16_w32` `rj_arith_v_cmpx_le_i32_w32` `rj_arith_v_cmpx_le_i64_w32` `rj_arith_v_cmpx_le_u16_w32` `rj_arith_v_cmpx_le_u32_w32` `rj_arith_v_cmpx_le_u64_w32` `rj_arith_v_cmpx_lt_i16_w32` `rj_arith_v_cmpx_lt_i32_w32` `rj_arith_v_cmpx_lt_i64_w32` `rj_arith_v_cmpx_lt_u16_w32` `rj_arith_v_cmpx_lt_u32_w32` `rj_arith_v_cmpx_lt_u64_w32` `rj_arith_v_cmpx_ne_i16_w32` `rj_arith_v_cmpx_ne_i32_w32` `rj_arith_v_cmpx_ne_i64_w32` `rj_arith_v_cmpx_ne_u16_w32` `rj_arith_v_cmpx_ne_u32_w32` `rj_arith_v_cmpx_ne_u64_w32` |
-| compare | inline | `(inline)` | 90 / 584 (15.4%) | `rj_arith_v_cmp_class_f16_w32` `rj_arith_v_cmp_class_f32_w32` `rj_arith_v_cmp_class_f64_w32` `rj_arith_v_cmp_eq_f16_w32` `rj_arith_v_cmp_eq_f32_w32` `rj_arith_v_cmp_eq_f64_w32` `rj_arith_v_cmp_ge_f16_w32` `rj_arith_v_cmp_ge_f32_w32` `rj_arith_v_cmp_ge_f64_w32` `rj_arith_v_cmp_gt_f16_w32` `rj_arith_v_cmp_gt_f32_w32` `rj_arith_v_cmp_gt_f64_w32` `rj_arith_v_cmp_le_f16_w32` `rj_arith_v_cmp_le_f32_w32` `rj_arith_v_cmp_le_f64_w32` `rj_arith_v_cmp_lg_f16_w32` `rj_arith_v_cmp_lg_f32_w32` `rj_arith_v_cmp_lg_f64_w32` `rj_arith_v_cmp_lt_f16_w32` `rj_arith_v_cmp_lt_f32_w32` `rj_arith_v_cmp_lt_f64_w32` `rj_arith_v_cmp_neq_f16_w32` `rj_arith_v_cmp_neq_f32_w32` `rj_arith_v_cmp_neq_f64_w32` `rj_arith_v_cmp_nge_f16_w32` `rj_arith_v_cmp_nge_f32_w32` `rj_arith_v_cmp_nge_f64_w32` `rj_arith_v_cmp_ngt_f16_w32` `rj_arith_v_cmp_ngt_f32_w32` `rj_arith_v_cmp_ngt_f64_w32` `rj_arith_v_cmp_nle_f16_w32` `rj_arith_v_cmp_nle_f32_w32` `rj_arith_v_cmp_nle_f64_w32` `rj_arith_v_cmp_nlg_f16_w32` `rj_arith_v_cmp_nlg_f32_w32` `rj_arith_v_cmp_nlg_f64_w32` `rj_arith_v_cmp_nlt_f16_w32` `rj_arith_v_cmp_nlt_f32_w32` `rj_arith_v_cmp_nlt_f64_w32` `rj_arith_v_cmp_o_f16_w32` `rj_arith_v_cmp_o_f32_w32` `rj_arith_v_cmp_o_f64_w32` `rj_arith_v_cmp_u_f16_w32` `rj_arith_v_cmp_u_f32_w32` `rj_arith_v_cmp_u_f64_w32` `rj_arith_v_cmpx_class_f16_w32` `rj_arith_v_cmpx_class_f32_w32` `rj_arith_v_cmpx_class_f64_w32` `rj_arith_v_cmpx_eq_f16_w32` `rj_arith_v_cmpx_eq_f32_w32` `rj_arith_v_cmpx_eq_f64_w32` `rj_arith_v_cmpx_ge_f16_w32` `rj_arith_v_cmpx_ge_f32_w32` `rj_arith_v_cmpx_ge_f64_w32` `rj_arith_v_cmpx_gt_f16_w32` `rj_arith_v_cmpx_gt_f32_w32` `rj_arith_v_cmpx_gt_f64_w32` `rj_arith_v_cmpx_le_f16_w32` `rj_arith_v_cmpx_le_f32_w32` `rj_arith_v_cmpx_le_f64_w32` `rj_arith_v_cmpx_lg_f16_w32` `rj_arith_v_cmpx_lg_f32_w32` `rj_arith_v_cmpx_lg_f64_w32` `rj_arith_v_cmpx_lt_f16_w32` `rj_arith_v_cmpx_lt_f32_w32` `rj_arith_v_cmpx_lt_f64_w32` `rj_arith_v_cmpx_neq_f16_w32` `rj_arith_v_cmpx_neq_f32_w32` `rj_arith_v_cmpx_neq_f64_w32` `rj_arith_v_cmpx_nge_f16_w32` `rj_arith_v_cmpx_nge_f32_w32` `rj_arith_v_cmpx_nge_f64_w32` `rj_arith_v_cmpx_ngt_f16_w32` `rj_arith_v_cmpx_ngt_f32_w32` `rj_arith_v_cmpx_ngt_f64_w32` `rj_arith_v_cmpx_nle_f16_w32` `rj_arith_v_cmpx_nle_f32_w32` `rj_arith_v_cmpx_nle_f64_w32` `rj_arith_v_cmpx_nlg_f16_w32` `rj_arith_v_cmpx_nlg_f32_w32` `rj_arith_v_cmpx_nlg_f64_w32` `rj_arith_v_cmpx_nlt_f16_w32` `rj_arith_v_cmpx_nlt_f32_w32` `rj_arith_v_cmpx_nlt_f64_w32` `rj_arith_v_cmpx_o_f16_w32` `rj_arith_v_cmpx_o_f32_w32` `rj_arith_v_cmpx_o_f64_w32` `rj_arith_v_cmpx_u_f16_w32` `rj_arith_v_cmpx_u_f32_w32` `rj_arith_v_cmpx_u_f64_w32` |
-| conversion | explicit-template | `convert` | 6 / 584 (1.0%) | `rj_arith_v_cvt_i32_i16_w32` `rj_arith_v_cvt_pk_bf8_f32_w32_gfx1250` `rj_arith_v_cvt_pk_i16_i32_w32` `rj_arith_v_cvt_pk_u16_u32_w32` `rj_arith_v_cvt_sr_bf8_f32_w32_gfx1250` `rj_arith_v_cvt_u32_u16_w32` |
-| conversion | explicit-template | `execute` | 5 / 584 (0.9%) | `rj_arith_v_cvt_f32_bf16_w32` `rj_arith_v_cvt_pk_bf16_f32_w32` `rj_arith_v_cvt_pk_f16_f32_w32` `rj_arith_v_cvt_sr_pk_bf16_f32_w32` `rj_arith_v_cvt_sr_pk_f16_f32_w32` |
-| conversion | explicit-template | `run` | 3 / 584 (0.5%) | `rj_arith_v_sat_pk4_i4_i8_w32` `rj_arith_v_sat_pk4_u4_u8_w32` `rj_arith_v_sat_pk_u8_i16_w32` |
-| conversion | inline | `(inline)` | 6 / 584 (1.0%) | `rj_arith_v_cvt_pk_bf8_f16_w32` `rj_arith_v_cvt_pk_fp8_f16_w32` `rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250` `rj_arith_v_cvt_sr_bf8_f16_w32` `rj_arith_v_cvt_sr_fp8_f16_w32` `rj_arith_v_cvt_sr_fp8_f32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f16_f32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f16_f32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f16_i16_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f16_i16_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f16_u16_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f16_u16_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f32_f16_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f32_f16_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f32_f64_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f32_f64_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f32_i32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f32_i32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f32_u32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f32_u32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f64_f32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f64_f32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f64_i32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f64_i32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_f64_u32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_f64_u32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_floor_i32_f32_w32` | 1 / 584 (0.2%) | `rj_arith_v_cvt_floor_i32_f32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_i16_f16_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_i16_f16_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_i32_f32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_i32_f32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_nearest_i32_f32_w32` | 1 / 584 (0.2%) | `rj_arith_v_cvt_nearest_i32_f32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_pk_u8_f32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_pk_u8_f32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_u16_f16_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_u16_f16_w32_gfx1250` |
-| conversion | public | `rj_arith_v_cvt_u32_f32_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_cvt_u32_f32_w32_gfx1250` |
-| conversion | public | `rj_arith_v_pack_b32_f16_w32_gfx12` | 1 / 584 (0.2%) | `rj_arith_v_pack_b32_f16_w32_gfx1250` |
-| dot | explicit-template | `run` | 4 / 584 (0.7%) | `rj_arith_v_dot4_i32_iu8_w32_gfx1250` `rj_arith_v_dot4_u32_u8_w32_gfx1250` `rj_arith_v_dot8_i32_iu4_w32` `rj_arith_v_dot8_u32_u4_w32` |
-| dual | explicit-template | `execute` | 6 / 584 (1.0%) | `rj_arith_v_dual_ashrrev_i32_w32` `rj_arith_v_dual_cndmask_b32_w32_gfx1250` `rj_arith_v_dual_lshrrev_b32_w32` `rj_arith_v_dual_max_i32_w32` `rj_arith_v_dual_min_i32_w32` `rj_arith_v_dual_sub_nc_u32_w32` |
-| dual | inline | `(inline)` | 4 / 584 (0.7%) | `rj_arith_v_dual_add_nc_u32_w32` `rj_arith_v_dual_bitop2_b32_w32` `rj_arith_v_dual_lshlrev_b32_w32` `rj_arith_v_dual_mov_b32_w32` |
-| fp | explicit-template | `run_cdna` | 5 / 584 (0.9%) | `rj_arith_v_div_fixup_f16_w32_gfx1250` `rj_arith_v_div_fixup_f32_w32_gfx1250` `rj_arith_v_div_fixup_f64_w32_gfx1250` `rj_arith_v_div_scale_f32_w32_gfx942` `rj_arith_v_div_scale_f64_w32_gfx942` |
-| fp | inline | `(inline)` | 5 / 584 (0.9%) | `rj_arith_v_frexp_exp_i16_f16_w32_gfx12` `rj_arith_v_frexp_exp_i32_f32_w32_gfx12` `rj_arith_v_frexp_exp_i32_f64_w32_gfx12` `rj_arith_v_ldexp_f32_w32_gfx12` `rj_arith_v_ldexp_f64_w32_gfx12` |
-| graphics | explicit-template | `execute` | 4 / 584 (0.7%) | `rj_arith_v_cubeid_f32_w32_gfx12` `rj_arith_v_cubema_f32_w32_gfx12` `rj_arith_v_cubesc_f32_w32_gfx12` `rj_arith_v_cubetc_f32_w32_gfx12` |
-| integer | explicit-template | `arithmetic` | 18 / 584 (3.1%) | `rj_arith_v_add3_u32_w32` `rj_arith_v_add_nc_i16_w32` `rj_arith_v_add_nc_i32_w32` `rj_arith_v_add_nc_u16_w32` `rj_arith_v_add_nc_u32_w32` `rj_arith_v_ashrrev_i16_w32` `rj_arith_v_lshlrev_b16_w32` `rj_arith_v_lshrrev_b16_w32` `rj_arith_v_max_i16_w32` `rj_arith_v_max_u16_w32` `rj_arith_v_min_i16_w32` `rj_arith_v_min_u16_w32` `rj_arith_v_mul_lo_u16_w32` `rj_arith_v_sub_nc_i16_w32` `rj_arith_v_sub_nc_i32_w32` `rj_arith_v_sub_nc_u16_w32` `rj_arith_v_sub_nc_u32_w32` `rj_arith_v_subrev_nc_u32_w32` |
-| integer | explicit-template | `bit_count` | 6 / 584 (1.0%) | `rj_arith_v_bcnt_u32_b32_w32` `rj_arith_v_cls_i32_w32` `rj_arith_v_clz_i32_u32_w32` `rj_arith_v_ctz_i32_b32_w32` `rj_arith_v_mbcnt_hi_u32_b32_w32` `rj_arith_v_mbcnt_lo_u32_b32_w32` |
-| integer | explicit-template | `bitfield` | 8 / 584 (1.4%) | `rj_arith_v_alignbit_b32_w32` `rj_arith_v_alignbyte_b32_w32` `rj_arith_v_bfe_i32_w32` `rj_arith_v_bfe_u32_w32` `rj_arith_v_bfi_b32_w32` `rj_arith_v_bfm_b32_w32` `rj_arith_v_bfrev_b32_w32` `rj_arith_v_perm_b32_w32` |
-| integer | explicit-template | `bitop3` | 2 / 584 (0.3%) | `rj_arith_v_bitop3_b16_w32` `rj_arith_v_bitop3_b32_w32` |
-| integer | explicit-template | `boolean` | 10 / 584 (1.7%) | `rj_arith_v_and_b16_w32` `rj_arith_v_and_b32_w32` `rj_arith_v_not_b16_w32` `rj_arith_v_not_b32_w32` `rj_arith_v_or_b16_w32` `rj_arith_v_or_b32_w32` `rj_arith_v_prng_b32_w32` `rj_arith_v_xnor_b32_w32` `rj_arith_v_xor_b16_w32` `rj_arith_v_xor_b32_w32` |
-| integer | explicit-template | `evaluate` | 3 / 584 (0.5%) | `rj_arith_v_pk_add_nc_u64_w32` `rj_arith_v_pk_lshl_add_u64_w32` `rj_arith_v_pk_sub_nc_u64_w32` |
-| integer | explicit-template | `mad` | 4 / 584 (0.7%) | `rj_arith_v_mad_i32_i16_w32` `rj_arith_v_mad_i32_i24_w32` `rj_arith_v_mad_u32_u16_w32` `rj_arith_v_mad_u32_u24_w32` |
-| integer | explicit-template | `minmax` | 18 / 584 (3.1%) | `rj_arith_v_add_max_i32_w32` `rj_arith_v_add_max_u32_w32` `rj_arith_v_add_min_i32_w32` `rj_arith_v_add_min_u32_w32` `rj_arith_v_max3_i32_w32` `rj_arith_v_max3_u32_w32` `rj_arith_v_max_i32_w32` `rj_arith_v_max_u32_w32` `rj_arith_v_maxmin_i32_w32` `rj_arith_v_maxmin_u32_w32` `rj_arith_v_med3_i32_w32` `rj_arith_v_med3_u32_w32` `rj_arith_v_min3_i32_w32` `rj_arith_v_min3_u32_w32` `rj_arith_v_min_i32_w32` `rj_arith_v_min_u32_w32` `rj_arith_v_minmax_i32_w32` `rj_arith_v_minmax_u32_w32` |
-| integer | explicit-template | `multiply` | 4 / 584 (0.7%) | `rj_arith_v_mul_hi_i32_i24_w32` `rj_arith_v_mul_hi_u32_u24_w32` `rj_arith_v_mul_i32_i24_w32` `rj_arith_v_mul_u32_u24_w32` |
-| integer | explicit-template | `pack` | 2 / 584 (0.3%) | `rj_arith_v_ashr_pk_i8_i32_w32` `rj_arith_v_ashr_pk_u8_i32_w32` |
-| integer | explicit-template | `run` | 14 / 584 (2.4%) | `rj_arith_v_add_co_ci_u32_w32` `rj_arith_v_add_co_u32_w32` `rj_arith_v_add_nc_u64_w32` `rj_arith_v_lshl_add_u64_w32` `rj_arith_v_max_i64_w32` `rj_arith_v_max_u64_w32` `rj_arith_v_min_i64_w32` `rj_arith_v_min_u64_w32` `rj_arith_v_mul_u64_w32` `rj_arith_v_sub_co_ci_u32_w32` `rj_arith_v_sub_co_u32_w32` `rj_arith_v_sub_nc_u64_w32` `rj_arith_v_subrev_co_ci_u32_w32` `rj_arith_v_subrev_co_u32_w32` |
-| integer | explicit-template | `sad` | 8 / 584 (1.4%) | `rj_arith_v_mqsad_pk_u16_u8_w32` `rj_arith_v_mqsad_u32_u8_w32` `rj_arith_v_msad_u8_w32` `rj_arith_v_qsad_pk_u16_u8_w32` `rj_arith_v_sad_hi_u8_w32` `rj_arith_v_sad_u16_w32` `rj_arith_v_sad_u32_w32` `rj_arith_v_sad_u8_w32` |
-| integer | explicit-template | `shift` | 3 / 584 (0.5%) | `rj_arith_v_ashrrev_i32_w32` `rj_arith_v_lshlrev_b32_w32` `rj_arith_v_lshrrev_b32_w32` |
-| integer | explicit-template | `ternary` | 17 / 584 (2.9%) | `rj_arith_v_add_lshl_u32_w32` `rj_arith_v_and_or_b32_w32` `rj_arith_v_lerp_u8_w32` `rj_arith_v_lshl_add_u32_w32` `rj_arith_v_lshl_or_b32_w32` `rj_arith_v_mad_i16_w32` `rj_arith_v_mad_u16_w32` `rj_arith_v_mad_u32_w32` `rj_arith_v_max3_i16_w32` `rj_arith_v_max3_u16_w32` `rj_arith_v_med3_i16_w32` `rj_arith_v_med3_u16_w32` `rj_arith_v_min3_i16_w32` `rj_arith_v_min3_u16_w32` `rj_arith_v_or3_b32_w32` `rj_arith_v_xad_u32_w32` `rj_arith_v_xor3_b32_w32` |
-| integer | inline | `(inline)` | 33 / 584 (5.7%) | `rj_arith_v_add_lshl_u32_s_v_2_w32` `rj_arith_v_ashrrev_i64_w32` `rj_arith_v_lshlrev_b64_w32` `rj_arith_v_lshrrev_b64_w32` `rj_arith_v_mad_co_i64_i32_w32` `rj_arith_v_mad_co_u64_u32_w32` `rj_arith_v_mad_nc_i64_i32_w32` `rj_arith_v_mad_nc_u64_u32_w32` `rj_arith_v_mul_hi_i32_w32` `rj_arith_v_mul_hi_u32_w32` `rj_arith_v_mul_lo_u32_w32` `rj_arith_v_pk_add_i16_w32` `rj_arith_v_pk_add_max_i16_w32` `rj_arith_v_pk_add_max_u16_w32` `rj_arith_v_pk_add_min_i16_w32` `rj_arith_v_pk_add_min_u16_w32` `rj_arith_v_pk_add_u16_w32` `rj_arith_v_pk_ashrrev_i16_w32` `rj_arith_v_pk_lshlrev_b16_w32` `rj_arith_v_pk_lshrrev_b16_w32` `rj_arith_v_pk_mad_i16_w32` `rj_arith_v_pk_mad_u16_w32` `rj_arith_v_pk_max3_i16_w32` `rj_arith_v_pk_max3_u16_w32` `rj_arith_v_pk_max_i16_w32` `rj_arith_v_pk_max_u16_w32` `rj_arith_v_pk_min3_i16_w32` `rj_arith_v_pk_min3_u16_w32` `rj_arith_v_pk_min_i16_w32` `rj_arith_v_pk_min_u16_w32` `rj_arith_v_pk_mul_lo_u16_w32` `rj_arith_v_pk_sub_i16_w32` `rj_arith_v_pk_sub_u16_w32` |
-| math | explicit-template | `run` | 6 / 584 (1.0%) | `rj_arith_v_ceil_f16_w32_gfx12` `rj_arith_v_floor_f16_w32_gfx12` `rj_arith_v_frexp_mant_f16_w32_gfx12` `rj_arith_v_rndne_f16_w32_gfx12` `rj_arith_v_trig_preop_f64_w32_gfx1250` `rj_arith_v_trunc_f16_w32_gfx12` |
-| math | inline | `(inline)` | 1 / 584 (0.2%) | `rj_arith_v_rndne_f32_w32_gfx12` |
-| math | internal | `inherited_half_math` | 2 / 584 (0.3%) | `rj_arith_v_cos_f16_w32_gfx1250` `rj_arith_v_sin_f16_w32_gfx1250` |
-| math | internal | `inherited_math` | 2 / 584 (0.3%) | `rj_arith_v_cos_f32_w32_gfx1250` `rj_arith_v_sin_f32_w32_gfx1250` |
-| register | explicit-template | `group_permutation` | 4 / 584 (0.7%) | `rj_arith_v_permlane_bcast_b32_w32` `rj_arith_v_permlane_down_b32_w32` `rj_arith_v_permlane_up_b32_w32` `rj_arith_v_permlane_xor_b32_w32` |
-| register | explicit-template | `index_generation` | 1 / 584 (0.2%) | `rj_arith_v_permlane_idx_gen_b32_w32` |
-| register | explicit-template | `move` | 2 / 584 (0.3%) | `rj_arith_v_mov_b64_w32` `rj_arith_v_pk_mov_b32_w32` |
-| register | explicit-template | `permute` | 6 / 584 (1.0%) | `rj_arith_ds_bpermute_b32_w32` `rj_arith_ds_bpermute_fi_b32_w32` `rj_arith_ds_permute_b32_w32` `rj_arith_v_perm_pk16_b4_u4_w32` `rj_arith_v_perm_pk16_b6_u4_w32` `rj_arith_v_perm_pk16_b8_u4_w32` |
-| register | explicit-template | `run` | 2 / 584 (0.3%) | `rj_arith_v_cndmask_b16_w32` `rj_arith_v_cndmask_b32_w32` |
-| register | explicit-template | `swap` | 1 / 584 (0.2%) | `rj_arith_v_swap_b32_w32` |
-| register | explicit-template | `swap_half` | 1 / 584 (0.2%) | `rj_arith_v_swap_b16_w32` |
-| register | explicit-template | `swap_rows` | 1 / 584 (0.2%) | `rj_arith_v_permlane16_swap_b32_w32` |
-| register | explicit-template | `swizzle` | 1 / 584 (0.2%) | `rj_arith_ds_swizzle_b32_w32` |
-| register | inline | `(inline)` | 11 / 584 (1.9%) | `rj_arith_v_cndmask_b32_inplace_ones_w32` `rj_arith_v_mov_b16_w32` `rj_arith_v_mov_b32_w32` `rj_arith_v_permlane16_b32_w32` `rj_arith_v_permlane16_var_b32_w32` `rj_arith_v_permlane64_b32_w32` `rj_arith_v_permlanex16_b32_w32` `rj_arith_v_permlanex16_var_b32_w32` `rj_arith_v_readfirstlane_b32_w32` `rj_arith_v_readlane_b32_w32` `rj_arith_v_writelane_b32_w32` |
-| scalar | explicit-template | `floating_gfx1250` | 14 / 584 (2.4%) | `rj_arith_s_cmp_eq_f16_gfx1250` `rj_arith_s_cmp_ge_f16_gfx1250` `rj_arith_s_cmp_gt_f16_gfx1250` `rj_arith_s_cmp_le_f16_gfx1250` `rj_arith_s_cmp_lg_f16_gfx1250` `rj_arith_s_cmp_lt_f16_gfx1250` `rj_arith_s_cmp_neq_f16_gfx1250` `rj_arith_s_cmp_nge_f16_gfx1250` `rj_arith_s_cmp_ngt_f16_gfx1250` `rj_arith_s_cmp_nle_f16_gfx1250` `rj_arith_s_cmp_nlg_f16_gfx1250` `rj_arith_s_cmp_nlt_f16_gfx1250` `rj_arith_s_cmp_o_f16_gfx1250` `rj_arith_s_cmp_u_f16_gfx1250` |
-| scalar | explicit-template | `run_gfx1250` | 14 / 584 (2.4%) | `rj_arith_s_ceil_f16_gfx1250` `rj_arith_s_ceil_f32_gfx1250` `rj_arith_s_cvt_f16_f32_gfx1250` `rj_arith_s_cvt_f32_f16_gfx1250` `rj_arith_s_cvt_hi_f32_f16_gfx1250` `rj_arith_s_cvt_i32_f32_gfx1250` `rj_arith_s_cvt_pk_rtz_f16_f32_gfx1250` `rj_arith_s_cvt_u32_f32_gfx1250` `rj_arith_s_floor_f16_gfx1250` `rj_arith_s_floor_f32_gfx1250` `rj_arith_s_rndne_f16_gfx1250` `rj_arith_s_rndne_f32_gfx1250` `rj_arith_s_trunc_f16_gfx1250` `rj_arith_s_trunc_f32_gfx1250` |
-| scalar | explicit-template | `set_mode` | 2 / 584 (0.3%) | `rj_arith_s_denorm_mode` `rj_arith_s_round_mode` |
-| scalar | inline | `(inline)` | 126 / 584 (21.6%) | `rj_arith_s_abs_i32` `rj_arith_s_absdiff_i32` `rj_arith_s_add_co_ci_u32` `rj_arith_s_add_co_i32` `rj_arith_s_add_co_u32` `rj_arith_s_add_nc_u64` `rj_arith_s_addk_co_i32` `rj_arith_s_and_b32` `rj_arith_s_and_b64` `rj_arith_s_and_not0_saveexec_b32` `rj_arith_s_and_not0_saveexec_b64` `rj_arith_s_and_not0_wrexec_b32` `rj_arith_s_and_not0_wrexec_b64` `rj_arith_s_and_not1_b32` `rj_arith_s_and_not1_b64` `rj_arith_s_and_not1_saveexec_b32` `rj_arith_s_and_not1_saveexec_b64` `rj_arith_s_and_not1_wrexec_b32` `rj_arith_s_and_not1_wrexec_b64` `rj_arith_s_and_saveexec_b32` `rj_arith_s_and_saveexec_b64` `rj_arith_s_ashr_i32` `rj_arith_s_ashr_i64` `rj_arith_s_bcnt0_i32_b32` `rj_arith_s_bcnt0_i32_b64` `rj_arith_s_bcnt1_i32_b32` `rj_arith_s_bcnt1_i32_b64` `rj_arith_s_bfe_i32` `rj_arith_s_bfe_i64` `rj_arith_s_bfe_u32` `rj_arith_s_bfe_u64` `rj_arith_s_bfm_b32` `rj_arith_s_bfm_b64` `rj_arith_s_bitcmp0_b32` `rj_arith_s_bitcmp0_b64` `rj_arith_s_bitcmp1_b32` `rj_arith_s_bitcmp1_b64` `rj_arith_s_bitreplicate_b64_b32` `rj_arith_s_bitset0_b32` `rj_arith_s_bitset0_b64` `rj_arith_s_bitset1_b32` `rj_arith_s_bitset1_b64` `rj_arith_s_brev_b32` `rj_arith_s_brev_b64` `rj_arith_s_cls_i32` `rj_arith_s_cls_i32_i64` `rj_arith_s_clz_i32_u32` `rj_arith_s_clz_i32_u64` `rj_arith_s_cmp_eq_i32` `rj_arith_s_cmp_eq_u32` `rj_arith_s_cmp_eq_u64` `rj_arith_s_cmp_ge_i32` `rj_arith_s_cmp_ge_u32` `rj_arith_s_cmp_gt_i32` `rj_arith_s_cmp_gt_u32` `rj_arith_s_cmp_le_i32` `rj_arith_s_cmp_le_u32` `rj_arith_s_cmp_lg_i32` `rj_arith_s_cmp_lg_u32` `rj_arith_s_cmp_lg_u64` `rj_arith_s_cmp_lt_i32` `rj_arith_s_cmp_lt_u32` `rj_arith_s_cselect_b32` `rj_arith_s_cselect_b64` `rj_arith_s_ctz_i32_b32` `rj_arith_s_ctz_i32_b64` `rj_arith_s_get_pc_i64` `rj_arith_s_lshl1_add_u32` `rj_arith_s_lshl2_add_u32` `rj_arith_s_lshl3_add_u32` `rj_arith_s_lshl4_add_u32` `rj_arith_s_lshl_b32` `rj_arith_s_lshl_b64` `rj_arith_s_lshr_b32` `rj_arith_s_lshr_b64` `rj_arith_s_max_i32` `rj_arith_s_max_u32` `rj_arith_s_min_i32` `rj_arith_s_min_u32` `rj_arith_s_mul_hi_i32` `rj_arith_s_mul_hi_u32` `rj_arith_s_mul_i32` `rj_arith_s_mul_u64` `rj_arith_s_mulk_i32` `rj_arith_s_nand_b32` `rj_arith_s_nand_b64` `rj_arith_s_nand_saveexec_b32` `rj_arith_s_nand_saveexec_b64` `rj_arith_s_nor_b32` `rj_arith_s_nor_b64` `rj_arith_s_nor_saveexec_b32` `rj_arith_s_nor_saveexec_b64` `rj_arith_s_not_b32` `rj_arith_s_not_b64` `rj_arith_s_or_b32` `rj_arith_s_or_b64` `rj_arith_s_or_not0_saveexec_b32` `rj_arith_s_or_not0_saveexec_b64` `rj_arith_s_or_not1_b32` `rj_arith_s_or_not1_b64` `rj_arith_s_or_not1_saveexec_b32` `rj_arith_s_or_not1_saveexec_b64` `rj_arith_s_or_saveexec_b32` `rj_arith_s_or_saveexec_b64` `rj_arith_s_pack_hh_b32_b16` `rj_arith_s_pack_hl_b32_b16` `rj_arith_s_pack_lh_b32_b16` `rj_arith_s_pack_ll_b32_b16` `rj_arith_s_quadmask_b32` `rj_arith_s_quadmask_b64` `rj_arith_s_sext_i32_i16` `rj_arith_s_sext_i32_i8` `rj_arith_s_sub_co_ci_u32` `rj_arith_s_sub_co_i32` `rj_arith_s_sub_co_u32` `rj_arith_s_sub_nc_u64` `rj_arith_s_wqm_b32` `rj_arith_s_wqm_b64` `rj_arith_s_xnor_b32` `rj_arith_s_xnor_b64` `rj_arith_s_xnor_saveexec_b32` `rj_arith_s_xnor_saveexec_b64` `rj_arith_s_xor_b32` `rj_arith_s_xor_b64` `rj_arith_s_xor_saveexec_b32` `rj_arith_s_xor_saveexec_b64` |
-| scalar | internal | `move` | 6 / 584 (1.0%) | `rj_arith_s_cmov_b32` `rj_arith_s_cmov_b64` `rj_arith_s_cmovk_i32` `rj_arith_s_mov_b32` `rj_arith_s_mov_b64` `rj_arith_s_movk_i32` |
-| wmma | explicit-template | `evaluate` | 2 / 584 (0.3%) | `rj_arith_v_swmmac_i32_16x16x128_iu8_w32` `rj_arith_v_wmma_i32_16x16x64_iu8_w32` |
+## Batch 1b
 
-## Batch 1b by family
+| Mode 7 resolution (probe) | Entries |
+|---|---|
+| strict | 116 / 175 (66.3%) |
+| loose | 57 / 175 (32.6%) |
+| dedicated | 2 / 175 (1.1%) |
+
+| Mode 2 support | Entries |
+|---|---|
+| ok | 116 / 175 (66.3%) |
+| unsupported_semantics | 59 / 175 (33.7%) |
 
 | Family | Entries |
 |---|---|
-| fp | 37 / 61 (60.7%) |
-| scalar | 22 / 61 (36.1%) |
-| dual | 2 / 61 (3.3%) |
+| compare | 90 / 175 (51.4%) |
+| conversion | 32 / 175 (18.3%) |
+| scalar | 28 / 175 (16.0%) |
+| math | 11 / 175 (6.3%) |
+| fp | 10 / 175 (5.7%) |
+| graphics | 4 / 175 (2.3%) |
 
-## Batch 1b by family and forwarding target
+| Family | Forward kind | Target | Entries | Mode 2 supported | Entry points |
+|---|---|---|---|---|---|
+| compare | inline | `(inline)` | 90 / 175 (51.4%) | 90 / 90 (100.0%) | `rj_arith_v_cmp_class_f16_w32` `rj_arith_v_cmp_class_f32_w32` `rj_arith_v_cmp_class_f64_w32` `rj_arith_v_cmp_eq_f16_w32` `rj_arith_v_cmp_eq_f32_w32` `rj_arith_v_cmp_eq_f64_w32` `rj_arith_v_cmp_ge_f16_w32` `rj_arith_v_cmp_ge_f32_w32` `rj_arith_v_cmp_ge_f64_w32` `rj_arith_v_cmp_gt_f16_w32` `rj_arith_v_cmp_gt_f32_w32` `rj_arith_v_cmp_gt_f64_w32` `rj_arith_v_cmp_le_f16_w32` `rj_arith_v_cmp_le_f32_w32` `rj_arith_v_cmp_le_f64_w32` `rj_arith_v_cmp_lg_f16_w32` `rj_arith_v_cmp_lg_f32_w32` `rj_arith_v_cmp_lg_f64_w32` `rj_arith_v_cmp_lt_f16_w32` `rj_arith_v_cmp_lt_f32_w32` `rj_arith_v_cmp_lt_f64_w32` `rj_arith_v_cmp_neq_f16_w32` `rj_arith_v_cmp_neq_f32_w32` `rj_arith_v_cmp_neq_f64_w32` `rj_arith_v_cmp_nge_f16_w32` `rj_arith_v_cmp_nge_f32_w32` `rj_arith_v_cmp_nge_f64_w32` `rj_arith_v_cmp_ngt_f16_w32` `rj_arith_v_cmp_ngt_f32_w32` `rj_arith_v_cmp_ngt_f64_w32` `rj_arith_v_cmp_nle_f16_w32` `rj_arith_v_cmp_nle_f32_w32` `rj_arith_v_cmp_nle_f64_w32` `rj_arith_v_cmp_nlg_f16_w32` `rj_arith_v_cmp_nlg_f32_w32` `rj_arith_v_cmp_nlg_f64_w32` `rj_arith_v_cmp_nlt_f16_w32` `rj_arith_v_cmp_nlt_f32_w32` `rj_arith_v_cmp_nlt_f64_w32` `rj_arith_v_cmp_o_f16_w32` `rj_arith_v_cmp_o_f32_w32` `rj_arith_v_cmp_o_f64_w32` `rj_arith_v_cmp_u_f16_w32` `rj_arith_v_cmp_u_f32_w32` `rj_arith_v_cmp_u_f64_w32` `rj_arith_v_cmpx_class_f16_w32` `rj_arith_v_cmpx_class_f32_w32` `rj_arith_v_cmpx_class_f64_w32` `rj_arith_v_cmpx_eq_f16_w32` `rj_arith_v_cmpx_eq_f32_w32` `rj_arith_v_cmpx_eq_f64_w32` `rj_arith_v_cmpx_ge_f16_w32` `rj_arith_v_cmpx_ge_f32_w32` `rj_arith_v_cmpx_ge_f64_w32` `rj_arith_v_cmpx_gt_f16_w32` `rj_arith_v_cmpx_gt_f32_w32` `rj_arith_v_cmpx_gt_f64_w32` `rj_arith_v_cmpx_le_f16_w32` `rj_arith_v_cmpx_le_f32_w32` `rj_arith_v_cmpx_le_f64_w32` `rj_arith_v_cmpx_lg_f16_w32` `rj_arith_v_cmpx_lg_f32_w32` `rj_arith_v_cmpx_lg_f64_w32` `rj_arith_v_cmpx_lt_f16_w32` `rj_arith_v_cmpx_lt_f32_w32` `rj_arith_v_cmpx_lt_f64_w32` `rj_arith_v_cmpx_neq_f16_w32` `rj_arith_v_cmpx_neq_f32_w32` `rj_arith_v_cmpx_neq_f64_w32` `rj_arith_v_cmpx_nge_f16_w32` `rj_arith_v_cmpx_nge_f32_w32` `rj_arith_v_cmpx_nge_f64_w32` `rj_arith_v_cmpx_ngt_f16_w32` `rj_arith_v_cmpx_ngt_f32_w32` `rj_arith_v_cmpx_ngt_f64_w32` `rj_arith_v_cmpx_nle_f16_w32` `rj_arith_v_cmpx_nle_f32_w32` `rj_arith_v_cmpx_nle_f64_w32` `rj_arith_v_cmpx_nlg_f16_w32` `rj_arith_v_cmpx_nlg_f32_w32` `rj_arith_v_cmpx_nlg_f64_w32` `rj_arith_v_cmpx_nlt_f16_w32` `rj_arith_v_cmpx_nlt_f32_w32` `rj_arith_v_cmpx_nlt_f64_w32` `rj_arith_v_cmpx_o_f16_w32` `rj_arith_v_cmpx_o_f32_w32` `rj_arith_v_cmpx_o_f64_w32` `rj_arith_v_cmpx_u_f16_w32` `rj_arith_v_cmpx_u_f32_w32` `rj_arith_v_cmpx_u_f64_w32` |
+| conversion | explicit-template | `convert` | 2 / 175 (1.1%) | 2 / 2 (100.0%) | `rj_arith_v_cvt_pk_bf8_f32_w32_gfx1250` `rj_arith_v_cvt_sr_bf8_f32_w32_gfx1250` |
+| conversion | explicit-template | `execute` | 5 / 175 (2.9%) | 3 / 5 (60.0%) | `rj_arith_v_cvt_f32_bf16_w32` `rj_arith_v_cvt_pk_bf16_f32_w32` `rj_arith_v_cvt_pk_f16_f32_w32` `rj_arith_v_cvt_sr_pk_bf16_f32_w32` `rj_arith_v_cvt_sr_pk_f16_f32_w32` |
+| conversion | inline | `(inline)` | 6 / 175 (3.4%) | 6 / 6 (100.0%) | `rj_arith_v_cvt_pk_bf8_f16_w32` `rj_arith_v_cvt_pk_fp8_f16_w32` `rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250` `rj_arith_v_cvt_sr_bf8_f16_w32` `rj_arith_v_cvt_sr_fp8_f16_w32` `rj_arith_v_cvt_sr_fp8_f32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f16_f32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f16_f32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f16_i16_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f16_i16_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f16_u16_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f16_u16_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f32_f16_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f32_f16_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f32_f64_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f32_f64_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f32_i32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f32_i32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f32_u32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f32_u32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f64_f32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f64_f32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f64_i32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f64_i32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_f64_u32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_f64_u32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_floor_i32_f32_w32` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_floor_i32_f32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_i16_f16_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_i16_f16_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_i32_f32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_i32_f32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_nearest_i32_f32_w32` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_nearest_i32_f32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_pk_u8_f32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_pk_u8_f32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_u16_f16_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_u16_f16_w32_gfx1250` |
+| conversion | public | `rj_arith_v_cvt_u32_f32_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_cvt_u32_f32_w32_gfx1250` |
+| conversion | public | `rj_arith_v_pack_b32_f16_w32_gfx12` | 1 / 175 (0.6%) | 0 / 1 (0.0%) | `rj_arith_v_pack_b32_f16_w32_gfx1250` |
+| fp | explicit-template | `run_cdna` | 5 / 175 (2.9%) | 0 / 5 (0.0%) | `rj_arith_v_div_fixup_f16_w32_gfx1250` `rj_arith_v_div_fixup_f32_w32_gfx1250` `rj_arith_v_div_fixup_f64_w32_gfx1250` `rj_arith_v_div_scale_f32_w32_gfx942` `rj_arith_v_div_scale_f64_w32_gfx942` |
+| fp | inline | `(inline)` | 5 / 175 (2.9%) | 5 / 5 (100.0%) | `rj_arith_v_frexp_exp_i16_f16_w32_gfx12` `rj_arith_v_frexp_exp_i32_f32_w32_gfx12` `rj_arith_v_frexp_exp_i32_f64_w32_gfx12` `rj_arith_v_ldexp_f32_w32_gfx12` `rj_arith_v_ldexp_f64_w32_gfx12` |
+| graphics | explicit-template | `execute` | 4 / 175 (2.3%) | 4 / 4 (100.0%) | `rj_arith_v_cubeid_f32_w32_gfx12` `rj_arith_v_cubema_f32_w32_gfx12` `rj_arith_v_cubesc_f32_w32_gfx12` `rj_arith_v_cubetc_f32_w32_gfx12` |
+| math | explicit-template | `run` | 6 / 175 (3.4%) | 5 / 6 (83.3%) | `rj_arith_v_ceil_f16_w32_gfx12` `rj_arith_v_floor_f16_w32_gfx12` `rj_arith_v_frexp_mant_f16_w32_gfx12` `rj_arith_v_rndne_f16_w32_gfx12` `rj_arith_v_trig_preop_f64_w32_gfx1250` `rj_arith_v_trunc_f16_w32_gfx12` |
+| math | inline | `(inline)` | 1 / 175 (0.6%) | 1 / 1 (100.0%) | `rj_arith_v_rndne_f32_w32_gfx12` |
+| math | internal | `inherited_half_math` | 2 / 175 (1.1%) | 0 / 2 (0.0%) | `rj_arith_v_cos_f16_w32_gfx1250` `rj_arith_v_sin_f16_w32_gfx1250` |
+| math | internal | `inherited_math` | 2 / 175 (1.1%) | 0 / 2 (0.0%) | `rj_arith_v_cos_f32_w32_gfx1250` `rj_arith_v_sin_f32_w32_gfx1250` |
+| scalar | explicit-template | `floating_gfx1250` | 14 / 175 (8.0%) | 0 / 14 (0.0%) | `rj_arith_s_cmp_eq_f16_gfx1250` `rj_arith_s_cmp_ge_f16_gfx1250` `rj_arith_s_cmp_gt_f16_gfx1250` `rj_arith_s_cmp_le_f16_gfx1250` `rj_arith_s_cmp_lg_f16_gfx1250` `rj_arith_s_cmp_lt_f16_gfx1250` `rj_arith_s_cmp_neq_f16_gfx1250` `rj_arith_s_cmp_nge_f16_gfx1250` `rj_arith_s_cmp_ngt_f16_gfx1250` `rj_arith_s_cmp_nle_f16_gfx1250` `rj_arith_s_cmp_nlg_f16_gfx1250` `rj_arith_s_cmp_nlt_f16_gfx1250` `rj_arith_s_cmp_o_f16_gfx1250` `rj_arith_s_cmp_u_f16_gfx1250` |
+| scalar | explicit-template | `run_gfx1250` | 14 / 175 (8.0%) | 0 / 14 (0.0%) | `rj_arith_s_ceil_f16_gfx1250` `rj_arith_s_ceil_f32_gfx1250` `rj_arith_s_cvt_f16_f32_gfx1250` `rj_arith_s_cvt_f32_f16_gfx1250` `rj_arith_s_cvt_hi_f32_f16_gfx1250` `rj_arith_s_cvt_i32_f32_gfx1250` `rj_arith_s_cvt_pk_rtz_f16_f32_gfx1250` `rj_arith_s_cvt_u32_f32_gfx1250` `rj_arith_s_floor_f16_gfx1250` `rj_arith_s_floor_f32_gfx1250` `rj_arith_s_rndne_f16_gfx1250` `rj_arith_s_rndne_f32_gfx1250` `rj_arith_s_trunc_f16_gfx1250` `rj_arith_s_trunc_f32_gfx1250` |
 
-| Family | Forward kind | Target | Entries | Entry points |
-|---|---|---|---|---|
-| dual | explicit-template | `execute` | 2 / 61 (3.3%) | `rj_arith_v_dual_max_num_f64_w32_gfx1250` `rj_arith_v_dual_min_num_f64_w32_gfx1250` |
-| fp | explicit-template | `packed` | 2 / 61 (3.3%) | `rj_arith_v_pk_max_num_f64_w32` `rj_arith_v_pk_min_num_f64_w32` |
-| fp | explicit-template | `packed_selection` | 4 / 61 (6.6%) | `rj_arith_v_pk_max3_num_f16_w32` `rj_arith_v_pk_maximum3_f16_w32` `rj_arith_v_pk_min3_num_f16_w32` `rj_arith_v_pk_minimum3_f16_w32` |
-| fp | inline | `(inline)` | 29 / 61 (47.5%) | `rj_arith_v_max3_num_f16_w32` `rj_arith_v_max3_num_f32_w32` `rj_arith_v_max_num_f16_w32` `rj_arith_v_max_num_f64_w32` `rj_arith_v_maximum3_f16_w32` `rj_arith_v_maximum3_f32_w32` `rj_arith_v_maximum_f16_w32` `rj_arith_v_maximum_f64_w32` `rj_arith_v_maximumminimum_f16_w32` `rj_arith_v_maximumminimum_f32_w32` `rj_arith_v_maxmin_num_f16_w32` `rj_arith_v_maxmin_num_f32_w32` `rj_arith_v_med3_num_f16_w32` `rj_arith_v_med3_num_f32_w32` `rj_arith_v_min3_num_f16_w32` `rj_arith_v_min3_num_f32_w32` `rj_arith_v_min_num_f16_w32` `rj_arith_v_min_num_f64_w32` `rj_arith_v_minimum3_f16_w32` `rj_arith_v_minimum3_f32_w32` `rj_arith_v_minimum_f16_w32` `rj_arith_v_minimum_f64_w32` `rj_arith_v_minimummaximum_f16_w32` `rj_arith_v_minimummaximum_f32_w32` `rj_arith_v_minmax_num_f16_w32` `rj_arith_v_minmax_num_f32_w32` `rj_arith_v_pk_max_num_f16_w32` `rj_arith_v_pk_min_num_f16_w32` `rj_arith_v_rndne_f64_w32_gfx12` |
-| fp | internal | `cdna_packed_selection` | 2 / 61 (3.3%) | `rj_arith_v_pk_maximum_f16_w32_gfx1250` `rj_arith_v_pk_minimum_f16_w32_gfx1250` |
-| scalar | explicit-template | `floating_gfx1250` | 14 / 61 (23.0%) | `rj_arith_s_cmp_eq_f32_gfx1250` `rj_arith_s_cmp_ge_f32_gfx1250` `rj_arith_s_cmp_gt_f32_gfx1250` `rj_arith_s_cmp_le_f32_gfx1250` `rj_arith_s_cmp_lg_f32_gfx1250` `rj_arith_s_cmp_lt_f32_gfx1250` `rj_arith_s_cmp_neq_f32_gfx1250` `rj_arith_s_cmp_nge_f32_gfx1250` `rj_arith_s_cmp_ngt_f32_gfx1250` `rj_arith_s_cmp_nle_f32_gfx1250` `rj_arith_s_cmp_nlg_f32_gfx1250` `rj_arith_s_cmp_nlt_f32_gfx1250` `rj_arith_s_cmp_o_f32_gfx1250` `rj_arith_s_cmp_u_f32_gfx1250` |
-| scalar | explicit-template | `run_gfx1250` | 8 / 61 (13.1%) | `rj_arith_s_max_num_f16_gfx1250` `rj_arith_s_max_num_f32_gfx1250` `rj_arith_s_maximum_f16_gfx1250` `rj_arith_s_maximum_f32_gfx1250` `rj_arith_s_min_num_f16_gfx1250` `rj_arith_s_min_num_f32_gfx1250` `rj_arith_s_minimum_f16_gfx1250` `rj_arith_s_minimum_f32_gfx1250` |
+## Batch 2 selection candidates
+
+| Mode 7 resolution (probe) | Entries |
+|---|---|
+| strict | 28 / 42 (66.7%) |
+| loose | 12 / 42 (28.6%) |
+| dedicated | 2 / 42 (4.8%) |
+
+| Mode 2 support | Entries |
+|---|---|
+| ok | 28 / 42 (66.7%) |
+| unsupported_semantics | 10 / 42 (23.8%) |
+| data-dependent | 4 / 42 (9.5%) |
+
+| Family | Entries |
+|---|---|
+| fp | 32 / 42 (76.2%) |
+| scalar | 8 / 42 (19.0%) |
+| dual | 2 / 42 (4.8%) |
+
+| Family | Forward kind | Target | Entries | Mode 2 supported | Entry points |
+|---|---|---|---|---|---|
+| dual | explicit-template | `execute` | 2 / 42 (4.8%) | 2 / 2 (100.0%) | `rj_arith_v_dual_max_num_f64_w32_gfx1250` `rj_arith_v_dual_min_num_f64_w32_gfx1250` |
+| fp | explicit-template | `packed` | 2 / 42 (4.8%) | 0 / 2 (0.0%) | `rj_arith_v_pk_max_num_f64_w32` `rj_arith_v_pk_min_num_f64_w32` |
+| fp | explicit-template | `packed_selection` | 4 / 42 (9.5%) | 2 / 4 (50.0%) | `rj_arith_v_pk_max3_num_f16_w32` `rj_arith_v_pk_maximum3_f16_w32` `rj_arith_v_pk_min3_num_f16_w32` `rj_arith_v_pk_minimum3_f16_w32` |
+| fp | inline | `(inline)` | 24 / 42 (57.1%) | 24 / 24 (100.0%) | `rj_arith_v_max3_num_f16_w32` `rj_arith_v_max3_num_f32_w32` `rj_arith_v_max_num_f16_w32` `rj_arith_v_max_num_f64_w32` `rj_arith_v_maximum3_f16_w32` `rj_arith_v_maximum3_f32_w32` `rj_arith_v_maximum_f16_w32` `rj_arith_v_maximum_f64_w32` `rj_arith_v_maxmin_num_f16_w32` `rj_arith_v_maxmin_num_f32_w32` `rj_arith_v_med3_num_f16_w32` `rj_arith_v_med3_num_f32_w32` `rj_arith_v_min3_num_f16_w32` `rj_arith_v_min3_num_f32_w32` `rj_arith_v_min_num_f16_w32` `rj_arith_v_min_num_f64_w32` `rj_arith_v_minimum3_f16_w32` `rj_arith_v_minimum3_f32_w32` `rj_arith_v_minimum_f16_w32` `rj_arith_v_minimum_f64_w32` `rj_arith_v_minmax_num_f16_w32` `rj_arith_v_minmax_num_f32_w32` `rj_arith_v_pk_max_num_f16_w32` `rj_arith_v_pk_min_num_f16_w32` |
+| fp | internal | `cdna_packed_selection` | 2 / 42 (4.8%) | 0 / 2 (0.0%) | `rj_arith_v_pk_maximum_f16_w32_gfx1250` `rj_arith_v_pk_minimum_f16_w32_gfx1250` |
+| scalar | explicit-template | `run_gfx1250` | 8 / 42 (19.0%) | 0 / 8 (0.0%) | `rj_arith_s_max_num_f16_gfx1250` `rj_arith_s_max_num_f32_gfx1250` `rj_arith_s_maximum_f16_gfx1250` `rj_arith_s_maximum_f32_gfx1250` `rj_arith_s_min_num_f16_gfx1250` `rj_arith_s_min_num_f32_gfx1250` `rj_arith_s_minimum_f16_gfx1250` `rj_arith_s_minimum_f32_gfx1250` |
+
+## Other fcmp-only
+
+| Mode 7 resolution (probe) | Entries |
+|---|---|
+| loose | 14 / 19 (73.7%) |
+| strict | 5 / 19 (26.3%) |
+
+| Mode 2 support | Entries |
+|---|---|
+| unsupported_semantics | 14 / 19 (73.7%) |
+| ok | 5 / 19 (26.3%) |
+
+| Family | Entries |
+|---|---|
+| scalar | 14 / 19 (73.7%) |
+| fp | 5 / 19 (26.3%) |
+
+| Family | Forward kind | Target | Entries | Mode 2 supported | Entry points |
+|---|---|---|---|---|---|
+| fp | inline | `(inline)` | 5 / 19 (26.3%) | 5 / 5 (100.0%) | `rj_arith_v_maximumminimum_f16_w32` `rj_arith_v_maximumminimum_f32_w32` `rj_arith_v_minimummaximum_f16_w32` `rj_arith_v_minimummaximum_f32_w32` `rj_arith_v_rndne_f64_w32_gfx12` |
+| scalar | explicit-template | `floating_gfx1250` | 14 / 19 (73.7%) | 0 / 14 (0.0%) | `rj_arith_s_cmp_eq_f32_gfx1250` `rj_arith_s_cmp_ge_f32_gfx1250` `rj_arith_s_cmp_gt_f32_gfx1250` `rj_arith_s_cmp_le_f32_gfx1250` `rj_arith_s_cmp_lg_f32_gfx1250` `rj_arith_s_cmp_lt_f32_gfx1250` `rj_arith_s_cmp_neq_f32_gfx1250` `rj_arith_s_cmp_nge_f32_gfx1250` `rj_arith_s_cmp_ngt_f32_gfx1250` `rj_arith_s_cmp_nle_f32_gfx1250` `rj_arith_s_cmp_nlg_f32_gfx1250` `rj_arith_s_cmp_nlt_f32_gfx1250` `rj_arith_s_cmp_o_f32_gfx1250` `rj_arith_s_cmp_u_f32_gfx1250` |
 
 ## Exhaustive candidates (all entries)
 
-Entries whose per-lane input state is at most 24 bits: 571 / 4,064 (14.1%); gfx1250-reachable: 121 / 873 (13.9%).
+Per-lane input bits from the M8 read extents of every input operand and every read output (rule in the `tools/build_mapping.py` docstring); at most 24 bits.
+
+Candidates: 296 / 4,064 (7.3%); gfx1250-reachable: 46 / 873 (5.3%).
 
 | Bits | Entries |
 |---|---|
-| 4 | 4 / 571 (0.7%) |
-| 8 | 56 / 571 (9.8%) |
-| 12 | 40 / 571 (7.0%) |
-| 16 | 325 / 571 (56.9%) |
-| 17 | 1 / 571 (0.2%) |
-| 24 | 145 / 571 (25.4%) |
+| 4 | 4 / 296 (1.4%) |
+| 8 | 27 / 296 (9.1%) |
+| 16 | 265 / 296 (89.5%) |
+
+| Family | Entries |
+|---|---|
+| math | 146 / 296 (49.3%) |
+| conversion | 141 / 296 (47.6%) |
+| fp | 4 / 296 (1.4%) |
+| integer | 2 / 296 (0.7%) |
+| register | 2 / 296 (0.7%) |
+| scalar | 1 / 296 (0.3%) |

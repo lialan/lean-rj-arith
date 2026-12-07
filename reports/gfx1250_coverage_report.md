@@ -23,6 +23,9 @@ Instructions: 1,325 / 1,335 (99.3%) in `amdgpu_isa_cdna5.xml`, 9 / 1,335 (0.7%) 
 - Flag `shared` (reaches an entry without `_gfx1250`): 655 / 886 (73.9%) of rj-arith
 - Flag `vm_partial` (VM aspect other than operand decoding): 656 / 886 (74.0%) of rj-arith
 - Instructions whose entries are reached only through shared helpers: 14 / 886 (1.6%)
+- Flag `host_ieee_mode7` (a reachable entry performs host FP arithmetic in mode 7: IEEE-modelable value, binary-dependent NaN payload; G4 candidate; lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0): 220 / 886 (24.8%) of rj-arith, of them classed exact 30 / 220 (13.6%)
+
+`rj-arith/host-dependent` means a reachable entry has a mode-7 row of G1, G2 or G3 (non-correctly-rounded libm) or G4 observed (binary-dependent NaN payload seen in M5b); G4 candidates only set the flag above. Both are a lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0.
 
 ## By encoding family (M7)
 
@@ -90,13 +93,15 @@ Wave32 entries reached (`rj_wave32_reachable`): 873 / 4,064 (21.5%) of the arith
 
 Qualification tier of the reached entries:
 
-| Mode | hw-captured | inherited-model | isa-identity | loose | rejected | unknown |
-|---|---|---|---|---|---|---|
-| 0 | 0 / 873 (0.0%) | 0 / 873 (0.0%) | 0 / 873 (0.0%) | 873 / 873 (100.0%) | 0 / 873 (0.0%) | 0 / 873 (0.0%) |
-| 1 | 3 / 873 (0.3%) | 5 / 873 (0.6%) | 0 / 873 (0.0%) | 266 / 873 (30.5%) | 0 / 873 (0.0%) | 599 / 873 (68.6%) |
-| 2 | 3 / 873 (0.3%) | 5 / 873 (0.6%) | 0 / 873 (0.0%) | 0 / 873 (0.0%) | 266 / 873 (30.5%) | 599 / 873 (68.6%) |
-| 3 | 1 / 873 (0.1%) | 5 / 873 (0.6%) | 0 / 873 (0.0%) | 0 / 873 (0.0%) | 433 / 873 (49.6%) | 434 / 873 (49.7%) |
-| 7 | 3 / 873 (0.3%) | 16 / 873 (1.8%) | 0 / 873 (0.0%) | 243 / 873 (27.8%) | 0 / 873 (0.0%) | 611 / 873 (70.0%) |
+| Mode | hw-captured | inherited-model | loose | rejected | unknown |
+|---|---|---|---|---|---|
+| 1 | 1 / 873 (0.1%) | 9 / 873 (1.0%) | 258 / 873 (29.6%) | 0 / 873 (0.0%) | 605 / 873 (69.3%) |
+| 2 | 1 / 873 (0.1%) | 3 / 873 (0.3%) | 0 / 873 (0.0%) | 266 / 873 (30.5%) | 603 / 873 (69.1%) |
+| 3 | 0 / 873 (0.0%) | 0 / 873 (0.0%) | 0 / 873 (0.0%) | 433 / 873 (49.6%) | 440 / 873 (50.4%) |
+| 7 | 1 / 873 (0.1%) | 19 / 873 (2.2%) | 238 / 873 (27.3%) | 0 / 873 (0.0%) | 615 / 873 (70.4%) |
+
+Mode 0 is `loose` for every entry by rule.
+
 
 ## rj-arith instructions not exact
 
@@ -111,306 +116,306 @@ Qualification tier of the reached entries:
 | V_TANH_BF16 | `rj_arith_v_tanh_bf16_w32_gfx1250` | mode 7 gap rows: rj_arith_v_tanh_bf16_w32_gfx1250 G1 |
 | V_TANH_F16 | `rj_arith_v_tanh_f16_w32_gfx1250` | mode 7 gap rows: rj_arith_v_tanh_f16_w32_gfx1250 G1 |
 | V_TANH_F32 | `rj_arith_v_tanh_f32_w32_gfx1250` | mode 7 gap rows: rj_arith_v_tanh_f32_w32_gfx1250 G1 |
-| V_WMMA_F16_16X16X128_BF8_BF8 | `rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32 G4 |
-| V_WMMA_F16_16X16X128_BF8_FP8 | `rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32 G4 |
-| V_WMMA_F16_16X16X128_FP8_BF8 | `rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32 G4 |
-| V_WMMA_F16_16X16X128_FP8_FP8 | `rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32 G4 |
-| V_WMMA_F16_16X16X32_F16 | `rj_arith_v_wmma_f16_16x16x32_f16_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x32_f16_w32 G4 |
-| V_WMMA_F16_16X16X64_BF8_BF8 | `rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32 G4 |
-| V_WMMA_F16_16X16X64_BF8_FP8 | `rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32 G4 |
-| V_WMMA_F16_16X16X64_FP8_BF8 | `rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32 G4 |
-| V_WMMA_F16_16X16X64_FP8_FP8 | `rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32 G4 |
-| V_WMMA_F32_16X16X128_BF8_BF8 | `rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32 G4 |
-| V_WMMA_F32_16X16X128_BF8_FP8 | `rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32 G4 |
-| V_WMMA_F32_16X16X128_FP8_BF8 | `rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32 G4 |
-| V_WMMA_F32_16X16X128_FP8_FP8 | `rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32 G4 |
-| V_WMMA_F32_16X16X32_F16 | `rj_arith_v_wmma_f32_16x16x32_f16_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x32_f16_w32 G4 |
-| V_WMMA_F32_16X16X64_BF8_BF8 | `rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32 G4 |
-| V_WMMA_F32_16X16X64_BF8_FP8 | `rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32 G4 |
-| V_WMMA_F32_16X16X64_FP8_BF8 | `rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32 G4 |
-| V_WMMA_F32_16X16X64_FP8_FP8 | `rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32 G4 |
-| V_WMMA_SCALE16_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32` | mode 7 gap rows: rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32 G4 |
-| V_WMMA_SCALE_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32` | mode 7 gap rows: rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32 G4 |
+| V_WMMA_F16_16X16X128_BF8_BF8 | `rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32 G4-observed |
+| V_WMMA_F16_16X16X128_BF8_FP8 | `rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32 G4-observed |
+| V_WMMA_F16_16X16X128_FP8_BF8 | `rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32 G4-observed |
+| V_WMMA_F16_16X16X128_FP8_FP8 | `rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32 G4-observed |
+| V_WMMA_F16_16X16X32_F16 | `rj_arith_v_wmma_f16_16x16x32_f16_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x32_f16_w32 G4-observed |
+| V_WMMA_F16_16X16X64_BF8_BF8 | `rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32 G4-observed |
+| V_WMMA_F16_16X16X64_BF8_FP8 | `rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32 G4-observed |
+| V_WMMA_F16_16X16X64_FP8_BF8 | `rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32 G4-observed |
+| V_WMMA_F16_16X16X64_FP8_FP8 | `rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32 G4-observed |
+| V_WMMA_F32_16X16X128_BF8_BF8 | `rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32 G4-observed |
+| V_WMMA_F32_16X16X128_BF8_FP8 | `rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32 G4-observed |
+| V_WMMA_F32_16X16X128_FP8_BF8 | `rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32 G4-observed |
+| V_WMMA_F32_16X16X128_FP8_FP8 | `rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32 G4-observed |
+| V_WMMA_F32_16X16X32_F16 | `rj_arith_v_wmma_f32_16x16x32_f16_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x32_f16_w32 G4-observed |
+| V_WMMA_F32_16X16X64_BF8_BF8 | `rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32 G4-observed |
+| V_WMMA_F32_16X16X64_BF8_FP8 | `rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32 G4-observed |
+| V_WMMA_F32_16X16X64_FP8_BF8 | `rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32 G4-observed |
+| V_WMMA_F32_16X16X64_FP8_FP8 | `rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32 G4-observed |
+| V_WMMA_SCALE16_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32` | mode 7 gap rows: rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32 G4-observed |
+| V_WMMA_SCALE_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32` | mode 7 gap rows: rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32 G4-observed |
 
 ### rj-arith/compat-only
 
 | Instruction | Entries | Reason |
 |---|---|---|
-| S_ADD_F16 | `rj_arith_s_add_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_ADD_F32 | `rj_arith_s_add_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CEIL_F16 | `rj_arith_s_ceil_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CEIL_F32 | `rj_arith_s_ceil_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_EQ_F16 | `rj_arith_s_cmp_eq_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_EQ_F32 | `rj_arith_s_cmp_eq_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_GE_F16 | `rj_arith_s_cmp_ge_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_GE_F32 | `rj_arith_s_cmp_ge_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_GT_F16 | `rj_arith_s_cmp_gt_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_GT_F32 | `rj_arith_s_cmp_gt_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_LE_F16 | `rj_arith_s_cmp_le_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_LE_F32 | `rj_arith_s_cmp_le_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_LG_F16 | `rj_arith_s_cmp_lg_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_LG_F32 | `rj_arith_s_cmp_lg_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_LT_F16 | `rj_arith_s_cmp_lt_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_LT_F32 | `rj_arith_s_cmp_lt_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NEQ_F16 | `rj_arith_s_cmp_neq_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NEQ_F32 | `rj_arith_s_cmp_neq_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NGE_F16 | `rj_arith_s_cmp_nge_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NGE_F32 | `rj_arith_s_cmp_nge_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NGT_F16 | `rj_arith_s_cmp_ngt_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NGT_F32 | `rj_arith_s_cmp_ngt_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NLE_F16 | `rj_arith_s_cmp_nle_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NLE_F32 | `rj_arith_s_cmp_nle_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NLG_F16 | `rj_arith_s_cmp_nlg_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NLG_F32 | `rj_arith_s_cmp_nlg_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NLT_F16 | `rj_arith_s_cmp_nlt_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_NLT_F32 | `rj_arith_s_cmp_nlt_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_O_F16 | `rj_arith_s_cmp_o_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_O_F32 | `rj_arith_s_cmp_o_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_U_F16 | `rj_arith_s_cmp_u_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CMP_U_F32 | `rj_arith_s_cmp_u_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CVT_F16_F32 | `rj_arith_s_cvt_f16_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CVT_F32_F16 | `rj_arith_s_cvt_f32_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CVT_F32_I32 | `rj_arith_s_cvt_f32_i32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CVT_F32_U32 | `rj_arith_s_cvt_f32_u32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CVT_HI_F32_F16 | `rj_arith_s_cvt_hi_f32_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CVT_I32_F32 | `rj_arith_s_cvt_i32_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CVT_PK_RTZ_F16_F32 | `rj_arith_s_cvt_pk_rtz_f16_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_CVT_U32_F32 | `rj_arith_s_cvt_u32_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_FLOOR_F16 | `rj_arith_s_floor_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_FLOOR_F32 | `rj_arith_s_floor_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_FMAAK_F32 | `rj_arith_s_fmaak_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_FMAC_F16 | `rj_arith_s_fmac_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_FMAC_F32 | `rj_arith_s_fmac_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_FMAMK_F32 | `rj_arith_s_fmamk_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MAXIMUM_F16 | `rj_arith_s_maximum_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MAXIMUM_F32 | `rj_arith_s_maximum_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MAX_NUM_F16 | `rj_arith_s_max_num_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MAX_NUM_F32 | `rj_arith_s_max_num_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MINIMUM_F16 | `rj_arith_s_minimum_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MINIMUM_F32 | `rj_arith_s_minimum_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MIN_NUM_F16 | `rj_arith_s_min_num_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MIN_NUM_F32 | `rj_arith_s_min_num_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MUL_F16 | `rj_arith_s_mul_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_MUL_F32 | `rj_arith_s_mul_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_RNDNE_F16 | `rj_arith_s_rndne_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_RNDNE_F32 | `rj_arith_s_rndne_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_SUB_F16 | `rj_arith_s_sub_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_SUB_F32 | `rj_arith_s_sub_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_TRUNC_F16 | `rj_arith_s_trunc_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| S_TRUNC_F32 | `rj_arith_s_trunc_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_ADD_F16 | `rj_arith_v_add_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_ADD_F32 | `rj_arith_v_add_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_ADD_F64 | `rj_arith_v_add_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CEIL_F16 | `rj_arith_v_ceil_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_CEIL_F32 | `rj_arith_v_ceil_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_COS_BF16 | `rj_arith_v_cos_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_COS_F16 | `rj_arith_v_cos_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_COS_F32 | `rj_arith_v_cos_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F16_F32 | `rj_arith_v_cvt_f16_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F16_I16 | `rj_arith_v_cvt_f16_i16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F16_U16 | `rj_arith_v_cvt_f16_u16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F32_BF8 | `rj_arith_v_cvt_f32_bf8_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F32_F16 | `rj_arith_v_cvt_f32_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F32_F64 | `rj_arith_v_cvt_f32_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F32_I32 | `rj_arith_v_cvt_f32_i32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F32_U32 | `rj_arith_v_cvt_f32_u32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F64_F32 | `rj_arith_v_cvt_f64_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F64_I32 | `rj_arith_v_cvt_f64_i32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_F64_U32 | `rj_arith_v_cvt_f64_u32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_FLOOR_I32_F32 | `rj_arith_v_cvt_floor_i32_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_I16_F16 | `rj_arith_v_cvt_i16_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_I32_F32 | `rj_arith_v_cvt_i32_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_I32_F64 | `rj_arith_v_cvt_i32_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_NEAREST_I32_F32 | `rj_arith_v_cvt_nearest_i32_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_NORM_I16_F16 | `rj_arith_v_cvt_norm_i16_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_NORM_U16_F16 | `rj_arith_v_cvt_norm_u16_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_F16_F32 | `rj_arith_v_cvt_pk_f16_f32_w32` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_F32_BF8 | `rj_arith_v_cvt_pk_f32_bf8_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_F32_FP8 | `rj_arith_v_cvt_pk_f32_fp8_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_I16_F32 | `rj_arith_v_cvt_pk_i16_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_NORM_I16_F16 | `rj_arith_v_cvt_pk_norm_i16_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_NORM_I16_F32 | `rj_arith_v_cvt_pk_norm_i16_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_NORM_U16_F16 | `rj_arith_v_cvt_pk_norm_u16_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_NORM_U16_F32 | `rj_arith_v_cvt_pk_norm_u16_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_RTZ_F16_F32 | `rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_U16_F32 | `rj_arith_v_cvt_pk_u16_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_PK_U8_F32 | `rj_arith_v_cvt_pk_u8_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK16_BF6_BF16 | `rj_arith_v_cvt_scalef32_pk16_bf6_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK16_BF6_F16 | `rj_arith_v_cvt_scalef32_pk16_bf6_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK16_BF6_F32 | `rj_arith_v_cvt_scalef32_pk16_bf6_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK16_FP6_BF16 | `rj_arith_v_cvt_scalef32_pk16_fp6_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK16_FP6_F16 | `rj_arith_v_cvt_scalef32_pk16_fp6_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK16_FP6_F32 | `rj_arith_v_cvt_scalef32_pk16_fp6_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK8_BF8_BF16 | `rj_arith_v_cvt_scalef32_pk8_bf8_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK8_BF8_F16 | `rj_arith_v_cvt_scalef32_pk8_bf8_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK8_BF8_F32 | `rj_arith_v_cvt_scalef32_pk8_bf8_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK8_FP4_BF16 | `rj_arith_v_cvt_scalef32_pk8_fp4_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK8_FP4_F16 | `rj_arith_v_cvt_scalef32_pk8_fp4_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK8_FP4_F32 | `rj_arith_v_cvt_scalef32_pk8_fp4_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK8_FP8_BF16 | `rj_arith_v_cvt_scalef32_pk8_fp8_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK8_FP8_F16 | `rj_arith_v_cvt_scalef32_pk8_fp8_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_PK8_FP8_F32 | `rj_arith_v_cvt_scalef32_pk8_fp8_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK16_BF6_BF16 | `rj_arith_v_cvt_scalef32_sr_pk16_bf6_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK16_BF6_F16 | `rj_arith_v_cvt_scalef32_sr_pk16_bf6_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK16_BF6_F32 | `rj_arith_v_cvt_scalef32_sr_pk16_bf6_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK16_FP6_BF16 | `rj_arith_v_cvt_scalef32_sr_pk16_fp6_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK16_FP6_F16 | `rj_arith_v_cvt_scalef32_sr_pk16_fp6_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK16_FP6_F32 | `rj_arith_v_cvt_scalef32_sr_pk16_fp6_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK8_BF8_BF16 | `rj_arith_v_cvt_scalef32_sr_pk8_bf8_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK8_BF8_F16 | `rj_arith_v_cvt_scalef32_sr_pk8_bf8_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK8_BF8_F32 | `rj_arith_v_cvt_scalef32_sr_pk8_bf8_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK8_FP4_BF16 | `rj_arith_v_cvt_scalef32_sr_pk8_fp4_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK8_FP4_F16 | `rj_arith_v_cvt_scalef32_sr_pk8_fp4_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK8_FP4_F32 | `rj_arith_v_cvt_scalef32_sr_pk8_fp4_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK8_FP8_BF16 | `rj_arith_v_cvt_scalef32_sr_pk8_fp8_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK8_FP8_F16 | `rj_arith_v_cvt_scalef32_sr_pk8_fp8_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALEF32_SR_PK8_FP8_F32 | `rj_arith_v_cvt_scalef32_sr_pk8_fp8_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK16_BF16_BF6 | `rj_arith_v_cvt_scale_pk16_bf16_bf6_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK16_BF16_FP6 | `rj_arith_v_cvt_scale_pk16_bf16_fp6_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK16_F16_BF6 | `rj_arith_v_cvt_scale_pk16_f16_bf6_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK16_F16_FP6 | `rj_arith_v_cvt_scale_pk16_f16_fp6_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK16_F32_BF6 | `rj_arith_v_cvt_scale_pk16_f32_bf6_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK16_F32_FP6 | `rj_arith_v_cvt_scale_pk16_f32_fp6_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK8_BF16_BF8 | `rj_arith_v_cvt_scale_pk8_bf16_bf8_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK8_BF16_FP4 | `rj_arith_v_cvt_scale_pk8_bf16_fp4_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK8_BF16_FP8 | `rj_arith_v_cvt_scale_pk8_bf16_fp8_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK8_F16_BF8 | `rj_arith_v_cvt_scale_pk8_f16_bf8_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK8_F16_FP4 | `rj_arith_v_cvt_scale_pk8_f16_fp4_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK8_F16_FP8 | `rj_arith_v_cvt_scale_pk8_f16_fp8_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK8_F32_BF8 | `rj_arith_v_cvt_scale_pk8_f32_bf8_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK8_F32_FP4 | `rj_arith_v_cvt_scale_pk8_f32_fp4_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SCALE_PK8_F32_FP8 | `rj_arith_v_cvt_scale_pk8_f32_fp8_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_SR_PK_F16_F32 | `rj_arith_v_cvt_sr_pk_f16_f32_w32` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_U16_F16 | `rj_arith_v_cvt_u16_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_U32_F32 | `rj_arith_v_cvt_u32_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_CVT_U32_F64 | `rj_arith_v_cvt_u32_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_DIV_FIXUP_F16 | `rj_arith_v_div_fixup_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_DIV_FIXUP_F32 | `rj_arith_v_div_fixup_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_DIV_FIXUP_F64 | `rj_arith_v_div_fixup_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_DIV_FMAS_F32 | `rj_arith_v_div_fmas_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_DIV_FMAS_F64 | `rj_arith_v_div_fmas_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_DIV_SCALE_F32 | `rj_arith_v_div_scale_f32_w32_gfx942` | no reachable entry accepts mode 2 for default controls |
-| V_DIV_SCALE_F64 | `rj_arith_v_div_scale_f64_w32_gfx942` | no reachable entry accepts mode 2 for default controls |
-| V_DUAL_FMA_F64 | `rj_arith_v_dual_fma_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_DUAL_MUL_DX9_ZERO_F32 | `rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_DUAL_MUL_F32 | `rj_arith_v_dual_mul_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_DUAL_MUL_F64 | `rj_arith_v_dual_mul_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_EXP_BF16 | `rj_arith_v_exp_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_EXP_F32 | `rj_arith_v_exp_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_FLOOR_F16 | `rj_arith_v_floor_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FLOOR_F32 | `rj_arith_v_floor_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMAAK_F16 | `rj_arith_v_fma_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMAAK_F32 | `rj_arith_v_fma_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMAAK_F64 | `rj_arith_v_fmaak_f64_w32_gfx1250` `rj_arith_v_fmamk_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_FMAC_F16 | `rj_arith_v_fma_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMAC_F32 | `rj_arith_v_fma_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMAC_F64 | `rj_arith_v_fmac_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_FMAMK_F16 | `rj_arith_v_fma_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMAMK_F32 | `rj_arith_v_fma_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMAMK_F64 | `rj_arith_v_fmaak_f64_w32_gfx1250` `rj_arith_v_fmamk_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_FMA_DX9_ZERO_F32 | `rj_arith_v_fma_dx9_zero_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMA_F16 | `rj_arith_v_fma_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMA_F32 | `rj_arith_v_fma_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FMA_F64 | `rj_arith_v_fma_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_FMA_MIXHI_BF16 | `rj_arith_v_fma_mixhi_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_FMA_MIXLO_BF16 | `rj_arith_v_fma_mixlo_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_FMA_MIX_F32_BF16 | `rj_arith_v_fma_mix_f32_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_FRACT_F16 | `rj_arith_v_fract_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FRACT_F32 | `rj_arith_v_fract_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FRACT_F64 | `rj_arith_v_fract_f64_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FREXP_EXP_I16_F16 | `rj_arith_v_frexp_exp_i16_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FREXP_EXP_I32_F32 | `rj_arith_v_frexp_exp_i32_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FREXP_EXP_I32_F64 | `rj_arith_v_frexp_exp_i32_f64_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FREXP_MANT_F16 | `rj_arith_v_frexp_mant_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FREXP_MANT_F32 | `rj_arith_v_frexp_mant_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_FREXP_MANT_F64 | `rj_arith_v_frexp_mant_f64_w32_gfx12` | VM refuses bit_exact_strict |
-| V_LDEXP_F16 | `rj_arith_v_ldexp_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_LDEXP_F32 | `rj_arith_v_ldexp_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_LDEXP_F64 | `rj_arith_v_ldexp_f64_w32_gfx12` | VM refuses bit_exact_strict |
-| V_LOG_BF16 | `rj_arith_v_log_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_LOG_F32 | `rj_arith_v_log_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_MULLIT_F32 | `rj_arith_v_mullit_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_MUL_DX9_ZERO_F32 | `rj_arith_v_mul_dx9_zero_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_MUL_F16 | `rj_arith_v_mul_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_MUL_F32 | `rj_arith_v_mul_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_MUL_F64 | `rj_arith_v_mul_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_PACK_B32_F16 | `rj_arith_v_pack_b32_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_PK_ADD_BF16 | `rj_arith_v_pk_add_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_ADD_F16 | `rj_arith_v_pk_add_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_PK_ADD_F32 | `rj_arith_v_pk_add_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_PK_ADD_F64 | `rj_arith_v_pk_add_f64_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_FMAC_F16 | `rj_arith_v_pk_fmac_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_PK_FMA_BF16 | `rj_arith_v_pk_fma_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_FMA_F16 | `rj_arith_v_pk_fma_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_PK_FMA_F32 | `rj_arith_v_pk_fma_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_PK_FMA_F64 | `rj_arith_v_pk_fma_f64_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MAXIMUM3_F16 | `rj_arith_v_pk_maximum3_f16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MAXIMUM_F16 | `rj_arith_v_pk_maximum_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MAX_NUM_BF16 | `rj_arith_v_pk_max_num_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MAX_NUM_F64 | `rj_arith_v_pk_max_num_f64_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MINIMUM3_F16 | `rj_arith_v_pk_minimum3_f16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MINIMUM_F16 | `rj_arith_v_pk_minimum_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MIN_NUM_BF16 | `rj_arith_v_pk_min_num_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MIN_NUM_F64 | `rj_arith_v_pk_min_num_f64_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MUL_BF16 | `rj_arith_v_pk_mul_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MUL_F16 | `rj_arith_v_pk_mul_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MUL_F32 | `rj_arith_v_pk_mul_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_PK_MUL_F64 | `rj_arith_v_pk_mul_f64_w32` | no reachable entry accepts mode 2 for default controls |
-| V_RCP_BF16 | `rj_arith_v_rcp_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_RCP_F16 | `rj_arith_v_rcp_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_RCP_F32 | `rj_arith_v_rcp_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_RCP_F64 | `rj_arith_v_rcp_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_RCP_IFLAG_F32 | `rj_arith_v_rcp_iflag_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_RNDNE_F16 | `rj_arith_v_rndne_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_RNDNE_F32 | `rj_arith_v_rndne_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_RSQ_BF16 | `rj_arith_v_rsq_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_RSQ_F16 | `rj_arith_v_rsq_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_RSQ_F32 | `rj_arith_v_rsq_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_RSQ_F64 | `rj_arith_v_rsq_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SIN_BF16 | `rj_arith_v_sin_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SIN_F16 | `rj_arith_v_sin_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SIN_F32 | `rj_arith_v_sin_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SQRT_BF16 | `rj_arith_v_sqrt_bf16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SQRT_F16 | `rj_arith_v_sqrt_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SQRT_F32 | `rj_arith_v_sqrt_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SQRT_F64 | `rj_arith_v_sqrt_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SUBREV_F16 | `rj_arith_v_subrev_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SUBREV_F32 | `rj_arith_v_subrev_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SUB_F16 | `rj_arith_v_sub_f16_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SUB_F32 | `rj_arith_v_sub_f32_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_BF16F32_16X16X64_BF16 | `rj_arith_v_swmmac_bf16f32_16x16x64_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_BF16_16X16X64_BF16 | `rj_arith_v_swmmac_bf16_16x16x64_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F16_16X16X128_BF8_BF8 | `rj_arith_v_swmmac_f16_16x16x128_bf8_bf8_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F16_16X16X128_BF8_FP8 | `rj_arith_v_swmmac_f16_16x16x128_bf8_fp8_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F16_16X16X128_FP8_BF8 | `rj_arith_v_swmmac_f16_16x16x128_fp8_bf8_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F16_16X16X128_FP8_FP8 | `rj_arith_v_swmmac_f16_16x16x128_fp8_fp8_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F16_16X16X64_F16 | `rj_arith_v_swmmac_f16_16x16x64_f16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F32_16X16X128_BF8_BF8 | `rj_arith_v_swmmac_f32_16x16x128_bf8_bf8_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F32_16X16X128_BF8_FP8 | `rj_arith_v_swmmac_f32_16x16x128_bf8_fp8_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F32_16X16X128_FP8_BF8 | `rj_arith_v_swmmac_f32_16x16x128_fp8_bf8_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F32_16X16X128_FP8_FP8 | `rj_arith_v_swmmac_f32_16x16x128_fp8_fp8_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F32_16X16X64_BF16 | `rj_arith_v_swmmac_f32_16x16x64_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_SWMMAC_F32_16X16X64_F16 | `rj_arith_v_swmmac_f32_16x16x64_f16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_S_EXP_F32 | `rj_arith_v_s_exp_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_S_LOG_F32 | `rj_arith_v_s_log_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_S_RCP_F16 | `rj_arith_v_s_rcp_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_S_RCP_F32 | `rj_arith_v_s_rcp_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_S_RSQ_F16 | `rj_arith_v_s_rsq_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_S_RSQ_F32 | `rj_arith_v_s_rsq_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_S_SQRT_F16 | `rj_arith_v_s_sqrt_f16_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_S_SQRT_F32 | `rj_arith_v_s_sqrt_f32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_TRIG_PREOP_F64 | `rj_arith_v_trig_preop_f64_w32_gfx1250` | no reachable entry accepts mode 2 for default controls |
-| V_TRUNC_F16 | `rj_arith_v_trunc_f16_w32_gfx12` | VM refuses bit_exact_strict |
-| V_TRUNC_F32 | `rj_arith_v_trunc_f32_w32_gfx12` | VM refuses bit_exact_strict |
-| V_WMMA_BF16F32_16X16X32_BF16 | `rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_WMMA_BF16_16X16X32_BF16 | `rj_arith_v_wmma_bf16_16x16x32_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_WMMA_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_f32_16x16x128_f8f6f4_w32` | no reachable entry accepts mode 2 for default controls |
-| V_WMMA_F32_16X16X32_BF16 | `rj_arith_v_wmma_f32_16x16x32_bf16_w32` | no reachable entry accepts mode 2 for default controls |
-| V_WMMA_F32_16X16X4_F32 | `rj_arith_v_wmma_f32_16x16x4_f32_w32` | no reachable entry accepts mode 2 for default controls |
-| V_WMMA_F32_32X16X128_F4 | `rj_arith_v_wmma_f32_32x16x128_f4_w32` | no reachable entry accepts mode 2 for default controls |
-| V_WMMA_F64_16X16X4_F64 | `rj_arith_v_wmma_f64_16x16x4_f64_w32` | no reachable entry accepts mode 2 for default controls |
-| V_WMMA_SCALE16_F32_32X16X128_F4 | `rj_arith_v_wmma_scale16_f32_32x16x128_f4_w32` | no reachable entry accepts mode 2 for default controls |
-| V_WMMA_SCALE_F32_32X16X128_F4 | `rj_arith_v_wmma_scale_f32_32x16x128_f4_w32` | no reachable entry accepts mode 2 for default controls |
+| S_ADD_F16 | `rj_arith_s_add_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_add_f16_gfx1250 unsupported_semantics |
+| S_ADD_F32 | `rj_arith_s_add_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_add_f32_gfx1250 unsupported_semantics |
+| S_CEIL_F16 | `rj_arith_s_ceil_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_ceil_f16_gfx1250 unsupported_semantics |
+| S_CEIL_F32 | `rj_arith_s_ceil_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_ceil_f32_gfx1250 unsupported_semantics |
+| S_CMP_EQ_F16 | `rj_arith_s_cmp_eq_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_eq_f16_gfx1250 unsupported_semantics |
+| S_CMP_EQ_F32 | `rj_arith_s_cmp_eq_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_eq_f32_gfx1250 unsupported_semantics |
+| S_CMP_GE_F16 | `rj_arith_s_cmp_ge_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_ge_f16_gfx1250 unsupported_semantics |
+| S_CMP_GE_F32 | `rj_arith_s_cmp_ge_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_ge_f32_gfx1250 unsupported_semantics |
+| S_CMP_GT_F16 | `rj_arith_s_cmp_gt_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_gt_f16_gfx1250 unsupported_semantics |
+| S_CMP_GT_F32 | `rj_arith_s_cmp_gt_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_gt_f32_gfx1250 unsupported_semantics |
+| S_CMP_LE_F16 | `rj_arith_s_cmp_le_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_le_f16_gfx1250 unsupported_semantics |
+| S_CMP_LE_F32 | `rj_arith_s_cmp_le_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_le_f32_gfx1250 unsupported_semantics |
+| S_CMP_LG_F16 | `rj_arith_s_cmp_lg_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_lg_f16_gfx1250 unsupported_semantics |
+| S_CMP_LG_F32 | `rj_arith_s_cmp_lg_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_lg_f32_gfx1250 unsupported_semantics |
+| S_CMP_LT_F16 | `rj_arith_s_cmp_lt_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_lt_f16_gfx1250 unsupported_semantics |
+| S_CMP_LT_F32 | `rj_arith_s_cmp_lt_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_lt_f32_gfx1250 unsupported_semantics |
+| S_CMP_NEQ_F16 | `rj_arith_s_cmp_neq_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_neq_f16_gfx1250 unsupported_semantics |
+| S_CMP_NEQ_F32 | `rj_arith_s_cmp_neq_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_neq_f32_gfx1250 unsupported_semantics |
+| S_CMP_NGE_F16 | `rj_arith_s_cmp_nge_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_nge_f16_gfx1250 unsupported_semantics |
+| S_CMP_NGE_F32 | `rj_arith_s_cmp_nge_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_nge_f32_gfx1250 unsupported_semantics |
+| S_CMP_NGT_F16 | `rj_arith_s_cmp_ngt_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_ngt_f16_gfx1250 unsupported_semantics |
+| S_CMP_NGT_F32 | `rj_arith_s_cmp_ngt_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_ngt_f32_gfx1250 unsupported_semantics |
+| S_CMP_NLE_F16 | `rj_arith_s_cmp_nle_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_nle_f16_gfx1250 unsupported_semantics |
+| S_CMP_NLE_F32 | `rj_arith_s_cmp_nle_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_nle_f32_gfx1250 unsupported_semantics |
+| S_CMP_NLG_F16 | `rj_arith_s_cmp_nlg_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_nlg_f16_gfx1250 unsupported_semantics |
+| S_CMP_NLG_F32 | `rj_arith_s_cmp_nlg_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_nlg_f32_gfx1250 unsupported_semantics |
+| S_CMP_NLT_F16 | `rj_arith_s_cmp_nlt_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_nlt_f16_gfx1250 unsupported_semantics |
+| S_CMP_NLT_F32 | `rj_arith_s_cmp_nlt_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_nlt_f32_gfx1250 unsupported_semantics |
+| S_CMP_O_F16 | `rj_arith_s_cmp_o_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_o_f16_gfx1250 unsupported_semantics |
+| S_CMP_O_F32 | `rj_arith_s_cmp_o_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_o_f32_gfx1250 unsupported_semantics |
+| S_CMP_U_F16 | `rj_arith_s_cmp_u_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_u_f16_gfx1250 unsupported_semantics |
+| S_CMP_U_F32 | `rj_arith_s_cmp_u_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cmp_u_f32_gfx1250 unsupported_semantics |
+| S_CVT_F16_F32 | `rj_arith_s_cvt_f16_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cvt_f16_f32_gfx1250 unsupported_semantics |
+| S_CVT_F32_F16 | `rj_arith_s_cvt_f32_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cvt_f32_f16_gfx1250 unsupported_semantics |
+| S_CVT_F32_I32 | `rj_arith_s_cvt_f32_i32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cvt_f32_i32_gfx1250 unsupported_semantics |
+| S_CVT_F32_U32 | `rj_arith_s_cvt_f32_u32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cvt_f32_u32_gfx1250 unsupported_semantics |
+| S_CVT_HI_F32_F16 | `rj_arith_s_cvt_hi_f32_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cvt_hi_f32_f16_gfx1250 unsupported_semantics |
+| S_CVT_I32_F32 | `rj_arith_s_cvt_i32_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cvt_i32_f32_gfx1250 unsupported_semantics |
+| S_CVT_PK_RTZ_F16_F32 | `rj_arith_s_cvt_pk_rtz_f16_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cvt_pk_rtz_f16_f32_gfx1250 unsupported_semantics |
+| S_CVT_U32_F32 | `rj_arith_s_cvt_u32_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_cvt_u32_f32_gfx1250 unsupported_semantics |
+| S_FLOOR_F16 | `rj_arith_s_floor_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_floor_f16_gfx1250 unsupported_semantics |
+| S_FLOOR_F32 | `rj_arith_s_floor_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_floor_f32_gfx1250 unsupported_semantics |
+| S_FMAAK_F32 | `rj_arith_s_fmaak_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_fmaak_f32_gfx1250 unsupported_semantics |
+| S_FMAC_F16 | `rj_arith_s_fmac_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_fmac_f16_gfx1250 unsupported_semantics |
+| S_FMAC_F32 | `rj_arith_s_fmac_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_fmac_f32_gfx1250 unsupported_semantics |
+| S_FMAMK_F32 | `rj_arith_s_fmamk_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_fmamk_f32_gfx1250 unsupported_semantics |
+| S_MAXIMUM_F16 | `rj_arith_s_maximum_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_maximum_f16_gfx1250 unsupported_semantics |
+| S_MAXIMUM_F32 | `rj_arith_s_maximum_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_maximum_f32_gfx1250 unsupported_semantics |
+| S_MAX_NUM_F16 | `rj_arith_s_max_num_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_max_num_f16_gfx1250 unsupported_semantics |
+| S_MAX_NUM_F32 | `rj_arith_s_max_num_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_max_num_f32_gfx1250 unsupported_semantics |
+| S_MINIMUM_F16 | `rj_arith_s_minimum_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_minimum_f16_gfx1250 unsupported_semantics |
+| S_MINIMUM_F32 | `rj_arith_s_minimum_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_minimum_f32_gfx1250 unsupported_semantics |
+| S_MIN_NUM_F16 | `rj_arith_s_min_num_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_min_num_f16_gfx1250 unsupported_semantics |
+| S_MIN_NUM_F32 | `rj_arith_s_min_num_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_min_num_f32_gfx1250 unsupported_semantics |
+| S_MUL_F16 | `rj_arith_s_mul_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_mul_f16_gfx1250 unsupported_semantics |
+| S_MUL_F32 | `rj_arith_s_mul_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_mul_f32_gfx1250 unsupported_semantics |
+| S_RNDNE_F16 | `rj_arith_s_rndne_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_rndne_f16_gfx1250 unsupported_semantics |
+| S_RNDNE_F32 | `rj_arith_s_rndne_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_rndne_f32_gfx1250 unsupported_semantics |
+| S_SUB_F16 | `rj_arith_s_sub_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_sub_f16_gfx1250 unsupported_semantics |
+| S_SUB_F32 | `rj_arith_s_sub_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_sub_f32_gfx1250 unsupported_semantics |
+| S_TRUNC_F16 | `rj_arith_s_trunc_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_trunc_f16_gfx1250 unsupported_semantics |
+| S_TRUNC_F32 | `rj_arith_s_trunc_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_s_trunc_f32_gfx1250 unsupported_semantics |
+| V_ADD_F16 | `rj_arith_v_add_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_add_f16_w32_gfx1250 unsupported_semantics |
+| V_ADD_F32 | `rj_arith_v_add_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_add_f32_w32_gfx1250 unsupported_semantics |
+| V_ADD_F64 | `rj_arith_v_add_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_add_f64_w32_gfx1250 unsupported_semantics |
+| V_CEIL_F16 | `rj_arith_v_ceil_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_ceil_f16_w32_gfx12 accepts mode 2 |
+| V_CEIL_F32 | `rj_arith_v_ceil_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_ceil_f32_w32_gfx12 accepts mode 2 |
+| V_COS_BF16 | `rj_arith_v_cos_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cos_bf16_w32_gfx1250 unsupported_semantics |
+| V_COS_F16 | `rj_arith_v_cos_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cos_f16_w32_gfx1250 unsupported_semantics |
+| V_COS_F32 | `rj_arith_v_cos_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cos_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_F16_F32 | `rj_arith_v_cvt_f16_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f16_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_F16_I16 | `rj_arith_v_cvt_f16_i16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f16_i16_w32_gfx1250 unsupported_semantics |
+| V_CVT_F16_U16 | `rj_arith_v_cvt_f16_u16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f16_u16_w32_gfx1250 unsupported_semantics |
+| V_CVT_F32_BF8 | `rj_arith_v_cvt_f32_bf8_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f32_bf8_w32_gfx1250 unsupported_semantics |
+| V_CVT_F32_F16 | `rj_arith_v_cvt_f32_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f32_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_F32_F64 | `rj_arith_v_cvt_f32_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f32_f64_w32_gfx1250 unsupported_semantics |
+| V_CVT_F32_I32 | `rj_arith_v_cvt_f32_i32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f32_i32_w32_gfx1250 unsupported_semantics |
+| V_CVT_F32_U32 | `rj_arith_v_cvt_f32_u32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f32_u32_w32_gfx1250 unsupported_semantics |
+| V_CVT_F64_F32 | `rj_arith_v_cvt_f64_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f64_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_F64_I32 | `rj_arith_v_cvt_f64_i32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f64_i32_w32_gfx1250 unsupported_semantics |
+| V_CVT_F64_U32 | `rj_arith_v_cvt_f64_u32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_f64_u32_w32_gfx1250 unsupported_semantics |
+| V_CVT_FLOOR_I32_F32 | `rj_arith_v_cvt_floor_i32_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_floor_i32_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_I16_F16 | `rj_arith_v_cvt_i16_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_i16_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_I32_F32 | `rj_arith_v_cvt_i32_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_i32_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_I32_F64 | `rj_arith_v_cvt_i32_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_i32_f64_w32_gfx1250 unsupported_semantics |
+| V_CVT_NEAREST_I32_F32 | `rj_arith_v_cvt_nearest_i32_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_nearest_i32_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_NORM_I16_F16 | `rj_arith_v_cvt_norm_i16_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_norm_i16_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_NORM_U16_F16 | `rj_arith_v_cvt_norm_u16_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_norm_u16_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_F16_F32 | `rj_arith_v_cvt_pk_f16_f32_w32` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_f16_f32_w32 unsupported_semantics |
+| V_CVT_PK_F32_BF8 | `rj_arith_v_cvt_pk_f32_bf8_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_f32_bf8_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_F32_FP8 | `rj_arith_v_cvt_pk_f32_fp8_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_f32_fp8_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_I16_F32 | `rj_arith_v_cvt_pk_i16_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_i16_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_NORM_I16_F16 | `rj_arith_v_cvt_pk_norm_i16_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_norm_i16_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_NORM_I16_F32 | `rj_arith_v_cvt_pk_norm_i16_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_norm_i16_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_NORM_U16_F16 | `rj_arith_v_cvt_pk_norm_u16_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_norm_u16_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_NORM_U16_F32 | `rj_arith_v_cvt_pk_norm_u16_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_norm_u16_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_RTZ_F16_F32 | `rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_U16_F32 | `rj_arith_v_cvt_pk_u16_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_u16_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_PK_U8_F32 | `rj_arith_v_cvt_pk_u8_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_pk_u8_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK16_BF6_BF16 | `rj_arith_v_cvt_scalef32_pk16_bf6_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk16_bf6_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK16_BF6_F16 | `rj_arith_v_cvt_scalef32_pk16_bf6_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk16_bf6_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK16_BF6_F32 | `rj_arith_v_cvt_scalef32_pk16_bf6_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk16_bf6_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK16_FP6_BF16 | `rj_arith_v_cvt_scalef32_pk16_fp6_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk16_fp6_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK16_FP6_F16 | `rj_arith_v_cvt_scalef32_pk16_fp6_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk16_fp6_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK16_FP6_F32 | `rj_arith_v_cvt_scalef32_pk16_fp6_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk16_fp6_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK8_BF8_BF16 | `rj_arith_v_cvt_scalef32_pk8_bf8_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk8_bf8_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK8_BF8_F16 | `rj_arith_v_cvt_scalef32_pk8_bf8_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk8_bf8_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK8_BF8_F32 | `rj_arith_v_cvt_scalef32_pk8_bf8_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk8_bf8_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK8_FP4_BF16 | `rj_arith_v_cvt_scalef32_pk8_fp4_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk8_fp4_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK8_FP4_F16 | `rj_arith_v_cvt_scalef32_pk8_fp4_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk8_fp4_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK8_FP4_F32 | `rj_arith_v_cvt_scalef32_pk8_fp4_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk8_fp4_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK8_FP8_BF16 | `rj_arith_v_cvt_scalef32_pk8_fp8_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk8_fp8_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK8_FP8_F16 | `rj_arith_v_cvt_scalef32_pk8_fp8_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk8_fp8_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_PK8_FP8_F32 | `rj_arith_v_cvt_scalef32_pk8_fp8_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_pk8_fp8_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK16_BF6_BF16 | `rj_arith_v_cvt_scalef32_sr_pk16_bf6_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk16_bf6_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK16_BF6_F16 | `rj_arith_v_cvt_scalef32_sr_pk16_bf6_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk16_bf6_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK16_BF6_F32 | `rj_arith_v_cvt_scalef32_sr_pk16_bf6_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk16_bf6_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK16_FP6_BF16 | `rj_arith_v_cvt_scalef32_sr_pk16_fp6_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk16_fp6_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK16_FP6_F16 | `rj_arith_v_cvt_scalef32_sr_pk16_fp6_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk16_fp6_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK16_FP6_F32 | `rj_arith_v_cvt_scalef32_sr_pk16_fp6_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk16_fp6_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK8_BF8_BF16 | `rj_arith_v_cvt_scalef32_sr_pk8_bf8_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk8_bf8_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK8_BF8_F16 | `rj_arith_v_cvt_scalef32_sr_pk8_bf8_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk8_bf8_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK8_BF8_F32 | `rj_arith_v_cvt_scalef32_sr_pk8_bf8_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk8_bf8_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK8_FP4_BF16 | `rj_arith_v_cvt_scalef32_sr_pk8_fp4_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk8_fp4_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK8_FP4_F16 | `rj_arith_v_cvt_scalef32_sr_pk8_fp4_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk8_fp4_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK8_FP4_F32 | `rj_arith_v_cvt_scalef32_sr_pk8_fp4_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk8_fp4_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK8_FP8_BF16 | `rj_arith_v_cvt_scalef32_sr_pk8_fp8_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk8_fp8_bf16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK8_FP8_F16 | `rj_arith_v_cvt_scalef32_sr_pk8_fp8_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk8_fp8_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALEF32_SR_PK8_FP8_F32 | `rj_arith_v_cvt_scalef32_sr_pk8_fp8_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scalef32_sr_pk8_fp8_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK16_BF16_BF6 | `rj_arith_v_cvt_scale_pk16_bf16_bf6_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk16_bf16_bf6_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK16_BF16_FP6 | `rj_arith_v_cvt_scale_pk16_bf16_fp6_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk16_bf16_fp6_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK16_F16_BF6 | `rj_arith_v_cvt_scale_pk16_f16_bf6_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk16_f16_bf6_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK16_F16_FP6 | `rj_arith_v_cvt_scale_pk16_f16_fp6_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk16_f16_fp6_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK16_F32_BF6 | `rj_arith_v_cvt_scale_pk16_f32_bf6_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk16_f32_bf6_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK16_F32_FP6 | `rj_arith_v_cvt_scale_pk16_f32_fp6_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk16_f32_fp6_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK8_BF16_BF8 | `rj_arith_v_cvt_scale_pk8_bf16_bf8_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk8_bf16_bf8_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK8_BF16_FP4 | `rj_arith_v_cvt_scale_pk8_bf16_fp4_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk8_bf16_fp4_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK8_BF16_FP8 | `rj_arith_v_cvt_scale_pk8_bf16_fp8_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk8_bf16_fp8_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK8_F16_BF8 | `rj_arith_v_cvt_scale_pk8_f16_bf8_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk8_f16_bf8_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK8_F16_FP4 | `rj_arith_v_cvt_scale_pk8_f16_fp4_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk8_f16_fp4_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK8_F16_FP8 | `rj_arith_v_cvt_scale_pk8_f16_fp8_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk8_f16_fp8_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK8_F32_BF8 | `rj_arith_v_cvt_scale_pk8_f32_bf8_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk8_f32_bf8_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK8_F32_FP4 | `rj_arith_v_cvt_scale_pk8_f32_fp4_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk8_f32_fp4_w32_gfx1250 unsupported_semantics |
+| V_CVT_SCALE_PK8_F32_FP8 | `rj_arith_v_cvt_scale_pk8_f32_fp8_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_scale_pk8_f32_fp8_w32_gfx1250 unsupported_semantics |
+| V_CVT_SR_PK_F16_F32 | `rj_arith_v_cvt_sr_pk_f16_f32_w32` | no reachable entry accepts mode 2: rj_arith_v_cvt_sr_pk_f16_f32_w32 unsupported_semantics |
+| V_CVT_U16_F16 | `rj_arith_v_cvt_u16_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_u16_f16_w32_gfx1250 unsupported_semantics |
+| V_CVT_U32_F32 | `rj_arith_v_cvt_u32_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_u32_f32_w32_gfx1250 unsupported_semantics |
+| V_CVT_U32_F64 | `rj_arith_v_cvt_u32_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_cvt_u32_f64_w32_gfx1250 unsupported_semantics |
+| V_DIV_FIXUP_F16 | `rj_arith_v_div_fixup_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_div_fixup_f16_w32_gfx1250 unsupported_semantics |
+| V_DIV_FIXUP_F32 | `rj_arith_v_div_fixup_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_div_fixup_f32_w32_gfx1250 unsupported_semantics |
+| V_DIV_FIXUP_F64 | `rj_arith_v_div_fixup_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_div_fixup_f64_w32_gfx1250 unsupported_semantics |
+| V_DIV_FMAS_F32 | `rj_arith_v_div_fmas_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_div_fmas_f32_w32_gfx1250 unsupported_semantics |
+| V_DIV_FMAS_F64 | `rj_arith_v_div_fmas_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_div_fmas_f64_w32_gfx1250 unsupported_semantics |
+| V_DIV_SCALE_F32 | `rj_arith_v_div_scale_f32_w32_gfx942` | no reachable entry accepts mode 2: rj_arith_v_div_scale_f32_w32_gfx942 unsupported_semantics |
+| V_DIV_SCALE_F64 | `rj_arith_v_div_scale_f64_w32_gfx942` | no reachable entry accepts mode 2: rj_arith_v_div_scale_f64_w32_gfx942 unsupported_semantics |
+| V_DUAL_FMA_F64 | `rj_arith_v_dual_fma_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_dual_fma_f64_w32_gfx1250 unsupported_semantics |
+| V_DUAL_MUL_DX9_ZERO_F32 | `rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1250 unsupported_semantics |
+| V_DUAL_MUL_F32 | `rj_arith_v_dual_mul_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_dual_mul_f32_w32_gfx1250 unsupported_semantics |
+| V_DUAL_MUL_F64 | `rj_arith_v_dual_mul_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_dual_mul_f64_w32_gfx1250 unsupported_semantics |
+| V_EXP_BF16 | `rj_arith_v_exp_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_exp_bf16_w32_gfx1250 unsupported_semantics |
+| V_EXP_F32 | `rj_arith_v_exp_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_exp_f32_w32_gfx1250 unsupported_semantics |
+| V_FLOOR_F16 | `rj_arith_v_floor_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_floor_f16_w32_gfx12 accepts mode 2 |
+| V_FLOOR_F32 | `rj_arith_v_floor_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_floor_f32_w32_gfx12 accepts mode 2 |
+| V_FMAAK_F16 | `rj_arith_v_fma_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fma_f16_w32_gfx12 accepts mode 2 |
+| V_FMAAK_F32 | `rj_arith_v_fma_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fma_f32_w32_gfx12 accepts mode 2 |
+| V_FMAAK_F64 | `rj_arith_v_fmaak_f64_w32_gfx1250` `rj_arith_v_fmamk_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_fmaak_f64_w32_gfx1250 unsupported_semantics, rj_arith_v_fmamk_f64_w32_gfx1250 unsupported_semantics |
+| V_FMAC_F16 | `rj_arith_v_fma_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fma_f16_w32_gfx12 accepts mode 2 |
+| V_FMAC_F32 | `rj_arith_v_fma_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fma_f32_w32_gfx12 accepts mode 2 |
+| V_FMAC_F64 | `rj_arith_v_fmac_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_fmac_f64_w32_gfx1250 unsupported_semantics |
+| V_FMAMK_F16 | `rj_arith_v_fma_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fma_f16_w32_gfx12 accepts mode 2 |
+| V_FMAMK_F32 | `rj_arith_v_fma_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fma_f32_w32_gfx12 accepts mode 2 |
+| V_FMAMK_F64 | `rj_arith_v_fmaak_f64_w32_gfx1250` `rj_arith_v_fmamk_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_fmaak_f64_w32_gfx1250 unsupported_semantics, rj_arith_v_fmamk_f64_w32_gfx1250 unsupported_semantics |
+| V_FMA_DX9_ZERO_F32 | `rj_arith_v_fma_dx9_zero_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fma_dx9_zero_f32_w32_gfx12 accepts mode 2 |
+| V_FMA_F16 | `rj_arith_v_fma_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fma_f16_w32_gfx12 accepts mode 2 |
+| V_FMA_F32 | `rj_arith_v_fma_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fma_f32_w32_gfx12 accepts mode 2 |
+| V_FMA_F64 | `rj_arith_v_fma_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_fma_f64_w32_gfx1250 unsupported_semantics |
+| V_FMA_MIXHI_BF16 | `rj_arith_v_fma_mixhi_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_fma_mixhi_bf16_w32 unsupported_semantics |
+| V_FMA_MIXLO_BF16 | `rj_arith_v_fma_mixlo_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_fma_mixlo_bf16_w32 unsupported_semantics |
+| V_FMA_MIX_F32_BF16 | `rj_arith_v_fma_mix_f32_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_fma_mix_f32_bf16_w32 unsupported_semantics |
+| V_FRACT_F16 | `rj_arith_v_fract_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fract_f16_w32_gfx12 accepts mode 2 |
+| V_FRACT_F32 | `rj_arith_v_fract_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fract_f32_w32_gfx12 accepts mode 2 |
+| V_FRACT_F64 | `rj_arith_v_fract_f64_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_fract_f64_w32_gfx12 accepts mode 2 |
+| V_FREXP_EXP_I16_F16 | `rj_arith_v_frexp_exp_i16_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_frexp_exp_i16_f16_w32_gfx12 accepts mode 2 |
+| V_FREXP_EXP_I32_F32 | `rj_arith_v_frexp_exp_i32_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_frexp_exp_i32_f32_w32_gfx12 accepts mode 2 |
+| V_FREXP_EXP_I32_F64 | `rj_arith_v_frexp_exp_i32_f64_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_frexp_exp_i32_f64_w32_gfx12 accepts mode 2 |
+| V_FREXP_MANT_F16 | `rj_arith_v_frexp_mant_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_frexp_mant_f16_w32_gfx12 accepts mode 2 |
+| V_FREXP_MANT_F32 | `rj_arith_v_frexp_mant_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_frexp_mant_f32_w32_gfx12 accepts mode 2 |
+| V_FREXP_MANT_F64 | `rj_arith_v_frexp_mant_f64_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_frexp_mant_f64_w32_gfx12 accepts mode 2 |
+| V_LDEXP_F16 | `rj_arith_v_ldexp_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_ldexp_f16_w32_gfx12 accepts mode 2 |
+| V_LDEXP_F32 | `rj_arith_v_ldexp_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_ldexp_f32_w32_gfx12 accepts mode 2 |
+| V_LDEXP_F64 | `rj_arith_v_ldexp_f64_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_ldexp_f64_w32_gfx12 accepts mode 2 |
+| V_LOG_BF16 | `rj_arith_v_log_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_log_bf16_w32_gfx1250 unsupported_semantics |
+| V_LOG_F32 | `rj_arith_v_log_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_log_f32_w32_gfx1250 unsupported_semantics |
+| V_MULLIT_F32 | `rj_arith_v_mullit_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_mullit_f32_w32_gfx1250 unsupported_semantics |
+| V_MUL_DX9_ZERO_F32 | `rj_arith_v_mul_dx9_zero_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_mul_dx9_zero_f32_w32_gfx1250 unsupported_semantics |
+| V_MUL_F16 | `rj_arith_v_mul_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_mul_f16_w32_gfx1250 unsupported_semantics |
+| V_MUL_F32 | `rj_arith_v_mul_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_mul_f32_w32_gfx1250 unsupported_semantics |
+| V_MUL_F64 | `rj_arith_v_mul_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_mul_f64_w32_gfx1250 unsupported_semantics |
+| V_PACK_B32_F16 | `rj_arith_v_pack_b32_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_pack_b32_f16_w32_gfx1250 unsupported_semantics |
+| V_PK_ADD_BF16 | `rj_arith_v_pk_add_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_add_bf16_w32 unsupported_semantics |
+| V_PK_ADD_F16 | `rj_arith_v_pk_add_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_pk_add_f16_w32_gfx12 accepts mode 2 |
+| V_PK_ADD_F32 | `rj_arith_v_pk_add_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_pk_add_f32_w32_gfx1250 unsupported_semantics |
+| V_PK_ADD_F64 | `rj_arith_v_pk_add_f64_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_add_f64_w32 unsupported_semantics |
+| V_PK_FMAC_F16 | `rj_arith_v_pk_fmac_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_pk_fmac_f16_w32_gfx12 accepts mode 2 |
+| V_PK_FMA_BF16 | `rj_arith_v_pk_fma_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_fma_bf16_w32 unsupported_semantics |
+| V_PK_FMA_F16 | `rj_arith_v_pk_fma_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_pk_fma_f16_w32_gfx12 accepts mode 2 |
+| V_PK_FMA_F32 | `rj_arith_v_pk_fma_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_pk_fma_f32_w32_gfx1250 unsupported_semantics |
+| V_PK_FMA_F64 | `rj_arith_v_pk_fma_f64_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_fma_f64_w32 unsupported_semantics |
+| V_PK_MAXIMUM3_F16 | `rj_arith_v_pk_maximum3_f16_w32` | mode 2 data-dependent (some M8 input sets rejected) for rj_arith_v_pk_maximum3_f16_w32 |
+| V_PK_MAXIMUM_F16 | `rj_arith_v_pk_maximum_f16_w32_gfx1250` | mode 2 data-dependent (some M8 input sets rejected) for rj_arith_v_pk_maximum_f16_w32_gfx1250 |
+| V_PK_MAX_NUM_BF16 | `rj_arith_v_pk_max_num_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_max_num_bf16_w32 unsupported_semantics |
+| V_PK_MAX_NUM_F64 | `rj_arith_v_pk_max_num_f64_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_max_num_f64_w32 unsupported_semantics |
+| V_PK_MINIMUM3_F16 | `rj_arith_v_pk_minimum3_f16_w32` | mode 2 data-dependent (some M8 input sets rejected) for rj_arith_v_pk_minimum3_f16_w32 |
+| V_PK_MINIMUM_F16 | `rj_arith_v_pk_minimum_f16_w32_gfx1250` | mode 2 data-dependent (some M8 input sets rejected) for rj_arith_v_pk_minimum_f16_w32_gfx1250 |
+| V_PK_MIN_NUM_BF16 | `rj_arith_v_pk_min_num_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_min_num_bf16_w32 unsupported_semantics |
+| V_PK_MIN_NUM_F64 | `rj_arith_v_pk_min_num_f64_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_min_num_f64_w32 unsupported_semantics |
+| V_PK_MUL_BF16 | `rj_arith_v_pk_mul_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_mul_bf16_w32 unsupported_semantics |
+| V_PK_MUL_F16 | `rj_arith_v_pk_mul_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_pk_mul_f16_w32_gfx1250 unsupported_semantics |
+| V_PK_MUL_F32 | `rj_arith_v_pk_mul_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_pk_mul_f32_w32_gfx1250 unsupported_semantics |
+| V_PK_MUL_F64 | `rj_arith_v_pk_mul_f64_w32` | no reachable entry accepts mode 2: rj_arith_v_pk_mul_f64_w32 unsupported_semantics |
+| V_RCP_BF16 | `rj_arith_v_rcp_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_rcp_bf16_w32_gfx1250 unsupported_semantics |
+| V_RCP_F16 | `rj_arith_v_rcp_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_rcp_f16_w32_gfx1250 unsupported_semantics |
+| V_RCP_F32 | `rj_arith_v_rcp_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_rcp_f32_w32_gfx1250 unsupported_semantics |
+| V_RCP_F64 | `rj_arith_v_rcp_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_rcp_f64_w32_gfx1250 unsupported_semantics |
+| V_RCP_IFLAG_F32 | `rj_arith_v_rcp_iflag_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_rcp_iflag_f32_w32_gfx1250 unsupported_semantics |
+| V_RNDNE_F16 | `rj_arith_v_rndne_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_rndne_f16_w32_gfx12 accepts mode 2 |
+| V_RNDNE_F32 | `rj_arith_v_rndne_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_rndne_f32_w32_gfx12 accepts mode 2 |
+| V_RSQ_BF16 | `rj_arith_v_rsq_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_rsq_bf16_w32_gfx1250 unsupported_semantics |
+| V_RSQ_F16 | `rj_arith_v_rsq_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_rsq_f16_w32_gfx1250 unsupported_semantics |
+| V_RSQ_F32 | `rj_arith_v_rsq_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_rsq_f32_w32_gfx1250 unsupported_semantics |
+| V_RSQ_F64 | `rj_arith_v_rsq_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_rsq_f64_w32_gfx1250 unsupported_semantics |
+| V_SIN_BF16 | `rj_arith_v_sin_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_sin_bf16_w32_gfx1250 unsupported_semantics |
+| V_SIN_F16 | `rj_arith_v_sin_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_sin_f16_w32_gfx1250 unsupported_semantics |
+| V_SIN_F32 | `rj_arith_v_sin_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_sin_f32_w32_gfx1250 unsupported_semantics |
+| V_SQRT_BF16 | `rj_arith_v_sqrt_bf16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_sqrt_bf16_w32_gfx1250 unsupported_semantics |
+| V_SQRT_F16 | `rj_arith_v_sqrt_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_sqrt_f16_w32_gfx1250 unsupported_semantics |
+| V_SQRT_F32 | `rj_arith_v_sqrt_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_sqrt_f32_w32_gfx1250 unsupported_semantics |
+| V_SQRT_F64 | `rj_arith_v_sqrt_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_sqrt_f64_w32_gfx1250 unsupported_semantics |
+| V_SUBREV_F16 | `rj_arith_v_subrev_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_subrev_f16_w32_gfx1250 unsupported_semantics |
+| V_SUBREV_F32 | `rj_arith_v_subrev_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_subrev_f32_w32_gfx1250 unsupported_semantics |
+| V_SUB_F16 | `rj_arith_v_sub_f16_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_sub_f16_w32_gfx1250 unsupported_semantics |
+| V_SUB_F32 | `rj_arith_v_sub_f32_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_sub_f32_w32_gfx1250 unsupported_semantics |
+| V_SWMMAC_BF16F32_16X16X64_BF16 | `rj_arith_v_swmmac_bf16f32_16x16x64_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_bf16f32_16x16x64_bf16_w32 unsupported_semantics |
+| V_SWMMAC_BF16_16X16X64_BF16 | `rj_arith_v_swmmac_bf16_16x16x64_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_bf16_16x16x64_bf16_w32 unsupported_semantics |
+| V_SWMMAC_F16_16X16X128_BF8_BF8 | `rj_arith_v_swmmac_f16_16x16x128_bf8_bf8_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f16_16x16x128_bf8_bf8_w32 unsupported_semantics |
+| V_SWMMAC_F16_16X16X128_BF8_FP8 | `rj_arith_v_swmmac_f16_16x16x128_bf8_fp8_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f16_16x16x128_bf8_fp8_w32 unsupported_semantics |
+| V_SWMMAC_F16_16X16X128_FP8_BF8 | `rj_arith_v_swmmac_f16_16x16x128_fp8_bf8_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f16_16x16x128_fp8_bf8_w32 unsupported_semantics |
+| V_SWMMAC_F16_16X16X128_FP8_FP8 | `rj_arith_v_swmmac_f16_16x16x128_fp8_fp8_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f16_16x16x128_fp8_fp8_w32 unsupported_semantics |
+| V_SWMMAC_F16_16X16X64_F16 | `rj_arith_v_swmmac_f16_16x16x64_f16_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f16_16x16x64_f16_w32 unsupported_semantics |
+| V_SWMMAC_F32_16X16X128_BF8_BF8 | `rj_arith_v_swmmac_f32_16x16x128_bf8_bf8_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f32_16x16x128_bf8_bf8_w32 unsupported_semantics |
+| V_SWMMAC_F32_16X16X128_BF8_FP8 | `rj_arith_v_swmmac_f32_16x16x128_bf8_fp8_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f32_16x16x128_bf8_fp8_w32 unsupported_semantics |
+| V_SWMMAC_F32_16X16X128_FP8_BF8 | `rj_arith_v_swmmac_f32_16x16x128_fp8_bf8_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f32_16x16x128_fp8_bf8_w32 unsupported_semantics |
+| V_SWMMAC_F32_16X16X128_FP8_FP8 | `rj_arith_v_swmmac_f32_16x16x128_fp8_fp8_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f32_16x16x128_fp8_fp8_w32 unsupported_semantics |
+| V_SWMMAC_F32_16X16X64_BF16 | `rj_arith_v_swmmac_f32_16x16x64_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f32_16x16x64_bf16_w32 unsupported_semantics |
+| V_SWMMAC_F32_16X16X64_F16 | `rj_arith_v_swmmac_f32_16x16x64_f16_w32` | no reachable entry accepts mode 2: rj_arith_v_swmmac_f32_16x16x64_f16_w32 unsupported_semantics |
+| V_S_EXP_F32 | `rj_arith_v_s_exp_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_s_exp_f32_gfx1250 unsupported_semantics |
+| V_S_LOG_F32 | `rj_arith_v_s_log_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_s_log_f32_gfx1250 unsupported_semantics |
+| V_S_RCP_F16 | `rj_arith_v_s_rcp_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_s_rcp_f16_gfx1250 unsupported_semantics |
+| V_S_RCP_F32 | `rj_arith_v_s_rcp_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_s_rcp_f32_gfx1250 unsupported_semantics |
+| V_S_RSQ_F16 | `rj_arith_v_s_rsq_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_s_rsq_f16_gfx1250 unsupported_semantics |
+| V_S_RSQ_F32 | `rj_arith_v_s_rsq_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_s_rsq_f32_gfx1250 unsupported_semantics |
+| V_S_SQRT_F16 | `rj_arith_v_s_sqrt_f16_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_s_sqrt_f16_gfx1250 unsupported_semantics |
+| V_S_SQRT_F32 | `rj_arith_v_s_sqrt_f32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_s_sqrt_f32_gfx1250 unsupported_semantics |
+| V_TRIG_PREOP_F64 | `rj_arith_v_trig_preop_f64_w32_gfx1250` | no reachable entry accepts mode 2: rj_arith_v_trig_preop_f64_w32_gfx1250 unsupported_semantics |
+| V_TRUNC_F16 | `rj_arith_v_trunc_f16_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_trunc_f16_w32_gfx12 accepts mode 2 |
+| V_TRUNC_F32 | `rj_arith_v_trunc_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict) although rj_arith_v_trunc_f32_w32_gfx12 accepts mode 2 |
+| V_WMMA_BF16F32_16X16X32_BF16 | `rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32 unsupported_semantics |
+| V_WMMA_BF16_16X16X32_BF16 | `rj_arith_v_wmma_bf16_16x16x32_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_wmma_bf16_16x16x32_bf16_w32 unsupported_semantics |
+| V_WMMA_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_f32_16x16x128_f8f6f4_w32` | no reachable entry accepts mode 2: rj_arith_v_wmma_f32_16x16x128_f8f6f4_w32 unsupported_semantics |
+| V_WMMA_F32_16X16X32_BF16 | `rj_arith_v_wmma_f32_16x16x32_bf16_w32` | no reachable entry accepts mode 2: rj_arith_v_wmma_f32_16x16x32_bf16_w32 unsupported_semantics |
+| V_WMMA_F32_16X16X4_F32 | `rj_arith_v_wmma_f32_16x16x4_f32_w32` | no reachable entry accepts mode 2: rj_arith_v_wmma_f32_16x16x4_f32_w32 unsupported_semantics |
+| V_WMMA_F32_32X16X128_F4 | `rj_arith_v_wmma_f32_32x16x128_f4_w32` | no reachable entry accepts mode 2: rj_arith_v_wmma_f32_32x16x128_f4_w32 unsupported_semantics |
+| V_WMMA_F64_16X16X4_F64 | `rj_arith_v_wmma_f64_16x16x4_f64_w32` | no reachable entry accepts mode 2: rj_arith_v_wmma_f64_16x16x4_f64_w32 unsupported_semantics |
+| V_WMMA_SCALE16_F32_32X16X128_F4 | `rj_arith_v_wmma_scale16_f32_32x16x128_f4_w32` | no reachable entry accepts mode 2: rj_arith_v_wmma_scale16_f32_32x16x128_f4_w32 unsupported_semantics |
+| V_WMMA_SCALE_F32_32X16X128_F4 | `rj_arith_v_wmma_scale_f32_32x16x128_f4_w32` | no reachable entry accepts mode 2: rj_arith_v_wmma_scale_f32_32x16x128_f4_w32 unsupported_semantics |
 
 ## VM-side arithmetic (class vm-arith)
 

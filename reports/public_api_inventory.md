@@ -2,7 +2,6 @@
 
 # Public API inventory
 
-- Public declarations: 4,067 / 4,067 (100.0%)
 - Arithmetic entry points (`int f(uint64_t flags, ...)`): 4,064 / 4,067 (99.9%)
 - Utilities: 3 / 4,067 (0.1%) (`rj_arith_detail_image_footprint`, `rj_arith_detail_image_mip_fraction`, `rj_arith_limit_cpu_flags`)
 - Names without the wave suffix: 2,442 / 4,067 (60.0%)

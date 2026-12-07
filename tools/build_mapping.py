@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: MIT
 """Phase 0 join: semantic mapping, primitives, gaps, qualification and gfx1250 coverage.
 
-Reads the per-method tables in inventory/db (M1 entry_points, M4 impl, M5 functions/closure,
-M5b dynamic_closure, M7 gfx1250_instructions, M8 entry_modes/entry_probe, discrepancies/*),
-the optional V1 manifest (inventory/upstream_vectors.manifest.json) and upstream text (header
-contracts and COVERAGE.md under $RJ/lib/arith), and writes
+Reads only committed data: the per-method tables in inventory/db (M1 entry_points, M4 impl, M5
+functions/closure, M5b dynamic_closure and m5b_nan_only, M7 gfx1250_instructions, M8
+entry_modes/entry_probe, discrepancies/*), the optional V1 manifest
+(inventory/upstream_vectors.manifest.json), docs/SPEC.md, RjArith/Api/*.lean and upstream text
+(header contracts and COVERAGE.md under $RJ/lib/arith), and writes
   inventory/db/semantic_mapping.jsonl  one record per M1 declaration (SPEC 7.2 schema)
   inventory/db/primitives.jsonl        semantic primitive groups -> M5 functions -> entries
   inventory/db/gaps.jsonl              SPEC 10 gaps G1-G6, generated (entry, mode) gap rows and
@@ -14,37 +15,50 @@ contracts and COVERAGE.md under $RJ/lib/arith), and writes
   inventory/views/{public_api,semantic_mapping,gfx1250_instruction_mapping,discrepancies}.csv
   inventory/views/primitive_graph.dot
 Derived values come from the tables or cited upstream text; anything else is "unknown".
+tools/validate_inventory.py --regenerate reruns this tool and report.py and diffs the outputs.
 
 Per-entry record (semantic_mapping.jsonl), beyond the M1/M4 fields copied verbatim (signature
 params are [type, name]; roles are in operands). Fields with no content (per-mode host_fp_ops,
-libm, gaps, primitives, data_dependent_rc) are omitted, so absence means none:
+libm, gaps, g4, primitives, data_dependent_rc; operands.reads_output(_by_mode)) are omitted, so
+absence means none:
   architectures   the arch suffix, plus "gfx1250" when M7 lists the entry in some instruction's
                   rj_wave32_reachable. Only the gfx1250 VM bindings were joined, so the list is a
                   lower bound; an unsuffixed entry no gfx1250 instruction reaches is ["unknown"].
   gfx1250_instructions  M7 instructions whose rj_wave32_reachable contains the entry.
+  isa_mnemonics   one {arch gfx1250, mnemonic, encodings (M7 xml_encodings)} per such instruction,
+                  then {arch other, mnemonic "unknown"} (no other VM bindings were joined).
+  controls        M8 control-bit probe (see controls()): param, accepted[mode] = [control-word
+                  mask, flags mask] for modes 0 and 2 ("unknown" where the default-control rc is
+                  not 0), unsupported/crash masks when non-zero; other modes unknown.
+  exec            semantics "masked" when the declaration has exec_mask, else "ignores EXEC", citing
+                  rj_arith_common.h; details "unknown".
+  write_order     header-contract sentences that state an output write order (WRITE_ORDER), with
+                  file:line, applicable to the entry by the contract rule below; else "unknown".
   modes[m]        the semantic modes 0, 1, 2, 3, 7: support (entry_probe.mode_support), any_success
                   (some M8 input set returns rc 0), data_dependent_rc, qualification (below);
                   for modes with any_success the M5b host FP ops (from the M5 fp_ops of the
                   executed functions), primitives when they differ from primitives.dynamic; libm
-                  calls (reference build; each name classified "gap:<id>" or "modelable") and gap
-                  ids. Mode 7 adds compat: probe (label of entry_probe.mode7_matches: [] ->
-                  dedicated; contains 2 -> strict; else contains 3 -> strict+status; [1] ->
-                  best-effort; else contains 0 -> loose), matches (numeric_matches only where they
-                  differ), static (M4 compat_resolution as a label) and consistent (the static mode
-                  is in the match set; "unknown" without an M4 value). The reserved modes 4..6
-                  are summarized in reserved_modes (support, tier, evidence line).
+                  calls (reference build; each name classified "gap:<id>" or "modelable"), gap ids
+                  and g4 (the G4 row kinds: observed, candidate). Mode 7 adds compat: probe (label
+                  of entry_probe.mode7_matches: [] -> dedicated; contains 2 -> strict; else
+                  contains 3 -> strict+status; [1] -> best-effort; else contains 0 -> loose),
+                  matches (numeric_matches only where they differ), static (M4 compat_resolution as
+                  a label) and consistent (the static mode is in the match set; "unknown" without
+                  an M4 value). The reserved modes 4..6 are summarized in reserved_modes.
   operands        inputs/outputs by M1 role with M8 extents: read_extent(_elems) of mode 0 (plus
                   the mode-7 value where it differs), write_extent (or write_extent_by_mode where
                   successful modes differ), output_read/value_extent, reads_output(_by_mode).
   closure         static (M5): size, host_fp, fp_ops, libm, libm_shipped, external class counts,
-                  status "closed" unless an external is unresolved, unattached_functions;
-                  dynamic_size (M5b) per semantic mode.
+                  status "closed" unless an external is unresolved; dynamic_size (M5b) per mode.
   primitives      static: primitive ids of the static closure's functions; dynamic: union over
                   the modes with any_success of the executed functions' primitives.
   gaps            gap ids over all modes (per-mode ids are in modes[m].gaps).
   qualification_text  the entry-level text tier (rule 3 below) with its evidence clauses
-                  ({at file:line, quote sentence, match kind}) or the ambiguous candidates.
-  lean            mirror RjArith.Api.<Family>.<entry> (Family = M1 header family in CamelCase).
+                  ({at file:line, quote sentence, match kind}) or the ambiguous candidates;
+                  status_tier/status_evidence_at for mode 3; isa_identity_at lists ISA-identity
+                  clauses that matched the entry (recorded, never a tier).
+  lean            mirror RjArith.Api.<entry> (flat namespace) in mirror_module
+                  RjArith.Api.<Family> (Family = M1 header family in CamelCase).
                   The kernel follows public forwards (forwards_to.kind "public") to the final
                   entry (kernel_source when it differs); its identifier is that entry's forwarding
                   target (explicit-template or internal name, last :: component) or, for inline
@@ -55,62 +69,81 @@ libm, gaps, primitives, data_dependent_rc) are omitted, so absence means none:
                   RjArith.Int.bitop3 in RjArith.Int.Bitop3); when the same identifier comes from
                   several defining files in one namespace (e.g. many files define `run`), the file
                   stem is inserted: <ns>.<FileStem>.<id> in module <ns>.<FileStem>. strategy names
-                  the forwarding shape. status: "translated" when RjArith/Api/*.lean defines a def
-                  of that entry name (mirror_existing is then its declared name, which may differ
-                  from the planned mirror), with " (<first word of a notTranslated detail>
-                  pending)" when its body throws notTranslated; else "not-started".
+                  the forwarding shape (kind and target). status: "translated" when
+                  RjArith/Api/*.lean defines a def of that entry name (mirror_existing records its
+                  declared name only when it differs from mirror), with " (<first word of a
+                  notTranslated detail> pending)" when its body throws notTranslated; else
+                  "not-started".
   verification    upstream_vectors: per-entry record count from the V1 manifest (a
                   records_by_entry map at top level or under "entries"; entries missing from the
                   map count 0); without such a map, 0 for entries the manifest lists as not
                   exercised and "pending" otherwise (also when the manifest is absent).
                   differential "planned"; proofs [].
-                  exhaustive_candidate: 0 < per-lane input bits <= 24, where bits = sum over input
-                  operands of the element width of the mnemonic's source type (the last type token
-                  of the mnemonic; f16/bf16/i16/u16/b16 16, fp8/bf8/i8/u8/e8m0 8, fp6/bf6 6, fp4 4,
-                  f32/b32/xf32 32, f64/b64 64), doubled for v_pk_* packed operands. Input operands:
-                  vgpr_in params and value scalars (a, b, c, literal, lo, hi); 1 bit for the
-                  per-lane booleans condition/input_scc/input_carry; the C width for any other
-                  scalar_in except the control words (controls, mode); a const pointer input or a
-                  mnemonic without a type token makes the bit count "unknown" (not a candidate).
-                  instruction_flags/control words are excluded (they are enumerated separately).
-                  exhaustive_bits and exhaustive_rule record the computation.
+                  exhaustive_candidate: 0 < per-lane input bits <= 24 (exhaustive_bits, with the
+                  per-operand terms in exhaustive_rule). Bits come from the M8 extents (maximum of
+                  modes 0 and 7): every vgpr_in operand counts 32 bits per VGPR read, except that
+                  a single-element non-packed source read as one VGPR counts the element width of
+                  the mnemonic's source type (last type token: f16/bf16/i16/u16/b16 16,
+                  fp8/bf8/i8/u8/e8m0 8, fp6/bf6 6, fp4 4); packed (pk), dot, sad/msad/qsad/mqsad/
+                  lerp and matrix (mfma/smfmac/wmma/swmmac) operations never reduce. Scalar
+                  parameters count their C width (the controls/mode modifier words are excluded,
+                  like instruction_flags, because control bits are enumerated separately); const
+                  pointer inputs count read elements x pointee width. Outputs in reads_output
+                  count 32 bits per VGPR (output_value_extent) or pointee width per element,
+                  except the preserved remainder of a single-element destination narrower than
+                  32 bits (old upper half of an FP16 result), which counts 0. Missing extents or
+                  unknown pointee types give "unknown" (not a candidate).
 
 Qualification tier per (entry, mode), first rule that applies. Evidence is a list of
-{at, quote}; for text tiers it is the string "qualification_text", pointing at the entry-level
-evidence.
+{at, quote}; for text tiers it is the string "qualification_text" (or
+"qualification_text.status" for mode 3), pointing at the entry-level evidence; an unknown text
+tier has no evidence field.
   1. rejected       no M8 input set returns rc 0 in that mode (modes 4..6 always); a
                     data-dependent rc (some sets rejected) is noted, not rejected.
   2. loose          mode 0 (rj_arith_common.h: "Mode 0 is loose."); mode 1 when modes 2 and 3
-                    both have no successful input set (best-effort "permits loose fallback";
-                    an interpretation added here, recorded in the rule field); mode 7 when its
-                    probe match set is non-empty and contains only 0 and (if mode 1 is loose by
-                    this rule) 1.
+                    both have no successful input set and mode 1's rc and output hashes equal
+                    mode 0's on every input set (best-effort "permits loose fallback"; recorded in
+                    the rule field); mode 7 when its probe match set contains 0 and neither 2 nor 3.
   3. text tier      the entry's header contract and COVERAGE.md are split into sentences
                     (contract blocks are found by matching M1's contract text in the header;
-                    COVERAGE.md headings and tables are skipped) and the sentences into clauses at
-                    ";" and at ", while"/", plus"/", whereas". A clause's tier:
+                    COVERAGE.md headings and tables are skipped; a sentence may start with a
+                    lower-case gfx name) and the sentences into clauses at ";" and at ", while"/
+                    ", plus"/", whereas". A clause's tier:
                     isa-identity ("ISA identity", "share(s) RDNA 3's", "equivalence (is) assumed",
                     "assume(s/d) X match/equal", "assumed (to be) equal", "assume(s) gfx...");
                     inherited-model ("inherit*" followed within five words by model, arithmetic,
                     behavior, software, emulator, numerics or rules; "unqualified";
                     "without/no/not (a) (new) (empirical) (hardware) qualification";
-                    "software-model reuse"; "not (x) qualified"; "not/n't inherit" does not count);
-                    hw-captured ("captur*" not followed by "before", "calibrat*", MI300X, MI350X,
-                    "RX 5700", "RX 6800", "hardware" followed by captur/calibrat/probe/sweep/
-                    witness/qualif/rules/results/table/bit, "match(es) (the) hardware", "against
-                    (physical) hardware"; ignored when the clause contains a negation or an
-                    inheritance word: not, no, without, pending, until, never, nor, uncaptured,
-                    uncalibrated, unqualified, inherit*, n't).
+                    "software-model reuse"; "not (x) qualified"; "not/n't inherit" does not count;
+                    a clause about SDWA states a feature, not the entry, and does not count);
+                    hw-captured only for a capture/calibration/qualification statement about
+                    results (HW: "calibrat*", "hardware-captured", "captured on/against",
+                    "captured <device>", "captures establish/match/show/confirm/qualify",
+                    "match(es) ... captures", "against ... captures", "(<device> captures)",
+                    "empirically exact on", "qualified against"), not bare device names, "matching
+                    hardware", "captured raw encodings" or "captured before writes"; a phrase is
+                    negated by not/no/without/pending/until/never/nor/n't within the six words
+                    before it or by "is/are/does not" within the four words after it. An
+                    adjectival claim ("MI350X-calibrated packed FP16 X") covers only the names
+                    after it when there are any.
                     Within a clause isa-identity or inherited-model take precedence over
                     hw-captured (they qualify the capture claim); isa-identity together with
                     inherited-model makes the clause ambiguous.
                     A contract clause applies when it names the entry's architecture as a subject
-                    or names no architecture at all. A COVERAGE.md clause applies when it names the
+                    or names no architecture at all; when the contract block covers several forms
+                    (distinct mnemonic/suffix pairs) it must also name this entry's form: named
+                    mnemonics (V_/S_ names, typed "FP32 OP" spellings, bare operation words
+                    matched against mnemonic components) decide first, else type descriptors
+                    ("single BF8", "packed FP8/BF8", "FP32") must share a type with the mnemonic
+                    and agree on packing. A COVERAGE.md clause applies when it names the
                     entry (an rj_arith_ name, or a suffixed v_/s_ entry stem, with {a,b}
                     alternatives; wave suffix ignored), or names the entry's architecture as a
                     subject together with its mnemonic (V_/S_ names with "/"-alternatives, braces
-                    and `_*` prefixes; "FP16/FP32/FP64/F16/F32/F64/BF16 OP/OP" spellings) or,
-                    only in clauses that name no mnemonic at all, a word of its M1 family.
+                    and `_*` prefixes; "FP16/FP32/FP64/F16/F32/F64/BF16 OP/OP" spellings; matrix
+                    shape lists such as "FP32 MFMA (`32x32x2`, ...)") or, only in clauses that name
+                    no operation at all (no mnemonic and no bare operation word), a word of its M1
+                    family. Only names some M1 mnemonic or entry stem equals or extends count
+                    (flags such as UNSUPPORTED_FP_STATUS do not).
                     Architecture mentions: suffix aliases (gfx950: MI350X, CDNA4, CDNA3/4;
                     gfx942: MI300X, CDNA3; gfx1250: CDNA5; gfx12: RDNA4, gfx1200, gfx1201; gfx1150:
                     gfx1151, RDNA3.5; gfx1010: RDNA1, RX 5700; gfx1030: RDNA2, RX 6800; gfx10:
@@ -119,14 +152,17 @@ evidence.
                     subject, when followed by "'s", when it sits in "the ... <arch> ... model", or
                     when one of with/against/than/from/to/of/as/like/match*/follow*/inherit*/
                     share*/reus*/retain* precedes it within two words (after an optional "the").
-                    All applicable clauses must agree; otherwise (or with an ambiguous clause)
-                    the tier is "unknown" and the candidates are listed in
-                    qualification_text.ambiguous. The text tier is not mode-specific: it is
-                    applied to every mode that rules 1-2 leave open. No applicable clause:
-                    "unknown". Contract blocks cover groups of declarations, so a clause naming
-                    the architecture may describe a sibling form; the match kind
-                    (contract:arch, contract:block, coverage:entry, coverage:mnemonic+arch,
-                    coverage:family+arch) records how each clause was attached.
+                    ISA-identity clauses describe instructions of one architecture reusing another
+                    architecture's entries, so they are recorded in isa_identity_at and never
+                    assigned as a per-entry tier.
+                    All remaining applicable clauses must agree; otherwise (or with an ambiguous
+                    clause) the tier is "unknown" and the candidates are listed in
+                    qualification_text.ambiguous. The text tier applies to modes 1, 2 and 7 when
+                    rules 1-2 leave them open; mode 3 uses only the clauses whose sentence is
+                    about FP status (STATUS) and is "unknown" without one. No applicable clause:
+                    "unknown". The match kind (contract:arch, contract:block, coverage:entry,
+                    coverage:mnemonic+arch, coverage:family+arch) records how each clause was
+                    attached.
 
 Primitives: each M5 function is attached to the first group whose path pattern matches its
 defined_file (PRIMITIVES below: the 23 survey groups plus validation-dispatch, fp-arithmetic,
@@ -135,23 +171,28 @@ unattached. primitive_graph.dot has an edge P -> Q weighted by the number of cal
 edges from functions of P to functions of Q.
 
 Gaps: G1-G6 are parsed from docs/SPEC.md section 10 (with the section 11 decision 3 applied to
-G1/G3). Generated rows: every (entry, mode) whose M5b libm_called (reference build) contains
-tanhf (G1), exp2/log2 (G2) or exp2f/log2f (G3), and every (entry, mode) with NaN-only output
-differences between the instrumented and reference builds (G4; the M5b m8_outputs:nan_only
-evidence). The NaN triples are recomputed from the M5b raw traces (--dyn-raw, default
-build/oracle/dyn_raw) with dynamic_closure.m8_mismatches and must reproduce the counts in the
-M5b row; without the traces the G4 rows of the existing gaps.jsonl are reused under the same
-check. Correctly rounded libm calls (fma, fmaf, sqrt, frexp, ldexp, ldexpf, nextafter, fmod) give
-one "modelable" note row per function, not gaps.
+G1/G3). Generated rows (all lower bounds: M5b closures cover default controls and the eight M8
+input sets): every (entry, mode) whose M5b libm_called (reference build) contains tanhf (G1),
+exp2/log2 (G2) or exp2f/log2f (G3), kind libm-noncr; every (entry, mode) of
+inventory/db/m5b_nan_only.jsonl (NaN-only output differences between the instrumented and
+reference builds, written by tools/dynamic_closure.py; the triple counts must equal M5b's
+m8_outputs:nan_only row), kind nan-observed; and every (entry, mode) with any_success whose
+dynamic closure performs host FP arithmetic (any M5 fp_op except fcmp, fabs, copysign,
+is.fpclass and fneg, or a libm call), kind nan-candidate: the value is IEEE-modelable but the NaN
+payload is binary-dependent unless the path repairs it. Correctly rounded libm calls (fma, fmaf,
+sqrt, frexp, ldexp, ldexpf, nextafter, fmod) give one "modelable" note row per function, not
+gaps.
 
 gfx1250 classification (gfx1250_coverage.jsonl): class_final carries non-arith, vm-arith and
 unclassified from M7 class_static. For rj-arith instructions, entries = rj_wave32_reachable:
-rj-arith/host-dependent if one of them has a G1-G4 row in mode 7, else rj-arith/exact if one
-of them has mode_support[2] == "ok" and the VM does not refuse strict
-(refuses_bit_exact_strict false), else rj-arith/compat-only. Flags: shared (an entry without
-the _gfx1250 suffix), vm_partial (a vm_partial_aspect other than operand-decoding).
+rj-arith/host-dependent if one of them has a mode-7 row of G1, G2, G3 or G4 observed, else
+rj-arith/exact if one of them has mode_support[2] == "ok" and the VM does not refuse strict
+(refuses_bit_exact_strict false), else rj-arith/compat-only; reason names the decisive cause
+(gap rows; the VM refusal; a data-dependent mode 2; the mode-2 support of every entry). Flags:
+shared (an entry without the _gfx1250 suffix), vm_partial (a vm_partial_aspect other than
+operand-decoding), host_ieee_mode7 (an entry has a G4 candidate row in mode 7).
 
-Usage: build_mapping.py [--db DIR] [--dyn-raw DIR] [--manifest PATH]
+Usage: build_mapping.py [--db DIR] [--manifest PATH]
 Environment: RJ (emulation/rocjitsu of the pinned checkout).
 """
 import argparse
@@ -324,26 +365,51 @@ REF_BEFORE = re.compile(
     r"\b(?:with|against|than|from|to|of|as|like|match\w*|follow\w*|inherit\w*|share\w*|reus\w*|"
     r"retain\w*)\s+(?:the\s+)?(?:[\w/.`'-]+\s+){0,2}$", re.I)
 MODEL_AFTER = re.compile(r'^[\w/.`)(-]*(?:\s+[\w/.`-]+){0,3}\s+models?\b')
-HW = re.compile(r'\b(?:captur\w*(?!\s+before)|calibrat\w*|MI300X|MI350X|RX 5700|RX 6800)|'
-                r'\bhardware(?=[- ](?:captur|calibrat|probe|sweep|witness|qualif|rules|results|'
-                r'table|bit))|\b(?:match\w*|against)\s+(?:the\s+)?(?:physical\s+)?hardware\b', re.I)
-NEG = re.compile(r"\b(?:not|no|without|pending|until|never|nor|uncaptured|uncalibrated|"
-                 r"unqualified|inherit\w*)\b|n't\b", re.I)
+# A capture/calibration/qualification statement about results (not a bare device name,
+# "matching hardware", "captured raw encodings", "the captured ... table", "captured before").
+HW = re.compile(
+    r"\bcalibrat\w*|\bhardware-captured\b|\bcaptured (?:on|against)\b|"
+    r"\bcaptured (?:gfx\w+|MI\d+X|RX \d+|W\d+)|"
+    r"\bcaptures? (?:[\w`/.,()-]+ ){0,3}(?:establish|match|show|confirm|qualif)\w*|"
+    r"\bmatch(?:es|ed|ing)? (?:the )?(?:[\w/`()-]+ ){0,4}captures\b|"
+    r"\bagainst (?:the )?(?:physical )?(?:[\w/`()-]+ ){0,4}captures\b|"
+    r"\((?:[\w-]+ ){1,3}captures\)|\bempirically exact on\b|\bqualified against\b", re.I)
+NEG_BEFORE = re.compile(r"(?:\b(?:not|no|without|pending|until|never|nor)\b|n't)"
+                        r"(?:\W+\w+){0,5}\W*$", re.I)
+NEG_AFTER = re.compile(r"^(?:\W*[\w`-]+){0,4}?\W*(?:is|are|does|do|did)\s+not\b", re.I)
 INH = re.compile(r"\binherit\w*\s+(?:[\w/'.-]+\s+){0,4}?(?:models?|arithmetic|behaviou?r|software|"
                  r"emulator|numerics?|rules)\b(?!-)|"
                  r'\bunqualified\b|\b(?:without|no|not)\s+(?:a\s+)?(?:new\s+)?'
                  r'(?:empirical\s+)?(?:hardware\s+)?qualification\b|\bsoftware-model reuse\b|'
                  r'\bnot\s+(?:\w+\s+)?qualified\b', re.I)
 INH_NEG = re.compile(r"(?:\bnot|n't)\s+$", re.I)
+STATUS = re.compile(r"FP[- ]status|status report\w*|\breport\w* (?:FP |exception )?status|TRAPSTS|"
+                    r"EXCP_FLAG_USER|bit_exact_strict_with_fp_status|\bmode 3\b", re.I)
+WRITE_ORDER = re.compile(
+    r"writes occur in order|(?:written|stored) (?:last|after (?:VGPR|all VGPR|D\b))|"
+    r"stored after all VGPR|stored in register order|ascending destination-register stores|"
+    r"last store wins|later writes win|writes D\[0\] before D\[1\]|then D1, then carry are "
+    r"written|writes low then high|high word (?:is written last|wins)|D\[?1\]? wins|"
+    r"condition is written after", re.I)
+FORM_TYPE = {'FP8': 'fp8', 'BF8': 'bf8', 'FP6': 'fp6', 'BF6': 'bf6', 'FP4': 'fp4', 'FP16': 'f16',
+             'F16': 'f16', 'BF16': 'bf16', 'FP32': 'f32', 'F32': 'f32', 'FP64': 'f64', 'F64': 'f64',
+             'XF32': 'xf32', 'E8M0': 'e8m0', 'I8': 'i8', 'U8': 'u8', 'I16': 'i16', 'U16': 'u16',
+             'I32': 'i32', 'U32': 'u32', 'I64': 'i64', 'U64': 'u64', 'B16': 'b16', 'B32': 'b32',
+             'B64': 'b64'}
+_FT = '|'.join(sorted(FORM_TYPE, key=len, reverse=True))
+FORM_DESC = re.compile(r'(?:\b((?i:single|packed|pk))\s+)?(?<![A-Za-z0-9_])((?:' + _FT + r')(?:/(?:'
+                       + _FT + r'))*)(?![A-Za-z0-9_])')
+MATRIX_SHAPES = re.compile(r'\b(FP32|FP64|F32|F64|FP16|F16|BF16|XF32)\s+(MFMA|SMFMAC|WMMA|SWMMAC)\s*'
+                           r'\(((?:\s*`[0-9a-z_]+`\s*,?)+)\)')
 ISA = re.compile(r"\bISA identity\b|\bshares?\s+RDNA ?3's|\bequivalence (?:is )?assum\w*|"
                  r"\bassum(?:e|es|ed|ing)\s+(?:that\s+)?\S+\s+(?:match\w*|equal\w*)|"
                  r"\bassumed\s+(?:to\s+be\s+)?equal\b|\bassum\w*\s+gfx\w+", re.I)
 FAMILY_WORDS = {
     'compare': r'\b(?:comparisons?|CMPX?|predicates?)\b',
-    'conversion': r'\b(?:conversions?|narrowing|widening|CVT\w*|PACK\w*|packing)\b',
+    'conversion': r'\b(?:conversions?|narrowing|widening|packing)\b',
     'math': r'\b(?:math|transcendentals?|SFU|TRANS)\b',
     'fp': r'\b(?:FP(?:16|32|64)?|half|floating(?:[- ]point)?|packed|binary)\s+(?:[\w/]+\s+){0,3}'
-          r'arithmetic\b|\bselection\b|\bdivision\b|\bMIN/MAX\b|\bFMA\b|\bMAD\b',
+          r'arithmetic\b|\bselection\b|\bdivision\b',
     'mfma': r'\b(?:MFMA|SMFMAC|matrix)\b',
     'wmma': r'\b(?:WMMA|SWMMAC|matrix)\b',
     'dot': r'\b(?:DOT\w*|dots|dot products?)\b',
@@ -358,7 +424,7 @@ FAMILY_RE = {k: re.compile(v, re.I if k not in ('fp',) else 0) for k, v in FAMIL
 ENTRY_TOKEN = re.compile(r'`((?:rj_arith_)?[vs]_[a-z0-9_{},]+)`')
 UPPER_MNEMONIC = re.compile(r'(?<![A-Za-z0-9_])((?:[VS]_)?[A-Z][A-Z0-9{},]*(?:_[A-Z0-9{},]+)+'
                             r'(?:/[A-Z0-9_{},]+)*)')
-SENTENCE_END = re.compile(r'(?<=[.!?])\s+(?=[A-Z`(_\-])')
+SENTENCE_END = re.compile(r'(?<=[.!?])\s+(?=[A-Z`(_\-]|gfx\d)')
 NO_SPLIT_BEFORE = re.compile(r'(?:\be\.g|\bi\.e|\bvs|\bcf)\.$')
 CLAUSE_SPLIT = re.compile(r';\s*|,\s+(?=(?:while|plus|whereas)\b)')
 TYPE_WIDTH = {'bf16': 16, 'fp8': 8, 'bf8': 8, 'fp6': 6, 'bf6': 6, 'fp4': 4, 'e8m0': 8,
@@ -381,6 +447,20 @@ def jsonl(p):
         return [json.loads(line) for line in f]
 
 
+def read_text(p):
+    with open(p) as f:
+        return f.read()
+
+
+def read_lines(p):
+    return read_text(p).splitlines()
+
+
+def load_json(p):
+    with open(p) as f:
+        return json.load(f)
+
+
 def dump_jsonl(p, rows):
     with open(p, 'w') as f:
         for r in rows:
@@ -401,7 +481,7 @@ def family_camel(f):
 class Db:
     def __init__(self, db, manifest_path):
         self.dir = db
-        self.lock = json.load(open(os.path.join(os.path.dirname(db), 'upstream.lock.json')))
+        self.lock = load_json(os.path.join(os.path.dirname(db), 'upstream.lock.json'))
         self.commit = self.lock['rocm_systems']['commit']
         self.entries = jsonl(os.path.join(db, 'entry_points.jsonl'))
         self.order = [r['entry'] for r in self.entries]
@@ -429,7 +509,7 @@ class Db:
                 self.disc[name[:-len('.jsonl')]] = jsonl(os.path.join(ddir, name))
         self.manifest = None
         if manifest_path and os.path.exists(manifest_path):
-            self.manifest = json.load(open(manifest_path))
+            self.manifest = load_json(manifest_path)
 
 
 # ---------------------------------------------------------------- primitives
@@ -498,7 +578,7 @@ def header_blocks(rj):
     for name in sorted(os.listdir(hdir)):
         if not name.endswith('.h'):
             continue
-        lines = open(os.path.join(hdir, name)).read().splitlines()
+        lines = read_lines(os.path.join(hdir, name))
         blocks, i = [], 0
         while i < len(lines):
             if lines[i].strip().startswith('//'):
@@ -515,7 +595,7 @@ def header_blocks(rj):
 
 
 def coverage_passages(rj):
-    lines = open(os.path.join(rj, 'lib/arith/COVERAGE.md')).read().splitlines()
+    lines = read_lines(os.path.join(rj, 'lib/arith/COVERAGE.md'))
     at = f'{ARITH_REL}/COVERAGE.md'
     out, i = [], 0
     while i < len(lines):
@@ -550,13 +630,26 @@ def arch_mentions(text, suffix):
     return False, any_arch
 
 
+def hw_claim(text):
+    """A capture/calibration statement whose own phrase is not negated (a negation word within the
+    six words before it, or "is/are/does not" within the four words after it)."""
+    for m in HW.finditer(text):
+        if NEG_BEFORE.search(text[:m.start()]) or NEG_AFTER.search(text[m.end():]):
+            continue
+        return True
+    return False
+
+
+SDWA = re.compile(r'\bSDWA\b|_SDWA\b')
+
+
 def clause_tier(text):
     tiers = set()
     if ISA.search(text):
         tiers.add('isa-identity')
-    if any(not INH_NEG.search(text[:m.start()]) for m in INH.finditer(text)):
+    if not SDWA.search(text) and any(not INH_NEG.search(text[:m.start()]) for m in INH.finditer(text)):
         tiers.add('inherited-model')
-    if HW.search(text) and not NEG.search(text):
+    if hw_claim(text):
         tiers.add('hw-captured')
     if {'isa-identity', 'inherited-model'} <= tiers:
         return 'ambiguous'
@@ -569,17 +662,33 @@ def clause_tier(text):
 TYPED_OPS = re.compile(r'\b(BF16|FP16|FP32|FP64|F16|F32|F64)\s+([A-Z][A-Z0-9_]*(?:/[A-Z][A-Z0-9_]*)*)'
                        r'(?![A-Za-z0-9_])')
 TYPE_SUFFIX = {'BF16': 'bf16', 'FP16': 'f16', 'F16': 'f16', 'FP32': 'f32', 'F32': 'f32',
-               'FP64': 'f64', 'F64': 'f64'}
+               'FP64': 'f64', 'F64': 'f64', 'XF32': 'xf32'}
+KNOWN = {'mnemonics': set(), 'stems': set()}
+
+
+def plausible(name):
+    """A name some M1 mnemonic or entry stem equals or extends (so flags like UNSUPPORTED_FP_STATUS
+    or FP16_OVFL are not taken for mnemonics); '=' marks an rj_arith_ name, '*' a prefix."""
+    n = name.lstrip('=').rstrip('*').rstrip('_')
+    if n in KNOWN['mnemonics'] or n in KNOWN['stems']:
+        return True
+    return any(x.startswith(n + '_') for x in KNOWN['prefixes'].get(n.split('_')[1] if '_' in n else n, ()))
 
 
 def mnemonic_names(clause):
     """Lower-case mnemonics and entry stems (no rj_arith_, no wave suffix) named in a clause;
-    a trailing '*' marks a prefix (`V_CMP_*`)."""
+    '=' marks an rj_arith_ spelling and a trailing '*' a prefix (`V_CMP_*`). Matrix shape lists
+    ("FP32 MFMA (`32x32x2`, ...)") expand to v_mfma_f32_<shape>_f32 style names."""
     names = set()
     for m in TYPED_OPS.finditer(clause):
         for op in m.group(2).split('/'):
             if op not in TYPE_SUFFIX:
                 names.add(f'v_{op.lower()}_{TYPE_SUFFIX[m.group(1)]}')
+    for m in MATRIX_SHAPES.finditer(clause):
+        t = TYPE_SUFFIX[m.group(1).upper()]
+        out = 'f64' if t == 'f64' else 'f32'
+        for shape in re.findall(r'`([0-9a-z_]+)`', m.group(3)):
+            names.add(f'v_{m.group(2).lower()}_{out}_{shape}_{t}')
     for m in ENTRY_TOKEN.finditer(clause):
         for x in expand_braces(m.group(1)):
             full = x.startswith('rj_arith_')
@@ -603,11 +712,68 @@ def mnemonic_names(clause):
                     names.add(x)
                 else:
                     names.update({'v_' + x, 's_' + x})
-    return names
+    for m in re.finditer(r'(?<![A-Za-z0-9_/])([A-Z][A-Z0-9]+)(?![A-Za-z0-9_])', clause):
+        op = m.group(1).lower()
+        if op in KNOWN['prefixes'] and not TYPE_TOKEN.match(op):
+            names.add('~' + op)
+    return {n for n in names if n.startswith('~') or plausible(n)}
+
+
+def hw_scope(clause):
+    """Names an adjectival capture claim ("MI350X-calibrated packed FP16 X") is limited to: when
+    every non-negated capture phrase is such an adjective and names follow the first one, those
+    names; else None (the claim covers the clause)."""
+    ms = [m for m in HW.finditer(clause)
+          if not (NEG_BEFORE.search(clause[:m.start()]) or NEG_AFTER.search(clause[m.end():]))]
+    if not ms or any(m.start() == 0 or clause[m.start() - 1] != '-' for m in ms):
+        return None
+    after = {n for n in mnemonic_names(clause[ms[0].end():]) if not n.startswith('~')}
+    return after or None
+
+
+def entry_types(mnemonic):
+    toks = mnemonic.split('_')
+    return {t for t in toks if TYPE_TOKEN.match(t)}, 'pk' in toks or mnemonic.startswith('v_pk_')
+
+
+def form_applies(clause, rec, stem):
+    """For a contract block covering several forms: the clause must name this entry's form. Named
+    mnemonics (exact, prefix or `_*`) decide first; otherwise type descriptors ("single BF8",
+    "packed FP8/BF8", "FP32") must share a type with the mnemonic and agree on packing; a clause
+    with neither applies to the whole block."""
+    names = mnemonic_names(clause)
+    mn = rec['mnemonic']
+    if names:
+        for n in names:
+            if n.startswith('~'):
+                if n[1:] in mn.split('_'):
+                    return True
+                continue
+            n = n.lstrip('=')
+            base = n.rstrip('*').rstrip('_')
+            if n in (mn, stem) or mn.startswith(base + '_') or stem.startswith(base + '_'):
+                return True
+        return False
+    descs = FORM_DESC.findall(clause)
+    if descs:
+        types, pk = entry_types(mn)
+        for q, ts in descs:
+            want = {FORM_TYPE[t.upper()] for t in ts.split('/')}
+            if want & types and (not q or (q.lower() == 'single') != pk):
+                return True
+        return False
+    return True
 
 
 class TextIndex:
-    def __init__(self, rj):
+    def __init__(self, rj, entries):
+        for r in entries:
+            KNOWN['mnemonics'].add(r['mnemonic'])
+            KNOWN['stems'].add(re.sub(r'_w(?:32|64)(?=_|$)', '', r['entry'][len('rj_arith_'):]))
+        KNOWN['prefixes'] = collections.defaultdict(set)
+        for x in KNOWN['mnemonics'] | KNOWN['stems']:
+            if '_' in x:
+                KNOWN['prefixes'][x.split('_')[1]].add(x)
         self.blocks = header_blocks(rj)
         self.coverage = []
         for p in coverage_passages(rj):
@@ -615,13 +781,26 @@ class TextIndex:
                 for clause in split_clauses(sentence):
                     tier = clause_tier(clause)
                     if tier:
-                        self.coverage.append((at, sentence, clause, tier, mnemonic_names(clause)))
+                        self.coverage.append((at, sentence, clause, tier, mnemonic_names(clause),
+                                              hw_scope(clause) if tier == 'hw-captured' else None))
         self.common_lines = {}
         common = os.path.join(rj, 'lib/arith/include/rj_arith/detail/rj_arith_common.h')
-        for i, line in enumerate(open(common), 1):
-            for key in ('Mode 0 is loose.', 'Mode 1 prefers exact results but permits loose fallback.'):
+        keys = ('Mode 0 is loose.', 'Mode 1 prefers exact results but permits loose fallback.',
+                'EXEC-dependent Wave32 entry points use a 32-bit exec_mask',
+                'Scalar, pseudo-scalar, WMMA and SWMMAC instructions ignore EXEC and omit exec_mask.')
+        for i, line in enumerate(read_lines(common), 1):
+            for key in keys:
                 if key in line:
                     self.common_lines[key] = f'{ARITH_REL}/include/rj_arith/detail/rj_arith_common.h:{i}'
+        # contract block of each entry, and the distinct (mnemonic, suffix) forms each block covers
+        self.passage, forms = {}, collections.defaultdict(set)
+        for r in entries:
+            p = self.contract_passage(r)
+            self.passage[r['entry']] = p
+            if isinstance(p, Passage):
+                forms[(p.at_file, p.starts[0][1])].add((r['mnemonic'], r['arch_suffix']))
+        self.multi = {e: isinstance(p, Passage) and len(forms[(p.at_file, p.starts[0][1])]) > 1
+                      for e, p in self.passage.items()}
 
     def contract_passage(self, rec):
         if not rec['contract']:
@@ -635,33 +814,49 @@ class TextIndex:
             return 'mismatch'
         return Passage(f'{ARITH_REL}/include/rj_arith/detail/{rec["header"]}', best[0], best[1])
 
+    def contract_applies(self, rec, stem, clause):
+        """(applies, kind) for a contract clause or sentence."""
+        subject, named = arch_mentions(clause, rec['arch_suffix'])
+        if named and not subject:
+            return False, None
+        if self.multi[rec['entry']] and not form_applies(clause, rec, stem):
+            return False, None
+        return True, 'contract:' + ('arch' if subject else 'block')
+
     def qualify(self, rec):
-        """Entry-level text tier: {'tier', 'evidence', 'ambiguous'?, 'contract'?}."""
-        suffix, hits = rec['arch_suffix'], []
-        passage = self.contract_passage(rec)
+        """Entry-level text tier: {'tier', 'evidence', 'ambiguous'?, 'status_tier',
+        'status_evidence_at', 'contract'?} and the write-order statements."""
+        suffix, hits, order = rec['arch_suffix'], [], []
+        stem = re.sub(r'_w(?:32|64)(?=_|$)', '', rec['entry'][len('rj_arith_'):])
+        passage = self.passage[rec['entry']]
         if passage == 'mismatch':
-            return {'tier': 'unknown', 'evidence': [], 'contract': 'not located in header'}
+            return {'tier': 'unknown', 'evidence': [], 'status_tier': 'unknown',
+                    'contract': 'not located in header'}, 'unknown'
         if passage:
             for at, sentence in passage.sentences():
+                if WRITE_ORDER.search(sentence) and self.contract_applies(rec, stem, sentence)[0]:
+                    order.append({'at': at, 'quote': sentence})
                 for clause in split_clauses(sentence):
                     tier = clause_tier(clause)
                     if not tier:
                         continue
-                    subject, named = arch_mentions(clause, suffix)
-                    if subject or not named:
-                        hits.append((tier, at, sentence, 'contract:' + ('arch' if subject else 'block')))
-        stem = re.sub(r'_w(?:32|64)(?=_|$)', '', rec['entry'][len('rj_arith_'):])
+                    ok, kind = self.contract_applies(rec, stem, clause)
+                    if ok:
+                        hits.append((tier, at, sentence, kind))
 
-        def named(x):
-            return any(n == x or (n.endswith('*') and x.startswith(n[:-1])) for n in names)
-        for at, sentence, clause, tier, names in self.coverage:
+        def named(x, ns):
+            return any(n == x or (n.endswith('*') and x.startswith(n[:-1])) for n in ns)
+        for at, sentence, clause, tier, names, scope in self.coverage:
+            if scope is not None and not (named(rec['mnemonic'], scope) or stem in scope
+                                          or '=' + stem in scope):
+                continue
             if '=' + stem in names or (suffix and stem in names):
                 kind = 'coverage:entry'
             else:
                 subject, _ = arch_mentions(clause, suffix)
                 if not subject:
                     continue
-                if named(rec['mnemonic']):
+                if named(rec['mnemonic'], names):
                     kind = 'coverage:mnemonic+arch'
                 elif not names and FAMILY_RE.get(rec['family']) and \
                         FAMILY_RE[rec['family']].search(clause):
@@ -669,24 +864,50 @@ class TextIndex:
                 else:
                     continue
             hits.append((tier, at, sentence, kind))
+        # ISA-identity statements describe instructions of one architecture reusing another's
+        # entries; a tier is per entry, so they are recorded but never assigned.
+        isa_at = sorted({at for tier, at, _, _ in hits if tier == 'isa-identity'})
+        hits = [h for h in hits if h[0] != 'isa-identity']
         seen, evidence = set(), []
         for tier, at, sentence, kind in hits:
             if (tier, at, sentence) not in seen:
                 seen.add((tier, at, sentence))
                 evidence.append({'tier': tier, 'at': at, 'quote': sentence, 'match': kind})
-        tiers = {h['tier'] for h in evidence}
-        if not evidence:
-            return {'tier': 'unknown', 'evidence': []}
-        if len(tiers) == 1 and 'ambiguous' not in tiers:
-            return {'tier': tiers.pop(),
-                    'evidence': [{k: v for k, v in x.items() if k != 'tier'} for x in evidence]}
-        return {'tier': 'unknown', 'evidence': [],
-                'ambiguous': [{k: v for k, v in x.items() if k != 'quote'} for x in evidence]}
+
+        def resolve(ev):
+            tiers = {h['tier'] for h in ev}
+            if not ev:
+                return 'unknown', False
+            if len(tiers) == 1 and 'ambiguous' not in tiers:
+                return next(iter(tiers)), False
+            return 'unknown', True
+        tier, amb = resolve(evidence)
+        status = [x for x in evidence if STATUS.search(x['quote'])]
+        stier, _ = resolve(status)
+        out = {'tier': tier, 'evidence': [], 'status_tier': stier}
+        if amb:
+            out['ambiguous'] = [{k: v for k, v in x.items() if k != 'quote'} for x in evidence]
+        else:
+            out['evidence'] = [{k: v for k, v in x.items() if k != 'tier'} for x in evidence]
+        if isa_at:
+            out['isa_identity_at'] = isa_at
+        if stier != 'unknown':
+            out['status_evidence_at'] = sorted({x['at'] for x in status})
+            if amb:
+                out['status_evidence'] = [{k: v for k, v in x.items() if k != 'tier'} for x in status]
+        return out, order or 'unknown'
 
 
 # ---------------------------------------------------------------- per-mode facts
 def success(db, e, m):
     return 0 in db.modes[(e, m)]['rc_by_input'].values()
+
+
+def same_outputs(db, e, a, b):
+    """Modes a and b give equal rc and output hashes on every M8 input set."""
+    ra, rb = db.modes[(e, a)], db.modes[(e, b)]
+    return ra['rc_by_input'] == rb['rc_by_input'] and \
+        (ra['outputs_hash_by_input'] or {}) == (rb['outputs_hash_by_input'] or {})
 
 
 def mode_qualification(db, text, tq, e, m, mode1_loose):
@@ -696,7 +917,7 @@ def mode_qualification(db, text, tq, e, m, mode1_loose):
     if 0 not in rcs.values():
         codes = sorted(set(rcs.values()))
         return {'tier': 'rejected',
-                'evidence': [{'at': at_modes, 'quote': f'rc {codes} on all {len(rcs)} input sets'}]}
+                'evidence': [{'at': at_modes, 'quote': f'rc {codes}'}]}
     note = None
     if rec['data_dependent_rc']:
         bad = sorted(s for s, rc in rcs.items() if rc != 0)
@@ -707,21 +928,29 @@ def mode_qualification(db, text, tq, e, m, mode1_loose):
              'evidence': [{'at': text.common_lines[key], 'quote': key}]}
     elif m == 1 and mode1_loose:
         key = 'Mode 1 prefers exact results but permits loose fallback.'
-        q = {'tier': 'loose', 'rule': 'interpretation: best-effort without an exact mode', 'evidence': [
-            {'at': text.common_lines[key], 'quote': key},
-            {'at': f'inventory/db/entry_modes.jsonl:{db.modes_line[(e, 2)]}',
-             'quote': 'modes 2 and 3 return no rc 0'}]}
+        q = {'tier': 'loose', 'rule': 'interpretation: no exact mode, outputs equal mode 0',
+             'evidence': [
+                 {'at': text.common_lines[key], 'quote': key},
+                 {'at': f'inventory/db/entry_modes.jsonl:{db.modes_line[(e, 2)]}',
+                  'quote': 'modes 2 and 3 return no rc 0'},
+                 {'at': f'inventory/db/entry_modes.jsonl:{db.modes_line[(e, 1)]}',
+                  'quote': 'mode 1 rc and outputs equal mode 0 on all input sets'}]}
     else:
         q = None
         if m == 7:
             matches = db.probe[e]['mode7_matches']
-            loose_set = {0} | ({1} if mode1_loose else set())
-            if matches and set(matches) <= loose_set:
+            if 0 in matches and not {2, 3} & set(matches):
                 q = {'tier': 'loose', 'evidence': [
                     {'at': f'inventory/db/entry_probe.jsonl:{db.probe_line[e]}',
                      'quote': f'mode7_matches {matches}'}]}
-        if q is None:
-            q = {'tier': tq['tier'], 'evidence': 'qualification_text'}
+        if q is None and m == 3:
+            q = {'tier': tq['status_tier']}
+            if q['tier'] != 'unknown':
+                q['evidence'] = 'qualification_text.status'
+        elif q is None:
+            q = {'tier': tq['tier']}
+            if q['tier'] != 'unknown':
+                q['evidence'] = 'qualification_text'
             if tq.get('ambiguous'):
                 q['ambiguous'] = True
     if note:
@@ -768,46 +997,40 @@ def nan_expected(db):
     return None, 0, 0, {}
 
 
-def nan_triples(db, raw_dir, gaps_path):
-    """{(entry, mode): [input sets]} of NaN-only differences, checked against M5b's counts."""
+def nan_observed(db):
+    """{(entry, mode): (input sets, line)} from inventory/db/m5b_nan_only.jsonl, checked against the
+    counts in M5b's m8_outputs:nan_only row; returns it with that row's line."""
     line, n, k, by = nan_expected(db)
     if any(r['subject'].startswith('m8_outputs:') and r['subject'] != 'm8_outputs:nan_only'
            for r in db.disc.get('M5b', [])):
         sys.exit('M5b has non-NaN output differences; review them before deriving G4 rows')
-    triples = collections.defaultdict(list)
-    source = None
-    if raw_dir and os.path.isdir(raw_dir):
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import dynamic_closure
-        rows = {}
-        for name in sorted(os.listdir(raw_dir)):
-            for raw in open(os.path.join(raw_dir, name)):
-                r = json.loads(raw)
-                rows[r['i']] = r
-        rows = [rows[i] for i in range(len(rows))]
-        for _, e, m, s, rc_differs in dynamic_closure.m8_mismatches(rows, db.modes):
-            assert not rc_differs, (e, m, s)
-            triples[(e, m)].append(s)
-        source = f'recomputed from {os.path.relpath(raw_dir, ROOT)}'
-    elif os.path.exists(gaps_path):
-        for r in jsonl(gaps_path):
-            if r.get('kind') == 'nan-payload':
-                triples[(r['entry'], r['mode'])] = r['input_sets']
-        source = 'reused from the previous gaps.jsonl'
-    got = sum(map(len, triples.values()))
+    out = {}
+    for i, r in enumerate(jsonl(os.path.join(db.dir, 'm5b_nan_only.jsonl')), 1):
+        out[(r['entry'], r['mode'])] = (r['input_sets'], i)
     got_by = collections.Counter()
-    for (e, m), sets in triples.items():
+    for (e, m), (sets, _) in out.items():
         got_by[m] += len(sets)
-    if (got, len({e for e, _ in triples}), dict(got_by)) != (n, k, by):
-        sys.exit(f'NaN-only triples ({source}): {got} over {len({e for e, _ in triples})} entries '
-                 f'{dict(got_by)}; M5b row says {n} over {k} {by}')
-    return triples, line, source
+    got = (sum(got_by.values()), len({e for e, _ in out}), dict(got_by))
+    if got != (n, k, by):
+        sys.exit(f'm5b_nan_only.jsonl: {got}; M5b row says {(n, k, by)}')
+    return out, line
+
+
+HOST_NON_ARITH = {'fcmp', 'llvm.fabs', 'llvm.copysign', 'llvm.is.fpclass', 'fneg'}
+
+
+def host_arith(db, d):
+    """(sorted host FP arithmetic ops, sorted libm calls) of one dynamic closure record."""
+    ops = set()
+    for i in d['functions']:
+        ops.update(db.functions[i]['fp_ops'])
+    return sorted(ops - HOST_NON_ARITH), sorted(d['libm_called'] or {})
 
 
 # ---------------------------------------------------------------- gaps
 def spec_gaps(spec_path):
     rows, decision = [], None
-    lines = open(spec_path).read().splitlines()
+    lines = read_lines(spec_path)
     for i, line in enumerate(lines, 1):
         m = re.match(r'^\| (G\d) \| (.*) \|$', line)
         if m:
@@ -825,7 +1048,7 @@ def spec_gaps(spec_path):
     return rows, decision
 
 
-def build_gaps(db, nan, nan_line, nan_source, spec_path):
+def build_gaps(db, nan, nan_line, spec_path):
     static, decision = spec_gaps(spec_path)
     rank = {e: i for i, e in enumerate(db.order)}
     generated, notes = [], []
@@ -842,13 +1065,28 @@ def build_gaps(db, nan, nan_line, nan_source, spec_path):
                 'resolution': ('notTranslated (SPEC 11 decision 3)'
                                if NONCR_GAP[name] in ('G1', 'G3') else 'open (SPEC 10 G2)'),
                 'evidence': f'inventory/db/dynamic_closure.jsonl:{db.dyn_line[(e, m)]}'})
-    for (e, m), sets in sorted(nan.items(), key=lambda kv: (rank[kv[0][0]], kv[0][1])):
+    for (e, m), (sets, line) in sorted(nan.items(), key=lambda kv: (rank[kv[0][0]], kv[0][1])):
         generated.append({
-            'id': f'G4:{e}:{m}', 'gap': 'G4', 'kind': 'nan-payload', 'entry': e, 'mode': m,
+            'id': f'G4:observed:{e}:{m}', 'gap': 'G4', 'kind': 'nan-observed', 'entry': e, 'mode': m,
             'input_sets': sets,
             'resolution': 'binary-observed NaN rule (SPEC 10 G4)',
-            'evidence': f'inventory/db/discrepancies/M5b.jsonl:{nan_line} (m8_outputs:nan_only, '
-                        f'{nan_source})'})
+            'evidence': f'inventory/db/m5b_nan_only.jsonl:{line}',
+            'source_row': f'inventory/db/discrepancies/M5b.jsonl:{nan_line}'})
+    for e in db.order:
+        if db.ep[e]['category'] != 'arithmetic':
+            continue
+        for m in MODES:
+            d = db.dyn[(e, m)]
+            if not d['any_success']:
+                continue
+            ops, libm = host_arith(db, d)
+            if ops or libm:
+                generated.append({
+                    'id': f'G4:candidate:{e}:{m}', 'gap': 'G4', 'kind': 'nan-candidate', 'entry': e,
+                    'mode': m, 'ops': ops, 'libm': libm,
+                    'resolution': 'IEEE-modelable value, binary-dependent NaN payload unless '
+                                  'repaired (SPEC 10 G4)',
+                    'evidence': f'inventory/db/dynamic_closure.jsonl:{db.dyn_line[(e, m)]}'})
     for name in MODELABLE:
         dyn = collections.Counter(m for _, m, _ in pairs.get(name, []))
         stat = sum(1 for c in db.closure.values() if name in c['libm_shipped'])
@@ -859,6 +1097,9 @@ def build_gaps(db, nan, nan_line, nan_source, spec_path):
                       'note': 'correctly rounded libm function: modelable exactly '
                               '(SPEC 10 "Not gaps")'})
     counts = collections.Counter(g['gap'] for g in generated)
+    by_kind = collections.defaultdict(collections.Counter)
+    for g in generated:
+        by_kind[g['gap']][g['kind']] += 1
     entries = collections.defaultdict(set)
     for g in generated:
         entries[g['gap']].add(g['entry'])
@@ -866,6 +1107,7 @@ def build_gaps(db, nan, nan_line, nan_source, spec_path):
     for s in static:
         s = dict(s, gap=s['id'], kind='gap', upstream_commit=db.commit,
                  generated_rows=counts.get(s['id'], 0),
+                 generated_by_kind=dict(sorted(by_kind[s['id']].items())),
                  generated_entries=len(entries.get(s['id'], ())))
         if s['id'] in ('G1', 'G3') and decision:
             s['decision'] = {'text': decision[1], 'source': f'docs/SPEC.md:{decision[0]}'}
@@ -886,7 +1128,7 @@ def lean_existing():
     for name in sorted(os.listdir(api)):
         if not name.endswith('.lean'):
             continue
-        text = open(os.path.join(api, name)).read()
+        text = read_text(os.path.join(api, name))
         ns = re.search(r'^namespace\s+(\S+)', text, re.M)
         defs = list(re.finditer(r'^def\s+(rj_arith_\w+)', text, re.M))
         for i, d in enumerate(defs):
@@ -938,52 +1180,86 @@ def lean_plan(db, prim_of_file, existing):
         if own['kind'] == 'public':
             strategy = f'public-forward {own["name"]}'
         elif own['kind'] in ('explicit-template', 'internal'):
-            args = f'<{", ".join(own["template_args"])}>' if own['template_args'] else ''
-            strategy = f'{own["kind"]} {own["name"]}{args}'
+                strategy = f'{own["kind"]} {own["name"]}'
         else:
             strategy = 'inline'
-        rec = {'module': module, 'kernel': kernel,
-               'mirror': f'RjArith.Api.{family_camel(db.ep[e]["family"])}.{e}',
+        rec = {'module': module, 'kernel': kernel, 'mirror': f'RjArith.Api.{e}',
+               'mirror_module': f'RjArith.Api.{family_camel(db.ep[e]["family"])}',
                'strategy': strategy, 'status': 'not-started'}
         if cur != e:
             rec['kernel_source'] = cur
         if e in existing:
             name, pending = existing[e]
             rec['status'] = 'translated' + (f' ({pending} pending)' if pending else '')
-            rec['mirror_existing'] = name
+            if name != rec['mirror']:
+                rec['mirror_existing'] = name
         out[e] = rec
     return out
 
 
 # ---------------------------------------------------------------- exhaustive candidates
-def exhaustive(rec):
-    types = [t for t in rec['mnemonic'].split('_') if TYPE_TOKEN.match(t)]
-    if not types:
-        return {'exhaustive_candidate': False, 'exhaustive_bits': 'unknown',
-                'exhaustive_rule': 'no type token in the mnemonic'}
-    src = types[-1]
-    width = TYPE_WIDTH.get(src) or int(src[1:])
-    per = width * (2 if rec['mnemonic'].startswith('v_pk_') else 1)
+MATRIX_OP = re.compile(r'(?:^|_)(?:mfma|smfmac|wmma|swmmac)(?:_|$)')
+DOT_LIKE = re.compile(r'(?:^|_)(?:dot\d+c?|sad|msad|qsad|mqsad|lerp|sad_u\d+)(?:_|$)')
+
+
+def type_width(t):
+    return TYPE_WIDTH.get(t) or int(re.sub(r'^[a-z]+', '', t))
+
+
+def exhaustive(db, rec):
+    """Per-lane input bits from M8 extents; see the module docstring."""
+    def unknown(why):
+        return {'exhaustive_candidate': False, 'exhaustive_bits': 'unknown', 'exhaustive_rule': why}
+    e, mn = rec['entry'], rec['mnemonic']
+    toks = mn.split('_')
+    types = [t for t in toks if TYPE_TOKEN.match(t)]
+    src_w = type_width(types[-1]) if types else None
+    dst_w = type_width(types[0]) if types else None
+    packed = 'pk' in toks or mn.startswith('v_pk_')
+    single = not (packed or MATRIX_OP.search(mn) or DOT_LIKE.search(mn))
+    m0, m7 = db.modes[(e, 0)], db.modes[(e, 7)]
+
+    def ext(key, name):
+        vals = [x.get(key, {}).get(name) for x in (m0, m7)]
+        vals = [v for v in vals if v is not None]
+        return max(vals) if vals else None
+    params = {n: (t.strip(), role) for t, n, role in rec['params']}
     bits, parts = 0, []
-    for ctype, name, role in rec['params']:
-        if role == 'vgpr_in' or (role == 'scalar_in' and name in VALUE_SCALARS):
-            bits += per
-            parts.append(f'{name}:{per}')
-        elif role == 'scalar_in' and name in BOOL_SCALARS:
-            bits += 1
-            parts.append(f'{name}:1')
-        elif role == 'scalar_in' and name not in CONTROL_SCALARS:
-            w = C_WIDTH.get(ctype.strip())
-            if w is None:
-                return {'exhaustive_candidate': False, 'exhaustive_bits': 'unknown',
-                        'exhaustive_rule': f'scalar input {name} of type {ctype}'}
-            bits += w
-            parts.append(f'{name}:{w}')
-        elif role == 'scalar_out' and ctype.strip().startswith('const'):
-            return {'exhaustive_candidate': False, 'exhaustive_bits': 'unknown',
-                    'exhaustive_rule': f'pointer input {name}'}
+    for name, (ctype, role) in params.items():
+        if role == 'vgpr_in':
+            n = ext('read_extent', name)
+            if n is None:
+                return unknown(f'no M8 read extent for {name}')
+            b = src_w if single and n == 1 and src_w and src_w < 32 else 32 * n
+        elif role == 'scalar_in':
+            if name in CONTROL_SCALARS:
+                continue
+            b = C_WIDTH.get(ctype)
+            if b is None:
+                return unknown(f'scalar input {name} of type {ctype}')
+        elif role == 'scalar_out' and ctype.startswith('const'):
+            n = ext('read_extent_elems', name)
+            w = C_WIDTH.get(ctype.replace('const', '').replace('*', '').strip())
+            if n is None or w is None:
+                return unknown(f'pointer input {name} ({ctype})')
+            b = n * w
+        else:
+            continue
+        bits += b
+        parts.append(f'{name}:{b}')
+    p = db.probe[e]
+    read = set(p['reads_output']) | {n for v in p['reads_output_by_mode'].values() for n in v}
+    for name in sorted(read):
+        ctype, role = params[name]
+        n = ext('output_value_extent', name) or ext('output_read_extent', name) or 1
+        if role == 'vgpr_out' and single and dst_w and dst_w < 32 and n == 1:
+            parts.append(f'{name}:0 (preserved)')
+            continue
+        w = 32 if role == 'vgpr_out' else C_WIDTH.get(ctype.replace('*', '').strip(), 32)
+        bits += n * w
+        parts.append(f'{name}:{n * w} (output)')
     return {'exhaustive_candidate': 0 < bits <= 24, 'exhaustive_bits': bits,
-            'exhaustive_rule': f'{src}: ' + (' + '.join(parts) or 'no input operand')}
+            'exhaustive_rule': ' + '.join(parts) or 'no input operand'}
 
 
 # ---------------------------------------------------------------- operands
@@ -1020,12 +1296,37 @@ def operands(db, e, ok_modes):
                     item[key] = m0[key][name]
             outs.append(item)
     p = db.probe.get(e, {})
-    return {'inputs': ins, 'outputs': outs, 'reads_output': p.get('reads_output', []),
-            'reads_output_by_mode': p.get('reads_output_by_mode', {})}
+    out = {'inputs': ins, 'outputs': outs}
+    if p.get('reads_output'):
+        out['reads_output'] = p['reads_output']
+    if p.get('reads_output_by_mode'):
+        out['reads_output_by_mode'] = p['reads_output_by_mode']
+    return out
 
 
 # ---------------------------------------------------------------- main join
-def build(db, text, nan, gaps_rows, prim_ids):
+def controls(db, e):
+    """M8 control-bit probe (modes 0 and 2; each bit set alone, default inputs). accepted[mode] =
+    [control-word mask, flags mask] of bits returning rc 0 (control word bits 0..63 of
+    instruction_flags or the controls/mode parameter; flags bits 19..29); unsupported likewise
+    for rc 1/3 (only when non-zero); every other probed bit returned rc 2 (rejected). A mode whose
+    default-control rc is not 0 was not probed: "unknown". Other modes: "unknown"."""
+    p = db.probe[e]
+    out = {'param': p['control_param'] or 'none', 'accepted': {}}
+    for mode, v in sorted(p['accepted_controls'].items()):
+        if v is None:
+            out['accepted'][mode] = 'unknown'
+            continue
+        for key, field in (('accepted', 'accepted'), ('unsupported', 'unsupported'),
+                           ('crash', 'crash')):
+            masks = [('unknown' if v.get(k) is None else
+                      hex(sum(1 << b for b in v[k].get(field, [])))) for k in ('instruction_flags', 'flags')]
+            if key == 'accepted' or any(m not in ('0x0', 'unknown') for m in masks):
+                out.setdefault(key, {})[mode] = masks
+    return out
+
+
+def build(db, text, gaps_rows, prim_ids):
     fn_prim = prim_ids
     file_prim = {}
 
@@ -1045,7 +1346,8 @@ def build(db, text, nan, gaps_rows, prim_ids):
     gap_by_pair = collections.defaultdict(list)
     for g in gaps_rows:
         if g.get('entry') is not None:
-            gap_by_pair[(g['entry'], g['mode'])].append(g['gap'])
+            gap_by_pair[(g['entry'], g['mode'])].append((g['gap'], g['kind']))
+    encodings = {g['instruction']: g['xml_encodings'] for g in db.gfx}
     lean = lean_plan(db, prim_of_file, lean_existing())
     man = db.manifest or {}
     counts = man.get('records_by_entry') or (man.get('entries') or {}).get('records_by_entry')
@@ -1071,26 +1373,36 @@ def build(db, text, nan, gaps_rows, prim_ids):
             'fp_ops': sorted(clo['fp_ops']),
             'libm': clo['libm'], 'libm_shipped': clo['libm_shipped'],
             'external': {k: len(v) for k, v in clo['external'].items()},
-            'status': 'unresolved' if clo['external'].get('unresolved') else 'closed',
-            'unattached_functions': sum(1 for i in clo['functions'] if not fn_prim[i])}
+            'status': 'unresolved' if clo['external'].get('unresolved') else 'closed'}
         r['primitives'] = {'static': static_prims, 'dynamic': []}
-        tq = text.qualify(rec) if not utility else {'tier': 'n/a', 'evidence': []}
+        tq, order = text.qualify(rec) if not utility else (
+            {'tier': 'n/a', 'evidence': [], 'status_tier': 'n/a'}, 'unknown')
         r['qualification_text'] = tq
+        r['isa_mnemonics'] = [{'arch': 'gfx1250', 'mnemonic': i, 'encodings': encodings[i]}
+                              for i in r['gfx1250_instructions']] + [{'arch': 'other',
+                                                                      'mnemonic': 'unknown'}]
+        key = ('EXEC-dependent Wave32 entry points use a 32-bit exec_mask' if rec['has_exec'] else
+               'Scalar, pseudo-scalar, WMMA and SWMMAC instructions ignore EXEC and omit exec_mask.')
+        r['exec'] = {'semantics': 'masked' if rec['has_exec'] else 'ignores EXEC',
+                     'details': 'unknown', 'at': text.common_lines[key]}
+        r['write_order'] = order
+        r['controls'] = controls(db, e) if not utility else 'unknown'
         if utility:
             r['modes'] = {str(m): {'support': 'n/a'} for m in SEM_MODES}
             r['operands'] = operands(db, e, [])
         else:
             ok = [m for m in MODES if success(db, e, m)]
-            mode1_loose = not success(db, e, 2) and not success(db, e, 3)
+            mode1_loose = (not success(db, e, 2) and not success(db, e, 3)
+                           and same_outputs(db, e, 0, 1))
             modes, dyn_sizes, prims_by_mode = {}, {}, {}
             reserved = {str(m): (db.probe[e]['mode_support'][str(m)],
                                  mode_qualification(db, text, tq, e, m, mode1_loose)['tier'])
                         for m in RESERVED}
             if len(set(reserved.values())) == 1:
                 support, tier = next(iter(reserved.values()))
-                r['reserved_modes'] = {'modes': list(RESERVED), 'support': support, 'tier': tier,
-                                       'evidence_at': f'inventory/db/entry_modes.jsonl:'
-                                                      f'{db.modes_line[(e, RESERVED[0])]}'}
+                r['reserved_modes'] = {'support': support, 'tier': tier,
+                                       'at': f'inventory/db/entry_modes.jsonl:'
+                                             f'{db.modes_line[(e, RESERVED[0])]}'}
             else:
                 r['reserved_modes'] = {m: {'support': a, 'tier': b} for m, (a, b) in reserved.items()}
             for m in SEM_MODES:
@@ -1112,7 +1424,10 @@ def build(db, text, nan, gaps_rows, prim_ids):
                     mm['libm'] = {n: (f'gap:{NONCR_GAP[n]}' if n in NONCR_GAP else
                                       'modelable' if n in MODELABLE else 'unknown') for n in libm}
                 if gap_by_pair.get((e, m)):
-                    mm['gaps'] = sorted(set(gap_by_pair[(e, m)]))
+                    mm['gaps'] = sorted({gid for gid, _ in gap_by_pair[(e, m)]})
+                    g4 = sorted(k.split('-')[1] for gid, k in gap_by_pair[(e, m)] if gid == 'G4')
+                    if g4:
+                        mm['g4'] = g4
                 if m == 7:
                     mm['compat'] = compat_record(db, e)
                 modes[str(m)] = mm
@@ -1126,7 +1441,7 @@ def build(db, text, nan, gaps_rows, prim_ids):
             r['modes'] = modes
             r['closure']['dynamic_size'] = dyn_sizes
             r['operands'] = operands(db, e, ok)
-        r['gaps'] = sorted({gid for m in MODES for gid in gap_by_pair.get((e, m), [])})
+        r['gaps'] = sorted({gid for m in MODES for gid, _ in gap_by_pair.get((e, m), [])})
         r['lean'] = lean[e]
         if counts is not None:
             vectors = counts.get(e, 0)
@@ -1135,7 +1450,7 @@ def build(db, text, nan, gaps_rows, prim_ids):
         else:
             vectors = 'pending'
         r['verification'] = dict({'upstream_vectors': vectors, 'differential': 'planned'},
-                                 **(exhaustive(rec) if not utility else
+                                 **(exhaustive(db, rec) if not utility else
                                     {'exhaustive_candidate': False, 'exhaustive_bits': 'unknown',
                                      'exhaustive_rule': 'utility'}),
                                  proofs=[])
@@ -1194,10 +1509,14 @@ def primitive_graph(db, fn_prim, out_path):
 
 def gfx1250_coverage(db, mapping, gaps_rows):
     by_entry = {r['entry']: r for r in mapping}
-    gap7 = collections.defaultdict(list)
+    gap7, cand7 = collections.defaultdict(list), set()
     for g in gaps_rows:
-        if g.get('entry') is not None and g['mode'] == 7:
-            gap7[g['entry']].append(g['gap'])
+        if g.get('entry') is None or g['mode'] != 7:
+            continue
+        if g['kind'] in ('libm-noncr', 'nan-observed'):
+            gap7[g['entry']].append(g['gap'] + ('-observed' if g['kind'] == 'nan-observed' else ''))
+        elif g['kind'] == 'nan-candidate':
+            cand7.add(g['entry'])
     out = []
     for g in db.gfx:
         entries = g['rj_wave32_reachable']
@@ -1211,20 +1530,32 @@ def gfx1250_coverage(db, mapping, gaps_rows):
             rec['reason'] = f'class_static {g["class_static"]} ({g["class_reason"]})'
         else:
             hd = sorted({(e, gid) for e in entries for gid in gap7.get(e, [])})
-            strict = [e for e in entries if by_entry[e]['modes']['2']['support'] == 'ok']
+            support = {e: by_entry[e]['modes']['2']['support'] for e in entries}
+            strict = [e for e in entries if support[e] == 'ok']
+            dd = [e for e in entries if support[e] == 'data-dependent']
             if hd:
                 rec['class_final'] = 'rj-arith/host-dependent'
                 rec['reason'] = 'mode 7 gap rows: ' + ', '.join(f'{e} {gid}' for e, gid in hd)
             elif strict and not g['refuses_bit_exact_strict']:
                 rec['class_final'] = 'rj-arith/exact'
-                rec['reason'] = 'mode 2 ok for default controls: ' + ', '.join(strict)
+                rec['reason'] = ('mode 2 ok for default controls and the VM accepts strict: '
+                                 + ', '.join(strict))
             else:
                 rec['class_final'] = 'rj-arith/compat-only'
-                rec['reason'] = ('VM refuses bit_exact_strict' if strict else
-                                 'no reachable entry accepts mode 2 for default controls')
+                if strict:
+                    rec['reason'] = ('VM refuses bit_exact_strict before rj-arith '
+                                     '(M7 refuses_bit_exact_strict) although ' + ', '.join(strict)
+                                     + (' accepts' if len(strict) == 1 else ' accept') + ' mode 2')
+                elif dd:
+                    rec['reason'] = ('mode 2 data-dependent (some M8 input sets rejected) for '
+                                     + ', '.join(dd))
+                else:
+                    rec['reason'] = 'no reachable entry accepts mode 2: ' + ', '.join(
+                        f'{e} {support[e]}' for e in entries)
         rec['flags'] = {
             'shared': any(not e.endswith('_gfx1250') for e in entries),
-            'vm_partial': any(a != 'operand-decoding' for a in g['vm_partial_aspects'])}
+            'vm_partial': any(a != 'operand-decoding' for a in g['vm_partial_aspects']),
+            'host_ieee_mode7': any(e in cand7 for e in entries)}
         rec['shared_entries'] = sorted(e for e in entries if not e.endswith('_gfx1250'))
         rec['vm_partial_aspects'] = g['vm_partial_aspects']
         rec['refuses_bit_exact_strict'] = g['refuses_bit_exact_strict']
@@ -1274,9 +1605,10 @@ def views(db, mapping, coverage, views_dir):
     write_csv(os.path.join(views_dir, 'semantic_mapping.csv'), header, rows)
     write_csv(os.path.join(views_dir, 'gfx1250_instruction_mapping.csv'),
               ['instruction', 'functional_group', 'family', 'class_static', 'class_final',
-               'shared', 'vm_partial', 'vm_partial_aspects', 'entries', 'reason'],
+               'shared', 'vm_partial', 'host_ieee_mode7', 'vm_partial_aspects', 'entries', 'reason'],
               [[c['instruction'], c['functional_group'] or '', c['family'] or '',
                 c['class_static'], c['class_final'], c['flags']['shared'], c['flags']['vm_partial'],
+                c['flags']['host_ieee_mode7'],
                 ' '.join(c['vm_partial_aspects']), ' '.join(c['entries']), c['reason']]
                for c in coverage])
     rows = []
@@ -1291,17 +1623,16 @@ def views(db, mapping, coverage, views_dir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--db', default=path('inventory', 'db'))
-    ap.add_argument('--dyn-raw', default=path('build', 'oracle', 'dyn_raw'))
     ap.add_argument('--manifest', default=path('inventory', 'upstream_vectors.manifest.json'))
     args = ap.parse_args()
     rj = os.environ['RJ']
     db = Db(args.db, args.manifest)
-    text = TextIndex(rj)
+    text = TextIndex(rj, db.entries)
     fn_prim = attach_primitives(db.functions)
     gaps_path = os.path.join(args.db, 'gaps.jsonl')
-    nan, nan_line, nan_source = nan_triples(db, args.dyn_raw, gaps_path)
-    gaps_rows = build_gaps(db, nan, nan_line, nan_source, path('docs', 'SPEC.md'))
-    mapping = build(db, text, nan, gaps_rows, fn_prim)
+    nan, nan_line = nan_observed(db)
+    gaps_rows = build_gaps(db, nan, nan_line, path('docs', 'SPEC.md'))
+    mapping = build(db, text, gaps_rows, fn_prim)
     prims = build_primitives(db, mapping, fn_prim)
     coverage = gfx1250_coverage(db, mapping, gaps_rows)
     views_dir = os.path.join(os.path.dirname(args.db), 'views')
@@ -1316,7 +1647,7 @@ def main():
     views(db, mapping, coverage, views_dir)
     tiers = collections.Counter((m, r['modes'][str(m)]['qualification']['tier'])
                                 for r in mapping if not r['utility'] for m in SEM_MODES)
-    print(f'semantic_mapping: {len(mapping)} entries; NaN-only triples {nan_source}')
+    print(f'semantic_mapping: {len(mapping)} entries')
     for m in SEM_MODES:
         print(f'  mode {m} tiers: ' + ', '.join(f'{t} {tiers[(m, t)]}' for t in TIERS if tiers[(m, t)]))
     print('primitives: ' + ', '.join(f'{p["id"]} {p["function_count"]}' for p in prims)

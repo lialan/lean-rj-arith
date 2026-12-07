@@ -6,8 +6,8 @@
 
 - Closures with a host FP operation or libm call: 1,335 / 4,067 (32.8%)
   - non-correctly-rounded libm (`tanhf`, `exp2f`, `log2f`, `exp2`, `log2`): 57 / 4,067 (1.4%)
-  - NaN choice (M5b NaN-only evidence, no non-CR libm): 107 / 4,067 (2.6%)
-  - IEEE-modelable (host `+ - * /`, conversions, correctly rounded libm only): 1,171 / 4,067 (28.8%)
+  - binary-dependent NaN payload observed (G4 observed, no non-CR libm): 107 / 4,067 (2.6%)
+  - the rest: IEEE-modelable value, binary-dependent NaN payload (host `+ - * /`, conversions and correctly rounded libm, whose NaN propagation is not repaired everywhere): 1,171 / 4,067 (28.8%)
 - Closures without host FP: 2,732 / 4,067 (67.2%)
 
 | IR FP operation | Static closures containing it |
@@ -36,17 +36,19 @@
 | `llvm.exp2` | 4 / 4,067 (0.1%) |
 | `llvm.log2` | 4 / 4,067 (0.1%) |
 
-## By mode (M5b dynamic closures, reference-build libm calls)
+## By mode (M5b dynamic closures, reference-build libm calls; lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0)
 
-| Mode | Entries with rc 0 | Host FP op | Only fcmp | Any libm call | Non-CR libm call |
-|---|---|---|---|---|---|
-| 0 | 4,064 / 4,064 (100.0%) | 1,537 / 4,064 (37.8%) | 224 / 4,064 (5.5%) | 421 / 4,064 (10.4%) | 55 / 4,064 (1.4%) |
-| 1 | 4,064 / 4,064 (100.0%) | 1,359 / 4,064 (33.4%) | 218 / 4,064 (5.4%) | 216 / 4,064 (5.3%) | 31 / 4,064 (0.8%) |
-| 2 | 3,302 / 4,064 (81.2%) | 866 / 3,302 (26.2%) | 192 / 3,302 (5.8%) | 65 / 3,302 (2.0%) | 14 / 3,302 (0.4%) |
-| 3 | 1,684 / 4,064 (41.4%) | 262 / 1,684 (15.6%) | 14 / 1,684 (0.8%) | 15 / 1,684 (0.9%) | 0 / 1,684 (0.0%) |
-| 7 | 4,064 / 4,064 (100.0%) | 1,396 / 4,064 (34.4%) | 218 / 4,064 (5.4%) | 236 / 4,064 (5.8%) | 29 / 4,064 (0.7%) |
+| Mode | Entries with rc 0 | Any host FP op | Only fcmp | Host FP arithmetic (G4 candidate) | Any libm call | Non-CR libm call |
+|---|---|---|---|---|---|---|
+| 0 | 4,064 / 4,064 (100.0%) | 1,537 / 4,064 (37.8%) | 224 / 4,064 (5.5%) | 1,321 / 4,064 (32.5%) | 421 / 4,064 (10.4%) | 55 / 4,064 (1.4%) |
+| 1 | 4,064 / 4,064 (100.0%) | 1,359 / 4,064 (33.4%) | 218 / 4,064 (5.4%) | 1,143 / 4,064 (28.1%) | 216 / 4,064 (5.3%) | 31 / 4,064 (0.8%) |
+| 2 | 3,302 / 4,064 (81.2%) | 866 / 3,302 (26.2%) | 192 / 3,302 (5.8%) | 674 / 3,302 (20.4%) | 65 / 3,302 (2.0%) | 14 / 3,302 (0.4%) |
+| 3 | 1,684 / 4,064 (41.4%) | 262 / 1,684 (15.6%) | 14 / 1,684 (0.8%) | 248 / 1,684 (14.7%) | 15 / 1,684 (0.9%) | 0 / 1,684 (0.0%) |
+| 7 | 4,064 / 4,064 (100.0%) | 1,396 / 4,064 (34.4%) | 218 / 4,064 (5.4%) | 1,180 / 4,064 (29.0%) | 236 / 4,064 (5.8%) | 29 / 4,064 (0.7%) |
 
-libm functions called (entries per mode, among entries with rc 0 in that mode):
+Host FP arithmetic means any IR FP operation other than `fcmp`, `fabs`, `copysign`, `is.fpclass` and `fneg`, or a libm call: the value is IEEE-modelable, the NaN payload is binary-dependent unless the path repairs it.
+
+libm functions called (entries per mode among entries with rc 0; lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0):
 
 | libm | Class | Mode 0 | Mode 1 | Mode 2 | Mode 3 | Mode 7 |
 |---|---|---|---|---|---|---|
@@ -63,9 +65,9 @@ libm functions called (entries per mode, among entries with rc 0 in that mode):
 | `sqrt` | modelable | 22 / 4,064 (0.5%) | 10 / 4,064 (0.2%) | 0 / 3,302 (0.0%) | 0 / 1,684 (0.0%) | 10 / 4,064 (0.2%) |
 | `tanhf` | gap | 3 / 4,064 (0.1%) | 3 / 4,064 (0.1%) | 0 / 3,302 (0.0%) | 0 / 1,684 (0.0%) | 3 / 4,064 (0.1%) |
 
-## NaN-payload evidence (G4)
+## NaN-payload evidence (G4 observed; lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0)
 
-Output words that are NaNs in both the instrumented and the reference build but differ between them (M5b `m8_outputs:nan_only`): 650 / 260,096 (0.2%) (entry, mode, input set) triples, 241 / 32,512 (0.7%) (entry, mode) pairs, 107 / 4,064 (2.6%) entries. Because the result depends on the compiled code (operand order of host SSE operations), the NaN payload of these paths is binary-dependent.
+Output words that are NaNs in both the instrumented and the reference build but differ between them (`inventory/db/m5b_nan_only.jsonl`): 650 / 260,096 (0.2%) (entry, mode, input set) triples, 241 / 32,512 (0.7%) (entry, mode) pairs, 107 / 4,064 (2.6%) entries. The result depends on the compiled code (operand order of host SSE operations).
 
 | Mode | Triples |
 |---|---|
@@ -74,6 +76,20 @@ Output words that are NaNs in both the instrumented and the reference build but 
 | 7 | 196 / 650 (30.2%) |
 
 Entries (modes): `rj_arith_v_mfma_f32_16x16x16_bf16_w64_gfx90a` (0,1,7), `rj_arith_v_mfma_f32_16x16x16_f16_w64` (0,7), `rj_arith_v_mfma_f32_16x16x16_f16_w64_gfx908` (0,1,7), `rj_arith_v_mfma_f32_16x16x16_f16_w64_gfx90a` (0,1,7), `rj_arith_v_mfma_f32_16x16x16_f16_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_16x16x32_bf8_bf8_w64` (0,7), `rj_arith_v_mfma_f32_16x16x32_bf8_bf8_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_16x16x32_bf8_fp8_w64` (0,7), `rj_arith_v_mfma_f32_16x16x32_bf8_fp8_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_16x16x32_f16_w64` (0,1,7), `rj_arith_v_mfma_f32_16x16x32_fp8_bf8_w64` (0,7), `rj_arith_v_mfma_f32_16x16x32_fp8_bf8_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_16x16x32_fp8_fp8_w64` (0,7), `rj_arith_v_mfma_f32_16x16x32_fp8_fp8_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_16x16x4_4b_bf16_w64_gfx90a` (0,1,7), `rj_arith_v_mfma_f32_16x16x4_4b_f16_w64` (0,7), `rj_arith_v_mfma_f32_16x16x4_4b_f16_w64_gfx908` (0,1,7), `rj_arith_v_mfma_f32_16x16x4_4b_f16_w64_gfx90a` (0,1,7), `rj_arith_v_mfma_f32_16x16x4_4b_f16_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_32x32x16_bf8_bf8_w64` (0,7), `rj_arith_v_mfma_f32_32x32x16_bf8_bf8_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_32x32x16_bf8_fp8_w64` (0,7), `rj_arith_v_mfma_f32_32x32x16_bf8_fp8_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_32x32x16_f16_w64` (0,1,7), `rj_arith_v_mfma_f32_32x32x16_fp8_bf8_w64` (0,7), `rj_arith_v_mfma_f32_32x32x16_fp8_bf8_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_32x32x16_fp8_fp8_w64` (0,7), `rj_arith_v_mfma_f32_32x32x16_fp8_fp8_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_32x32x4_2b_bf16_w64` (0,7), `rj_arith_v_mfma_f32_32x32x4_2b_bf16_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_32x32x4_2b_f16_w64_gfx90a` (0,1,7), `rj_arith_v_mfma_f32_32x32x4_xf32_w64` (0,7), `rj_arith_v_mfma_f32_32x32x4_xf32_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_32x32x8_f16_w64` (0,7), `rj_arith_v_mfma_f32_32x32x8_f16_w64_gfx908` (0,1,7), `rj_arith_v_mfma_f32_32x32x8_f16_w64_gfx90a` (0,1,7), `rj_arith_v_mfma_f32_32x32x8_f16_w64_gfx950` (0,1,7), `rj_arith_v_mfma_f32_4x4x4_16b_f16_w64` (0,7), `rj_arith_v_mfma_f32_4x4x4_16b_f16_w64_gfx908` (0,1,7), `rj_arith_v_mfma_f32_4x4x4_16b_f16_w64_gfx90a` (0,1,7), `rj_arith_v_mfma_f32_4x4x4_16b_f16_w64_gfx950` (0,1,7), `rj_arith_v_smfmac_f32_32x32x16_f16_w64` (0), `rj_arith_v_smfmac_f32_32x32x16_f16_w64_gfx950` (0,1), `rj_arith_v_smfmac_f32_32x32x32_bf8_bf8_w64_gfx950` (0,1), `rj_arith_v_smfmac_f32_32x32x32_f16_w64` (0,1), `rj_arith_v_smfmac_f32_32x32x32_fp8_bf8_w64_gfx950` (0,1), `rj_arith_v_sub_f16_w32` (0), `rj_arith_v_sub_f16_w32_gfx10` (0,1), `rj_arith_v_sub_f16_w32_gfx1010` (0,1), `rj_arith_v_sub_f16_w32_gfx1030` (0,1), `rj_arith_v_sub_f16_w32_gfx12` (0), `rj_arith_v_sub_f16_w32_gfx1250` (0,1), `rj_arith_v_sub_f16_w32_gfx908` (0,1), `rj_arith_v_sub_f16_w32_gfx942` (0,1), `rj_arith_v_sub_f16_w32_gfx950` (0), `rj_arith_v_sub_f16_w64` (0), `rj_arith_v_sub_f16_w64_gfx10` (0,1), `rj_arith_v_sub_f16_w64_gfx1010` (0,1), `rj_arith_v_sub_f16_w64_gfx1030` (0,1), `rj_arith_v_sub_f16_w64_gfx12` (0), `rj_arith_v_sub_f16_w64_gfx1250` (0,1), `rj_arith_v_sub_f16_w64_gfx908` (0,1), `rj_arith_v_sub_f16_w64_gfx942` (0,1), `rj_arith_v_sub_f16_w64_gfx950` (0), `rj_arith_v_subrev_f16_w32` (0), `rj_arith_v_subrev_f16_w32_gfx10` (0,1), `rj_arith_v_subrev_f16_w32_gfx1010` (0,1), `rj_arith_v_subrev_f16_w32_gfx1030` (0,1), `rj_arith_v_subrev_f16_w32_gfx908` (0,1), `rj_arith_v_subrev_f16_w32_gfx942` (0,1), `rj_arith_v_subrev_f16_w32_gfx950` (0), `rj_arith_v_subrev_f16_w64` (0), `rj_arith_v_subrev_f16_w64_gfx10` (0,1), `rj_arith_v_subrev_f16_w64_gfx1010` (0,1), `rj_arith_v_subrev_f16_w64_gfx1030` (0,1), `rj_arith_v_subrev_f16_w64_gfx908` (0,1), `rj_arith_v_subrev_f16_w64_gfx942` (0,1), `rj_arith_v_subrev_f16_w64_gfx950` (0), `rj_arith_v_swmmac_f16_16x16x32_f16_w32` (0), `rj_arith_v_swmmac_f16_16x16x32_f16_w64` (0), `rj_arith_v_swmmac_f32_16x16x32_bf8_bf8_w32` (0), `rj_arith_v_swmmac_f32_16x16x32_bf8_bf8_w64` (0), `rj_arith_v_swmmac_f32_16x16x32_f16_w32` (0), `rj_arith_v_swmmac_f32_16x16x32_f16_w64` (0), `rj_arith_v_swmmac_f32_16x16x32_fp8_bf8_w64` (0), `rj_arith_v_wmma_bf16_16x16x16_bf16_w64_gfx12` (0), `rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32` (0,1,7), `rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32` (0,1,7), `rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32` (0,1,7), `rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32` (0,1,7), `rj_arith_v_wmma_f16_16x16x32_f16_w32` (0,1,7), `rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32` (0,1,7), `rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32` (0,1,7), `rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32` (0,1,7), `rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32` (0,1,7), `rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32` (0,1,7), `rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32` (0,1,7), `rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32` (0,1,7), `rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32` (0,1,7), `rj_arith_v_wmma_f32_16x16x16_bf16_w64_gfx12` (0), `rj_arith_v_wmma_f32_16x16x32_f16_w32` (0,1,7), `rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32` (0,1,7), `rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32` (0,1,7), `rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32` (0,1,7), `rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32` (0,1,7), `rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32` (0,1,7), `rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32` (0,1,7)
+
+## SPEC 10 G4 sites and their rows (lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0)
+
+Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:474`).
+
+| Site | Enclosing M5 function(s) | (entry, mode) pairs executing it | Mode-7 pairs | Mode-7 G4 observed | Mode-7 G4 candidate |
+|---|---|---|---|---|---|
+| `src/fp/separately_rounded_mad.cpp:44-51,86-98` | `(anon)::fallback<false, unsigned int>:21`, `(anon)::fallback<false, unsigned long>:21`, `(anon)::fallback<true, unsigned int>:21`, `(anon)::fallback<true, unsigned long>:21` | 20 / 20,320 (0.1%) | 4 / 4,064 (0.1%) | 0 / 4 (0.0%) | 4 / 4 (100.0%) |
+| `src/scalar/scalar_fp.cpp:182` | `(anon)::run_gfx1250<(rocjitsu::arith::Binary)0, false>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)0, true>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)1, false>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)1, true>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)3, false>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)3, true>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)5, false>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)5, true>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)6, false>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)6, true>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)7, false>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)7, true>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)8, false>:180`, `(anon)::run_gfx1250<(rocjitsu::arith::Binary)8, true>:180` | 70 / 20,320 (0.3%) | 14 / 4,064 (0.3%) | 0 / 14 (0.0%) | 6 / 14 (42.9%) |
+| `src/mfma/mfma_mixed.cpp:26-34` | `(anon)::evaluate<16, 128, false>:23`, `(anon)::evaluate<16, 128, true>:23`, `(anon)::evaluate<32, 64, false>:23`, `(anon)::evaluate<32, 64, true>:23` | 20 / 20,320 (0.1%) | 4 / 4,064 (0.1%) | 0 / 4 (0.0%) | 4 / 4 (100.0%) |
+| `src/mfma/nan_fma.h:11-25` | `rocjitsu::arith::baseline::matrix_nan_fma:11` | 50 / 20,320 (0.2%) | 50 / 4,064 (1.2%) | 0 / 50 (0.0%) | 50 / 50 (100.0%) |
+
+`rj_arith_s_add_f32_gfx1250` (the gfx1250 `s_add_f32` compatibility site): mode 7 gaps ['G4'], G4 kinds ['candidate'], host FP ops ['fadd'].
+
 
 ## Correctly rounded libm (modelable notes)
 

@@ -18,17 +18,25 @@ Reports (each starts with the generated-file marker naming the upstream commit):
   qualification_report.md        qualification tiers per mode and suffix, ambiguous matches
   batch_candidates.md            Batch 1 / 1b candidates, exhaustive candidates
 
-Batch 1: gfx1250-reachable wave32 entries (M7 rj_wave32_reachable) whose dynamic closure in
-every mode with any_success has no host FP operation and no libm call. Batch 1b: the same set
-of entries whose only host FP operation in those modes is fcmp (at least one fcmp).
+Batches (gfx1250-reachable wave32 entries, M7 rj_wave32_reachable; M5b dynamic closures of every
+mode with an rc-0 input set, a lower bound): Batch 1 = no host FP operation and no libm call and a
+mnemonic without an FP element type; Batch 1b = the same with an FP-typed mnemonic; Batch 2
+selection candidates = FP min/max/med3/minimum/maximum whose only host FP operation is fcmp;
+other fcmp-only entries are listed separately. Every host/G4 statistic is labelled a lower bound.
 
 Usage: report.py [--db DIR] [--out DIR]
+Environment: RJ (emulation/rocjitsu of the pinned checkout; the qualification report lists the
+COVERAGE.md identity clauses).
 """
 import argparse
 import collections
 import json
 import os
+import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build_mapping  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SEM_MODES = (0, 1, 2, 3, 7)
@@ -57,6 +65,19 @@ class Stats:
         return f'{num:,} / {den:,} ({100.0 * num / den:.1f}%)'
 
 
+def load_json(p):
+    with open(p) as f:
+        return json.load(f)
+
+
+LOWER = ('lower bound: dynamic closures cover default controls and the eight M8 input sets at '
+         'CPU level 0')
+FP_TYPES = {'f16', 'f32', 'f64', 'bf16', 'fp8', 'bf8', 'fp6', 'bf6', 'fp4', 'e8m0', 'xf32', 'tf32',
+            'f8f6f4'}
+SELECTION = re.compile(r'(?:^|_)(?:min|max|min3|max3|med3|minimum|maximum|minimum3|maximum3|'
+                       r'minmax|maxmin|min_num|max_num|minimumnum|maximumnum)(?:_|$)')
+
+
 def table(header, rows):
     out = ['| ' + ' | '.join(header) + ' |', '|' + '|'.join('---' for _ in header) + '|']
     out += ['| ' + ' | '.join(str(c) for c in r) + ' |' for r in rows]
@@ -70,7 +91,7 @@ def code(x):
 class Inv:
     def __init__(self, db):
         self.db = db
-        self.lock = json.load(open(os.path.join(os.path.dirname(db), 'upstream.lock.json')))
+        self.lock = load_json(os.path.join(os.path.dirname(db), 'upstream.lock.json'))
         self.commit = self.lock['rocm_systems']['commit']
         self.mapping = jsonl(os.path.join(db, 'semantic_mapping.jsonl'))
         self.by = {r['entry']: r for r in self.mapping}
@@ -89,8 +110,9 @@ class Inv:
             if name.endswith('.jsonl'):
                 self.disc[name[:-6]] = jsonl(os.path.join(ddir, name))
         mpath = os.path.join(os.path.dirname(db), 'upstream_vectors.manifest.json')
-        self.manifest = json.load(open(mpath)) if os.path.exists(mpath) else None
+        self.manifest = load_json(mpath) if os.path.exists(mpath) else None
         self.reach = sorted({e for g in self.gfx for e in g['rj_wave32_reachable']})
+        self.text = build_mapping.TextIndex(os.environ['RJ'], self.entry_points)
 
     def tables(self):
         names = ['entry_points', 'impl', 'functions', 'closure', 'entry_modes', 'entry_probe',
@@ -114,8 +136,7 @@ def upstream_source_audit(inv, S):
                          f'dirty {rs["dirty"]}'],
         ['sparse paths', ' '.join(code(p) for p in rs['sparse_paths'])],
         ['rocjitsu-test-corpus', f'{tc["url"]} `{tc["branch"]}` @ `{tc["commit"]}` ({tc["commit_date"]})'],
-        ['MR-ISA', f'{lock["mr_isa"]["source"]}; files hashed '
-                   f'{S.pct("mrisa_files", len(lock["mr_isa"]["files"]), len(lock["mr_isa"]["files"]))} '
+        ['MR-ISA', f'{lock["mr_isa"]["source"]}; per-file sha256 in the lock '
                    f'(amdgpu_isa_cdna5.xml `{lock["mr_isa"]["files"].get("amdgpu_isa_cdna5.xml", "unknown")}`)'],
         ['reference model', f'{lock["reference_model"]["cpu_level"]}; '
                             f'{lock["reference_model"]["host_fp_environment"]}'],
@@ -147,17 +168,17 @@ def upstream_source_audit(inv, S):
               'gaps': 'join (`tools/build_mapping.py`)',
               'gfx1250_coverage': 'join (`tools/build_mapping.py`)'}
     rows = []
-    for name, rows_ in inv.tables():
-        pinned = sum(1 for r in rows_ if r.get('upstream_commit') == inv.commit)
-        has = sum(1 for r in rows_ if 'upstream_commit' in r)
-        if has:
-            cell = S.pct(f'pinned.{name}', pinned, len(rows_))
-        else:
-            arith = sum(1 for r in rows_ if (r.get('defined_file') or '').startswith('lib/arith/'))
-            cell = (S.pct(f'arith_files.{name}', arith, len(rows_)) + ' defined under lib/arith '
-                    '(no upstream_commit field; ids are joined through closure.jsonl)')
-        rows.append([code(f'inventory/db/{name}.jsonl'), method[name], cell])
-    out.append(table(['Table', 'Method', 'Records at the pinned commit'], rows))
+    unit = {'entry_points': 'declaration', 'impl': 'declaration', 'functions': 'M5 function',
+            'closure': 'declaration', 'entry_modes': '(entry, mode)', 'entry_probe': 'arithmetic entry',
+            'dynamic_closure': '(entry, mode)', 'gfx1250_instructions': 'instruction',
+            'semantic_mapping': 'declaration', 'primitives': 'primitive group',
+            'gaps': 'gap or (entry, mode) gap row', 'gfx1250_coverage': 'instruction'}
+    for name, _ in inv.tables():
+        rows.append([code(f'inventory/db/{name}.jsonl'), method[name], unit[name]])
+    out.append(table(['Table', 'Method', 'One record per'], rows))
+    out.append('\nCardinalities and the pinned `upstream_commit` of every record are checked by '
+               '`tools/validate_inventory.py`; `inventory/db/m5b_nan_only.jsonl` (M5b) holds the '
+               'NaN-only output differences behind the G4 observed rows.\n')
     out.append('\nM2 (clang AST) and M3 (archive symbols) are cross-checks of M1 '
                '(`tools/crosscheck_api.py`); they produce only discrepancy rows. M6 (upstream tests '
                'per entry) has no table in `inventory/db`; per-entry test coverage comes from the V1 '
@@ -166,12 +187,8 @@ def upstream_source_audit(inv, S):
     if inv.manifest:
         m = inv.manifest
         e = m.get('entries', {})
-        recs = sum(f['records'] for f in m.get('files', {}).values())
-        total = (m.get('totals') or {}).get('records') or recs
         out.append(f'Manifest `inventory/upstream_vectors.manifest.json` (format {m.get("format")}, '
-                   f'commit `{m.get("upstream_commit")}`): records in the vector files '
-                   f'{S.pct("v1.records", recs, max(total, recs, 1))} of the manifest total; '
-                   f'entries exercised '
+                   f'commit `{m.get("upstream_commit")}`): entries exercised '
                    f'{S.pct("v1.exercised", e.get("exercised", 0), e.get("arithmetic", 1))}; '
                    f'per-entry record counts: '
                    + ('present.' if m.get('records_by_entry') or e.get('records_by_entry')
@@ -193,8 +210,7 @@ def public_api_inventory(inv, S):
     eps, n = inv.entry_points, len(inv.entry_points)
     out = [header(inv), '# Public API inventory\n']
     cats = collections.Counter(r['category'] for r in eps)
-    out.append(f'- Public declarations: {S.pct("total", n, n)}\n'
-               f'- Arithmetic entry points (`int f(uint64_t flags, ...)`): '
+    out.append(f'- Arithmetic entry points (`int f(uint64_t flags, ...)`): '
                f'{S.pct("arithmetic", cats["arithmetic"], n)}\n'
                f'- Utilities: {S.pct("utility", cats["utility"], n)} '
                f'({", ".join(code(r["entry"]) for r in eps if r["category"] == "utility")})\n'
@@ -366,37 +382,44 @@ def semantic_dependency_audit(inv, S):
 def host_dependency_audit(inv, S):
     out = [header(inv), '# Host dependency audit\n']
     maps, ar, n = inv.mapping, inv.arith, len(inv.mapping)
-    noncr = {'tanhf', 'exp2f', 'log2f', 'exp2', 'log2'}
-    nan_entries = {g['entry'] for g in inv.gaps if g.get('kind') == 'nan-payload'}
+    noncr = set(build_mapping.NONCR_GAP)
+    observed = {g['entry'] for g in inv.gaps if g['kind'] == 'nan-observed'}
     host = [r for r in maps if r['closure']['host_fp'] or r['closure']['libm_shipped']]
     libm = [r for r in host if noncr & set(r['closure']['libm_shipped'])]
-    nan = [r for r in host if r['entry'] in nan_entries and r not in libm]
+    nan = [r for r in host if r['entry'] in observed and r not in libm]
     ieee = [r for r in host if r not in libm and r not in nan]
     out.append('## Static closures (M5)\n')
     out.append(f'- Closures with a host FP operation or libm call: {S.pct("host", len(host), n)}\n'
                f'  - non-correctly-rounded libm (`tanhf`, `exp2f`, `log2f`, `exp2`, `log2`): '
                f'{S.pct("host.libm", len(libm), n)}\n'
-               f'  - NaN choice (M5b NaN-only evidence, no non-CR libm): {S.pct("host.nan", len(nan), n)}\n'
-               f'  - IEEE-modelable (host `+ - * /`, conversions, correctly rounded libm only): '
-               f'{S.pct("host.ieee", len(ieee), n)}\n'
+               f'  - binary-dependent NaN payload observed (G4 observed, no non-CR libm): '
+               f'{S.pct("host.nan", len(nan), n)}\n'
+               f'  - the rest: IEEE-modelable value, binary-dependent NaN payload (host `+ - * /`, '
+               f'conversions and correctly rounded libm, whose NaN propagation is not repaired '
+               f'everywhere): {S.pct("host.ieee", len(ieee), n)}\n'
                f'- Closures without host FP: {S.pct("nohost", n - len(host), n)}\n')
     ops = collections.Counter(op for r in maps for op in r['closure']['fp_ops'])
     out.append(table(['IR FP operation', 'Static closures containing it'],
                      [[code(o), S.pct(f'op.{o}', c, n)] for o, c in ops.most_common()]))
-    out.append('\n## By mode (M5b dynamic closures, reference-build libm calls)\n')
+    out.append(f'\n## By mode (M5b dynamic closures, reference-build libm calls; {LOWER})\n')
     rows = []
     for m in SEM_MODES:
         ok = [r for r in ar if r['modes'][str(m)]['any_success']]
         fp = sum(1 for r in ok if r['modes'][str(m)].get('host_fp_ops'))
         fponly = sum(1 for r in ok if set(r['modes'][str(m)].get('host_fp_ops', {})) == {'fcmp'})
+        cand = sum(1 for r in ok if 'candidate' in r['modes'][str(m)].get('g4', []))
         lm = sum(1 for r in ok if r['modes'][str(m)].get('libm'))
         nc = sum(1 for r in ok if noncr & set(r['modes'][str(m)].get('libm', {})))
         rows.append([m, S.pct(f'm{m}.ok', len(ok), len(ar)), S.pct(f'm{m}.hostfp', fp, len(ok)),
-                     S.pct(f'm{m}.fcmp_only', fponly, len(ok)), S.pct(f'm{m}.libm', lm, len(ok)),
+                     S.pct(f'm{m}.fcmp_only', fponly, len(ok)),
+                     S.pct(f'm{m}.g4cand', cand, len(ok)), S.pct(f'm{m}.libm', lm, len(ok)),
                      S.pct(f'm{m}.noncr', nc, len(ok))])
-    out.append(table(['Mode', 'Entries with rc 0', 'Host FP op', 'Only fcmp', 'Any libm call',
-                      'Non-CR libm call'], rows))
-    out.append('\nlibm functions called (entries per mode, among entries with rc 0 in that mode):\n')
+    out.append(table(['Mode', 'Entries with rc 0', 'Any host FP op', 'Only fcmp',
+                      'Host FP arithmetic (G4 candidate)', 'Any libm call', 'Non-CR libm call'], rows))
+    out.append('\nHost FP arithmetic means any IR FP operation other than `fcmp`, `fabs`, `copysign`, '
+               '`is.fpclass` and `fneg`, or a libm call: the value is IEEE-modelable, the NaN payload '
+               'is binary-dependent unless the path repairs it.\n')
+    out.append(f'libm functions called (entries per mode among entries with rc 0; {LOWER}):\n')
     names = sorted({x for r in ar for m in SEM_MODES for x in r['modes'][str(m)].get('libm', {})})
     rows = []
     for name in names:
@@ -407,16 +430,15 @@ def host_dependency_audit(inv, S):
                              len(ok)))
         rows.append(row)
     out.append(table(['libm', 'Class'] + [f'Mode {m}' for m in SEM_MODES], rows))
-    out.append('\n## NaN-payload evidence (G4)\n')
-    rows_ = [g for g in inv.gaps if g.get('kind') == 'nan-payload']
+    out.append(f'\n## NaN-payload evidence (G4 observed; {LOWER})\n')
+    rows_ = [g for g in inv.gaps if g['kind'] == 'nan-observed']
     triples = sum(len(g['input_sets']) for g in rows_)
     out.append(f'Output words that are NaNs in both the instrumented and the reference build but '
-               f'differ between them (M5b `m8_outputs:nan_only`): '
+               f'differ between them (`inventory/db/m5b_nan_only.jsonl`): '
                f'{S.pct("nan.triples", triples, len(ar) * 8 * SETS)} (entry, mode, input set) '
                f'triples, {S.pct("nan.pairs", len(rows_), len(ar) * 8)} (entry, mode) pairs, '
-               f'{S.pct("nan.entries", len({g["entry"] for g in rows_}), len(ar))} entries. Because '
-               f'the result depends on the compiled code (operand order of host SSE operations), the '
-               f'NaN payload of these paths is binary-dependent.\n')
+               f'{S.pct("nan.entries", len({g["entry"] for g in rows_}), len(ar))} entries. The '
+               f'result depends on the compiled code (operand order of host SSE operations).\n')
     by_mode = collections.Counter()
     for g in rows_:
         by_mode[g['mode']] += len(g['input_sets'])
@@ -427,6 +449,7 @@ def host_dependency_audit(inv, S):
         per[g['entry']].append(g['mode'])
     out.append('\nEntries (modes): ' + ', '.join(f'{code(e)} ({",".join(map(str, ms))})'
                                                  for e, ms in sorted(per.items())) + '\n')
+    out.append(spec_sites(inv, S))
     out.append('## Correctly rounded libm (modelable notes)\n')
     notes = [g for g in inv.gaps if g.get('kind') == 'modelable']
     out.append(table(['Function', 'Static closures', 'Dynamic entries'],
@@ -434,6 +457,63 @@ def host_dependency_audit(inv, S):
                        S.pct(f'cr.{g["function"]}.dyn', g['dynamic_entries'], len(ar))] for g in notes]))
     out.append('')
     return '\n'.join(out)
+
+
+def short_name(f):
+    """Qualified function name without return type and parameters, with its definition line."""
+    head = f['demangled'].replace('(anonymous namespace)', '(anon)')
+    depth, cut = 0, len(head)
+    for i, ch in enumerate(head):
+        if ch == '<':
+            depth += 1
+        elif ch == '>':
+            depth -= 1
+        elif ch == '(' and depth == 0 and not head.startswith('(anon)', i):
+            cut = i
+            break
+    head = re.sub(r'^\w[\w:]*\s+(?=\S*::)', '', head[:cut])
+    return f'{head}:{f["defined_line"]}'
+
+
+def spec_sites(inv, S):
+    """SPEC 10 G4 cited sites: the M5 functions whose definition starts last at or before each cited
+    line, and the (entry, mode) pairs whose dynamic closure executes one of them."""
+    g4 = [g for g in inv.gaps if g.get('id') == 'G4'][0]
+    sites = re.findall(r'`(src/[^`:]+):([0-9,\- ]+)`', g4['where'])
+    out = [f'## SPEC 10 G4 sites and their rows ({LOWER})\n',
+           f'Sites cited in `docs/SPEC.md` G4 ({code(g4["source"])}).\n']
+    kinds = collections.defaultdict(set)
+    for g in inv.gaps:
+        if g.get('gap') == 'G4' and g.get('entry'):
+            kinds[(g['entry'], g['mode'])].add(g['kind'])
+    rows = []
+    for path_, lines in sites:
+        file = 'lib/arith/' + path_
+        starts = [int(x.split('-')[0]) for x in lines.replace(' ', '').split(',') if x]
+        fns = [f for f in inv.functions if f['defined_file'] == file]
+        ids = set()
+        for line in starts:
+            before = [f for f in fns if f['defined_line'] <= line]
+            if before:
+                top = max(f['defined_line'] for f in before)
+                ids |= {f['id'] for f in before if f['defined_line'] == top}
+        pairs = [(e, m) for (e, m), d in inv.dyn.items() if m in SEM_MODES and ids & set(d['functions'])]
+        p7 = [(e, m) for e, m in pairs if m == 7]
+        names = sorted({short_name(inv.functions[i]) for i in ids})
+        rows.append([code(f'{path_}:{lines}'), ', '.join(code(x) for x in names) or 'none',
+                     S.pct(f'site.{path_}.pairs', len(pairs), len(inv.arith) * len(SEM_MODES)),
+                     S.pct(f'site.{path_}.mode7', len(p7), len(inv.arith)),
+                     S.pct(f'site.{path_}.obs7', sum(1 for x in p7 if 'nan-observed' in kinds[x]), max(len(p7), 1)),
+                     S.pct(f'site.{path_}.cand7', sum(1 for x in p7 if 'nan-candidate' in kinds[x]), max(len(p7), 1))])
+    out.append(table(['Site', 'Enclosing M5 function(s)', '(entry, mode) pairs executing it',
+                      'Mode-7 pairs', 'Mode-7 G4 observed', 'Mode-7 G4 candidate'], rows))
+    sadd = inv.by.get('rj_arith_s_add_f32_gfx1250')
+    if sadd:
+        m7 = sadd['modes']['7']
+        out.append(f'\n`rj_arith_s_add_f32_gfx1250` (the gfx1250 `s_add_f32` compatibility site): mode 7 '
+                   f'gaps {m7.get("gaps", [])}, G4 kinds {m7.get("g4", [])}, host FP ops '
+                   f'{sorted(m7.get("host_fp_ops", {}))}.\n')
+    return '\n'.join(out) + '\n'
 
 
 def gfx1250_coverage_report(inv, S):
@@ -468,7 +548,15 @@ def gfx1250_coverage_report(inv, S):
                f'- Flag `vm_partial` (VM aspect other than operand decoding): '
                f'{S.pct("vm_partial", sum(c["flags"]["vm_partial"] for c in rj), len(rj))} of rj-arith\n'
                f'- Instructions whose entries are reached only through shared helpers: '
-               f'{S.pct("helpers_only", sum(1 for c in rj if c["entries"] and set(c["entries"]) == set(c["entries_via_helpers_only"])), len(rj))}\n')
+               f'{S.pct("helpers_only", sum(1 for c in rj if c["entries"] and set(c["entries"]) == set(c["entries_via_helpers_only"])), len(rj))}\n'
+               f'- Flag `host_ieee_mode7` (a reachable entry performs host FP arithmetic in mode 7: '
+               f'IEEE-modelable value, binary-dependent NaN payload; G4 candidate; {LOWER}): '
+               f'{S.pct("host_ieee_mode7", sum(c["flags"]["host_ieee_mode7"] for c in rj), len(rj))} of '
+               f'rj-arith, of them classed exact '
+               f'{S.pct("host_ieee_mode7_exact", sum(1 for c in rj if c["flags"]["host_ieee_mode7"] and c["class_final"] == "rj-arith/exact"), max(1, sum(c["flags"]["host_ieee_mode7"] for c in rj)))}\n\n'
+               f'`rj-arith/host-dependent` means a reachable entry has a mode-7 row of G1, G2 or G3 '
+               f'(non-correctly-rounded libm) or G4 observed (binary-dependent NaN payload seen in '
+               f'M5b); G4 candidates only set the flag above. Both are a {LOWER}.\n')
     out.append('## By encoding family (M7)\n')
     fams = sorted({c['family'] or '(none)' for c in cov})
     classes = [c for c, _ in cls.most_common()]
@@ -505,10 +593,12 @@ def gfx1250_coverage_report(inv, S):
     out.append('\n' + table(['Family', 'Entries', 'Static closure with host FP or libm'], rows))
     out.append('\nQualification tier of the reached entries:\n')
     rows = []
-    for m in SEM_MODES:
+    tiers = [t for t in TIERS if t != 'isa-identity']
+    for m in SEM_MODES[1:]:
         t = collections.Counter(inv.by[e]['modes'][str(m)]['qualification']['tier'] for e in reach)
-        rows.append([m] + [S.pct(f'reach_tier.{m}.{x}', t[x], len(reach)) for x in TIERS])
-    out.append(table(['Mode'] + list(TIERS), rows))
+        rows.append([m] + [S.pct(f'reach_tier.{m}.{x}', t[x], len(reach)) for x in tiers])
+    out.append(table(['Mode'] + tiers, rows))
+    out.append('\nMode 0 is `loose` for every entry by rule.\n')
     out.append('\n## rj-arith instructions not exact\n')
     for k in ('rj-arith/host-dependent', 'rj-arith/compat-only'):
         cs = [c for c in cov if c['class_final'] == k]
@@ -531,18 +621,29 @@ def semantic_gap_report(inv, S):
     gen = [g for g in inv.gaps if g.get('entry')]
     ar = len(inv.arith)
     pairs = ar * len(SEM_MODES)
-    out.append('Gaps G1-G6 come from `docs/SPEC.md` section 10; generated rows are (entry, mode) '
-               'pairs whose M5b dynamic closure calls a non-correctly-rounded libm function (G1-G3) '
-               'or shows binary-dependent NaN payloads (G4).\n')
+    out.append('Gaps G1-G6 come from `docs/SPEC.md` section 10. Generated rows are (entry, mode) '
+               'pairs whose M5b dynamic closure calls a non-correctly-rounded libm function (G1-G3, '
+               'kind `libm-noncr`), whose outputs differed only in NaN words between two builds '
+               '(G4, kind `nan-observed`) or that perform host FP arithmetic (G4, kind '
+               f'`nan-candidate`: IEEE-modelable value, binary-dependent NaN payload). All are a {LOWER}.\n')
     rows = []
     for g in static:
         es = {x['entry'] for x in gen if x['gap'] == g['id']}
-        rows.append([g['id'], g['title'], S.pct(f'{g["id"]}.pairs', g['generated_rows'], pairs),
-                     S.pct(f'{g["id"]}.entries', len(es), ar),
+        gid = g['id']
+        kinds = ', '.join(f'{k} {S.pct(f"{gid}.kind.{k}", v, pairs)}'
+                          for k, v in g.get('generated_by_kind', {}).items()) or '-'
+        rows.append([g['id'], g['title'], kinds, S.pct(f'{g["id"]}.entries', len(es), ar),
                      g.get('decision', {}).get('text', '') if g.get('decision') else '',
                      code(g['source'])])
-    out.append(table(['Gap', 'Title', '(entry, mode) rows', 'Entries', 'Decision', 'Source'], rows))
+    out.append(table(['Gap', 'Title', '(entry, mode) rows by kind', 'Entries', 'Decision', 'Source'], rows))
+    g3_7 = [x for x in gen if x['gap'] == 'G3' and x['mode'] == 7]
+    if not g3_7:
+        out.append('\n**Note:** the data has no mode-7 G3 rows: no dynamic closure calls `exp2f` or '
+                   '`log2f` in Compatibility (they occur in modes 0 and 1 only). SPEC 10 G3 names '
+                   'gfx1250 pseudo-scalar `S_EXP/S_LOG_F32` in Compatibility; that text is to be '
+                   'updated in the next task (default controls only, so this is a lower bound).\n')
     out.append('')
+    reach = set(inv.reach)
     for g in static:
         out.append(f'## {g["id"]}: {g["title"]}\n')
         out.append(f'- Where: {g["where"]}\n- Affects: {g["affects"]}\n'
@@ -550,23 +651,29 @@ def semantic_gap_report(inv, S):
                    + (f'- Decision: {g["decision"]["text"]} ({code(g["decision"]["source"])})\n'
                       if g.get('decision') else '')
                    + (f'- Reference glibc: {g["glibc"]}\n' if g.get('glibc') else ''))
-        rows_ = [x for x in gen if x['gap'] == g['id']]
-        if not rows_:
+        for kind in sorted({x['kind'] for x in gen if x['gap'] == g['id']}):
+            rows_ = [x for x in gen if x['gap'] == g['id'] and x['kind'] == kind]
+            bm = collections.Counter(x['mode'] for x in rows_)
+            out.append(f'### {g["id"]} {kind}\n')
+            out.append(table(['Mode', 'Rows'], [[m, S.pct(f'{g["id"]}.{kind}.mode{m}', bm[m], len(rows_))]
+                                                for m in sorted(bm)]))
+            per = collections.defaultdict(list)
+            for x in rows_:
+                per[x['entry']].append(f'{x["mode"]}' + (f' {x["function"]}' if x.get('function') else ''))
+            inr = {e: v for e, v in per.items() if e in reach}
+            if kind == 'nan-candidate':
+                gid = g['id']
+                out.append(f'\ngfx1250-reachable entries: {S.pct(f"{gid}.{kind}.reach", len(inr), len(reach))} '
+                           f'(listed in `inventory/db/gaps.jsonl`); other entries '
+                           f'{S.pct(f"{gid}.{kind}.other", len(per) - len(inr), ar - len(reach))}.\n')
+                continue
+            out.append('\ngfx1250-reachable entries: '
+                       + (', '.join(f'{code(e)} ({"; ".join(v)})' for e, v in sorted(inr.items())) or 'none') + '\n')
+            out.append('Other entries: '
+                       + (', '.join(f'{code(e)} ({"; ".join(v)})' for e, v in sorted(per.items())
+                                    if e not in reach) or 'none') + '\n')
+        if not any(x['gap'] == g['id'] for x in gen):
             out.append('No generated rows.\n')
-            continue
-        bm = collections.Counter(x['mode'] for x in rows_)
-        out.append(table(['Mode', 'Rows'], [[m, S.pct(f'{g["id"]}.mode{m}', bm[m], len(rows_))]
-                                            for m in sorted(bm)]))
-        reach = set(inv.reach)
-        per = collections.defaultdict(list)
-        for x in rows_:
-            per[x['entry']].append(f'{x["mode"]}' + (f' {x["function"]}' if x.get('function') else ''))
-        out.append('\ngfx1250-reachable entries: '
-                   + (', '.join(f'{code(e)} ({"; ".join(v)})' for e, v in sorted(per.items())
-                                if e in reach) or 'none') + '\n')
-        out.append('Other entries: '
-                   + (', '.join(f'{code(e)} ({"; ".join(v)})' for e, v in sorted(per.items())
-                                if e not in reach) or 'none') + '\n')
     out.append('## Modelable libm uses (not gaps)\n')
     notes = [g for g in inv.gaps if g['kind'] == 'modelable']
     out.append(table(['Function', 'Static closures', 'Dynamic entries', 'Note'],
@@ -581,39 +688,74 @@ def qualification_report(inv, S):
     out = [header(inv), '# Qualification report\n']
     ar, n = inv.arith, len(inv.arith)
     out.append('Tiers per (entry, mode) by the rules in the `tools/build_mapping.py` docstring: '
-               '`rejected` from the probe, `loose` for mode 0, for mode 1 without an exact mode and '
-               'for mode 7 matching only loose modes, otherwise the tier of the header-contract and '
+               '`rejected` from the probe; `loose` for mode 0, for mode 1 when no exact mode succeeds '
+               'and its outputs equal mode 0 on every input set, and for mode 7 when its probe match '
+               'set contains 0 and no exact mode; otherwise the tier of the header-contract and '
                'COVERAGE.md clauses that name the entry, its mnemonic and architecture, or its family '
-               'and architecture; conflicting or missing evidence gives `unknown`.\n')
+               'and architecture (mode 3 only from sentences about FP status); conflicting or missing '
+               'evidence gives `unknown`. Mode 0 is `loose` for every entry by rule.\n')
     out.append('## Per mode\n')
+    tiers = [t for t in TIERS if t != 'isa-identity']
     rows = []
-    for m in SEM_MODES:
+    for m in SEM_MODES[1:]:
         t = collections.Counter(r['modes'][str(m)]['qualification']['tier'] for r in ar)
-        rows.append([m] + [S.pct(f'mode{m}.{x}', t[x], n) for x in TIERS])
+        rows.append([m] + [S.pct(f'mode{m}.{x}', t[x], n) for x in tiers])
     res = collections.Counter(r['reserved_modes'].get('tier', 'mixed') for r in ar)
-    for m in (4, 5, 6):
-        rows.append([m] + [S.pct(f'mode{m}.{x}', res[x], n) for x in TIERS])
-    out.append(table(['Mode'] + list(TIERS), rows))
+    rows.append(['4-6'] + [S.pct(f'mode456.{x}', res[x], n) for x in tiers])
+    out.append(table(['Mode'] + tiers, rows))
     out.append('\n## Per architecture suffix\n')
     sfx = sorted({r['arch_suffix'] or '(none)' for r in ar})
-    for m in SEM_MODES:
+    for m in SEM_MODES[1:]:
         out.append(f'### Mode {m}\n')
         rows = []
-        for s in sfx:
-            rs = [r for r in ar if (r['arch_suffix'] or '(none)') == s]
+        for x in sfx:
+            rs = [r for r in ar if (r['arch_suffix'] or '(none)') == x]
             t = collections.Counter(r['modes'][str(m)]['qualification']['tier'] for r in rs)
-            rows.append([s, S.pct(f'sfx.{m}.{s}', len(rs), n)]
-                        + [S.pct(f'sfx.{m}.{s}.{x}', t[x], len(rs)) for x in TIERS])
-        out.append(table(['Suffix', 'Entries'] + list(TIERS), rows))
+            rows.append([x, S.pct(f'sfx.{m}.{x}', len(rs), n)]
+                        + [S.pct(f'sfx.{m}.{x}.{y}', t[y], len(rs)) for y in tiers])
+        out.append(table(['Suffix', 'Entries'] + tiers, rows))
         out.append('')
-    out.append('## Text evidence\n')
+    out.append('## ISA identity\n')
+    out.append('`isa-identity` is not assigned per entry: a tier belongs to an entry, and the upstream '
+               'identity statements describe instructions of one architecture (gfx1150/gfx1151) that '
+               'reuse another architecture\'s unsuffixed entries. They apply per (entry, architecture) '
+               'pair: to the unsuffixed entries when reached from gfx1150, which the database does not '
+               'join (only gfx1250 bindings were joined). The COVERAGE.md clauses with an identity '
+               'statement, and the entries whose text search matched them (recorded as '
+               '`qualification_text.isa_identity_at`, never as a tier):\n')
+    matched = collections.Counter(a for r in ar for a in r['qualification_text'].get('isa_identity_at', []))
+    seen = set()
+    rows = []
+    for at, sentence, clause, tier, _, _ in inv.text.coverage:
+        if tier == 'isa-identity' and (at, sentence) not in seen:
+            seen.add((at, sentence))
+            rows.append([code(at.split('/')[-1]), sentence.replace('|', '/'),
+                         S.pct(f'isa.{at}', matched[at], n)])
+    out.append(table(['Source', 'Sentence', 'Entries matched'], rows))
+    out.append('\n## hw-captured evidence\n')
+    out.append('Every distinct sentence that gives an entry the `hw-captured` text tier, with the '
+               'match kind and the number of entries:\n')
+    ev = collections.Counter()
+    for r in ar:
+        q = r['qualification_text']
+        if q['tier'] == 'hw-captured':
+            for x in q['evidence']:
+                ev[(x['at'], x['match'], x['quote'])] += 1
+    hw = sum(1 for r in ar if r['qualification_text']['tier'] == 'hw-captured')
+    out.append(table(['Source', 'Match', 'Entries', 'Sentence'],
+                     [[code(a.split('/')[-1]), k, S.pct(f'hw.{a}.{k}', c, hw), q.replace('|', '/')]
+                      for (a, k, q), c in sorted(ev.items(), key=lambda kv: (kv[0][0].split(':')[0],
+                                                                           int(kv[0][0].split(':')[1])))]))
+    out.append('\n## Text evidence\n')
     kinds = collections.Counter(x['match'] for r in ar for x in r['qualification_text']['evidence'])
     total = sum(kinds.values())
     out.append(table(['Match kind', 'Evidence clauses'],
                      [[k, S.pct(f'match.{k}', c, total)] for k, c in kinds.most_common()]))
     text = collections.Counter(r['qualification_text']['tier'] for r in ar)
-    out.append('\n' + table(['Entry-level text tier', 'Entries'],
-                            [[t, S.pct(f'text.{t}', text[t], n)] for t in TIERS if text[t]]))
+    status = collections.Counter(r['qualification_text']['status_tier'] for r in ar)
+    out.append('\n' + table(['Entry-level text tier', 'Entries', 'Status-only (mode 3) text tier'],
+                            [[t, S.pct(f'text.{t}', text[t], n), S.pct(f'status.{t}', status[t], n)]
+                             for t in TIERS if text[t] or status[t]]))
     amb = [r for r in ar if r['qualification_text'].get('ambiguous')]
     out.append(f'\n## Ambiguous matches\n\nEntries whose applicable clauses disagree (tier '
                f'`unknown`): {S.pct("ambiguous", len(amb), n)}.\n')
@@ -628,58 +770,79 @@ def qualification_report(inv, S):
 def batch_candidates(inv, S):
     out = [header(inv), '# Batch candidates\n']
     reach = inv.reach
-    ar = inv.by
 
     def ok_modes(r):
         return [str(m) for m in SEM_MODES if r['modes'][str(m)]['any_success']]
 
-    b1, b1b = [], []
+    def fp_typed(r):
+        return bool(set(r['mnemonic'].split('_')) & FP_TYPES)
+    groups = {'Batch 1': [], 'Batch 1b': [], 'Batch 2 selection candidates': [],
+              'Other fcmp-only': []}
     for e in reach:
-        r = ar[e]
+        r = inv.by[e]
         modes = ok_modes(r)
         if not modes or any(r['modes'][m].get('libm') for m in modes):
             continue
-        ops = set().union(*(set(r['modes'][m].get('host_fp_ops', {})) for m in modes)) if modes else set()
+        ops = set().union(*(set(r['modes'][m].get('host_fp_ops', {})) for m in modes))
         if not ops:
-            b1.append(r)
+            groups['Batch 1b' if fp_typed(r) else 'Batch 1'].append(r)
         elif ops == {'fcmp'}:
-            b1b.append(r)
-    out.append('Batch 1: gfx1250-reachable wave32 entries (M7 `rj_wave32_reachable`) whose M5b '
-               'dynamic closure in every mode with an rc-0 input set has no host FP operation and no '
-               'libm call. Batch 1b: the same, except that `fcmp` is the only host FP operation. '
-               'Dynamic closures are lower bounds (default controls only); static closures are '
-               'listed for comparison.\n')
-    out.append(f'- Batch 1: {S.pct("b1", len(b1), len(reach))} of the reachable entries; static '
-               f'closure also free of host FP: '
-               f'{S.pct("b1.static_clean", sum(1 for r in b1 if not r["closure"]["host_fp"] and not r["closure"]["libm_shipped"]), len(b1))}\n'
-               f'- Batch 1b: {S.pct("b1b", len(b1b), len(reach))} of the reachable entries\n'
-               f'- Exhaustive candidates (per-lane input at most 24 bits) in Batch 1: '
-               f'{S.pct("b1.exhaustive", sum(1 for r in b1 if r["verification"]["exhaustive_candidate"]), len(b1))}; '
-               f'in Batch 1b: {S.pct("b1b.exhaustive", sum(1 for r in b1b if r["verification"]["exhaustive_candidate"]), max(len(b1b), 1))}\n')
-    for name, group in (('Batch 1', b1), ('Batch 1b', b1b)):
-        out.append(f'## {name} by family\n')
-        fam = collections.Counter(r['family'] for r in group)
-        out.append(table(['Family', 'Entries'], [[f, S.pct(f'{name}.fam.{f}', c, len(group))]
-                                                  for f, c in fam.most_common()]))
-        out.append(f'\n## {name} by family and forwarding target\n')
+            sel = SELECTION.search(r['mnemonic']) and fp_typed(r)
+            groups['Batch 2 selection candidates' if sel else 'Other fcmp-only'].append(r)
+    out.append(f'Candidates among the gfx1250-reachable wave32 entries (M7 `rj_wave32_reachable`), '
+               f'from the M5b dynamic closures of every mode with an rc-0 input set ({LOWER}):\n\n'
+               '- Batch 1: no host FP operation and no libm call, integer/bit/lane mnemonic (no FP '
+               'element type in the mnemonic).\n'
+               '- Batch 1b: the same condition, FP-typed mnemonic (FP compares/class, integer-coded '
+               'conversions and selections).\n'
+               '- Batch 2 selection candidates: FP min/max/med3/minimum/maximum whose only host FP '
+               'operation is `fcmp`, no libm call.\n'
+               '- Other fcmp-only: the remaining entries whose only host FP operation is `fcmp`.\n')
+    rows = []
+    for name, g in groups.items():
+        rows.append([name, S.pct(f'{name}.size', len(g), len(reach)),
+                     S.pct(f'{name}.strict', sum(1 for r in g if r['modes']['2']['support'] == 'ok'),
+                           max(len(g), 1)),
+                     S.pct(f'{name}.exhaustive', sum(1 for r in g if r['verification']['exhaustive_candidate']),
+                           max(len(g), 1))])
+    out.append(table(['Set', 'Entries', 'Mode 2 supported (default controls)',
+                      'Exhaustive candidates'], rows))
+    for name, g in groups.items():
+        if not g:
+            continue
+        out.append(f'\n## {name}\n')
+        res = collections.Counter(r['modes']['7']['compat']['probe'] for r in g)
+        strict = collections.Counter(r['modes']['2']['support'] for r in g)
+        out.append(table(['Mode 7 resolution (probe)', 'Entries'],
+                         [[k, S.pct(f'{name}.m7.{k}', c, len(g))] for k, c in res.most_common()]))
+        out.append('\n' + table(['Mode 2 support', 'Entries'],
+                                [[k, S.pct(f'{name}.m2.{k}', c, len(g))] for k, c in strict.most_common()]))
+        fam = collections.Counter(r['family'] for r in g)
+        out.append('\n' + table(['Family', 'Entries'], [[f, S.pct(f'{name}.fam.{f}', c, len(g))]
+                                                        for f, c in fam.most_common()]))
         by = collections.defaultdict(list)
-        for r in group:
+        for r in g:
             f = r['forwards_to']
-            key = (r['family'], f['kind'] or 'null', f['name'] or '(inline)')
-            by[key].append(r['entry'])
-        rows = [[fam_, kind, code(t), S.pct(f'{name}.grp.{fam_}.{kind}.{t}', len(es), len(group)),
-                 ' '.join(code(e) for e in sorted(es))]
-                for (fam_, kind, t), es in sorted(by.items())]
-        out.append(table(['Family', 'Forward kind', 'Target', 'Entries', 'Entry points'], rows))
-        out.append('')
-    out.append('## Exhaustive candidates (all entries)\n')
+            by[(r['family'], f['kind'] or 'null', f['name'] or '(inline)')].append(r)
+        rows = [[fam_, kind, code(t), S.pct(f'{name}.grp.{fam_}.{kind}.{t}', len(rs), len(g)),
+                 S.pct(f'{name}.grp.{fam_}.{kind}.{t}.strict',
+                       sum(1 for r in rs if r['modes']['2']['support'] == 'ok'), len(rs)),
+                 ' '.join(code(r['entry']) for r in sorted(rs, key=lambda r: r['entry']))]
+                for (fam_, kind, t), rs in sorted(by.items())]
+        out.append('\n' + table(['Family', 'Forward kind', 'Target', 'Entries', 'Mode 2 supported',
+                                 'Entry points'], rows))
+    out.append('\n## Exhaustive candidates (all entries)\n')
     ex = [r for r in inv.arith if r['verification']['exhaustive_candidate']]
     bits = collections.Counter(r['verification']['exhaustive_bits'] for r in ex)
-    out.append(f'Entries whose per-lane input state is at most 24 bits: '
-               f'{S.pct("exhaustive", len(ex), len(inv.arith))}; gfx1250-reachable: '
+    out.append('Per-lane input bits from the M8 read extents of every input operand and every read '
+               'output (rule in the `tools/build_mapping.py` docstring); at most 24 bits.\n')
+    out.append(f'Candidates: {S.pct("exhaustive", len(ex), len(inv.arith))}; gfx1250-reachable: '
                f'{S.pct("exhaustive.reach", sum(1 for r in ex if r["entry"] in set(reach)), len(reach))}.\n')
     out.append(table(['Bits', 'Entries'], [[b, S.pct(f'exh.bits.{b}', c, len(ex))]
                                            for b, c in sorted(bits.items())]))
+    fam = collections.Counter(r['family'] for r in ex)
+    out.append('\n' + table(['Family', 'Entries'], [[f, S.pct(f'exh.fam.{f}', c, len(ex))]
+                                                    for f, c in fam.most_common()]))
     out.append('')
     return '\n'.join(out)
 

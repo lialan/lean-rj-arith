@@ -26,17 +26,34 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     = 100 N / D to one decimal; no other percentage in the reports; every report
                     starts with the generated-file marker at the pinned commit
   size              every JSONL under inventory/db is below 15 MB
+  upstream          (needs RJ) git HEAD of $RJ equals the lock's rocm_systems.commit
+  citations         (needs RJ) every evidence citation resolves: upstream file:line citations
+                    (qualification_text evidence, per-mode evidence, write_order, exec, ambiguous
+                    candidates) name an existing line of the pinned checkout and the quoted
+                    sentence starts on that line (comment markers stripped, lines joined);
+                    inventory/db/*.jsonl:line citations name a record of the same entry (and mode)
+                    whose content the generated quote states; docs/SPEC.md citations name the
+                    gap's table row or the decision line
+  regenerate        (--regenerate, needs RJ) copies inventory/ to a temporary directory, reruns
+                    tools/build_mapping.py and tools/report.py there and fails on any byte
+                    difference from the committed semantic_mapping, primitives, gaps,
+                    gfx1250_coverage, views and reports
 
-Usage: validate_inventory.py [INVENTORY_DIR] [--reports DIR]
-  INVENTORY_DIR defaults to inventory/ of this repository.
+Usage: validate_inventory.py [INVENTORY_DIR] [--reports DIR] [--regenerate]
+  INVENTORY_DIR defaults to inventory/ of this repository. RJ is emulation/rocjitsu of the pinned
+  checkout; without it the upstream, citation and regeneration checks fail.
 """
 import argparse
 import collections
+import filecmp
 import glob
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TIERS = {'hw-captured', 'inherited-model', 'isa-identity', 'loose', 'rejected', 'unknown'}
@@ -51,6 +68,67 @@ def jsonl(p):
         return [json.loads(line) for line in f]
 
 
+def load_json(p):
+    with open(p) as f:
+        return json.load(f)
+
+
+def read_lines(p):
+    with open(p) as f:
+        return f.read().splitlines()
+
+
+class Citations:
+    """Resolve file:line citations against the pinned checkout and this repository."""
+
+    def __init__(self, rs, inv):
+        self.rs, self.inv, self.cache, self.bad = rs, inv, {}, []
+
+    def lines(self, rel):
+        if rel not in self.cache:
+            base = self.rs if rel.startswith('emulation/') else os.path.dirname(self.inv)
+            if rel.startswith('inventory/'):
+                base = os.path.dirname(self.inv)
+            p = os.path.join(base, rel)
+            self.cache[rel] = read_lines(p) if os.path.exists(p) else None
+        return self.cache[rel]
+
+    def fail(self, what, at, why):
+        self.bad.append(f'{what} {at}: {why}')
+
+    def upstream(self, what, at, quote=None, contains=None):
+        rel, line = at.rsplit(':', 1)
+        lines, n = self.lines(rel), int(line)
+        if lines is None:
+            return self.fail(what, at, 'file missing')
+        if not 1 <= n <= len(lines):
+            return self.fail(what, at, 'line missing')
+        def piece(text):
+            t = text.strip()
+            return t[2:].strip() if rel.endswith('.h') and t.startswith('//') else t
+        pieces = [piece(x) for x in lines[n - 1:n + 80]]
+        if contains is not None and contains not in pieces[0]:
+            return self.fail(what, at, f'line does not contain {contains!r}')
+        if quote is None:
+            return
+        joined = ' '.join(pieces)
+        k = joined.find(quote)
+        if k < 0 or k > len(pieces[0]):
+            self.fail(what, at, f'quote not found starting on that line: {quote[:60]!r}')
+
+    def record(self, what, at, entry, mode=None):
+        rel, line = at.split(' ')[0].rsplit(':', 1)
+        lines, n = self.lines(rel), int(line)
+        if lines is None or not 1 <= n <= len(lines):
+            self.fail(what, at, 'record missing')
+            return None
+        r = json.loads(lines[n - 1])
+        if r.get('entry') != entry or (mode is not None and r.get('mode') != mode):
+            self.fail(what, at, f'record is {r.get("entry")} mode {r.get("mode")}, not {entry} {mode}')
+            return None
+        return r
+
+
 class Checker:
     def __init__(self):
         self.failed = 0
@@ -60,10 +138,40 @@ class Checker:
         self.failed += not ok
 
 
+DERIVED_DB = ('semantic_mapping.jsonl', 'primitives.jsonl', 'gaps.jsonl', 'gfx1250_coverage.jsonl')
+DERIVED_VIEWS = ('public_api.csv', 'semantic_mapping.csv', 'gfx1250_instruction_mapping.csv',
+                 'discrepancies.csv', 'primitive_graph.dot')
+
+
+def regenerate(C, inv, reports):
+    """Rerun build_mapping.py and report.py on a copy of inventory/ and diff the outputs."""
+    with tempfile.TemporaryDirectory() as tmp:
+        shutil.copytree(inv, os.path.join(tmp, 'inventory'))
+        db = os.path.join(tmp, 'inventory', 'db')
+        cmd = [sys.executable, '-I', os.path.join(ROOT, 'tools', 'build_mapping.py'), '--db', db,
+               '--manifest', os.path.join(tmp, 'inventory', 'upstream_vectors.manifest.json')]
+        a = subprocess.run(cmd, capture_output=True, text=True)
+        b = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'report.py'), '--db', db,
+                            '--out', os.path.join(tmp, 'reports')], capture_output=True, text=True)
+        if a.returncode or b.returncode:
+            C.check('regenerate', False, (a.stderr + b.stderr)[-500:])
+            return
+        pairs = [(os.path.join(inv, 'db', n), os.path.join(db, n)) for n in DERIVED_DB]
+        pairs += [(os.path.join(inv, 'views', n), os.path.join(tmp, 'inventory', 'views', n))
+                  for n in DERIVED_VIEWS]
+        names = sorted(set(os.listdir(reports)) | set(os.listdir(os.path.join(tmp, 'reports'))))
+        pairs += [(os.path.join(reports, n), os.path.join(tmp, 'reports', n)) for n in names]
+        diff = [os.path.relpath(x, ROOT) for x, y in pairs
+                if not (os.path.exists(x) and os.path.exists(y) and filecmp.cmp(x, y, shallow=False))]
+        C.check('regenerate', not diff, f'{len(pairs) - len(diff)} / {len(pairs)} derived files '
+                                        f'identical; differing {diff[:5]}')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('inventory', nargs='?', default=os.path.join(ROOT, 'inventory'))
     ap.add_argument('--reports', default=os.path.join(ROOT, 'reports'))
+    ap.add_argument('--regenerate', action='store_true')
     args = ap.parse_args()
     inv, db = args.inventory, os.path.join(args.inventory, 'db')
     C = Checker()
@@ -170,14 +278,20 @@ def main():
             continue
         for m, mm in r['modes'].items():
             q = mm['qualification']
-            if q['tier'] not in TIERS:
+            tq = r['qualification_text']
+            ev = q.get('evidence')
+            if q['tier'] not in TIERS or q['tier'] == 'isa-identity':
                 problems.append((e, f'mode {m} tier {q["tier"]}'))
-            if q['evidence'] == 'qualification_text':
-                if q['tier'] != r['qualification_text']['tier']:
-                    problems.append((e, f'mode {m} text tier differs'))
-                if q['tier'] != 'unknown' and not r['qualification_text']['evidence']:
-                    problems.append((e, f'mode {m} text tier without evidence'))
-            elif not q['evidence'] or not all(x.get('at') and x.get('quote') for x in q['evidence']):
+            if ev == 'qualification_text':
+                if q['tier'] != tq['tier'] or not tq['evidence']:
+                    problems.append((e, f'mode {m} text tier/evidence'))
+            elif ev == 'qualification_text.status':
+                if m != '3' or q['tier'] != tq['status_tier'] or not tq.get('status_evidence_at'):
+                    problems.append((e, f'mode {m} status tier/evidence'))
+            elif ev is None:
+                if q['tier'] != 'unknown':
+                    problems.append((e, f'mode {m} tier without evidence'))
+            elif not all(x.get('at') and x.get('quote') for x in ev):
                 problems.append((e, f'mode {m} evidence'))
             for gid in mm.get('gaps', []):
                 if gid not in gap_ids:
@@ -198,7 +312,7 @@ def main():
     C.check('gaps generated rows reference (entry, mode)', not bad, f'{len(gen):,} rows; bad {bad[:3]}')
     m5b = [r for r in jsonl(os.path.join(db, 'discrepancies', 'M5b.jsonl'))
            if r['subject'] == 'm8_outputs:nan_only']
-    nan = [g for g in gen if g['kind'] == 'nan-payload']
+    nan = [g for g in gen if g['kind'] == 'nan-observed']
     got = (sum(len(g['input_sets']) for g in nan), len({g['entry'] for g in nan}))
     if m5b:
         n, k = map(int, re.search(r'in (\d+) \(entry, mode, input set\) triples over (\d+) entries',
@@ -255,6 +369,82 @@ def main():
                     f'{list(missing)[:2]}; in stats.json but not rendered {list(unused)[:2]}')
         C.check('stats reports present', set(by_report) <= {os.path.basename(p)[:-3] for p in reports},
                 f'{len(reports)} reports; stats for {sorted(by_report)}')
+
+    rj = os.environ.get('RJ')
+    if not rj:
+        C.check('upstream', False, 'RJ is not set')
+    else:
+        head = subprocess.run(['git', '-C', rj, 'rev-parse', 'HEAD'], capture_output=True,
+                              text=True).stdout.strip()
+        C.check('upstream $RJ HEAD', head == commit, f'{head or "no git HEAD"} vs lock {commit[:12]}')
+        cite = Citations(os.path.dirname(os.path.dirname(os.path.abspath(rj))), inv)
+        n = 0
+        for e, r in mapping.items():
+            if r['utility']:
+                continue
+            q = r['qualification_text']
+            for x in q['evidence'] + q.get('status_evidence', []):
+                cite.upstream(f'{e} text', x['at'], x['quote']); n += 1
+            for x in q.get('ambiguous', []):
+                cite.upstream(f'{e} ambiguous', x['at']); n += 1
+            for x in (r['write_order'] if r['write_order'] != 'unknown' else []):
+                cite.upstream(f'{e} write_order', x['at'], x['quote']); n += 1
+            cite.upstream(f'{e} exec', r['exec']['at'], contains='exec'); n += 1
+            res = r['reserved_modes']
+            if 'at' in res:
+                rec = cite.record(f'{e} reserved', res['at'], e, 4); n += 1
+                if rec and 0 in rec['rc_by_input'].values():
+                    cite.fail(f'{e} reserved', res['at'], 'mode 4 has rc 0')
+            for m, mm in r['modes'].items():
+                ev = mm['qualification'].get('evidence')
+                if not isinstance(ev, list):
+                    continue
+                for x in ev:
+                    n += 1
+                    if x['at'].startswith('emulation/'):
+                        cite.upstream(f'{e} mode {m}', x['at'], x['quote'])
+                        continue
+                    if 'entry_probe.jsonl' in x['at']:
+                        rec = cite.record(f'{e} mode {m}', x['at'], e)
+                        if rec and x['quote'] != f'mode7_matches {rec["mode7_matches"]}':
+                            cite.fail(f'{e} mode {m}', x['at'], 'mode7_matches differ')
+                        continue
+                    rec = cite.record(f'{e} mode {m}', x['at'], e)
+                    if not rec:
+                        continue
+                    rcs = rec['rc_by_input']
+                    if x['quote'].startswith('rc '):
+                        if rec['mode'] != int(m) or x['quote'] != f'rc {sorted(set(rcs.values()))}':
+                            cite.fail(f'{e} mode {m}', x['at'], 'rc summary differs')
+                    elif x['quote'].startswith('modes 2 and 3'):
+                        if rec['mode'] != 2 or 0 in rcs.values():
+                            cite.fail(f'{e} mode {m}', x['at'], 'mode 2 has rc 0')
+                    elif x['quote'].startswith('mode 1 rc and outputs'):
+                        if rec['mode'] != 1:
+                            cite.fail(f'{e} mode {m}', x['at'], 'not the mode-1 record')
+                    else:
+                        cite.fail(f'{e} mode {m}', x['at'], f'unknown generated quote {x["quote"]!r}')
+        spec = os.path.join(ROOT, 'docs', 'SPEC.md')
+        for g in t['gaps']:
+            n += 1
+            if g['kind'] == 'gap':
+                line = int(g['source'].rsplit(':', 1)[1])
+                if not read_lines(spec)[line - 1].startswith(f'| {g["id"]} |'):
+                    cite.fail(g['id'], g['source'], 'not the gap row')
+                if g.get('decision'):
+                    dl = int(g['decision']['source'].rsplit(':', 1)[1])
+                    if not read_lines(spec)[dl - 1].strip().startswith(g['decision']['text'][:30]):
+                        cite.fail(g['id'], g['decision']['source'], 'not the decision line')
+            elif g.get('entry'):
+                cite.record(g['id'], g['evidence'], g['entry'], g['mode'])
+                if g.get('source_row'):
+                    rel, line = g['source_row'].rsplit(':', 1)
+                    row = json.loads(cite.lines(rel)[int(line) - 1])
+                    if row['subject'] != 'm8_outputs:nan_only':
+                        cite.fail(g['id'], g['source_row'], 'not the nan_only row')
+        C.check('citations', not cite.bad, f'{n:,} citations; failures {len(cite.bad)} {cite.bad[:3]}')
+        if args.regenerate:
+            regenerate(C, inv, args.reports)
 
     # size
     for p in sorted(glob.glob(os.path.join(db, '*.jsonl'))):

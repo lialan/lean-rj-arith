@@ -9,7 +9,7 @@
 | rocm-systems | https://github.com/ROCm/rocm-systems `develop` @ `e74d2436033fa1b00b26d3fbff0d9a7fbd70b9d3` (2026-12-07T09:33:30-05:00), dirty False |
 | sparse paths | `--cone` `emulation/rocjitsu` `shared/machine-readable-isa` `runtimes/api-headers` |
 | rocjitsu-test-corpus | https://github.com/ROCm/rocjitsu-test-corpus `develop` @ `bd34554d56fcc708ab291fcaa5e8a8b0a7f22dfa` (2026-12-04T12:43:59-08:00) |
-| MR-ISA | https://gpuopen.com/download/AMD_GPU_MR_ISA_XML_2026_08_06.zip; files hashed 22 / 22 (100.0%) (amdgpu_isa_cdna5.xml `0f2895ac52907c40dc81f26301933dcaa1d95e0327f19965ad105cc7168b22a2`) |
+| MR-ISA | https://gpuopen.com/download/AMD_GPU_MR_ISA_XML_2026_08_06.zip; per-file sha256 in the lock (amdgpu_isa_cdna5.xml `0f2895ac52907c40dc81f26301933dcaa1d95e0327f19965ad105cc7168b22a2`) |
 | reference model | RJ_CPU_BASELINE (flags[3:0] = 0); round-to-nearest-even, denormals enabled, exceptions masked |
 | host | AMD Ryzen Threadripper PRO 7975WX 32-Cores; Linux Shark19 6.8.0-149-generic #149~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Wed Oct 28 20:58:45 UTC  x86_64 x86_64 |
 | toolchain binutils_nm | GNU nm (GNU Binutils for Ubuntu) 2.38 |
@@ -49,20 +49,23 @@ Compile flag sets of the arith translation units (from compile_commands.json):
 
 ## Methods and tables
 
-| Table | Method | Records at the pinned commit |
+| Table | Method | One record per |
 |---|---|---|
-| `inventory/db/entry_points.jsonl` | M1 header parse (`tools/discover_api.py`) | 4,067 / 4,067 (100.0%) |
-| `inventory/db/impl.jsonl` | M4 definitions (`tools/resolve_impl.py`) | 4,067 / 4,067 (100.0%) |
-| `inventory/db/functions.jsonl` | M5 IR call graph (`tools/ir_callgraph.py`) | 9,480 / 9,480 (100.0%) defined under lib/arith (no upstream_commit field; ids are joined through closure.jsonl) |
-| `inventory/db/closure.jsonl` | M5 per-entry static closure (`tools/ir_callgraph.py`) | 4,067 / 4,067 (100.0%) |
-| `inventory/db/entry_modes.jsonl` | M8 oracle probe, per (entry, mode) (`tools/run_probe.py`) | 32,512 / 32,512 (100.0%) |
-| `inventory/db/entry_probe.jsonl` | M8 oracle probe, per entry (`tools/run_probe.py`) | 4,064 / 4,064 (100.0%) |
-| `inventory/db/dynamic_closure.jsonl` | M5b dynamic closure (`tools/dynamic_closure.py`) | 32,512 / 32,512 (100.0%) |
-| `inventory/db/gfx1250_instructions.jsonl` | M7 VM bindings (`tools/gfx1250_join.py`) | 1,335 / 1,335 (100.0%) |
-| `inventory/db/semantic_mapping.jsonl` | join (`tools/build_mapping.py`) | 4,067 / 4,067 (100.0%) |
-| `inventory/db/primitives.jsonl` | join (`tools/build_mapping.py`) | 27 / 27 (100.0%) |
-| `inventory/db/gaps.jsonl` | join (`tools/build_mapping.py`) | 384 / 384 (100.0%) |
-| `inventory/db/gfx1250_coverage.jsonl` | join (`tools/build_mapping.py`) | 1,335 / 1,335 (100.0%) |
+| `inventory/db/entry_points.jsonl` | M1 header parse (`tools/discover_api.py`) | declaration |
+| `inventory/db/impl.jsonl` | M4 definitions (`tools/resolve_impl.py`) | declaration |
+| `inventory/db/functions.jsonl` | M5 IR call graph (`tools/ir_callgraph.py`) | M5 function |
+| `inventory/db/closure.jsonl` | M5 per-entry static closure (`tools/ir_callgraph.py`) | declaration |
+| `inventory/db/entry_modes.jsonl` | M8 oracle probe, per (entry, mode) (`tools/run_probe.py`) | (entry, mode) |
+| `inventory/db/entry_probe.jsonl` | M8 oracle probe, per entry (`tools/run_probe.py`) | arithmetic entry |
+| `inventory/db/dynamic_closure.jsonl` | M5b dynamic closure (`tools/dynamic_closure.py`) | (entry, mode) |
+| `inventory/db/gfx1250_instructions.jsonl` | M7 VM bindings (`tools/gfx1250_join.py`) | instruction |
+| `inventory/db/semantic_mapping.jsonl` | join (`tools/build_mapping.py`) | declaration |
+| `inventory/db/primitives.jsonl` | join (`tools/build_mapping.py`) | primitive group |
+| `inventory/db/gaps.jsonl` | join (`tools/build_mapping.py`) | gap or (entry, mode) gap row |
+| `inventory/db/gfx1250_coverage.jsonl` | join (`tools/build_mapping.py`) | instruction |
+
+Cardinalities and the pinned `upstream_commit` of every record are checked by `tools/validate_inventory.py`; `inventory/db/m5b_nan_only.jsonl` (M5b) holds the NaN-only output differences behind the G4 observed rows.
+
 
 M2 (clang AST) and M3 (archive symbols) are cross-checks of M1 (`tools/crosscheck_api.py`); they produce only discrepancy rows. M6 (upstream tests per entry) has no table in `inventory/db`; per-entry test coverage comes from the V1 recording below.
 

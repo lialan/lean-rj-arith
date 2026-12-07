@@ -2,16 +2,19 @@
 
 # Semantic gap report
 
-Gaps G1-G6 come from `docs/SPEC.md` section 10; generated rows are (entry, mode) pairs whose M5b dynamic closure calls a non-correctly-rounded libm function (G1-G3) or shows binary-dependent NaN payloads (G4).
+Gaps G1-G6 come from `docs/SPEC.md` section 10. Generated rows are (entry, mode) pairs whose M5b dynamic closure calls a non-correctly-rounded libm function (G1-G3, kind `libm-noncr`), whose outputs differed only in NaN words between two builds (G4, kind `nan-observed`) or that perform host FP arithmetic (G4, kind `nan-candidate`: IEEE-modelable value, binary-dependent NaN payload). All are a lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0.
 
-| Gap | Title | (entry, mode) rows | Entries | Decision | Source |
+| Gap | Title | (entry, mode) rows by kind | Entries | Decision | Source |
 |---|---|---|---|---|---|
-| G1 | glibc `tanhf` is the semantics | 9 / 20,320 (0.0%) | 3 / 4,064 (0.1%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:471` |
-| G2 | double `exp2`/`log2` narrowed to FP16 | 64 / 20,320 (0.3%) | 26 / 4,064 (0.6%) |  | `docs/SPEC.md:472` |
-| G3 | glibc `exp2f`/`log2f` | 56 / 20,320 (0.3%) | 52 / 4,064 (1.3%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:473` |
-| G4 | host NaN selection without repair | 241 / 20,320 (1.2%) | 107 / 4,064 (2.6%) |  | `docs/SPEC.md:474` |
-| G5 | oracle depends on runtime glibc | 0 / 20,320 (0.0%) | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:475` |
-| G6 | latent UB guarded by callers | 0 / 20,320 (0.0%) | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:476` |
+| G1 | glibc `tanhf` is the semantics | libm-noncr 9 / 20,320 (0.0%) | 3 / 4,064 (0.1%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:471` |
+| G2 | double `exp2`/`log2` narrowed to FP16 | libm-noncr 64 / 20,320 (0.3%) | 26 / 4,064 (0.6%) |  | `docs/SPEC.md:472` |
+| G3 | glibc `exp2f`/`log2f` | libm-noncr 56 / 20,320 (0.3%) | 52 / 4,064 (1.3%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:473` |
+| G4 | host NaN selection without repair | nan-candidate 4,566 / 20,320 (22.5%), nan-observed 241 / 20,320 (1.2%) | 1,334 / 4,064 (32.8%) |  | `docs/SPEC.md:474` |
+| G5 | oracle depends on runtime glibc | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:475` |
+| G6 | latent UB guarded by callers | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:476` |
+
+**Note:** the data has no mode-7 G3 rows: no dynamic closure calls `exp2f` or `log2f` in Compatibility (they occur in modes 0 and 1 only). SPEC 10 G3 names gfx1250 pseudo-scalar `S_EXP/S_LOG_F32` in Compatibility; that text is to be updated in the next task (default controls only, so this is a lower bound).
+
 
 ## G1: glibc `tanhf` is the semantics
 
@@ -19,6 +22,8 @@ Gaps G1-G6 come from `docs/SPEC.md` section 10; generated rows are (entry, mode)
 - Affects: gfx1250 `V_TANH_{F32,F16,BF16}` in loose **and compatibility** (rocjitsu default); strict is rejected, no hardware model exists
 - Resolution path: F16/BF16: test whether correctly-rounded tanh matches all 65,536 oracle outputs; if so define it mathematically. F32: `notTranslated` (decision 3 in §11)
 - Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:493`)
+
+### G1 libm-noncr
 
 | Mode | Rows |
 |---|---|
@@ -35,6 +40,8 @@ Other entries: none
 - Where: `src/math/half_unary_exact.h:66,72`; `src/math/half_unary.cpp:345-350`; `src/scalar/pseudo_scalar.cpp:170,202`
 - Affects: FP16 `EXP`/`LOG` and `V_S_EXP/LOG_F16` in exact **and** compatibility modes
 - Resolution path: upstream pins hardware results by FNV hashes over all 65,536 inputs (`tests/math/log_exp_test.cpp:188`). Define correctly-rounded exp2/log2 to FP16 in Lean with exact rational interval arithmetic; validate exhaustively against the oracle and the upstream hash; any mismatching inputs become explicit, provenance-backed exceptions
+
+### G2 libm-noncr
 
 | Mode | Rows |
 |---|---|
@@ -53,6 +60,8 @@ Other entries: `rj_arith_v_exp_f16_w32` (1 exp2; 2 exp2; 7 exp2), `rj_arith_v_ex
 - Resolution path: `notTranslated` (decision 3 in §11; glibc 2.35 is not correctly rounded for these)
 - Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:493`)
 
+### G3 libm-noncr
+
 | Mode | Rows |
 |---|---|
 | 0 | 52 / 56 (92.9%) |
@@ -67,6 +76,20 @@ Other entries: `rj_arith_v_exp_f16_w32` (0 exp2f), `rj_arith_v_exp_f16_w32_gfx12
 - Where: e.g. `src/fp/separately_rounded_mad.cpp:44-51,86-98`; gfx1250 `s_add_f32` compatibility (`src/scalar/scalar_fp.cpp:182`); matrix compatibility FMA chains (`src/mfma/mfma_mixed.cpp:26-34`, partial repair in `src/mfma/nan_fma.h:11-25`)
 - Affects: NaN payload/sign when two NaNs meet in host `float`/`double` ops
 - Resolution path: the payload depends on SSE rules and the compiler's operand order in the pinned binary. Oracle probes determine the observed rule per site; Lean encodes it as a named rule marked "binary-observed"; re-probed on every re-pin
+
+### G4 nan-candidate
+
+| Mode | Rows |
+|---|---|
+| 0 | 1,321 / 4,566 (28.9%) |
+| 1 | 1,143 / 4,566 (25.0%) |
+| 2 | 674 / 4,566 (14.8%) |
+| 3 | 248 / 4,566 (5.4%) |
+| 7 | 1,180 / 4,566 (25.8%) |
+
+gfx1250-reachable entries: 228 / 873 (26.1%) (listed in `inventory/db/gaps.jsonl`); other entries 1,106 / 3,191 (34.7%).
+
+### G4 nan-observed
 
 | Mode | Rows |
 |---|---|

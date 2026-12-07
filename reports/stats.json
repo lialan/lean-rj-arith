@@ -2,12 +2,6 @@
  "upstream_commit": "e74d2436033fa1b00b26d3fbff0d9a7fbd70b9d3",
  "stats": [
   {
-   "name": "upstream_source_audit:mrisa_files",
-   "report": "upstream_source_audit",
-   "numerator": 22,
-   "denominator": 22
-  },
-  {
    "name": "upstream_source_audit:flagset.baseline.0",
    "report": "upstream_source_audit",
    "numerator": 148,
@@ -50,78 +44,6 @@
    "denominator": 402
   },
   {
-   "name": "upstream_source_audit:pinned.entry_points",
-   "report": "upstream_source_audit",
-   "numerator": 4067,
-   "denominator": 4067
-  },
-  {
-   "name": "upstream_source_audit:pinned.impl",
-   "report": "upstream_source_audit",
-   "numerator": 4067,
-   "denominator": 4067
-  },
-  {
-   "name": "upstream_source_audit:arith_files.functions",
-   "report": "upstream_source_audit",
-   "numerator": 9480,
-   "denominator": 9480
-  },
-  {
-   "name": "upstream_source_audit:pinned.closure",
-   "report": "upstream_source_audit",
-   "numerator": 4067,
-   "denominator": 4067
-  },
-  {
-   "name": "upstream_source_audit:pinned.entry_modes",
-   "report": "upstream_source_audit",
-   "numerator": 32512,
-   "denominator": 32512
-  },
-  {
-   "name": "upstream_source_audit:pinned.entry_probe",
-   "report": "upstream_source_audit",
-   "numerator": 4064,
-   "denominator": 4064
-  },
-  {
-   "name": "upstream_source_audit:pinned.dynamic_closure",
-   "report": "upstream_source_audit",
-   "numerator": 32512,
-   "denominator": 32512
-  },
-  {
-   "name": "upstream_source_audit:pinned.gfx1250_instructions",
-   "report": "upstream_source_audit",
-   "numerator": 1335,
-   "denominator": 1335
-  },
-  {
-   "name": "upstream_source_audit:pinned.semantic_mapping",
-   "report": "upstream_source_audit",
-   "numerator": 4067,
-   "denominator": 4067
-  },
-  {
-   "name": "upstream_source_audit:pinned.primitives",
-   "report": "upstream_source_audit",
-   "numerator": 27,
-   "denominator": 27
-  },
-  {
-   "name": "upstream_source_audit:pinned.gaps",
-   "report": "upstream_source_audit",
-   "numerator": 384,
-   "denominator": 384
-  },
-  {
-   "name": "upstream_source_audit:pinned.gfx1250_coverage",
-   "report": "upstream_source_audit",
-   "numerator": 1335,
-   "denominator": 1335
-  },
-  {
    "name": "upstream_source_audit:disc.M2M3",
    "report": "upstream_source_audit",
    "numerator": 1,
@@ -156,12 +78,6 @@
    "report": "upstream_source_audit",
    "numerator": 2,
    "denominator": 2
-  },
-  {
-   "name": "public_api_inventory:total",
-   "report": "public_api_inventory",
-   "numerator": 4067,
-   "denominator": 4067
   },
   {
    "name": "public_api_inventory:arithmetic",
@@ -2714,6 +2630,12 @@
    "denominator": 4064
   },
   {
+   "name": "host_dependency_audit:m0.g4cand",
+   "report": "host_dependency_audit",
+   "numerator": 1321,
+   "denominator": 4064
+  },
+  {
    "name": "host_dependency_audit:m0.libm",
    "report": "host_dependency_audit",
    "numerator": 421,
@@ -2741,6 +2663,12 @@
    "name": "host_dependency_audit:m1.fcmp_only",
    "report": "host_dependency_audit",
    "numerator": 218,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:m1.g4cand",
+   "report": "host_dependency_audit",
+   "numerator": 1143,
    "denominator": 4064
   },
   {
@@ -2774,6 +2702,12 @@
    "denominator": 3302
   },
   {
+   "name": "host_dependency_audit:m2.g4cand",
+   "report": "host_dependency_audit",
+   "numerator": 674,
+   "denominator": 3302
+  },
+  {
    "name": "host_dependency_audit:m2.libm",
    "report": "host_dependency_audit",
    "numerator": 65,
@@ -2804,6 +2738,12 @@
    "denominator": 1684
   },
   {
+   "name": "host_dependency_audit:m3.g4cand",
+   "report": "host_dependency_audit",
+   "numerator": 248,
+   "denominator": 1684
+  },
+  {
    "name": "host_dependency_audit:m3.libm",
    "report": "host_dependency_audit",
    "numerator": 15,
@@ -2831,6 +2771,12 @@
    "name": "host_dependency_audit:m7.fcmp_only",
    "report": "host_dependency_audit",
    "numerator": 218,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:m7.g4cand",
+   "report": "host_dependency_audit",
+   "numerator": 1180,
    "denominator": 4064
   },
   {
@@ -3242,6 +3188,102 @@
    "denominator": 650
   },
   {
+   "name": "host_dependency_audit:site.src/fp/separately_rounded_mad.cpp.pairs",
+   "report": "host_dependency_audit",
+   "numerator": 20,
+   "denominator": 20320
+  },
+  {
+   "name": "host_dependency_audit:site.src/fp/separately_rounded_mad.cpp.mode7",
+   "report": "host_dependency_audit",
+   "numerator": 4,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:site.src/fp/separately_rounded_mad.cpp.obs7",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 4
+  },
+  {
+   "name": "host_dependency_audit:site.src/fp/separately_rounded_mad.cpp.cand7",
+   "report": "host_dependency_audit",
+   "numerator": 4,
+   "denominator": 4
+  },
+  {
+   "name": "host_dependency_audit:site.src/scalar/scalar_fp.cpp.pairs",
+   "report": "host_dependency_audit",
+   "numerator": 70,
+   "denominator": 20320
+  },
+  {
+   "name": "host_dependency_audit:site.src/scalar/scalar_fp.cpp.mode7",
+   "report": "host_dependency_audit",
+   "numerator": 14,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:site.src/scalar/scalar_fp.cpp.obs7",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 14
+  },
+  {
+   "name": "host_dependency_audit:site.src/scalar/scalar_fp.cpp.cand7",
+   "report": "host_dependency_audit",
+   "numerator": 6,
+   "denominator": 14
+  },
+  {
+   "name": "host_dependency_audit:site.src/mfma/mfma_mixed.cpp.pairs",
+   "report": "host_dependency_audit",
+   "numerator": 20,
+   "denominator": 20320
+  },
+  {
+   "name": "host_dependency_audit:site.src/mfma/mfma_mixed.cpp.mode7",
+   "report": "host_dependency_audit",
+   "numerator": 4,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:site.src/mfma/mfma_mixed.cpp.obs7",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 4
+  },
+  {
+   "name": "host_dependency_audit:site.src/mfma/mfma_mixed.cpp.cand7",
+   "report": "host_dependency_audit",
+   "numerator": 4,
+   "denominator": 4
+  },
+  {
+   "name": "host_dependency_audit:site.src/mfma/nan_fma.h.pairs",
+   "report": "host_dependency_audit",
+   "numerator": 50,
+   "denominator": 20320
+  },
+  {
+   "name": "host_dependency_audit:site.src/mfma/nan_fma.h.mode7",
+   "report": "host_dependency_audit",
+   "numerator": 50,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:site.src/mfma/nan_fma.h.obs7",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 50
+  },
+  {
+   "name": "host_dependency_audit:site.src/mfma/nan_fma.h.cand7",
+   "report": "host_dependency_audit",
+   "numerator": 50,
+   "denominator": 50
+  },
+  {
    "name": "host_dependency_audit:cr.fma.static",
    "report": "host_dependency_audit",
    "numerator": 53,
@@ -3432,6 +3474,18 @@
    "report": "gfx1250_coverage_report",
    "numerator": 14,
    "denominator": 886
+  },
+  {
+   "name": "gfx1250_coverage_report:host_ieee_mode7",
+   "report": "gfx1250_coverage_report",
+   "numerator": 220,
+   "denominator": 886
+  },
+  {
+   "name": "gfx1250_coverage_report:host_ieee_mode7_exact",
+   "report": "gfx1250_coverage_report",
+   "numerator": 30,
+   "denominator": 220
   },
   {
    "name": "gfx1250_coverage_report:fam.SMEM",
@@ -4136,63 +4190,21 @@
    "denominator": 4
   },
   {
-   "name": "gfx1250_coverage_report:reach_tier.0.hw-captured",
-   "report": "gfx1250_coverage_report",
-   "numerator": 0,
-   "denominator": 873
-  },
-  {
-   "name": "gfx1250_coverage_report:reach_tier.0.inherited-model",
-   "report": "gfx1250_coverage_report",
-   "numerator": 0,
-   "denominator": 873
-  },
-  {
-   "name": "gfx1250_coverage_report:reach_tier.0.isa-identity",
-   "report": "gfx1250_coverage_report",
-   "numerator": 0,
-   "denominator": 873
-  },
-  {
-   "name": "gfx1250_coverage_report:reach_tier.0.loose",
-   "report": "gfx1250_coverage_report",
-   "numerator": 873,
-   "denominator": 873
-  },
-  {
-   "name": "gfx1250_coverage_report:reach_tier.0.rejected",
-   "report": "gfx1250_coverage_report",
-   "numerator": 0,
-   "denominator": 873
-  },
-  {
-   "name": "gfx1250_coverage_report:reach_tier.0.unknown",
-   "report": "gfx1250_coverage_report",
-   "numerator": 0,
-   "denominator": 873
-  },
-  {
    "name": "gfx1250_coverage_report:reach_tier.1.hw-captured",
    "report": "gfx1250_coverage_report",
-   "numerator": 3,
+   "numerator": 1,
    "denominator": 873
   },
   {
    "name": "gfx1250_coverage_report:reach_tier.1.inherited-model",
    "report": "gfx1250_coverage_report",
-   "numerator": 5,
-   "denominator": 873
-  },
-  {
-   "name": "gfx1250_coverage_report:reach_tier.1.isa-identity",
-   "report": "gfx1250_coverage_report",
-   "numerator": 0,
+   "numerator": 9,
    "denominator": 873
   },
   {
    "name": "gfx1250_coverage_report:reach_tier.1.loose",
    "report": "gfx1250_coverage_report",
-   "numerator": 266,
+   "numerator": 258,
    "denominator": 873
   },
   {
@@ -4204,25 +4216,19 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.1.unknown",
    "report": "gfx1250_coverage_report",
-   "numerator": 599,
+   "numerator": 605,
    "denominator": 873
   },
   {
    "name": "gfx1250_coverage_report:reach_tier.2.hw-captured",
    "report": "gfx1250_coverage_report",
-   "numerator": 3,
+   "numerator": 1,
    "denominator": 873
   },
   {
    "name": "gfx1250_coverage_report:reach_tier.2.inherited-model",
    "report": "gfx1250_coverage_report",
-   "numerator": 5,
-   "denominator": 873
-  },
-  {
-   "name": "gfx1250_coverage_report:reach_tier.2.isa-identity",
-   "report": "gfx1250_coverage_report",
-   "numerator": 0,
+   "numerator": 3,
    "denominator": 873
   },
   {
@@ -4240,23 +4246,17 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.2.unknown",
    "report": "gfx1250_coverage_report",
-   "numerator": 599,
+   "numerator": 603,
    "denominator": 873
   },
   {
    "name": "gfx1250_coverage_report:reach_tier.3.hw-captured",
    "report": "gfx1250_coverage_report",
-   "numerator": 1,
+   "numerator": 0,
    "denominator": 873
   },
   {
    "name": "gfx1250_coverage_report:reach_tier.3.inherited-model",
-   "report": "gfx1250_coverage_report",
-   "numerator": 5,
-   "denominator": 873
-  },
-  {
-   "name": "gfx1250_coverage_report:reach_tier.3.isa-identity",
    "report": "gfx1250_coverage_report",
    "numerator": 0,
    "denominator": 873
@@ -4276,31 +4276,25 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.3.unknown",
    "report": "gfx1250_coverage_report",
-   "numerator": 434,
+   "numerator": 440,
    "denominator": 873
   },
   {
    "name": "gfx1250_coverage_report:reach_tier.7.hw-captured",
    "report": "gfx1250_coverage_report",
-   "numerator": 3,
+   "numerator": 1,
    "denominator": 873
   },
   {
    "name": "gfx1250_coverage_report:reach_tier.7.inherited-model",
    "report": "gfx1250_coverage_report",
-   "numerator": 16,
-   "denominator": 873
-  },
-  {
-   "name": "gfx1250_coverage_report:reach_tier.7.isa-identity",
-   "report": "gfx1250_coverage_report",
-   "numerator": 0,
+   "numerator": 19,
    "denominator": 873
   },
   {
    "name": "gfx1250_coverage_report:reach_tier.7.loose",
    "report": "gfx1250_coverage_report",
-   "numerator": 243,
+   "numerator": 238,
    "denominator": 873
   },
   {
@@ -4312,11 +4306,11 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.7.unknown",
    "report": "gfx1250_coverage_report",
-   "numerator": 611,
+   "numerator": 615,
    "denominator": 873
   },
   {
-   "name": "semantic_gap_report:G1.pairs",
+   "name": "semantic_gap_report:G1.kind.libm-noncr",
    "report": "semantic_gap_report",
    "numerator": 9,
    "denominator": 20320
@@ -4328,7 +4322,7 @@
    "denominator": 4064
   },
   {
-   "name": "semantic_gap_report:G2.pairs",
+   "name": "semantic_gap_report:G2.kind.libm-noncr",
    "report": "semantic_gap_report",
    "numerator": 64,
    "denominator": 20320
@@ -4340,7 +4334,7 @@
    "denominator": 4064
   },
   {
-   "name": "semantic_gap_report:G3.pairs",
+   "name": "semantic_gap_report:G3.kind.libm-noncr",
    "report": "semantic_gap_report",
    "numerator": 56,
    "denominator": 20320
@@ -4352,7 +4346,13 @@
    "denominator": 4064
   },
   {
-   "name": "semantic_gap_report:G4.pairs",
+   "name": "semantic_gap_report:G4.kind.nan-candidate",
+   "report": "semantic_gap_report",
+   "numerator": 4566,
+   "denominator": 20320
+  },
+  {
+   "name": "semantic_gap_report:G4.kind.nan-observed",
    "report": "semantic_gap_report",
    "numerator": 241,
    "denominator": 20320
@@ -4360,14 +4360,8 @@
   {
    "name": "semantic_gap_report:G4.entries",
    "report": "semantic_gap_report",
-   "numerator": 107,
+   "numerator": 1334,
    "denominator": 4064
-  },
-  {
-   "name": "semantic_gap_report:G5.pairs",
-   "report": "semantic_gap_report",
-   "numerator": 0,
-   "denominator": 20320
   },
   {
    "name": "semantic_gap_report:G5.entries",
@@ -4376,79 +4370,115 @@
    "denominator": 4064
   },
   {
-   "name": "semantic_gap_report:G6.pairs",
-   "report": "semantic_gap_report",
-   "numerator": 0,
-   "denominator": 20320
-  },
-  {
    "name": "semantic_gap_report:G6.entries",
    "report": "semantic_gap_report",
    "numerator": 0,
    "denominator": 4064
   },
   {
-   "name": "semantic_gap_report:G1.mode0",
+   "name": "semantic_gap_report:G1.libm-noncr.mode0",
    "report": "semantic_gap_report",
    "numerator": 3,
    "denominator": 9
   },
   {
-   "name": "semantic_gap_report:G1.mode1",
+   "name": "semantic_gap_report:G1.libm-noncr.mode1",
    "report": "semantic_gap_report",
    "numerator": 3,
    "denominator": 9
   },
   {
-   "name": "semantic_gap_report:G1.mode7",
+   "name": "semantic_gap_report:G1.libm-noncr.mode7",
    "report": "semantic_gap_report",
    "numerator": 3,
    "denominator": 9
   },
   {
-   "name": "semantic_gap_report:G2.mode1",
+   "name": "semantic_gap_report:G2.libm-noncr.mode1",
    "report": "semantic_gap_report",
    "numerator": 24,
    "denominator": 64
   },
   {
-   "name": "semantic_gap_report:G2.mode2",
+   "name": "semantic_gap_report:G2.libm-noncr.mode2",
    "report": "semantic_gap_report",
    "numerator": 14,
    "denominator": 64
   },
   {
-   "name": "semantic_gap_report:G2.mode7",
+   "name": "semantic_gap_report:G2.libm-noncr.mode7",
    "report": "semantic_gap_report",
    "numerator": 26,
    "denominator": 64
   },
   {
-   "name": "semantic_gap_report:G3.mode0",
+   "name": "semantic_gap_report:G3.libm-noncr.mode0",
    "report": "semantic_gap_report",
    "numerator": 52,
    "denominator": 56
   },
   {
-   "name": "semantic_gap_report:G3.mode1",
+   "name": "semantic_gap_report:G3.libm-noncr.mode1",
    "report": "semantic_gap_report",
    "numerator": 4,
    "denominator": 56
   },
   {
-   "name": "semantic_gap_report:G4.mode0",
+   "name": "semantic_gap_report:G4.nan-candidate.mode0",
+   "report": "semantic_gap_report",
+   "numerator": 1321,
+   "denominator": 4566
+  },
+  {
+   "name": "semantic_gap_report:G4.nan-candidate.mode1",
+   "report": "semantic_gap_report",
+   "numerator": 1143,
+   "denominator": 4566
+  },
+  {
+   "name": "semantic_gap_report:G4.nan-candidate.mode2",
+   "report": "semantic_gap_report",
+   "numerator": 674,
+   "denominator": 4566
+  },
+  {
+   "name": "semantic_gap_report:G4.nan-candidate.mode3",
+   "report": "semantic_gap_report",
+   "numerator": 248,
+   "denominator": 4566
+  },
+  {
+   "name": "semantic_gap_report:G4.nan-candidate.mode7",
+   "report": "semantic_gap_report",
+   "numerator": 1180,
+   "denominator": 4566
+  },
+  {
+   "name": "semantic_gap_report:G4.nan-candidate.reach",
+   "report": "semantic_gap_report",
+   "numerator": 228,
+   "denominator": 873
+  },
+  {
+   "name": "semantic_gap_report:G4.nan-candidate.other",
+   "report": "semantic_gap_report",
+   "numerator": 1106,
+   "denominator": 3191
+  },
+  {
+   "name": "semantic_gap_report:G4.nan-observed.mode0",
    "report": "semantic_gap_report",
    "numerator": 107,
    "denominator": 241
   },
   {
-   "name": "semantic_gap_report:G4.mode1",
+   "name": "semantic_gap_report:G4.nan-observed.mode1",
    "report": "semantic_gap_report",
    "numerator": 73,
    "denominator": 241
   },
   {
-   "name": "semantic_gap_report:G4.mode7",
+   "name": "semantic_gap_report:G4.nan-observed.mode7",
    "report": "semantic_gap_report",
    "numerator": 61,
    "denominator": 241
@@ -4550,63 +4580,21 @@
    "denominator": 4064
   },
   {
-   "name": "qualification_report:mode0.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode0.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode0.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode0.loose",
-   "report": "qualification_report",
-   "numerator": 4064,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode0.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode0.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
    "name": "qualification_report:mode1.hw-captured",
    "report": "qualification_report",
-   "numerator": 514,
+   "numerator": 490,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode1.inherited-model",
    "report": "qualification_report",
-   "numerator": 130,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode1.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 146,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode1.loose",
    "report": "qualification_report",
-   "numerator": 762,
+   "numerator": 707,
    "denominator": 4064
   },
   {
@@ -4618,25 +4606,19 @@
   {
    "name": "qualification_report:mode1.unknown",
    "report": "qualification_report",
-   "numerator": 2658,
+   "numerator": 2721,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode2.hw-captured",
    "report": "qualification_report",
-   "numerator": 514,
+   "numerator": 490,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode2.inherited-model",
    "report": "qualification_report",
-   "numerator": 130,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode2.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 117,
    "denominator": 4064
   },
   {
@@ -4654,23 +4636,17 @@
   {
    "name": "qualification_report:mode2.unknown",
    "report": "qualification_report",
-   "numerator": 2658,
+   "numerator": 2695,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode3.hw-captured",
    "report": "qualification_report",
-   "numerator": 245,
+   "numerator": 226,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode3.inherited-model",
-   "report": "qualification_report",
-   "numerator": 27,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode3.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 4064
@@ -4690,31 +4666,25 @@
   {
    "name": "qualification_report:mode3.unknown",
    "report": "qualification_report",
-   "numerator": 1412,
+   "numerator": 1458,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode7.hw-captured",
    "report": "qualification_report",
-   "numerator": 514,
+   "numerator": 490,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode7.inherited-model",
    "report": "qualification_report",
-   "numerator": 173,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode7.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 184,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode7.loose",
    "report": "qualification_report",
-   "numerator": 708,
+   "numerator": 660,
    "denominator": 4064
   },
   {
@@ -4726,620 +4696,38 @@
   {
    "name": "qualification_report:mode7.unknown",
    "report": "qualification_report",
-   "numerator": 2669,
+   "numerator": 2730,
    "denominator": 4064
   },
   {
-   "name": "qualification_report:mode4.hw-captured",
+   "name": "qualification_report:mode456.hw-captured",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 4064
   },
   {
-   "name": "qualification_report:mode4.inherited-model",
+   "name": "qualification_report:mode456.inherited-model",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 4064
   },
   {
-   "name": "qualification_report:mode4.isa-identity",
+   "name": "qualification_report:mode456.loose",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 4064
   },
   {
-   "name": "qualification_report:mode4.loose",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode4.rejected",
+   "name": "qualification_report:mode456.rejected",
    "report": "qualification_report",
    "numerator": 4064,
    "denominator": 4064
   },
   {
-   "name": "qualification_report:mode4.unknown",
+   "name": "qualification_report:mode456.unknown",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode5.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode5.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode5.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode5.loose",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode5.rejected",
-   "report": "qualification_report",
-   "numerator": 4064,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode5.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode6.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode6.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode6.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode6.loose",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode6.rejected",
-   "report": "qualification_report",
-   "numerator": 4064,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:mode6.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.(none)",
-   "report": "qualification_report",
-   "numerator": 1689,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.(none).hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.0.(none).inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.0.(none).isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.0.(none).loose",
-   "report": "qualification_report",
-   "numerator": 1689,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.0.(none).rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.0.(none).unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx10",
-   "report": "qualification_report",
-   "numerator": 272,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx10.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 272
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx10.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 272
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx10.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 272
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx10.loose",
-   "report": "qualification_report",
-   "numerator": 272,
-   "denominator": 272
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx10.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 272
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx10.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 272
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1010",
-   "report": "qualification_report",
-   "numerator": 16,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1010.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1010.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1010.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1010.loose",
-   "report": "qualification_report",
-   "numerator": 16,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1010.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1010.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1030",
-   "report": "qualification_report",
-   "numerator": 12,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1030.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1030.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1030.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1030.loose",
-   "report": "qualification_report",
-   "numerator": 12,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1030.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1030.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1150",
-   "report": "qualification_report",
-   "numerator": 242,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1150.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 242
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1150.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 242
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1150.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 242
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1150.loose",
-   "report": "qualification_report",
-   "numerator": 242,
-   "denominator": 242
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1150.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 242
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1150.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 242
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx12",
-   "report": "qualification_report",
-   "numerator": 445,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx12.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx12.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx12.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx12.loose",
-   "report": "qualification_report",
-   "numerator": 445,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx12.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx12.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1250",
-   "report": "qualification_report",
-   "numerator": 290,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1250.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1250.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1250.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1250.loose",
-   "report": "qualification_report",
-   "numerator": 290,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1250.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx1250.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx9",
-   "report": "qualification_report",
-   "numerator": 54,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx9.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx9.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx9.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx9.loose",
-   "report": "qualification_report",
-   "numerator": 54,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx9.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx9.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx908",
-   "report": "qualification_report",
-   "numerator": 190,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx908.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 190
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx908.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 190
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx908.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 190
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx908.loose",
-   "report": "qualification_report",
-   "numerator": 190,
-   "denominator": 190
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx908.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 190
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx908.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 190
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx90a",
-   "report": "qualification_report",
-   "numerator": 29,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx90a.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx90a.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx90a.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx90a.loose",
-   "report": "qualification_report",
-   "numerator": 29,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx90a.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx90a.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx942",
-   "report": "qualification_report",
-   "numerator": 236,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx942.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx942.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx942.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx942.loose",
-   "report": "qualification_report",
-   "numerator": 236,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx942.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx942.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx950",
-   "report": "qualification_report",
-   "numerator": 589,
-   "denominator": 4064
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx950.hw-captured",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 589
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx950.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 589
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx950.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 589
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx950.loose",
-   "report": "qualification_report",
-   "numerator": 589,
-   "denominator": 589
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx950.rejected",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 589
-  },
-  {
-   "name": "qualification_report:sfx.0.gfx950.unknown",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 589
   },
   {
    "name": "qualification_report:sfx.1.(none)",
@@ -5350,19 +4738,13 @@
   {
    "name": "qualification_report:sfx.1.(none).hw-captured",
    "report": "qualification_report",
-   "numerator": 33,
+   "numerator": 23,
    "denominator": 1689
   },
   {
    "name": "qualification_report:sfx.1.(none).inherited-model",
    "report": "qualification_report",
-   "numerator": 17,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.1.(none).isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 11,
    "denominator": 1689
   },
   {
@@ -5380,7 +4762,7 @@
   {
    "name": "qualification_report:sfx.1.(none).unknown",
    "report": "qualification_report",
-   "numerator": 1536,
+   "numerator": 1552,
    "denominator": 1689
   },
   {
@@ -5402,15 +4784,9 @@
    "denominator": 272
   },
   {
-   "name": "qualification_report:sfx.1.gfx10.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 272
-  },
-  {
    "name": "qualification_report:sfx.1.gfx10.loose",
    "report": "qualification_report",
-   "numerator": 72,
+   "numerator": 68,
    "denominator": 272
   },
   {
@@ -5422,7 +4798,7 @@
   {
    "name": "qualification_report:sfx.1.gfx10.unknown",
    "report": "qualification_report",
-   "numerator": 175,
+   "numerator": 179,
    "denominator": 272
   },
   {
@@ -5434,17 +4810,11 @@
   {
    "name": "qualification_report:sfx.1.gfx1010.hw-captured",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 8,
    "denominator": 16
   },
   {
    "name": "qualification_report:sfx.1.gfx1010.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx1010.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 16
@@ -5464,7 +4834,7 @@
   {
    "name": "qualification_report:sfx.1.gfx1010.unknown",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 0,
    "denominator": 16
   },
   {
@@ -5481,12 +4851,6 @@
   },
   {
    "name": "qualification_report:sfx.1.gfx1030.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx1030.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 12
@@ -5524,13 +4888,7 @@
   {
    "name": "qualification_report:sfx.1.gfx1150.inherited-model",
    "report": "qualification_report",
-   "numerator": 38,
-   "denominator": 242
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx1150.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 45,
    "denominator": 242
   },
   {
@@ -5548,7 +4906,7 @@
   {
    "name": "qualification_report:sfx.1.gfx1150.unknown",
    "report": "qualification_report",
-   "numerator": 201,
+   "numerator": 194,
    "denominator": 242
   },
   {
@@ -5560,19 +4918,13 @@
   {
    "name": "qualification_report:sfx.1.gfx12.hw-captured",
    "report": "qualification_report",
-   "numerator": 28,
+   "numerator": 18,
    "denominator": 445
   },
   {
    "name": "qualification_report:sfx.1.gfx12.inherited-model",
    "report": "qualification_report",
-   "numerator": 2,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx12.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 6,
    "denominator": 445
   },
   {
@@ -5590,7 +4942,7 @@
   {
    "name": "qualification_report:sfx.1.gfx12.unknown",
    "report": "qualification_report",
-   "numerator": 415,
+   "numerator": 421,
    "denominator": 445
   },
   {
@@ -5608,19 +4960,13 @@
   {
    "name": "qualification_report:sfx.1.gfx1250.inherited-model",
    "report": "qualification_report",
-   "numerator": 2,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx1250.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 12,
    "denominator": 290
   },
   {
    "name": "qualification_report:sfx.1.gfx1250.loose",
    "report": "qualification_report",
-   "numerator": 253,
+   "numerator": 243,
    "denominator": 290
   },
   {
@@ -5649,12 +4995,6 @@
   },
   {
    "name": "qualification_report:sfx.1.gfx9.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx9.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 54
@@ -5692,19 +5032,13 @@
   {
    "name": "qualification_report:sfx.1.gfx908.inherited-model",
    "report": "qualification_report",
-   "numerator": 22,
-   "denominator": 190
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx908.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 32,
    "denominator": 190
   },
   {
    "name": "qualification_report:sfx.1.gfx908.loose",
    "report": "qualification_report",
-   "numerator": 85,
+   "numerator": 73,
    "denominator": 190
   },
   {
@@ -5716,7 +5050,7 @@
   {
    "name": "qualification_report:sfx.1.gfx908.unknown",
    "report": "qualification_report",
-   "numerator": 83,
+   "numerator": 85,
    "denominator": 190
   },
   {
@@ -5733,12 +5067,6 @@
   },
   {
    "name": "qualification_report:sfx.1.gfx90a.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx90a.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 29
@@ -5776,19 +5104,13 @@
   {
    "name": "qualification_report:sfx.1.gfx942.inherited-model",
    "report": "qualification_report",
-   "numerator": 18,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx942.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 19,
    "denominator": 236
   },
   {
    "name": "qualification_report:sfx.1.gfx942.loose",
    "report": "qualification_report",
-   "numerator": 110,
+   "numerator": 81,
    "denominator": 236
   },
   {
@@ -5800,7 +5122,7 @@
   {
    "name": "qualification_report:sfx.1.gfx942.unknown",
    "report": "qualification_report",
-   "numerator": 58,
+   "numerator": 86,
    "denominator": 236
   },
   {
@@ -5812,17 +5134,11 @@
   {
    "name": "qualification_report:sfx.1.gfx950.hw-captured",
    "report": "qualification_report",
-   "numerator": 391,
+   "numerator": 383,
    "denominator": 589
   },
   {
    "name": "qualification_report:sfx.1.gfx950.inherited-model",
-   "report": "qualification_report",
-   "numerator": 10,
-   "denominator": 589
-  },
-  {
-   "name": "qualification_report:sfx.1.gfx950.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 589
@@ -5842,7 +5158,7 @@
   {
    "name": "qualification_report:sfx.1.gfx950.unknown",
    "report": "qualification_report",
-   "numerator": 146,
+   "numerator": 164,
    "denominator": 589
   },
   {
@@ -5854,19 +5170,13 @@
   {
    "name": "qualification_report:sfx.2.(none).hw-captured",
    "report": "qualification_report",
-   "numerator": 33,
+   "numerator": 23,
    "denominator": 1689
   },
   {
    "name": "qualification_report:sfx.2.(none).inherited-model",
    "report": "qualification_report",
-   "numerator": 17,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.2.(none).isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 11,
    "denominator": 1689
   },
   {
@@ -5884,7 +5194,7 @@
   {
    "name": "qualification_report:sfx.2.(none).unknown",
    "report": "qualification_report",
-   "numerator": 1536,
+   "numerator": 1552,
    "denominator": 1689
   },
   {
@@ -5903,12 +5213,6 @@
    "name": "qualification_report:sfx.2.gfx10.inherited-model",
    "report": "qualification_report",
    "numerator": 21,
-   "denominator": 272
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx10.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
    "denominator": 272
   },
   {
@@ -5938,17 +5242,11 @@
   {
    "name": "qualification_report:sfx.2.gfx1010.hw-captured",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 8,
    "denominator": 16
   },
   {
    "name": "qualification_report:sfx.2.gfx1010.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx1010.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 16
@@ -5968,7 +5266,7 @@
   {
    "name": "qualification_report:sfx.2.gfx1010.unknown",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 0,
    "denominator": 16
   },
   {
@@ -5985,12 +5283,6 @@
   },
   {
    "name": "qualification_report:sfx.2.gfx1030.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx1030.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 12
@@ -6028,13 +5320,7 @@
   {
    "name": "qualification_report:sfx.2.gfx1150.inherited-model",
    "report": "qualification_report",
-   "numerator": 38,
-   "denominator": 242
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx1150.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 45,
    "denominator": 242
   },
   {
@@ -6052,7 +5338,7 @@
   {
    "name": "qualification_report:sfx.2.gfx1150.unknown",
    "report": "qualification_report",
-   "numerator": 201,
+   "numerator": 194,
    "denominator": 242
   },
   {
@@ -6064,19 +5350,13 @@
   {
    "name": "qualification_report:sfx.2.gfx12.hw-captured",
    "report": "qualification_report",
-   "numerator": 28,
+   "numerator": 18,
    "denominator": 445
   },
   {
    "name": "qualification_report:sfx.2.gfx12.inherited-model",
    "report": "qualification_report",
-   "numerator": 2,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx12.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 6,
    "denominator": 445
   },
   {
@@ -6094,7 +5374,7 @@
   {
    "name": "qualification_report:sfx.2.gfx12.unknown",
    "report": "qualification_report",
-   "numerator": 415,
+   "numerator": 421,
    "denominator": 445
   },
   {
@@ -6112,13 +5392,7 @@
   {
    "name": "qualification_report:sfx.2.gfx1250.inherited-model",
    "report": "qualification_report",
-   "numerator": 2,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx1250.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 4,
    "denominator": 290
   },
   {
@@ -6136,7 +5410,7 @@
   {
    "name": "qualification_report:sfx.2.gfx1250.unknown",
    "report": "qualification_report",
-   "numerator": 35,
+   "numerator": 33,
    "denominator": 290
   },
   {
@@ -6153,12 +5427,6 @@
   },
   {
    "name": "qualification_report:sfx.2.gfx9.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx9.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 54
@@ -6200,12 +5468,6 @@
    "denominator": 190
   },
   {
-   "name": "qualification_report:sfx.2.gfx908.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 190
-  },
-  {
    "name": "qualification_report:sfx.2.gfx908.loose",
    "report": "qualification_report",
    "numerator": 0,
@@ -6237,12 +5499,6 @@
   },
   {
    "name": "qualification_report:sfx.2.gfx90a.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx90a.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 29
@@ -6280,13 +5536,7 @@
   {
    "name": "qualification_report:sfx.2.gfx942.inherited-model",
    "report": "qualification_report",
-   "numerator": 18,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx942.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 8,
    "denominator": 236
   },
   {
@@ -6304,7 +5554,7 @@
   {
    "name": "qualification_report:sfx.2.gfx942.unknown",
    "report": "qualification_report",
-   "numerator": 58,
+   "numerator": 68,
    "denominator": 236
   },
   {
@@ -6316,17 +5566,11 @@
   {
    "name": "qualification_report:sfx.2.gfx950.hw-captured",
    "report": "qualification_report",
-   "numerator": 391,
+   "numerator": 383,
    "denominator": 589
   },
   {
    "name": "qualification_report:sfx.2.gfx950.inherited-model",
-   "report": "qualification_report",
-   "numerator": 10,
-   "denominator": 589
-  },
-  {
-   "name": "qualification_report:sfx.2.gfx950.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 589
@@ -6346,7 +5590,7 @@
   {
    "name": "qualification_report:sfx.2.gfx950.unknown",
    "report": "qualification_report",
-   "numerator": 146,
+   "numerator": 164,
    "denominator": 589
   },
   {
@@ -6358,17 +5602,11 @@
   {
    "name": "qualification_report:sfx.3.(none).hw-captured",
    "report": "qualification_report",
-   "numerator": 6,
+   "numerator": 0,
    "denominator": 1689
   },
   {
    "name": "qualification_report:sfx.3.(none).inherited-model",
-   "report": "qualification_report",
-   "numerator": 13,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.3.(none).isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 1689
@@ -6388,7 +5626,7 @@
   {
    "name": "qualification_report:sfx.3.(none).unknown",
    "report": "qualification_report",
-   "numerator": 985,
+   "numerator": 1004,
    "denominator": 1689
   },
   {
@@ -6405,12 +5643,6 @@
   },
   {
    "name": "qualification_report:sfx.3.gfx10.inherited-model",
-   "report": "qualification_report",
-   "numerator": 2,
-   "denominator": 272
-  },
-  {
-   "name": "qualification_report:sfx.3.gfx10.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 272
@@ -6430,7 +5662,7 @@
   {
    "name": "qualification_report:sfx.3.gfx10.unknown",
    "report": "qualification_report",
-   "numerator": 22,
+   "numerator": 24,
    "denominator": 272
   },
   {
@@ -6442,17 +5674,11 @@
   {
    "name": "qualification_report:sfx.3.gfx1010.hw-captured",
    "report": "qualification_report",
-   "numerator": 4,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.3.gfx1010.inherited-model",
-   "report": "qualification_report",
    "numerator": 0,
    "denominator": 16
   },
   {
-   "name": "qualification_report:sfx.3.gfx1010.isa-identity",
+   "name": "qualification_report:sfx.3.gfx1010.inherited-model",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 16
@@ -6472,7 +5698,7 @@
   {
    "name": "qualification_report:sfx.3.gfx1010.unknown",
    "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 4,
    "denominator": 16
   },
   {
@@ -6489,12 +5715,6 @@
   },
   {
    "name": "qualification_report:sfx.3.gfx1030.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.3.gfx1030.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 12
@@ -6536,12 +5756,6 @@
    "denominator": 242
   },
   {
-   "name": "qualification_report:sfx.3.gfx1150.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 242
-  },
-  {
    "name": "qualification_report:sfx.3.gfx1150.loose",
    "report": "qualification_report",
    "numerator": 0,
@@ -6568,17 +5782,11 @@
   {
    "name": "qualification_report:sfx.3.gfx12.hw-captured",
    "report": "qualification_report",
-   "numerator": 8,
+   "numerator": 4,
    "denominator": 445
   },
   {
    "name": "qualification_report:sfx.3.gfx12.inherited-model",
-   "report": "qualification_report",
-   "numerator": 2,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.3.gfx12.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 445
@@ -6598,7 +5806,7 @@
   {
    "name": "qualification_report:sfx.3.gfx12.unknown",
    "report": "qualification_report",
-   "numerator": 266,
+   "numerator": 272,
    "denominator": 445
   },
   {
@@ -6615,12 +5823,6 @@
   },
   {
    "name": "qualification_report:sfx.3.gfx1250.inherited-model",
-   "report": "qualification_report",
-   "numerator": 2,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.3.gfx1250.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 290
@@ -6640,7 +5842,7 @@
   {
    "name": "qualification_report:sfx.3.gfx1250.unknown",
    "report": "qualification_report",
-   "numerator": 13,
+   "numerator": 15,
    "denominator": 290
   },
   {
@@ -6657,12 +5859,6 @@
   },
   {
    "name": "qualification_report:sfx.3.gfx9.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.3.gfx9.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 54
@@ -6704,12 +5900,6 @@
    "denominator": 190
   },
   {
-   "name": "qualification_report:sfx.3.gfx908.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 190
-  },
-  {
    "name": "qualification_report:sfx.3.gfx908.loose",
    "report": "qualification_report",
    "numerator": 0,
@@ -6741,12 +5931,6 @@
   },
   {
    "name": "qualification_report:sfx.3.gfx90a.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.3.gfx90a.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 29
@@ -6784,12 +5968,6 @@
   {
    "name": "qualification_report:sfx.3.gfx942.inherited-model",
    "report": "qualification_report",
-   "numerator": 8,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.3.gfx942.isa-identity",
-   "report": "qualification_report",
    "numerator": 0,
    "denominator": 236
   },
@@ -6808,7 +5986,7 @@
   {
    "name": "qualification_report:sfx.3.gfx942.unknown",
    "report": "qualification_report",
-   "numerator": 14,
+   "numerator": 22,
    "denominator": 236
   },
   {
@@ -6820,17 +5998,11 @@
   {
    "name": "qualification_report:sfx.3.gfx950.hw-captured",
    "report": "qualification_report",
-   "numerator": 227,
+   "numerator": 222,
    "denominator": 589
   },
   {
    "name": "qualification_report:sfx.3.gfx950.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 589
-  },
-  {
-   "name": "qualification_report:sfx.3.gfx950.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 589
@@ -6850,7 +6022,7 @@
   {
    "name": "qualification_report:sfx.3.gfx950.unknown",
    "report": "qualification_report",
-   "numerator": 102,
+   "numerator": 107,
    "denominator": 589
   },
   {
@@ -6862,25 +6034,19 @@
   {
    "name": "qualification_report:sfx.7.(none).hw-captured",
    "report": "qualification_report",
-   "numerator": 33,
+   "numerator": 23,
    "denominator": 1689
   },
   {
    "name": "qualification_report:sfx.7.(none).inherited-model",
    "report": "qualification_report",
-   "numerator": 17,
-   "denominator": 1689
-  },
-  {
-   "name": "qualification_report:sfx.7.(none).isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 11,
    "denominator": 1689
   },
   {
    "name": "qualification_report:sfx.7.(none).loose",
    "report": "qualification_report",
-   "numerator": 115,
+   "numerator": 119,
    "denominator": 1689
   },
   {
@@ -6892,7 +6058,7 @@
   {
    "name": "qualification_report:sfx.7.(none).unknown",
    "report": "qualification_report",
-   "numerator": 1524,
+   "numerator": 1536,
    "denominator": 1689
   },
   {
@@ -6914,15 +6080,9 @@
    "denominator": 272
   },
   {
-   "name": "qualification_report:sfx.7.gfx10.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 272
-  },
-  {
    "name": "qualification_report:sfx.7.gfx10.loose",
    "report": "qualification_report",
-   "numerator": 63,
+   "numerator": 59,
    "denominator": 272
   },
   {
@@ -6934,7 +6094,7 @@
   {
    "name": "qualification_report:sfx.7.gfx10.unknown",
    "report": "qualification_report",
-   "numerator": 175,
+   "numerator": 179,
    "denominator": 272
   },
   {
@@ -6946,19 +6106,13 @@
   {
    "name": "qualification_report:sfx.7.gfx1010.hw-captured",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 8,
    "denominator": 16
   },
   {
    "name": "qualification_report:sfx.7.gfx1010.inherited-model",
    "report": "qualification_report",
    "numerator": 4,
-   "denominator": 16
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx1010.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
    "denominator": 16
   },
   {
@@ -6976,7 +6130,7 @@
   {
    "name": "qualification_report:sfx.7.gfx1010.unknown",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 0,
    "denominator": 16
   },
   {
@@ -6995,12 +6149,6 @@
    "name": "qualification_report:sfx.7.gfx1030.inherited-model",
    "report": "qualification_report",
    "numerator": 8,
-   "denominator": 12
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx1030.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
    "denominator": 12
   },
   {
@@ -7036,13 +6184,7 @@
   {
    "name": "qualification_report:sfx.7.gfx1150.inherited-model",
    "report": "qualification_report",
-   "numerator": 39,
-   "denominator": 242
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx1150.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 46,
    "denominator": 242
   },
   {
@@ -7060,7 +6202,7 @@
   {
    "name": "qualification_report:sfx.7.gfx1150.unknown",
    "report": "qualification_report",
-   "numerator": 201,
+   "numerator": 194,
    "denominator": 242
   },
   {
@@ -7072,19 +6214,13 @@
   {
    "name": "qualification_report:sfx.7.gfx12.hw-captured",
    "report": "qualification_report",
-   "numerator": 28,
+   "numerator": 18,
    "denominator": 445
   },
   {
    "name": "qualification_report:sfx.7.gfx12.inherited-model",
    "report": "qualification_report",
-   "numerator": 2,
-   "denominator": 445
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx12.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 6,
    "denominator": 445
   },
   {
@@ -7102,7 +6238,7 @@
   {
    "name": "qualification_report:sfx.7.gfx12.unknown",
    "report": "qualification_report",
-   "numerator": 415,
+   "numerator": 421,
    "denominator": 445
   },
   {
@@ -7120,19 +6256,13 @@
   {
    "name": "qualification_report:sfx.7.gfx1250.inherited-model",
    "report": "qualification_report",
-   "numerator": 15,
-   "denominator": 290
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx1250.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 24,
    "denominator": 290
   },
   {
    "name": "qualification_report:sfx.7.gfx1250.loose",
    "report": "qualification_report",
-   "numerator": 239,
+   "numerator": 230,
    "denominator": 290
   },
   {
@@ -7161,12 +6291,6 @@
   },
   {
    "name": "qualification_report:sfx.7.gfx9.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 54
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx9.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 54
@@ -7204,19 +6328,13 @@
   {
    "name": "qualification_report:sfx.7.gfx908.inherited-model",
    "report": "qualification_report",
-   "numerator": 24,
-   "denominator": 190
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx908.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 32,
    "denominator": 190
   },
   {
    "name": "qualification_report:sfx.7.gfx908.loose",
    "report": "qualification_report",
-   "numerator": 83,
+   "numerator": 71,
    "denominator": 190
   },
   {
@@ -7228,7 +6346,7 @@
   {
    "name": "qualification_report:sfx.7.gfx908.unknown",
    "report": "qualification_report",
-   "numerator": 83,
+   "numerator": 87,
    "denominator": 190
   },
   {
@@ -7245,12 +6363,6 @@
   },
   {
    "name": "qualification_report:sfx.7.gfx90a.inherited-model",
-   "report": "qualification_report",
-   "numerator": 0,
-   "denominator": 29
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx90a.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 29
@@ -7288,19 +6400,13 @@
   {
    "name": "qualification_report:sfx.7.gfx942.inherited-model",
    "report": "qualification_report",
-   "numerator": 24,
-   "denominator": 236
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx942.isa-identity",
-   "report": "qualification_report",
-   "numerator": 0,
+   "numerator": 23,
    "denominator": 236
   },
   {
    "name": "qualification_report:sfx.7.gfx942.loose",
    "report": "qualification_report",
-   "numerator": 90,
+   "numerator": 63,
    "denominator": 236
   },
   {
@@ -7312,7 +6418,7 @@
   {
    "name": "qualification_report:sfx.7.gfx942.unknown",
    "report": "qualification_report",
-   "numerator": 72,
+   "numerator": 100,
    "denominator": 236
   },
   {
@@ -7324,17 +6430,11 @@
   {
    "name": "qualification_report:sfx.7.gfx950.hw-captured",
    "report": "qualification_report",
-   "numerator": 391,
+   "numerator": 383,
    "denominator": 589
   },
   {
    "name": "qualification_report:sfx.7.gfx950.inherited-model",
-   "report": "qualification_report",
-   "numerator": 10,
-   "denominator": 589
-  },
-  {
-   "name": "qualification_report:sfx.7.gfx950.isa-identity",
    "report": "qualification_report",
    "numerator": 0,
    "denominator": 589
@@ -7354,61 +6454,571 @@
   {
    "name": "qualification_report:sfx.7.gfx950.unknown",
    "report": "qualification_report",
-   "numerator": 150,
+   "numerator": 168,
    "denominator": 589
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:63",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:71",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:222",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:253",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:300",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:358",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:369",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:428",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:506",
+   "report": "qualification_report",
+   "numerator": 18,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:516",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:524",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:534",
+   "report": "qualification_report",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:isa.emulation/rocjitsu/lib/arith/COVERAGE.md:545",
+   "report": "qualification_report",
+   "numerator": 10,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:52.coverage:mnemonic+arch",
+   "report": "qualification_report",
+   "numerator": 20,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:55.coverage:mnemonic+arch",
+   "report": "qualification_report",
+   "numerator": 24,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:98.coverage:entry",
+   "report": "qualification_report",
+   "numerator": 18,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:116.coverage:entry",
+   "report": "qualification_report",
+   "numerator": 52,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:175.coverage:mnemonic+arch",
+   "report": "qualification_report",
+   "numerator": 10,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:226.coverage:mnemonic+arch",
+   "report": "qualification_report",
+   "numerator": 192,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:567.coverage:mnemonic+arch",
+   "report": "qualification_report",
+   "numerator": 7,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:617.coverage:entry",
+   "report": "qualification_report",
+   "numerator": 4,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:645.coverage:mnemonic+arch",
+   "report": "qualification_report",
+   "numerator": 12,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:33.contract:arch",
+   "report": "qualification_report",
+   "numerator": 1,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:62.contract:arch",
+   "report": "qualification_report",
+   "numerator": 4,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:184.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:274.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:293.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:314.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:341.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:387.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:405.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:424.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:451.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:545.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:611.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:795.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:911.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:994.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1033.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1053.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1073.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1094.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1115.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1136.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1159.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1179.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1199.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1220.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1241.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1262.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1337.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1357.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1378.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1399.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1422.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1441.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1461.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1480.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1499.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1519.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1540.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1557.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1913.contract:arch",
+   "report": "qualification_report",
+   "numerator": 10,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:136.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:169.contract:arch",
+   "report": "qualification_report",
+   "numerator": 8,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:247.contract:arch",
+   "report": "qualification_report",
+   "numerator": 4,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:440.contract:arch",
+   "report": "qualification_report",
+   "numerator": 8,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:805.contract:arch",
+   "report": "qualification_report",
+   "numerator": 6,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:966.contract:arch",
+   "report": "qualification_report",
+   "numerator": 8,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:1105.contract:arch",
+   "report": "qualification_report",
+   "numerator": 11,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2208.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2341.contract:arch",
+   "report": "qualification_report",
+   "numerator": 4,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2546.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2668.contract:arch",
+   "report": "qualification_report",
+   "numerator": 8,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2724.contract:arch",
+   "report": "qualification_report",
+   "numerator": 4,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2941.contract:arch",
+   "report": "qualification_report",
+   "numerator": 4,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:3146.contract:arch",
+   "report": "qualification_report",
+   "numerator": 6,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:282.contract:arch",
+   "report": "qualification_report",
+   "numerator": 1,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:47.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:263.contract:arch",
+   "report": "qualification_report",
+   "numerator": 2,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:705.contract:arch",
+   "report": "qualification_report",
+   "numerator": 22,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:778.contract:arch",
+   "report": "qualification_report",
+   "numerator": 10,
+   "denominator": 490
+  },
+  {
+   "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:886.contract:arch",
+   "report": "qualification_report",
+   "numerator": 10,
+   "denominator": 490
   },
   {
    "name": "qualification_report:match.contract:arch",
    "report": "qualification_report",
-   "numerator": 478,
-   "denominator": 1119
+   "numerator": 405,
+   "denominator": 1034
   },
   {
    "name": "qualification_report:match.contract:block",
    "report": "qualification_report",
-   "numerator": 317,
-   "denominator": 1119
+   "numerator": 288,
+   "denominator": 1034
   },
   {
    "name": "qualification_report:match.coverage:mnemonic+arch",
    "report": "qualification_report",
-   "numerator": 282,
-   "denominator": 1119
+   "numerator": 267,
+   "denominator": 1034
   },
   {
    "name": "qualification_report:match.coverage:entry",
    "report": "qualification_report",
-   "numerator": 26,
-   "denominator": 1119
-  },
-  {
-   "name": "qualification_report:match.coverage:family+arch",
-   "report": "qualification_report",
-   "numerator": 16,
-   "denominator": 1119
+   "numerator": 74,
+   "denominator": 1034
   },
   {
    "name": "qualification_report:text.hw-captured",
    "report": "qualification_report",
-   "numerator": 522,
+   "numerator": 490,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:status.hw-captured",
+   "report": "qualification_report",
+   "numerator": 319,
    "denominator": 4064
   },
   {
    "name": "qualification_report:text.inherited-model",
    "report": "qualification_report",
-   "numerator": 485,
+   "numerator": 462,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:status.inherited-model",
+   "report": "qualification_report",
+   "numerator": 102,
    "denominator": 4064
   },
   {
    "name": "qualification_report:text.unknown",
    "report": "qualification_report",
-   "numerator": 3057,
+   "numerator": 3112,
+   "denominator": 4064
+  },
+  {
+   "name": "qualification_report:status.unknown",
+   "report": "qualification_report",
+   "numerator": 3643,
    "denominator": 4064
   },
   {
    "name": "qualification_report:ambiguous",
    "report": "qualification_report",
-   "numerator": 44,
+   "numerator": 18,
    "denominator": 4064
   },
   {
@@ -7418,604 +7028,1258 @@
    "denominator": 4064
   },
   {
-   "name": "batch_candidates:b1",
+   "name": "batch_candidates:Batch 1.size",
    "report": "batch_candidates",
-   "numerator": 584,
+   "numerator": 409,
    "denominator": 873
   },
   {
-   "name": "batch_candidates:b1.static_clean",
+   "name": "batch_candidates:Batch 1.strict",
    "report": "batch_candidates",
-   "numerator": 584,
-   "denominator": 584
+   "numerator": 409,
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:b1b",
+   "name": "batch_candidates:Batch 1.exhaustive",
    "report": "batch_candidates",
-   "numerator": 61,
+   "numerator": 7,
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1b.size",
+   "report": "batch_candidates",
+   "numerator": 175,
    "denominator": 873
   },
   {
-   "name": "batch_candidates:b1.exhaustive",
+   "name": "batch_candidates:Batch 1b.strict",
    "report": "batch_candidates",
-   "numerator": 51,
-   "denominator": 584
+   "numerator": 116,
+   "denominator": 175
   },
   {
-   "name": "batch_candidates:b1b.exhaustive",
+   "name": "batch_candidates:Batch 1b.exhaustive",
+   "report": "batch_candidates",
+   "numerator": 14,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.size",
+   "report": "batch_candidates",
+   "numerator": 42,
+   "denominator": 873
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.strict",
+   "report": "batch_candidates",
+   "numerator": 28,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.exhaustive",
    "report": "batch_candidates",
    "numerator": 0,
-   "denominator": 61
+   "denominator": 42
   },
   {
-   "name": "batch_candidates:Batch 1.fam.scalar",
+   "name": "batch_candidates:Other fcmp-only.size",
    "report": "batch_candidates",
-   "numerator": 162,
-   "denominator": 584
+   "numerator": 19,
+   "denominator": 873
   },
   {
-   "name": "batch_candidates:Batch 1.fam.compare",
+   "name": "batch_candidates:Other fcmp-only.strict",
    "report": "batch_candidates",
-   "numerator": 162,
-   "denominator": 584
+   "numerator": 5,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.exhaustive",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Batch 1.m7.strict",
+   "report": "batch_candidates",
+   "numerator": 409,
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.m2.ok",
+   "report": "batch_candidates",
+   "numerator": 409,
+   "denominator": 409
   },
   {
    "name": "batch_candidates:Batch 1.fam.integer",
    "report": "batch_candidates",
    "numerator": 150,
-   "denominator": 584
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:Batch 1.fam.conversion",
+   "name": "batch_candidates:Batch 1.fam.scalar",
    "report": "batch_candidates",
-   "numerator": 39,
-   "denominator": 584
+   "numerator": 134,
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.fam.compare",
+   "report": "batch_candidates",
+   "numerator": 72,
+   "denominator": 409
   },
   {
    "name": "batch_candidates:Batch 1.fam.register",
    "report": "batch_candidates",
    "numerator": 30,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.fam.math",
-   "report": "batch_candidates",
-   "numerator": 11,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.fam.fp",
-   "report": "batch_candidates",
-   "numerator": 10,
-   "denominator": 584
+   "denominator": 409
   },
   {
    "name": "batch_candidates:Batch 1.fam.dual",
    "report": "batch_candidates",
    "numerator": 10,
-   "denominator": 584
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:Batch 1.fam.graphics",
+   "name": "batch_candidates:Batch 1.fam.conversion",
    "report": "batch_candidates",
-   "numerator": 4,
-   "denominator": 584
+   "numerator": 7,
+   "denominator": 409
   },
   {
    "name": "batch_candidates:Batch 1.fam.dot",
    "report": "batch_candidates",
    "numerator": 4,
-   "denominator": 584
+   "denominator": 409
   },
   {
    "name": "batch_candidates:Batch 1.fam.wmma",
    "report": "batch_candidates",
    "numerator": 2,
-   "denominator": 584
+   "denominator": 409
   },
   {
    "name": "batch_candidates:Batch 1.grp.compare.explicit-template.compare_wave32",
    "report": "batch_candidates",
    "numerator": 72,
-   "denominator": 584
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:Batch 1.grp.compare.inline.(inline)",
+   "name": "batch_candidates:Batch 1.grp.compare.explicit-template.compare_wave32.strict",
    "report": "batch_candidates",
-   "numerator": 90,
-   "denominator": 584
+   "numerator": 72,
+   "denominator": 72
   },
   {
    "name": "batch_candidates:Batch 1.grp.conversion.explicit-template.convert",
    "report": "batch_candidates",
-   "numerator": 6,
-   "denominator": 584
+   "numerator": 4,
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:Batch 1.grp.conversion.explicit-template.execute",
+   "name": "batch_candidates:Batch 1.grp.conversion.explicit-template.convert.strict",
    "report": "batch_candidates",
-   "numerator": 5,
-   "denominator": 584
+   "numerator": 4,
+   "denominator": 4
   },
   {
    "name": "batch_candidates:Batch 1.grp.conversion.explicit-template.run",
    "report": "batch_candidates",
    "numerator": 3,
-   "denominator": 584
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:Batch 1.grp.conversion.inline.(inline)",
+   "name": "batch_candidates:Batch 1.grp.conversion.explicit-template.run.strict",
    "report": "batch_candidates",
-   "numerator": 6,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f16_f32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f16_i16_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f16_u16_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f32_f16_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f32_f64_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f32_i32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f32_u32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f64_f32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f64_i32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_f64_u32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_floor_i32_f32_w32",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_i16_f16_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_i32_f32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_nearest_i32_f32_w32",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_pk_u8_f32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_u16_f16_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_cvt_u32_f32_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.conversion.public.rj_arith_v_pack_b32_f16_w32_gfx12",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
+   "numerator": 3,
+   "denominator": 3
   },
   {
    "name": "batch_candidates:Batch 1.grp.dot.explicit-template.run",
    "report": "batch_candidates",
    "numerator": 4,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.dot.explicit-template.run.strict",
+   "report": "batch_candidates",
+   "numerator": 4,
+   "denominator": 4
   },
   {
    "name": "batch_candidates:Batch 1.grp.dual.explicit-template.execute",
    "report": "batch_candidates",
    "numerator": 6,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.dual.explicit-template.execute.strict",
+   "report": "batch_candidates",
+   "numerator": 6,
+   "denominator": 6
   },
   {
    "name": "batch_candidates:Batch 1.grp.dual.inline.(inline)",
    "report": "batch_candidates",
    "numerator": 4,
-   "denominator": 584
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:Batch 1.grp.fp.explicit-template.run_cdna",
-   "report": "batch_candidates",
-   "numerator": 5,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.fp.inline.(inline)",
-   "report": "batch_candidates",
-   "numerator": 5,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.graphics.explicit-template.execute",
+   "name": "batch_candidates:Batch 1.grp.dual.inline.(inline).strict",
    "report": "batch_candidates",
    "numerator": 4,
-   "denominator": 584
+   "denominator": 4
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.arithmetic",
    "report": "batch_candidates",
    "numerator": 18,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.arithmetic.strict",
+   "report": "batch_candidates",
+   "numerator": 18,
+   "denominator": 18
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.bit_count",
    "report": "batch_candidates",
    "numerator": 6,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.bit_count.strict",
+   "report": "batch_candidates",
+   "numerator": 6,
+   "denominator": 6
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.bitfield",
    "report": "batch_candidates",
    "numerator": 8,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.bitfield.strict",
+   "report": "batch_candidates",
+   "numerator": 8,
+   "denominator": 8
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.bitop3",
    "report": "batch_candidates",
    "numerator": 2,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.bitop3.strict",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 2
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.boolean",
    "report": "batch_candidates",
    "numerator": 10,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.boolean.strict",
+   "report": "batch_candidates",
+   "numerator": 10,
+   "denominator": 10
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.evaluate",
    "report": "batch_candidates",
    "numerator": 3,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.evaluate.strict",
+   "report": "batch_candidates",
+   "numerator": 3,
+   "denominator": 3
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.mad",
    "report": "batch_candidates",
    "numerator": 4,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.mad.strict",
+   "report": "batch_candidates",
+   "numerator": 4,
+   "denominator": 4
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.minmax",
    "report": "batch_candidates",
    "numerator": 18,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.minmax.strict",
+   "report": "batch_candidates",
+   "numerator": 18,
+   "denominator": 18
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.multiply",
    "report": "batch_candidates",
    "numerator": 4,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.multiply.strict",
+   "report": "batch_candidates",
+   "numerator": 4,
+   "denominator": 4
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.pack",
    "report": "batch_candidates",
    "numerator": 2,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.pack.strict",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 2
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.run",
    "report": "batch_candidates",
    "numerator": 14,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.run.strict",
+   "report": "batch_candidates",
+   "numerator": 14,
+   "denominator": 14
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.sad",
    "report": "batch_candidates",
    "numerator": 8,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.sad.strict",
+   "report": "batch_candidates",
+   "numerator": 8,
+   "denominator": 8
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.shift",
    "report": "batch_candidates",
    "numerator": 3,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.shift.strict",
+   "report": "batch_candidates",
+   "numerator": 3,
+   "denominator": 3
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.explicit-template.ternary",
    "report": "batch_candidates",
    "numerator": 17,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.integer.explicit-template.ternary.strict",
+   "report": "batch_candidates",
+   "numerator": 17,
+   "denominator": 17
   },
   {
    "name": "batch_candidates:Batch 1.grp.integer.inline.(inline)",
    "report": "batch_candidates",
    "numerator": 33,
-   "denominator": 584
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:Batch 1.grp.math.explicit-template.run",
+   "name": "batch_candidates:Batch 1.grp.integer.inline.(inline).strict",
    "report": "batch_candidates",
-   "numerator": 6,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.math.inline.(inline)",
-   "report": "batch_candidates",
-   "numerator": 1,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.math.internal.inherited_half_math",
-   "report": "batch_candidates",
-   "numerator": 2,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.math.internal.inherited_math",
-   "report": "batch_candidates",
-   "numerator": 2,
-   "denominator": 584
+   "numerator": 33,
+   "denominator": 33
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.explicit-template.group_permutation",
    "report": "batch_candidates",
    "numerator": 4,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.register.explicit-template.group_permutation.strict",
+   "report": "batch_candidates",
+   "numerator": 4,
+   "denominator": 4
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.explicit-template.index_generation",
    "report": "batch_candidates",
    "numerator": 1,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.register.explicit-template.index_generation.strict",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 1
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.explicit-template.move",
    "report": "batch_candidates",
    "numerator": 2,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.register.explicit-template.move.strict",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 2
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.explicit-template.permute",
    "report": "batch_candidates",
    "numerator": 6,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.register.explicit-template.permute.strict",
+   "report": "batch_candidates",
+   "numerator": 6,
+   "denominator": 6
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.explicit-template.run",
    "report": "batch_candidates",
    "numerator": 2,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.register.explicit-template.run.strict",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 2
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.explicit-template.swap",
    "report": "batch_candidates",
    "numerator": 1,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.register.explicit-template.swap.strict",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 1
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.explicit-template.swap_half",
    "report": "batch_candidates",
    "numerator": 1,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.register.explicit-template.swap_half.strict",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 1
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.explicit-template.swap_rows",
    "report": "batch_candidates",
    "numerator": 1,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.register.explicit-template.swap_rows.strict",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 1
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.explicit-template.swizzle",
    "report": "batch_candidates",
    "numerator": 1,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.register.explicit-template.swizzle.strict",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 1
   },
   {
    "name": "batch_candidates:Batch 1.grp.register.inline.(inline)",
    "report": "batch_candidates",
    "numerator": 11,
-   "denominator": 584
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:Batch 1.grp.scalar.explicit-template.floating_gfx1250",
+   "name": "batch_candidates:Batch 1.grp.register.inline.(inline).strict",
    "report": "batch_candidates",
-   "numerator": 14,
-   "denominator": 584
-  },
-  {
-   "name": "batch_candidates:Batch 1.grp.scalar.explicit-template.run_gfx1250",
-   "report": "batch_candidates",
-   "numerator": 14,
-   "denominator": 584
+   "numerator": 11,
+   "denominator": 11
   },
   {
    "name": "batch_candidates:Batch 1.grp.scalar.explicit-template.set_mode",
    "report": "batch_candidates",
    "numerator": 2,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.scalar.explicit-template.set_mode.strict",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 2
   },
   {
    "name": "batch_candidates:Batch 1.grp.scalar.inline.(inline)",
    "report": "batch_candidates",
    "numerator": 126,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.scalar.inline.(inline).strict",
+   "report": "batch_candidates",
+   "numerator": 126,
+   "denominator": 126
   },
   {
    "name": "batch_candidates:Batch 1.grp.scalar.internal.move",
    "report": "batch_candidates",
    "numerator": 6,
-   "denominator": 584
+   "denominator": 409
+  },
+  {
+   "name": "batch_candidates:Batch 1.grp.scalar.internal.move.strict",
+   "report": "batch_candidates",
+   "numerator": 6,
+   "denominator": 6
   },
   {
    "name": "batch_candidates:Batch 1.grp.wmma.explicit-template.evaluate",
    "report": "batch_candidates",
    "numerator": 2,
-   "denominator": 584
+   "denominator": 409
   },
   {
-   "name": "batch_candidates:Batch 1b.fam.fp",
+   "name": "batch_candidates:Batch 1.grp.wmma.explicit-template.evaluate.strict",
    "report": "batch_candidates",
-   "numerator": 37,
-   "denominator": 61
+   "numerator": 2,
+   "denominator": 2
+  },
+  {
+   "name": "batch_candidates:Batch 1b.m7.strict",
+   "report": "batch_candidates",
+   "numerator": 116,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.m7.loose",
+   "report": "batch_candidates",
+   "numerator": 57,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.m7.dedicated",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.m2.ok",
+   "report": "batch_candidates",
+   "numerator": 116,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.m2.unsupported_semantics",
+   "report": "batch_candidates",
+   "numerator": 59,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.fam.compare",
+   "report": "batch_candidates",
+   "numerator": 90,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.fam.conversion",
+   "report": "batch_candidates",
+   "numerator": 32,
+   "denominator": 175
   },
   {
    "name": "batch_candidates:Batch 1b.fam.scalar",
    "report": "batch_candidates",
-   "numerator": 22,
-   "denominator": 61
+   "numerator": 28,
+   "denominator": 175
   },
   {
-   "name": "batch_candidates:Batch 1b.fam.dual",
+   "name": "batch_candidates:Batch 1b.fam.math",
    "report": "batch_candidates",
-   "numerator": 2,
-   "denominator": 61
+   "numerator": 11,
+   "denominator": 175
   },
   {
-   "name": "batch_candidates:Batch 1b.grp.dual.explicit-template.execute",
+   "name": "batch_candidates:Batch 1b.fam.fp",
    "report": "batch_candidates",
-   "numerator": 2,
-   "denominator": 61
+   "numerator": 10,
+   "denominator": 175
   },
   {
-   "name": "batch_candidates:Batch 1b.grp.fp.explicit-template.packed",
-   "report": "batch_candidates",
-   "numerator": 2,
-   "denominator": 61
-  },
-  {
-   "name": "batch_candidates:Batch 1b.grp.fp.explicit-template.packed_selection",
+   "name": "batch_candidates:Batch 1b.fam.graphics",
    "report": "batch_candidates",
    "numerator": 4,
-   "denominator": 61
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.compare.inline.(inline)",
+   "report": "batch_candidates",
+   "numerator": 90,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.compare.inline.(inline).strict",
+   "report": "batch_candidates",
+   "numerator": 90,
+   "denominator": 90
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.explicit-template.convert",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.explicit-template.convert.strict",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 2
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.explicit-template.execute",
+   "report": "batch_candidates",
+   "numerator": 5,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.explicit-template.execute.strict",
+   "report": "batch_candidates",
+   "numerator": 3,
+   "denominator": 5
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.inline.(inline)",
+   "report": "batch_candidates",
+   "numerator": 6,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.inline.(inline).strict",
+   "report": "batch_candidates",
+   "numerator": 6,
+   "denominator": 6
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f16_f32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f16_f32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f16_i16_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f16_i16_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f16_u16_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f16_u16_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f32_f16_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f32_f16_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f32_f64_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f32_f64_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f32_i32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f32_i32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f32_u32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f32_u32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f64_f32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f64_f32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f64_i32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f64_i32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f64_u32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_f64_u32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_floor_i32_f32_w32",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_floor_i32_f32_w32.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_i16_f16_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_i16_f16_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_i32_f32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_i32_f32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_nearest_i32_f32_w32",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_nearest_i32_f32_w32.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_pk_u8_f32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_pk_u8_f32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_u16_f16_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_u16_f16_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_u32_f32_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_cvt_u32_f32_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_pack_b32_f16_w32_gfx12",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.conversion.public.rj_arith_v_pack_b32_f16_w32_gfx12.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.fp.explicit-template.run_cdna",
+   "report": "batch_candidates",
+   "numerator": 5,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.fp.explicit-template.run_cdna.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 5
   },
   {
    "name": "batch_candidates:Batch 1b.grp.fp.inline.(inline)",
    "report": "batch_candidates",
-   "numerator": 29,
-   "denominator": 61
+   "numerator": 5,
+   "denominator": 175
   },
   {
-   "name": "batch_candidates:Batch 1b.grp.fp.internal.cdna_packed_selection",
+   "name": "batch_candidates:Batch 1b.grp.fp.inline.(inline).strict",
+   "report": "batch_candidates",
+   "numerator": 5,
+   "denominator": 5
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.graphics.explicit-template.execute",
+   "report": "batch_candidates",
+   "numerator": 4,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.graphics.explicit-template.execute.strict",
+   "report": "batch_candidates",
+   "numerator": 4,
+   "denominator": 4
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.math.explicit-template.run",
+   "report": "batch_candidates",
+   "numerator": 6,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.math.explicit-template.run.strict",
+   "report": "batch_candidates",
+   "numerator": 5,
+   "denominator": 6
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.math.inline.(inline)",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.math.inline.(inline).strict",
+   "report": "batch_candidates",
+   "numerator": 1,
+   "denominator": 1
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.math.internal.inherited_half_math",
    "report": "batch_candidates",
    "numerator": 2,
-   "denominator": 61
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.math.internal.inherited_half_math.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 2
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.math.internal.inherited_math",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.math.internal.inherited_math.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 2
   },
   {
    "name": "batch_candidates:Batch 1b.grp.scalar.explicit-template.floating_gfx1250",
    "report": "batch_candidates",
    "numerator": 14,
-   "denominator": 61
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.scalar.explicit-template.floating_gfx1250.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 14
   },
   {
    "name": "batch_candidates:Batch 1b.grp.scalar.explicit-template.run_gfx1250",
    "report": "batch_candidates",
+   "numerator": 14,
+   "denominator": 175
+  },
+  {
+   "name": "batch_candidates:Batch 1b.grp.scalar.explicit-template.run_gfx1250.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 14
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.m7.strict",
+   "report": "batch_candidates",
+   "numerator": 28,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.m7.loose",
+   "report": "batch_candidates",
+   "numerator": 12,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.m7.dedicated",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.m2.ok",
+   "report": "batch_candidates",
+   "numerator": 28,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.m2.unsupported_semantics",
+   "report": "batch_candidates",
+   "numerator": 10,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.m2.data-dependent",
+   "report": "batch_candidates",
+   "numerator": 4,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.fam.fp",
+   "report": "batch_candidates",
+   "numerator": 32,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.fam.scalar",
+   "report": "batch_candidates",
    "numerator": 8,
-   "denominator": 61
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.fam.dual",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.dual.explicit-template.execute",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.dual.explicit-template.execute.strict",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 2
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.fp.explicit-template.packed",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.fp.explicit-template.packed.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 2
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.fp.explicit-template.packed_selection",
+   "report": "batch_candidates",
+   "numerator": 4,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.fp.explicit-template.packed_selection.strict",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 4
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.fp.inline.(inline)",
+   "report": "batch_candidates",
+   "numerator": 24,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.fp.inline.(inline).strict",
+   "report": "batch_candidates",
+   "numerator": 24,
+   "denominator": 24
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.fp.internal.cdna_packed_selection",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.fp.internal.cdna_packed_selection.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 2
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.scalar.explicit-template.run_gfx1250",
+   "report": "batch_candidates",
+   "numerator": 8,
+   "denominator": 42
+  },
+  {
+   "name": "batch_candidates:Batch 2 selection candidates.grp.scalar.explicit-template.run_gfx1250.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 8
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.m7.loose",
+   "report": "batch_candidates",
+   "numerator": 14,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.m7.strict",
+   "report": "batch_candidates",
+   "numerator": 5,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.m2.unsupported_semantics",
+   "report": "batch_candidates",
+   "numerator": 14,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.m2.ok",
+   "report": "batch_candidates",
+   "numerator": 5,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.fam.scalar",
+   "report": "batch_candidates",
+   "numerator": 14,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.fam.fp",
+   "report": "batch_candidates",
+   "numerator": 5,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.grp.fp.inline.(inline)",
+   "report": "batch_candidates",
+   "numerator": 5,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.grp.fp.inline.(inline).strict",
+   "report": "batch_candidates",
+   "numerator": 5,
+   "denominator": 5
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.grp.scalar.explicit-template.floating_gfx1250",
+   "report": "batch_candidates",
+   "numerator": 14,
+   "denominator": 19
+  },
+  {
+   "name": "batch_candidates:Other fcmp-only.grp.scalar.explicit-template.floating_gfx1250.strict",
+   "report": "batch_candidates",
+   "numerator": 0,
+   "denominator": 14
   },
   {
    "name": "batch_candidates:exhaustive",
    "report": "batch_candidates",
-   "numerator": 571,
+   "numerator": 296,
    "denominator": 4064
   },
   {
    "name": "batch_candidates:exhaustive.reach",
    "report": "batch_candidates",
-   "numerator": 121,
+   "numerator": 46,
    "denominator": 873
   },
   {
    "name": "batch_candidates:exh.bits.4",
    "report": "batch_candidates",
    "numerator": 4,
-   "denominator": 571
+   "denominator": 296
   },
   {
    "name": "batch_candidates:exh.bits.8",
    "report": "batch_candidates",
-   "numerator": 56,
-   "denominator": 571
-  },
-  {
-   "name": "batch_candidates:exh.bits.12",
-   "report": "batch_candidates",
-   "numerator": 40,
-   "denominator": 571
+   "numerator": 27,
+   "denominator": 296
   },
   {
    "name": "batch_candidates:exh.bits.16",
    "report": "batch_candidates",
-   "numerator": 325,
-   "denominator": 571
+   "numerator": 265,
+   "denominator": 296
   },
   {
-   "name": "batch_candidates:exh.bits.17",
+   "name": "batch_candidates:exh.fam.math",
+   "report": "batch_candidates",
+   "numerator": 146,
+   "denominator": 296
+  },
+  {
+   "name": "batch_candidates:exh.fam.conversion",
+   "report": "batch_candidates",
+   "numerator": 141,
+   "denominator": 296
+  },
+  {
+   "name": "batch_candidates:exh.fam.fp",
+   "report": "batch_candidates",
+   "numerator": 4,
+   "denominator": 296
+  },
+  {
+   "name": "batch_candidates:exh.fam.integer",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 296
+  },
+  {
+   "name": "batch_candidates:exh.fam.register",
+   "report": "batch_candidates",
+   "numerator": 2,
+   "denominator": 296
+  },
+  {
+   "name": "batch_candidates:exh.fam.scalar",
    "report": "batch_candidates",
    "numerator": 1,
-   "denominator": 571
-  },
-  {
-   "name": "batch_candidates:exh.bits.24",
-   "report": "batch_candidates",
-   "numerator": 145,
-   "denominator": 571
+   "denominator": 296
   }
  ]
 }

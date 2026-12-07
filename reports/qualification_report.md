@@ -2,156 +2,214 @@
 
 # Qualification report
 
-Tiers per (entry, mode) by the rules in the `tools/build_mapping.py` docstring: `rejected` from the probe, `loose` for mode 0, for mode 1 without an exact mode and for mode 7 matching only loose modes, otherwise the tier of the header-contract and COVERAGE.md clauses that name the entry, its mnemonic and architecture, or its family and architecture; conflicting or missing evidence gives `unknown`.
+Tiers per (entry, mode) by the rules in the `tools/build_mapping.py` docstring: `rejected` from the probe; `loose` for mode 0, for mode 1 when no exact mode succeeds and its outputs equal mode 0 on every input set, and for mode 7 when its probe match set contains 0 and no exact mode; otherwise the tier of the header-contract and COVERAGE.md clauses that name the entry, its mnemonic and architecture, or its family and architecture (mode 3 only from sentences about FP status); conflicting or missing evidence gives `unknown`. Mode 0 is `loose` for every entry by rule.
 
 ## Per mode
 
-| Mode | hw-captured | inherited-model | isa-identity | loose | rejected | unknown |
-|---|---|---|---|---|---|---|
-| 0 | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 4,064 / 4,064 (100.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) |
-| 1 | 514 / 4,064 (12.6%) | 130 / 4,064 (3.2%) | 0 / 4,064 (0.0%) | 762 / 4,064 (18.8%) | 0 / 4,064 (0.0%) | 2,658 / 4,064 (65.4%) |
-| 2 | 514 / 4,064 (12.6%) | 130 / 4,064 (3.2%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 762 / 4,064 (18.8%) | 2,658 / 4,064 (65.4%) |
-| 3 | 245 / 4,064 (6.0%) | 27 / 4,064 (0.7%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 2,380 / 4,064 (58.6%) | 1,412 / 4,064 (34.7%) |
-| 7 | 514 / 4,064 (12.6%) | 173 / 4,064 (4.3%) | 0 / 4,064 (0.0%) | 708 / 4,064 (17.4%) | 0 / 4,064 (0.0%) | 2,669 / 4,064 (65.7%) |
-| 4 | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 4,064 / 4,064 (100.0%) | 0 / 4,064 (0.0%) |
-| 5 | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 4,064 / 4,064 (100.0%) | 0 / 4,064 (0.0%) |
-| 6 | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 4,064 / 4,064 (100.0%) | 0 / 4,064 (0.0%) |
+| Mode | hw-captured | inherited-model | loose | rejected | unknown |
+|---|---|---|---|---|---|
+| 1 | 490 / 4,064 (12.1%) | 146 / 4,064 (3.6%) | 707 / 4,064 (17.4%) | 0 / 4,064 (0.0%) | 2,721 / 4,064 (67.0%) |
+| 2 | 490 / 4,064 (12.1%) | 117 / 4,064 (2.9%) | 0 / 4,064 (0.0%) | 762 / 4,064 (18.8%) | 2,695 / 4,064 (66.3%) |
+| 3 | 226 / 4,064 (5.6%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 2,380 / 4,064 (58.6%) | 1,458 / 4,064 (35.9%) |
+| 7 | 490 / 4,064 (12.1%) | 184 / 4,064 (4.5%) | 660 / 4,064 (16.2%) | 0 / 4,064 (0.0%) | 2,730 / 4,064 (67.2%) |
+| 4-6 | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 4,064 / 4,064 (100.0%) | 0 / 4,064 (0.0%) |
 
 ## Per architecture suffix
 
-### Mode 0
-
-| Suffix | Entries | hw-captured | inherited-model | isa-identity | loose | rejected | unknown |
-|---|---|---|---|---|---|---|---|
-| (none) | 1,689 / 4,064 (41.6%) | 0 / 1,689 (0.0%) | 0 / 1,689 (0.0%) | 0 / 1,689 (0.0%) | 1,689 / 1,689 (100.0%) | 0 / 1,689 (0.0%) | 0 / 1,689 (0.0%) |
-| gfx10 | 272 / 4,064 (6.7%) | 0 / 272 (0.0%) | 0 / 272 (0.0%) | 0 / 272 (0.0%) | 272 / 272 (100.0%) | 0 / 272 (0.0%) | 0 / 272 (0.0%) |
-| gfx1010 | 16 / 4,064 (0.4%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 16 / 16 (100.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) |
-| gfx1030 | 12 / 4,064 (0.3%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 12 / 12 (100.0%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) |
-| gfx1150 | 242 / 4,064 (6.0%) | 0 / 242 (0.0%) | 0 / 242 (0.0%) | 0 / 242 (0.0%) | 242 / 242 (100.0%) | 0 / 242 (0.0%) | 0 / 242 (0.0%) |
-| gfx12 | 445 / 4,064 (10.9%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 445 / 445 (100.0%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) |
-| gfx1250 | 290 / 4,064 (7.1%) | 0 / 290 (0.0%) | 0 / 290 (0.0%) | 0 / 290 (0.0%) | 290 / 290 (100.0%) | 0 / 290 (0.0%) | 0 / 290 (0.0%) |
-| gfx9 | 54 / 4,064 (1.3%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 54 / 54 (100.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) |
-| gfx908 | 190 / 4,064 (4.7%) | 0 / 190 (0.0%) | 0 / 190 (0.0%) | 0 / 190 (0.0%) | 190 / 190 (100.0%) | 0 / 190 (0.0%) | 0 / 190 (0.0%) |
-| gfx90a | 29 / 4,064 (0.7%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 29 / 29 (100.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) |
-| gfx942 | 236 / 4,064 (5.8%) | 0 / 236 (0.0%) | 0 / 236 (0.0%) | 0 / 236 (0.0%) | 236 / 236 (100.0%) | 0 / 236 (0.0%) | 0 / 236 (0.0%) |
-| gfx950 | 589 / 4,064 (14.5%) | 0 / 589 (0.0%) | 0 / 589 (0.0%) | 0 / 589 (0.0%) | 589 / 589 (100.0%) | 0 / 589 (0.0%) | 0 / 589 (0.0%) |
-
 ### Mode 1
 
-| Suffix | Entries | hw-captured | inherited-model | isa-identity | loose | rejected | unknown |
-|---|---|---|---|---|---|---|---|
-| (none) | 1,689 / 4,064 (41.6%) | 33 / 1,689 (2.0%) | 17 / 1,689 (1.0%) | 0 / 1,689 (0.0%) | 103 / 1,689 (6.1%) | 0 / 1,689 (0.0%) | 1,536 / 1,689 (90.9%) |
-| gfx10 | 272 / 4,064 (6.7%) | 4 / 272 (1.5%) | 21 / 272 (7.7%) | 0 / 272 (0.0%) | 72 / 272 (26.5%) | 0 / 272 (0.0%) | 175 / 272 (64.3%) |
-| gfx1010 | 16 / 4,064 (0.4%) | 4 / 16 (25.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 8 / 16 (50.0%) | 0 / 16 (0.0%) | 4 / 16 (25.0%) |
-| gfx1030 | 12 / 4,064 (0.3%) | 4 / 12 (33.3%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 8 / 12 (66.7%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) |
-| gfx1150 | 242 / 4,064 (6.0%) | 0 / 242 (0.0%) | 38 / 242 (15.7%) | 0 / 242 (0.0%) | 3 / 242 (1.2%) | 0 / 242 (0.0%) | 201 / 242 (83.1%) |
-| gfx12 | 445 / 4,064 (10.9%) | 28 / 445 (6.3%) | 2 / 445 (0.4%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 415 / 445 (93.3%) |
-| gfx1250 | 290 / 4,064 (7.1%) | 0 / 290 (0.0%) | 2 / 290 (0.7%) | 0 / 290 (0.0%) | 253 / 290 (87.2%) | 0 / 290 (0.0%) | 35 / 290 (12.1%) |
-| gfx9 | 54 / 4,064 (1.3%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 54 / 54 (100.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) |
-| gfx908 | 190 / 4,064 (4.7%) | 0 / 190 (0.0%) | 22 / 190 (11.6%) | 0 / 190 (0.0%) | 85 / 190 (44.7%) | 0 / 190 (0.0%) | 83 / 190 (43.7%) |
-| gfx90a | 29 / 4,064 (0.7%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 24 / 29 (82.8%) | 0 / 29 (0.0%) | 5 / 29 (17.2%) |
-| gfx942 | 236 / 4,064 (5.8%) | 50 / 236 (21.2%) | 18 / 236 (7.6%) | 0 / 236 (0.0%) | 110 / 236 (46.6%) | 0 / 236 (0.0%) | 58 / 236 (24.6%) |
-| gfx950 | 589 / 4,064 (14.5%) | 391 / 589 (66.4%) | 10 / 589 (1.7%) | 0 / 589 (0.0%) | 42 / 589 (7.1%) | 0 / 589 (0.0%) | 146 / 589 (24.8%) |
+| Suffix | Entries | hw-captured | inherited-model | loose | rejected | unknown |
+|---|---|---|---|---|---|---|
+| (none) | 1,689 / 4,064 (41.6%) | 23 / 1,689 (1.4%) | 11 / 1,689 (0.7%) | 103 / 1,689 (6.1%) | 0 / 1,689 (0.0%) | 1,552 / 1,689 (91.9%) |
+| gfx10 | 272 / 4,064 (6.7%) | 4 / 272 (1.5%) | 21 / 272 (7.7%) | 68 / 272 (25.0%) | 0 / 272 (0.0%) | 179 / 272 (65.8%) |
+| gfx1010 | 16 / 4,064 (0.4%) | 8 / 16 (50.0%) | 0 / 16 (0.0%) | 8 / 16 (50.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) |
+| gfx1030 | 12 / 4,064 (0.3%) | 4 / 12 (33.3%) | 0 / 12 (0.0%) | 8 / 12 (66.7%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) |
+| gfx1150 | 242 / 4,064 (6.0%) | 0 / 242 (0.0%) | 45 / 242 (18.6%) | 3 / 242 (1.2%) | 0 / 242 (0.0%) | 194 / 242 (80.2%) |
+| gfx12 | 445 / 4,064 (10.9%) | 18 / 445 (4.0%) | 6 / 445 (1.3%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 421 / 445 (94.6%) |
+| gfx1250 | 290 / 4,064 (7.1%) | 0 / 290 (0.0%) | 12 / 290 (4.1%) | 243 / 290 (83.8%) | 0 / 290 (0.0%) | 35 / 290 (12.1%) |
+| gfx9 | 54 / 4,064 (1.3%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 54 / 54 (100.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) |
+| gfx908 | 190 / 4,064 (4.7%) | 0 / 190 (0.0%) | 32 / 190 (16.8%) | 73 / 190 (38.4%) | 0 / 190 (0.0%) | 85 / 190 (44.7%) |
+| gfx90a | 29 / 4,064 (0.7%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 24 / 29 (82.8%) | 0 / 29 (0.0%) | 5 / 29 (17.2%) |
+| gfx942 | 236 / 4,064 (5.8%) | 50 / 236 (21.2%) | 19 / 236 (8.1%) | 81 / 236 (34.3%) | 0 / 236 (0.0%) | 86 / 236 (36.4%) |
+| gfx950 | 589 / 4,064 (14.5%) | 383 / 589 (65.0%) | 0 / 589 (0.0%) | 42 / 589 (7.1%) | 0 / 589 (0.0%) | 164 / 589 (27.8%) |
 
 ### Mode 2
 
-| Suffix | Entries | hw-captured | inherited-model | isa-identity | loose | rejected | unknown |
-|---|---|---|---|---|---|---|---|
-| (none) | 1,689 / 4,064 (41.6%) | 33 / 1,689 (2.0%) | 17 / 1,689 (1.0%) | 0 / 1,689 (0.0%) | 0 / 1,689 (0.0%) | 103 / 1,689 (6.1%) | 1,536 / 1,689 (90.9%) |
-| gfx10 | 272 / 4,064 (6.7%) | 4 / 272 (1.5%) | 21 / 272 (7.7%) | 0 / 272 (0.0%) | 0 / 272 (0.0%) | 72 / 272 (26.5%) | 175 / 272 (64.3%) |
-| gfx1010 | 16 / 4,064 (0.4%) | 4 / 16 (25.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 8 / 16 (50.0%) | 4 / 16 (25.0%) |
-| gfx1030 | 12 / 4,064 (0.3%) | 4 / 12 (33.3%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 8 / 12 (66.7%) | 0 / 12 (0.0%) |
-| gfx1150 | 242 / 4,064 (6.0%) | 0 / 242 (0.0%) | 38 / 242 (15.7%) | 0 / 242 (0.0%) | 0 / 242 (0.0%) | 3 / 242 (1.2%) | 201 / 242 (83.1%) |
-| gfx12 | 445 / 4,064 (10.9%) | 28 / 445 (6.3%) | 2 / 445 (0.4%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 415 / 445 (93.3%) |
-| gfx1250 | 290 / 4,064 (7.1%) | 0 / 290 (0.0%) | 2 / 290 (0.7%) | 0 / 290 (0.0%) | 0 / 290 (0.0%) | 253 / 290 (87.2%) | 35 / 290 (12.1%) |
-| gfx9 | 54 / 4,064 (1.3%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 54 / 54 (100.0%) | 0 / 54 (0.0%) |
-| gfx908 | 190 / 4,064 (4.7%) | 0 / 190 (0.0%) | 22 / 190 (11.6%) | 0 / 190 (0.0%) | 0 / 190 (0.0%) | 85 / 190 (44.7%) | 83 / 190 (43.7%) |
-| gfx90a | 29 / 4,064 (0.7%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 24 / 29 (82.8%) | 5 / 29 (17.2%) |
-| gfx942 | 236 / 4,064 (5.8%) | 50 / 236 (21.2%) | 18 / 236 (7.6%) | 0 / 236 (0.0%) | 0 / 236 (0.0%) | 110 / 236 (46.6%) | 58 / 236 (24.6%) |
-| gfx950 | 589 / 4,064 (14.5%) | 391 / 589 (66.4%) | 10 / 589 (1.7%) | 0 / 589 (0.0%) | 0 / 589 (0.0%) | 42 / 589 (7.1%) | 146 / 589 (24.8%) |
+| Suffix | Entries | hw-captured | inherited-model | loose | rejected | unknown |
+|---|---|---|---|---|---|---|
+| (none) | 1,689 / 4,064 (41.6%) | 23 / 1,689 (1.4%) | 11 / 1,689 (0.7%) | 0 / 1,689 (0.0%) | 103 / 1,689 (6.1%) | 1,552 / 1,689 (91.9%) |
+| gfx10 | 272 / 4,064 (6.7%) | 4 / 272 (1.5%) | 21 / 272 (7.7%) | 0 / 272 (0.0%) | 72 / 272 (26.5%) | 175 / 272 (64.3%) |
+| gfx1010 | 16 / 4,064 (0.4%) | 8 / 16 (50.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 8 / 16 (50.0%) | 0 / 16 (0.0%) |
+| gfx1030 | 12 / 4,064 (0.3%) | 4 / 12 (33.3%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 8 / 12 (66.7%) | 0 / 12 (0.0%) |
+| gfx1150 | 242 / 4,064 (6.0%) | 0 / 242 (0.0%) | 45 / 242 (18.6%) | 0 / 242 (0.0%) | 3 / 242 (1.2%) | 194 / 242 (80.2%) |
+| gfx12 | 445 / 4,064 (10.9%) | 18 / 445 (4.0%) | 6 / 445 (1.3%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 421 / 445 (94.6%) |
+| gfx1250 | 290 / 4,064 (7.1%) | 0 / 290 (0.0%) | 4 / 290 (1.4%) | 0 / 290 (0.0%) | 253 / 290 (87.2%) | 33 / 290 (11.4%) |
+| gfx9 | 54 / 4,064 (1.3%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 54 / 54 (100.0%) | 0 / 54 (0.0%) |
+| gfx908 | 190 / 4,064 (4.7%) | 0 / 190 (0.0%) | 22 / 190 (11.6%) | 0 / 190 (0.0%) | 85 / 190 (44.7%) | 83 / 190 (43.7%) |
+| gfx90a | 29 / 4,064 (0.7%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 24 / 29 (82.8%) | 5 / 29 (17.2%) |
+| gfx942 | 236 / 4,064 (5.8%) | 50 / 236 (21.2%) | 8 / 236 (3.4%) | 0 / 236 (0.0%) | 110 / 236 (46.6%) | 68 / 236 (28.8%) |
+| gfx950 | 589 / 4,064 (14.5%) | 383 / 589 (65.0%) | 0 / 589 (0.0%) | 0 / 589 (0.0%) | 42 / 589 (7.1%) | 164 / 589 (27.8%) |
 
 ### Mode 3
 
-| Suffix | Entries | hw-captured | inherited-model | isa-identity | loose | rejected | unknown |
-|---|---|---|---|---|---|---|---|
-| (none) | 1,689 / 4,064 (41.6%) | 6 / 1,689 (0.4%) | 13 / 1,689 (0.8%) | 0 / 1,689 (0.0%) | 0 / 1,689 (0.0%) | 685 / 1,689 (40.6%) | 985 / 1,689 (58.3%) |
-| gfx10 | 272 / 4,064 (6.7%) | 0 / 272 (0.0%) | 2 / 272 (0.7%) | 0 / 272 (0.0%) | 0 / 272 (0.0%) | 248 / 272 (91.2%) | 22 / 272 (8.1%) |
-| gfx1010 | 16 / 4,064 (0.4%) | 4 / 16 (25.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 12 / 16 (75.0%) | 0 / 16 (0.0%) |
-| gfx1030 | 12 / 4,064 (0.3%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 12 / 12 (100.0%) | 0 / 12 (0.0%) |
-| gfx1150 | 242 / 4,064 (6.0%) | 0 / 242 (0.0%) | 0 / 242 (0.0%) | 0 / 242 (0.0%) | 0 / 242 (0.0%) | 242 / 242 (100.0%) | 0 / 242 (0.0%) |
-| gfx12 | 445 / 4,064 (10.9%) | 8 / 445 (1.8%) | 2 / 445 (0.4%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 169 / 445 (38.0%) | 266 / 445 (59.8%) |
-| gfx1250 | 290 / 4,064 (7.1%) | 0 / 290 (0.0%) | 2 / 290 (0.7%) | 0 / 290 (0.0%) | 0 / 290 (0.0%) | 275 / 290 (94.8%) | 13 / 290 (4.5%) |
-| gfx9 | 54 / 4,064 (1.3%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 54 / 54 (100.0%) | 0 / 54 (0.0%) |
-| gfx908 | 190 / 4,064 (4.7%) | 0 / 190 (0.0%) | 0 / 190 (0.0%) | 0 / 190 (0.0%) | 0 / 190 (0.0%) | 185 / 190 (97.4%) | 5 / 190 (2.6%) |
-| gfx90a | 29 / 4,064 (0.7%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 24 / 29 (82.8%) | 5 / 29 (17.2%) |
-| gfx942 | 236 / 4,064 (5.8%) | 0 / 236 (0.0%) | 8 / 236 (3.4%) | 0 / 236 (0.0%) | 0 / 236 (0.0%) | 214 / 236 (90.7%) | 14 / 236 (5.9%) |
-| gfx950 | 589 / 4,064 (14.5%) | 227 / 589 (38.5%) | 0 / 589 (0.0%) | 0 / 589 (0.0%) | 0 / 589 (0.0%) | 260 / 589 (44.1%) | 102 / 589 (17.3%) |
+| Suffix | Entries | hw-captured | inherited-model | loose | rejected | unknown |
+|---|---|---|---|---|---|---|
+| (none) | 1,689 / 4,064 (41.6%) | 0 / 1,689 (0.0%) | 0 / 1,689 (0.0%) | 0 / 1,689 (0.0%) | 685 / 1,689 (40.6%) | 1,004 / 1,689 (59.4%) |
+| gfx10 | 272 / 4,064 (6.7%) | 0 / 272 (0.0%) | 0 / 272 (0.0%) | 0 / 272 (0.0%) | 248 / 272 (91.2%) | 24 / 272 (8.8%) |
+| gfx1010 | 16 / 4,064 (0.4%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) | 12 / 16 (75.0%) | 4 / 16 (25.0%) |
+| gfx1030 | 12 / 4,064 (0.3%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 12 / 12 (100.0%) | 0 / 12 (0.0%) |
+| gfx1150 | 242 / 4,064 (6.0%) | 0 / 242 (0.0%) | 0 / 242 (0.0%) | 0 / 242 (0.0%) | 242 / 242 (100.0%) | 0 / 242 (0.0%) |
+| gfx12 | 445 / 4,064 (10.9%) | 4 / 445 (0.9%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 169 / 445 (38.0%) | 272 / 445 (61.1%) |
+| gfx1250 | 290 / 4,064 (7.1%) | 0 / 290 (0.0%) | 0 / 290 (0.0%) | 0 / 290 (0.0%) | 275 / 290 (94.8%) | 15 / 290 (5.2%) |
+| gfx9 | 54 / 4,064 (1.3%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 54 / 54 (100.0%) | 0 / 54 (0.0%) |
+| gfx908 | 190 / 4,064 (4.7%) | 0 / 190 (0.0%) | 0 / 190 (0.0%) | 0 / 190 (0.0%) | 185 / 190 (97.4%) | 5 / 190 (2.6%) |
+| gfx90a | 29 / 4,064 (0.7%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 24 / 29 (82.8%) | 5 / 29 (17.2%) |
+| gfx942 | 236 / 4,064 (5.8%) | 0 / 236 (0.0%) | 0 / 236 (0.0%) | 0 / 236 (0.0%) | 214 / 236 (90.7%) | 22 / 236 (9.3%) |
+| gfx950 | 589 / 4,064 (14.5%) | 222 / 589 (37.7%) | 0 / 589 (0.0%) | 0 / 589 (0.0%) | 260 / 589 (44.1%) | 107 / 589 (18.2%) |
 
 ### Mode 7
 
-| Suffix | Entries | hw-captured | inherited-model | isa-identity | loose | rejected | unknown |
-|---|---|---|---|---|---|---|---|
-| (none) | 1,689 / 4,064 (41.6%) | 33 / 1,689 (2.0%) | 17 / 1,689 (1.0%) | 0 / 1,689 (0.0%) | 115 / 1,689 (6.8%) | 0 / 1,689 (0.0%) | 1,524 / 1,689 (90.2%) |
-| gfx10 | 272 / 4,064 (6.7%) | 4 / 272 (1.5%) | 30 / 272 (11.0%) | 0 / 272 (0.0%) | 63 / 272 (23.2%) | 0 / 272 (0.0%) | 175 / 272 (64.3%) |
-| gfx1010 | 16 / 4,064 (0.4%) | 4 / 16 (25.0%) | 4 / 16 (25.0%) | 0 / 16 (0.0%) | 4 / 16 (25.0%) | 0 / 16 (0.0%) | 4 / 16 (25.0%) |
-| gfx1030 | 12 / 4,064 (0.3%) | 4 / 12 (33.3%) | 8 / 12 (66.7%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) |
-| gfx1150 | 242 / 4,064 (6.0%) | 0 / 242 (0.0%) | 39 / 242 (16.1%) | 0 / 242 (0.0%) | 2 / 242 (0.8%) | 0 / 242 (0.0%) | 201 / 242 (83.1%) |
-| gfx12 | 445 / 4,064 (10.9%) | 28 / 445 (6.3%) | 2 / 445 (0.4%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 415 / 445 (93.3%) |
-| gfx1250 | 290 / 4,064 (7.1%) | 0 / 290 (0.0%) | 15 / 290 (5.2%) | 0 / 290 (0.0%) | 239 / 290 (82.4%) | 0 / 290 (0.0%) | 36 / 290 (12.4%) |
-| gfx9 | 54 / 4,064 (1.3%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 54 / 54 (100.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) |
-| gfx908 | 190 / 4,064 (4.7%) | 0 / 190 (0.0%) | 24 / 190 (12.6%) | 0 / 190 (0.0%) | 83 / 190 (43.7%) | 0 / 190 (0.0%) | 83 / 190 (43.7%) |
-| gfx90a | 29 / 4,064 (0.7%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 20 / 29 (69.0%) | 0 / 29 (0.0%) | 9 / 29 (31.0%) |
-| gfx942 | 236 / 4,064 (5.8%) | 50 / 236 (21.2%) | 24 / 236 (10.2%) | 0 / 236 (0.0%) | 90 / 236 (38.1%) | 0 / 236 (0.0%) | 72 / 236 (30.5%) |
-| gfx950 | 589 / 4,064 (14.5%) | 391 / 589 (66.4%) | 10 / 589 (1.7%) | 0 / 589 (0.0%) | 38 / 589 (6.5%) | 0 / 589 (0.0%) | 150 / 589 (25.5%) |
+| Suffix | Entries | hw-captured | inherited-model | loose | rejected | unknown |
+|---|---|---|---|---|---|---|
+| (none) | 1,689 / 4,064 (41.6%) | 23 / 1,689 (1.4%) | 11 / 1,689 (0.7%) | 119 / 1,689 (7.0%) | 0 / 1,689 (0.0%) | 1,536 / 1,689 (90.9%) |
+| gfx10 | 272 / 4,064 (6.7%) | 4 / 272 (1.5%) | 30 / 272 (11.0%) | 59 / 272 (21.7%) | 0 / 272 (0.0%) | 179 / 272 (65.8%) |
+| gfx1010 | 16 / 4,064 (0.4%) | 8 / 16 (50.0%) | 4 / 16 (25.0%) | 4 / 16 (25.0%) | 0 / 16 (0.0%) | 0 / 16 (0.0%) |
+| gfx1030 | 12 / 4,064 (0.3%) | 4 / 12 (33.3%) | 8 / 12 (66.7%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) | 0 / 12 (0.0%) |
+| gfx1150 | 242 / 4,064 (6.0%) | 0 / 242 (0.0%) | 46 / 242 (19.0%) | 2 / 242 (0.8%) | 0 / 242 (0.0%) | 194 / 242 (80.2%) |
+| gfx12 | 445 / 4,064 (10.9%) | 18 / 445 (4.0%) | 6 / 445 (1.3%) | 0 / 445 (0.0%) | 0 / 445 (0.0%) | 421 / 445 (94.6%) |
+| gfx1250 | 290 / 4,064 (7.1%) | 0 / 290 (0.0%) | 24 / 290 (8.3%) | 230 / 290 (79.3%) | 0 / 290 (0.0%) | 36 / 290 (12.4%) |
+| gfx9 | 54 / 4,064 (1.3%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) | 54 / 54 (100.0%) | 0 / 54 (0.0%) | 0 / 54 (0.0%) |
+| gfx908 | 190 / 4,064 (4.7%) | 0 / 190 (0.0%) | 32 / 190 (16.8%) | 71 / 190 (37.4%) | 0 / 190 (0.0%) | 87 / 190 (45.8%) |
+| gfx90a | 29 / 4,064 (0.7%) | 0 / 29 (0.0%) | 0 / 29 (0.0%) | 20 / 29 (69.0%) | 0 / 29 (0.0%) | 9 / 29 (31.0%) |
+| gfx942 | 236 / 4,064 (5.8%) | 50 / 236 (21.2%) | 23 / 236 (9.7%) | 63 / 236 (26.7%) | 0 / 236 (0.0%) | 100 / 236 (42.4%) |
+| gfx950 | 589 / 4,064 (14.5%) | 383 / 589 (65.0%) | 0 / 589 (0.0%) | 38 / 589 (6.5%) | 0 / 589 (0.0%) | 168 / 589 (28.5%) |
+
+## ISA identity
+
+`isa-identity` is not assigned per entry: a tier belongs to an entry, and the upstream identity statements describe instructions of one architecture (gfx1150/gfx1151) that reuse another architecture's unsuffixed entries. They apply per (entry, architecture) pair: to the unsuffixed entries when reached from gfx1150, which the database does not join (only gfx1250 bindings were joined). The COVERAGE.md clauses with an identity statement, and the entries whose text search matched them (recorded as `qualification_text.isa_identity_at`, never as a tier):
+
+| Source | Sentence | Entries matched |
+|---|---|---|
+| `COVERAGE.md:63` | RDNA3.5 (gfx1150/gfx1151) arithmetic, rounding, transcendentals, division helpers, packed FP16 binary operations, DX9 multiply/FMA, MULLIT, and VOPD dual FP32 slots share RDNA3's unsuffixed exact entry points (mode 2). | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:71` | This assumes gfx1150/gfx1151 match gfx1100; replay against gfx1100 captures does not constitute native RDNA3.5 hardware qualification. | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:222` | RDNA3 equivalence is assumed for gfx1150/gfx1151; validation against gfx1100 captures is not native RDNA3.5 qualification. | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:253` | Gfx1150 instead shares the unsuffixed RDNA 3 exact-capable path (mode 2) on the basis of ISA identity with gfx1100 captures. | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:300` | FP16/BF16 DOT2 with FP32 or true16 output and the FP16 DOT2ACC share the unsuffixed RDNA 3 arithmetic in both waves, accepting Loose, Compatibility, and strict bit-exact numeric mode (mode 2) on the basis of ISA identity with gfx1100 captures. | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:358` | gfx1150 shares RDNA 3's unsuffixed exact-capable FP16 arithmetic and LDEXP entry points (mode 2). | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:369` | Strict modes remain unsupported for the older CDNA and RDNA1/2 models in this section; gfx1150 mode 2 uses the RDNA3 model under the equivalence assumption above. | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:428` | gfx1150 instead shares RDNA 3's unsuffixed exact-capable FP64 arithmetic, division, rounding, transcendental, and `TRIG_PREOP` entry points (mode 2). | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:506` | Gfx908 ADD/MUL have additional status policies and remain a separate migration; gfx1150 vector and VOPD FP32 arithmetic share RDNA 3's unsuffixed exact-capable entry points (mode 2). | 18 / 4,064 (0.4%) |
+| `COVERAGE.md:516` | Separately rounded MAC/MAD remain a separate migration; gfx1150 FP32 FMA shares RDNA 3's unsuffixed exact entry point (mode 2). | 2 / 4,064 (0.0%) |
+| `COVERAGE.md:524` | gfx1150 DX9 MUL and DX9 FMA/FMAC share RDNA 3's unsuffixed DX9 entry points (mode 2). | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:534` | gfx1150 shares RDNA 3's unsuffixed FP32 LDEXP entry point (mode 2). | 0 / 4,064 (0.0%) |
+| `COVERAGE.md:545` | gfx1150 shares RDNA 3's unsuffixed exact-capable FP16/FP32/FP64 math and division entry points (mode 2). | 10 / 4,064 (0.2%) |
+
+## hw-captured evidence
+
+Every distinct sentence that gives an entry the `hw-captured` text tier, with the match kind and the number of entries:
+
+| Source | Match | Entries | Sentence |
+|---|---|---|---|
+| `COVERAGE.md:52` | coverage:mnemonic+arch | 20 / 490 (4.1%) | FP64 ADD/MUL/FMA, TRUNC/CEIL/RNDNE/FLOOR, FRACT, FREXP_MANT and FREXP_EXP, the FP16/FP32 FRACT forms, the FP16/FP32/FP64 and normalized/packed/byte conversions, PACK_B32_F16 and VINTERP accept `bit_exact_strict` on RDNA3 and RDNA4 since the gfx1100 and gfx1201 captures match their single numeric model; Compatibility resolves to `bit_exact_strict` for them. |
+| `COVERAGE.md:55` | coverage:mnemonic+arch | 24 / 490 (4.9%) | The CDNA3 (`_gfx942`) and CDNA4 (`_gfx950`) FP64 ADD/MUL/FMA/FMAC and TRUNC/CEIL/RNDNE/FLOOR/FRACT/FREXP_MANT (plus CDNA4 `FREXP_EXP_I32_F64`), conversion (excluding SDWA F16 prescaling), PACK_B32_F16 and unmodified CVT_PKACCUM_U8_F32 entry points likewise accept `bit_exact_strict` and resolve Compatibility to `bit_exact_strict` against MI300X and MI350X captures. |
+| `COVERAGE.md:98` | coverage:entry | 18 / 490 (3.7%) | gfx950 unscaled OCP FP8/BF8 widening (`v_cvt_{f32,pk_f32}_{fp8,bf8}_gfx950`), narrowing (`v_cvt_{pk,sr}_{fp8,bf8}_f32_gfx950`), and BF16/FP16 conversion (`v_cvt_f32_bf16_gfx950`, `v_cvt_{pk,sr}_{bf16,f16}_f32_gfx950`) entry points are calibrated against MI350X hardware captures and accept `bit_exact_strict`; gfx950 VALU FP16/FP32/FP64/packed arithmetic, rounding, exponent/mantissa, half MAD/MAC (including literal `FMAAK`/`FMAMK`/`MADAK`/`MADMK` and `FREXP_EXP_I32_F64`), and `TRIG_PREOP_F64` (`_gfx950`, plus the VOP3/register FP32/FP16 FMA/binary/ exponent bindings on `cdna4`) are likewise calibrated against MI350X captures in Compatibility and `bit_exact_strict` (unbounded-exponent FP16 tininess, IEEE-gated sNaN preservation, negative quiet NaN on invalid FP16 operations, two-step flushed half MAD/MAC, `[31:16]` preservation on `V_FMA_F16`/`V_MAD_F16` vs zero-extension on `V_FMA_LEGACY_F16`/`V_MAD_LEGACY_F16`/`V_MAC_F16`/`V_MADMK_F16`/`V_MADAK_F16`, and the 1184-bit `TRIG_PREOP` table, while keeping `bit_exact_strict_with_fp_status` and uncaptured DPP/SDWA rejected in strict modes); gfx950 signed-byte dense MFMA and sparse SMFMAC entry points saturate signed accumulation per hardware pass under `RJ_ARITH_FP16_OVFL` and ignore `CBSZ`/`ABID`/`BLGP` on single-batch dense forms while unsuffixed shared forms preserve gfx942 behavior. |
+| `COVERAGE.md:116` | coverage:entry | 52 / 490 (10.6%) | gfx950 FP16 SFU (`v_{rcp,rsq,sqrt,exp,log,sin,cos}_f16_gfx950`), FP32 SFU (`v_{rcp,rcp_iflag,rsq,sqrt,exp,log,sin,cos}_f32_gfx950`), FP64 TRANS (`v_{rcp,rsq,sqrt}_f64_gfx950`), and IEEE division helpers (`v_div_scale_{f32,f64}_gfx950`, `v_div_fmas_{f32,f64}_gfx950`, and `v_div_fixup_{f16,legacy_f16,f32,f64}_gfx950`) are calibrated against MI350X hardware captures and accept `bit_exact_strict` across register, non-`row_newbcast` `DPP16`, and non-prescaled `SDWA` encodings (plus active register `OMOD` on `v_{rcp,exp}_f32_gfx950`, active `SDWA` `OMOD` with preserved FP32 subnormals on `v_{rcp,rsq}_f32_gfx950`, and `bit_exact_strict_with_fp_status` on unmodified `DIV_SCALE`, which has no architectural FP-status output), while legacy `V_{EXP,LOG}_LEGACY_F32`, `DIV_SCALE` `OMOD`/`CLAMP`, `row_newbcast` `DPP16`, and uncaptured effective `OMOD` paths remain rejected in `bit_exact_strict`. |
+| `COVERAGE.md:175` | coverage:mnemonic+arch | 10 / 490 (2.0%) | CDNA3/4 legacy MIN/MAX and MIN3/MAX3/MED3 support FP16/FP32, with binary FP64 MIN/MAX as well: CDNA3 (`_gfx942`) uses second-NaN priority and equates signed zeros in MED3's largest-source match, while CDNA4 (`_gfx950`) uses first-NaN priority on F16/packed-F16 MIN/MAX and F16/F32 MIN3/MAX3/MED3 and orders `-0.0 < +0.0` in MED3, calibrated against MI350X captures. |
+| `COVERAGE.md:226` | coverage:mnemonic+arch | 192 / 490 (39.2%) | Gfx950 (MI350X) FP16/FP32/FP64 comparisons (`V_CMP_*` and `V_CMPX_*`, including `F`/`TRU`, VOP3 `CLAMP`, and SDWA) are empirically calibrated across all 16 predicates in both numeric and `TRAPSTS` reporting modes (`BitExactStrictWithFpStatus` and `Compatibility`). |
+| `COVERAGE.md:567` | coverage:mnemonic+arch | 7 / 490 (1.4%) | MI350X (gfx950) dense FP32 MFMA (`32x32x1_2b`, `16x16x1_4b`, `4x4x1_16b`, `32x32x2`, `16x16x4`) and FP64 MFMA (`16x16x4`, `4x4x4_4b`) have dedicated `_gfx950` Wave64 entry points calibrated against physical MI350X `wave2_3f` captures, keeping Compatibility on the fast Loose SIMD reductions. |
+| `COVERAGE.md:617` | coverage:entry | 4 / 490 (0.8%) | RDNA1 (`gfx1010`) separately rounded FP32 MAC/MAD (`V_MAC_F32`, `V_MAC_LEGACY_F32`, `V_MAD_F32`, `V_MAD_LEGACY_F32`, `V_MADAK_F32`, `V_MADMK_F32`) route to `rj_arith_v_mad_{f32,legacy_f32}_w{32,64}_gfx1010`, calibrated against RX 5700 XT (`gfx1010`) IEEE=1, IEEE=0, and SDWA captures across scalar, AVX2, and AVX-512-v4. |
+| `COVERAGE.md:645` | coverage:mnemonic+arch | 12 / 490 (2.4%) | RDNA1 (`gfx1010`, RX 5700 XT) `V_INTERP_P1_F32`/`V_INTERP_P2_F32` (`_gfx1010`), RDNA2 (`gfx1030`, RX 6800 XT) `V_INTERP_P1_F32`/`V_INTERP_P2_F32` (`_gfx1030`), and the shared `gfx10` stages `V_INTERP_MOV_F32`, `V_INTERP_P1LL_F16`, `V_INTERP_P1LV_F16`, and `V_INTERP_P2_F16` (`_gfx10`, bit-identical across RX 5700 XT `gfx1010` and RX 6800 XT `gfx1030`) are calibrated against hardware the expanded `interp2.hip` captures retained in `interp-gfx10-probe/hw-gfx1010.bin` and `hw-gfx1030.bin`, with their `.in` operand files: 16 opcode/modifier variants, 256 iterations of 32 lanes, and 20 `HW_REG_MODE` configurations (`0x300`, `0x301`, `0x302`, `0x303`, `0x330`, `0x331`, `0x332`, `0x333`, `0x3c0`, `0x3c1`, `0x3c2`, `0x3c3`, `0x3f0`, `0x3f1`, `0x3f2`, `0x3f3`, `0x1f0`, `0x2f0`, `0x0f0`, `0x000`), totaling 2,621,440 result words per GPU. |
+| `rj_arith_conversion.h:33` | contract:arch | 1 / 490 (0.2%) | Exact result semantics are supported on both architectures (Compatibility resolves to bit_exact_strict); the gfx1100 captures match the RDNA3 model at both IEEE settings. |
+| `rj_arith_conversion.h:62` | contract:arch | 4 / 490 (0.8%) | gfx942 and gfx950 share the RDNA3 packing model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:184` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:274` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:293` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:314` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:341` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:387` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:405` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:424` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:451` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:545` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:611` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:795` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:911` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:994` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1033` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1053` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1073` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1094` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1115` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1136` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1159` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1179` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1199` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1220` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1241` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1262` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1337` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1357` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1378` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1399` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1422` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1441` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1461` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1480` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1499` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1519` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1540` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1557` | contract:arch | 2 / 490 (0.4%) | gfx942 and gfx950 share the RDNA3 numeric model (empirically exact on MI300X and MI350X). |
+| `rj_arith_conversion.h:1913` | contract:arch | 10 / 490 (2.0%) | MI350X (gfx950) BF16/FP16 conversion entry points, calibrated for exact result semantics: - v_cvt_f32_bf16_gfx950 honors HIGH_A, ABS_A, NEG_A, CDNA-gated OMOD, DX10-gated CLAMP, input/output denormal flushing, and unconditional sNaN quieting. |
+| `rj_arith_fp.h:136` | contract:arch | 2 / 490 (0.4%) | MI350X (gfx950) legacy multiply: calibrated against MI350X captures in Compatibility and bit_exact_strict (preserving selected input sNaNs when IEEE is clear; DPP remains Loose/Compatibility-only). |
+| `rj_arith_fp.h:169` | contract:arch | 8 / 490 (1.6%) | Both accept strict exact with active OMOD (W7900 captures). bit_exact_strict_with_fp_status FP status reporting is unsupported for RDNA3 and for RDNA4 with output flushing or directed rounding. |
+| `rj_arith_fp.h:247` | contract:arch | 4 / 490 (0.8%) | Active RDNA3 OMOD follows the same round-then-scale model in every semantics (W7900 captures). |
+| `rj_arith_fp.h:440` | contract:arch | 8 / 490 (1.6%) | MI350X (gfx950) DIV_FIXUP: bit_exact_strict and Compatibility match MI350X captures, preserving selected sNaNs when IEEE is clear and saturating provisional FP16 overflow under FP16_OVFL. |
+| `rj_arith_fp.h:805` | contract:arch | 6 / 490 (1.2%) | MI350X (gfx950) half MAD/MAC and packed FP16 FMA/FMAC, calibrated against MI350X captures. |
+| `rj_arith_fp.h:966` | contract:arch | 8 / 490 (1.6%) | Exact modes and Compatibility carry the hardware rules the gfx1100 and gfx1201 captures show: the first NaN source is returned (quieted on RDNA4, and on RDNA3 only with IEEE set), the result is rounded to FP16 before OMOD (so an intermediate overflow scales as infinity), and NaN results are quiet. |
+| `rj_arith_fp.h:1105` | contract:arch | 11 / 490 (2.2%) | The exact arithmetic matches gfx1201 and gfx1100 captures: RDNA3 and _gfx12 accept bit_exact_strict and resolve Compatibility to bit_exact_strict. bit_exact_strict_with_fp_status returns UNSUPPORTED_FP_STATUS. |
+| `rj_arith_fp.h:2208` | contract:arch | 2 / 490 (0.4%) | MI350X (gfx950) packed FP32 FMA/ADD/MUL: calibrated against MI350X captures in Compatibility and bit_exact_strict, honoring MODE.IEEE sNaN preservation on all three operations. |
+| `rj_arith_fp.h:2341` | contract:arch | 4 / 490 (0.8%) | MI350X (gfx950) DIV_FMAS: bit_exact_strict and Compatibility match MI350X captures across VCC=0/1, preserving subnormal inputs and IEEE-gated signaling NaNs. |
+| `rj_arith_fp.h:2546` | contract:arch | 2 / 490 (0.4%) | CDNA4 (_gfx950) uses first-NaN priority and orders -0.0 < +0.0 in MED3, calibrated against MI350X captures. |
+| `rj_arith_fp.h:2668` | contract:arch | 8 / 490 (1.6%) | CDNA3 legacy FP16 selection (_gfx942) prefers B when both operands are NaNs; CDNA4 (_gfx950) prefers A (MI350X captures). |
+| `rj_arith_fp.h:2724` | contract:arch | 4 / 490 (0.8%) | The _gfx950 propagating forms match MI350X captures in bit_exact_strict and Compatibility: they preserve quieted first-NaN payloads and selected denormals. |
+| `rj_arith_fp.h:2941` | contract:arch | 4 / 490 (0.8%) | MI350X (gfx950) ordinary and packed FP16 binary arithmetic: unbounded-exponent tininess, IEEE-gated sNaN preservation, and negative quiet NaN (0xfe00) on fresh invalid operations, calibrated against MI350X captures in Compatibility and bit_exact_strict (DPP and uncaptured SDWA accept Loose, Compatibility, and bit_exact_best_effort; bit_exact_strict_with_fp_status returns UNSUPPORTED_FP_STATUS). |
+| `rj_arith_fp.h:3146` | contract:arch | 6 / 490 (1.2%) | MI350X (gfx950) LDEXP: preserves sNaN inputs when IEEE is clear, calibrated against MI350X captures in Compatibility and bit_exact_strict (DPP remains Loose/Compatibility-only). |
+| `rj_arith_graphics.h:282` | contract:arch | 1 / 490 (0.2%) | Exact modes and Compatibility use the exact MUL backend for guest rounding, tininess, and OMOD after applying MULLIT source predicates; the gfx1100 and gfx1201 captures match this model, so Compatibility resolves to bit_exact_strict. |
+| `rj_arith_math.h:47` | contract:arch | 2 / 490 (0.4%) | MI350X (gfx950) TRIG_PREOP: uses the 1184-bit hardware table and output-flush/OMOD rules, calibrated against MI350X captures in Compatibility and bit_exact_strict (bit_exact_strict_with_fp_status unsupported). |
+| `rj_arith_math.h:263` | contract:arch | 2 / 490 (0.4%) | One numeric model serves Loose and bit-exact semantics; the gfx1201 and gfx1100 captures match it, so Compatibility resolves to bit_exact_strict. |
+| `rj_arith_math.h:705` | contract:arch | 22 / 490 (4.5%) | MI350X (gfx950) integral rounding, mantissa extraction, and fractional part: preserve sNaN inputs when MODE.IEEE is clear, calibrated against MI350X captures in Compatibility and bit_exact_strict (DPP and SDWA remain Loose/Compatibility-only; bit_exact_strict_with_fp_status returns UNSUPPORTED_FP_STATUS). |
+| `rj_arith_math.h:778` | contract:arch | 10 / 490 (2.0%) | Inherited CDNA FP32 math models for gfx942, gfx1250, and older profiles (gfx908/gfx90a/gfx1010/gfx1030/gfx1150), plus MI350X-calibrated gfx950 entry points. |
+| `rj_arith_math.h:886` | contract:arch | 10 / 490 (2.0%) | Inherited CDNA FP16 math for gfx942 and gfx1250, plus MI350X-calibrated gfx950 entry points. |
 
 ## Text evidence
 
 | Match kind | Evidence clauses |
 |---|---|
-| contract:arch | 478 / 1,119 (42.7%) |
-| contract:block | 317 / 1,119 (28.3%) |
-| coverage:mnemonic+arch | 282 / 1,119 (25.2%) |
-| coverage:entry | 26 / 1,119 (2.3%) |
-| coverage:family+arch | 16 / 1,119 (1.4%) |
+| contract:arch | 405 / 1,034 (39.2%) |
+| contract:block | 288 / 1,034 (27.9%) |
+| coverage:mnemonic+arch | 267 / 1,034 (25.8%) |
+| coverage:entry | 74 / 1,034 (7.2%) |
 
-| Entry-level text tier | Entries |
-|---|---|
-| hw-captured | 522 / 4,064 (12.8%) |
-| inherited-model | 485 / 4,064 (11.9%) |
-| unknown | 3,057 / 4,064 (75.2%) |
+| Entry-level text tier | Entries | Status-only (mode 3) text tier |
+|---|---|---|
+| hw-captured | 490 / 4,064 (12.1%) | 319 / 4,064 (7.8%) |
+| inherited-model | 462 / 4,064 (11.4%) | 102 / 4,064 (2.5%) |
+| unknown | 3,112 / 4,064 (76.6%) | 3,643 / 4,064 (89.6%) |
 
 ## Ambiguous matches
 
-Entries whose applicable clauses disagree (tier `unknown`): 44 / 4,064 (1.1%).
+Entries whose applicable clauses disagree (tier `unknown`): 18 / 4,064 (0.4%).
 
-- `rj_arith_v_dual_add_f32_w32_gfx1150`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:269`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:272`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`)
-- `rj_arith_v_dual_sub_f32_w32_gfx1150`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:269`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:272`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`)
-- `rj_arith_v_dual_subrev_f32_w32_gfx1150`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:269`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:272`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`)
-- `rj_arith_v_dual_mul_f32_w32_gfx1150`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:269`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:272`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`)
-- `rj_arith_v_dual_fmac_f32_w32_gfx1150`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:269`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:272`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`)
-- `rj_arith_v_dual_fmaak_f32_w32_gfx1150`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:269`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:272`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`)
-- `rj_arith_v_dual_fmamk_f32_w32_gfx1150`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:269`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:272`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`)
-- `rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:269`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dual.h:272`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`)
-- `rj_arith_v_mad_f32_w32_gfx1010`: inherited-model (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:247`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:617`)
-- `rj_arith_v_mad_f32_w64_gfx1010`: inherited-model (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:247`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:617`)
-- `rj_arith_v_mad_legacy_f32_w32_gfx1010`: inherited-model (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:247`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:617`)
-- `rj_arith_v_mad_legacy_f32_w64_gfx1010`: inherited-model (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:247`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:617`)
-- `rj_arith_v_add_f32_w32_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_v_add_f32_w64_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_v_sub_f32_w32_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_v_sub_f32_w64_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_v_subrev_f32_w32_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_v_subrev_f32_w64_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_v_mul_f32_w32_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_v_mul_f32_w64_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_v_fma_f32_w32_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:516`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_v_fma_f32_w64_gfx1150`: isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:63`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:357`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:506`); isa-identity (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:516`); isa-identity (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:523`); ambiguous (coverage:family+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:543`)
-- `rj_arith_image_get_lod_w32`: hw-captured (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:27`); hw-captured (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:30`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:35`)
-- `rj_arith_image_get_lod_w64`: hw-captured (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:27`); hw-captured (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:30`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:35`)
-- `rj_arith_image_get_lod_w32_gfx10`: hw-captured (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:27`); hw-captured (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:30`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:35`)
-- `rj_arith_image_get_lod_w64_gfx10`: hw-captured (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:27`); hw-captured (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:30`); inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:35`)
-- `rj_arith_v_interp_mov_f32_w32_gfx10`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:109`); hw-captured (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:645`)
-- `rj_arith_v_interp_mov_f32_w64_gfx10`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:109`); hw-captured (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:645`)
+- `rj_arith_v_cvt_pk_fp8_f32_w32_gfx950`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:98`)
+- `rj_arith_v_cvt_pk_fp8_f32_w64_gfx950`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:98`)
+- `rj_arith_v_cvt_sr_fp8_f32_w32_gfx950`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:98`)
+- `rj_arith_v_cvt_sr_fp8_f32_w64_gfx950`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:98`)
+- `rj_arith_v_cvt_pk_bf8_f32_w32_gfx950`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:98`)
+- `rj_arith_v_cvt_pk_bf8_f32_w64_gfx950`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:98`)
+- `rj_arith_v_cvt_sr_bf8_f32_w32_gfx950`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:98`)
+- `rj_arith_v_cvt_sr_bf8_f32_w64_gfx950`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607`); hw-captured (coverage:entry, `emulation/rocjitsu/lib/arith/COVERAGE.md:98`)
+- `rj_arith_v_interp_mov_f32_w32_gfx10`: hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:96`); inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:109`); hw-captured (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:645`)
+- `rj_arith_v_interp_mov_f32_w64_gfx10`: hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:96`); inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:109`); hw-captured (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:645`)
 - `rj_arith_v_interp_p1_f32_w32_gfx10`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:109`); hw-captured (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:645`); inherited-model (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:684`)
 - `rj_arith_v_interp_p1_f32_w64_gfx10`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:109`); hw-captured (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:645`); inherited-model (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:684`)
 - `rj_arith_v_interp_p2_f32_w32_gfx10`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:109`); hw-captured (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:645`); inherited-model (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:684`)
@@ -160,13 +218,5 @@ Entries whose applicable clauses disagree (tier `unknown`): 44 / 4,064 (1.1%).
 - `rj_arith_v_interp_p1ll_f16_w64_gfx10`: inherited-model (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:109`); hw-captured (coverage:mnemonic+arch, `emulation/rocjitsu/lib/arith/COVERAGE.md:645`)
 - `rj_arith_v_sqrt_f32_w32`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
 - `rj_arith_v_sqrt_f32_w32_gfx12`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
-- `rj_arith_v_rcp_f32_w32`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
-- `rj_arith_v_rcp_f32_w32_gfx12`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
-- `rj_arith_v_rsq_f32_w32`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
-- `rj_arith_v_rsq_f32_w32_gfx12`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
-- `rj_arith_v_exp_f32_w32`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
-- `rj_arith_v_exp_f32_w32_gfx12`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
-- `rj_arith_v_log_f32_w32`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
-- `rj_arith_v_log_f32_w32_gfx12`: inherited-model (contract:block, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:587`); hw-captured (contract:arch, `emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:591`)
 
 Contracts not located in the header: 0 / 4,064 (0.0%).

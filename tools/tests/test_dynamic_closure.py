@@ -70,4 +70,16 @@ rows = [json.loads(l) for l in open(f'{db}/discrepancies/M5b.jsonl')]
 assert all(r['explanation'] for r in rows), [r['subject'] for r in rows if not r['explanation']]
 assert not any(r['subject'].startswith(('outside_static:', 'libm_outside_static:', 'crash:'))
                for r in rows)
+# m5b_nan_only.jsonl carries the (entry, mode, input set) triples behind the nan_only row.
+nan = [json.loads(l) for l in open(f'{db}/m5b_nan_only.jsonl')]
+row = [r for r in rows if r['subject'] == 'm8_outputs:nan_only'][0]
+by_mode = {}
+for r in nan:
+    by_mode[r['mode']] = by_mode.get(r['mode'], 0) + len(r['input_sets'])
+assert (f"in {sum(by_mode.values())} (entry, mode, input set) triples over "
+        f"{len({r['entry'] for r in nan})} entries (by mode {dict(sorted(by_mode.items()))})") in row['issue']
+assert all(r['upstream_commit'] == 'e74d2436033fa1b00b26d3fbff0d9a7fbd70b9d3' for r in nan)
+# fp/half_binary.cpp:152-161: v_sub_f16 evaluates x + (-y) on the host; with the all-ones set x and
+# -y are NaNs of opposite sign, so the result depends on the compiled operand order.
+assert {'entry': 'rj_arith_v_sub_f16_w32', 'mode': 0} in [{k: r[k] for k in ('entry', 'mode')} for r in nan]
 print('test_dynamic_closure: ok')
