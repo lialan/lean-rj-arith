@@ -1,19 +1,48 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Build, lint, run the rjtest runner tests, regenerate oracle vectors from the pinned upstream
-# build, replay them in Lean.
+# Build and lint; run the runner and vector-script tests; validate the inventory
+# (scripts/check_inventory.sh); replay the BITOP3 smoke vectors; check the oracle vectors and run
+# the generator tests; then replay the upstream (V1) and oracle vectors of every entry rjtest
+# registers.
+#
+# Oracle vectors (vectors/oracle): `tools/gen_vectors.py --check` regenerates them when a file is
+# missing or its records differ from inventory/oracle_vectors.manifest.json, or the generator
+# sources changed since the manifest was written, and then requires the same records (per-file
+# content hashes, records_by_entry; generation is deterministic). Upstream
+# vectors come from tools/record_tests/relink.sh && tools/record_tests/run.sh (vectors/upstream,
+# or UPSTREAM_VECTORS for another checkout's copy).
 set -euo pipefail
 : "${RJ:?set RJ to emulation/rocjitsu of the pinned rocm-systems checkout}"
 : "${BUILD:?set BUILD to the pinned upstream build directory}"
 cd "$(dirname "$0")/.."
+UPSTREAM_VECTORS=$(realpath -m "${UPSTREAM_VECTORS:-vectors/upstream}")
+export UPSTREAM_VECTORS
+ls "$UPSTREAM_VECTORS"/*.jsonl.gz > /dev/null 2>&1 || {
+  echo "ci: no upstream vectors in $UPSTREAM_VECTORS (run tools/record_tests/relink.sh and run.sh," \
+    "or set UPSTREAM_VECTORS)" >&2
+  exit 1
+}
 lake build
 lake exe rjlint
 lake build rjtest
 python3 -I tools/tests/test_rjtest_malformed.py
 python3 -I tools/tests/test_rjtest_nan.py
+python3 -I tools/tests/test_run_vectors.py
+scripts/check_inventory.sh
+
+# BITOP3 smoke vectors.
 mkdir -p vectors build/oracle
 gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
   oracle/gen_bitop3.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" -lm \
   -o build/oracle/gen_bitop3
 build/oracle/gen_bitop3 20000 > vectors/bitop3.jsonl
 lake exe rjtest vectors/bitop3.jsonl
+
+# Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
+# of the full set (the default manifest must have selection null; --check enforces it).
+git diff --exit-code -- inventory/oracle_vectors.manifest.json
+python3 -I tools/gen_vectors.py --check
+python3 -I tools/tests/test_gen_vectors.py
+
+# Every vector of the entries with a registered Lean mirror.
+scripts/run_vectors.sh --registered

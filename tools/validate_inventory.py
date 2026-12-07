@@ -7,9 +7,12 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     record per declaration; entry_probe one per arithmetic entry; entry_modes and
                     dynamic_closure 4,064 x 8; gfx1250_coverage one per gfx1250_instructions record,
                     instruction names unique
-  commit            every record's upstream_commit (and stats.json's, and the V1 manifest's when
-                    present) equals inventory/upstream.lock.json rocm_systems.commit; tables
-                    without the field are reported
+  commit            every record's upstream_commit (and stats.json's, and when present the V1
+                    manifest's, the oracle vector manifest's and lean_status.json's) equals
+                    inventory/upstream.lock.json rocm_systems.commit; tables without the field
+                    are reported
+  lean-status       when inventory/lean_status.json exists: one record per arithmetic entry with
+                    a known status, registered exactly when the status is not not-started
   entry-coverage    every entry is present in every per-entry table and nowhere else
   closure           no unresolved external; every dynamic (M5b) function lies in the entry's static
                     (M5) closure and every libm call in its libm_shipped
@@ -232,6 +235,21 @@ def main():
                 str(m.get('upstream_commit')))
     else:
         print('info upstream_vectors.manifest.json absent (V1 pending)')
+    for name in ('oracle_vectors.manifest.json', 'lean_status.json'):
+        p = os.path.join(inv, name)
+        if os.path.exists(p):
+            m = json.load(open(p))
+            C.check(f'commit {name}', m.get('upstream_commit') == commit, str(m.get('upstream_commit')))
+        else:
+            print(f'info {name} absent')
+    spath = os.path.join(inv, 'lean_status.json')
+    if os.path.exists(spath):
+        st = json.load(open(spath))['entries']
+        bad = [e for e, r in st.items()
+               if r.get('status') not in ('not-started', 'failing', 'partial', 'passing')
+               or r.get('registered') != (r.get('status') != 'not-started')]
+        C.check('lean-status', list(st) == arith and not bad,
+                f'{len(st):,} entries ({len(arith):,} arithmetic); bad {bad[:3]}')
 
     # entry coverage
     def keyset(rows, mode=False):

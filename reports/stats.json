@@ -1492,13 +1492,7 @@
   {
    "name": "scalar_implementation_audit:lean_status.not-started",
    "report": "scalar_implementation_audit",
-   "numerator": 4066,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:lean_status.translated (DPP pending)",
-   "report": "scalar_implementation_audit",
-   "numerator": 1,
+   "numerator": 4067,
    "denominator": 4067
   },
   {
@@ -8736,6 +8730,438 @@
    "report": "batch_candidates",
    "numerator": 1,
    "denominator": 296
+  },
+  {
+   "name": "translation_progress:all.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "translation_progress:all.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "translation_progress:all.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 4064
+  },
+  {
+   "name": "translation_progress:all.not-started",
+   "report": "translation_progress",
+   "numerator": 4064,
+   "denominator": 4064
+  },
+  {
+   "name": "translation_progress:fam.compare.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 1248
+  },
+  {
+   "name": "translation_progress:fam.compare.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 1248
+  },
+  {
+   "name": "translation_progress:fam.compare.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 1248
+  },
+  {
+   "name": "translation_progress:fam.compare.not-started",
+   "report": "translation_progress",
+   "numerator": 1248,
+   "denominator": 1248
+  },
+  {
+   "name": "translation_progress:fam.conversion.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 667
+  },
+  {
+   "name": "translation_progress:fam.conversion.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 667
+  },
+  {
+   "name": "translation_progress:fam.conversion.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 667
+  },
+  {
+   "name": "translation_progress:fam.conversion.not-started",
+   "report": "translation_progress",
+   "numerator": 667,
+   "denominator": 667
+  },
+  {
+   "name": "translation_progress:fam.dot.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 64
+  },
+  {
+   "name": "translation_progress:fam.dot.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 64
+  },
+  {
+   "name": "translation_progress:fam.dot.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 64
+  },
+  {
+   "name": "translation_progress:fam.dot.not-started",
+   "report": "translation_progress",
+   "numerator": 64,
+   "denominator": 64
+  },
+  {
+   "name": "translation_progress:fam.dual.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 58
+  },
+  {
+   "name": "translation_progress:fam.dual.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 58
+  },
+  {
+   "name": "translation_progress:fam.dual.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 58
+  },
+  {
+   "name": "translation_progress:fam.dual.not-started",
+   "report": "translation_progress",
+   "numerator": 58,
+   "denominator": 58
+  },
+  {
+   "name": "translation_progress:fam.fp.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 681
+  },
+  {
+   "name": "translation_progress:fam.fp.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 681
+  },
+  {
+   "name": "translation_progress:fam.fp.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 681
+  },
+  {
+   "name": "translation_progress:fam.fp.not-started",
+   "report": "translation_progress",
+   "numerator": 681,
+   "denominator": 681
+  },
+  {
+   "name": "translation_progress:fam.graphics.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 64
+  },
+  {
+   "name": "translation_progress:fam.graphics.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 64
+  },
+  {
+   "name": "translation_progress:fam.graphics.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 64
+  },
+  {
+   "name": "translation_progress:fam.graphics.not-started",
+   "report": "translation_progress",
+   "numerator": 64,
+   "denominator": 64
+  },
+  {
+   "name": "translation_progress:fam.integer.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 306
+  },
+  {
+   "name": "translation_progress:fam.integer.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 306
+  },
+  {
+   "name": "translation_progress:fam.integer.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 306
+  },
+  {
+   "name": "translation_progress:fam.integer.not-started",
+   "report": "translation_progress",
+   "numerator": 306,
+   "denominator": 306
+  },
+  {
+   "name": "translation_progress:fam.math.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 292
+  },
+  {
+   "name": "translation_progress:fam.math.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 292
+  },
+  {
+   "name": "translation_progress:fam.math.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 292
+  },
+  {
+   "name": "translation_progress:fam.math.not-started",
+   "report": "translation_progress",
+   "numerator": 292,
+   "denominator": 292
+  },
+  {
+   "name": "translation_progress:fam.mfma.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 158
+  },
+  {
+   "name": "translation_progress:fam.mfma.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 158
+  },
+  {
+   "name": "translation_progress:fam.mfma.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 158
+  },
+  {
+   "name": "translation_progress:fam.mfma.not-started",
+   "report": "translation_progress",
+   "numerator": 158,
+   "denominator": 158
+  },
+  {
+   "name": "translation_progress:fam.register.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 74
+  },
+  {
+   "name": "translation_progress:fam.register.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 74
+  },
+  {
+   "name": "translation_progress:fam.register.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 74
+  },
+  {
+   "name": "translation_progress:fam.register.not-started",
+   "report": "translation_progress",
+   "numerator": 74,
+   "denominator": 74
+  },
+  {
+   "name": "translation_progress:fam.scalar.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 352
+  },
+  {
+   "name": "translation_progress:fam.scalar.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 352
+  },
+  {
+   "name": "translation_progress:fam.scalar.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 352
+  },
+  {
+   "name": "translation_progress:fam.scalar.not-started",
+   "report": "translation_progress",
+   "numerator": 352,
+   "denominator": 352
+  },
+  {
+   "name": "translation_progress:fam.wmma.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 100
+  },
+  {
+   "name": "translation_progress:fam.wmma.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 100
+  },
+  {
+   "name": "translation_progress:fam.wmma.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 100
+  },
+  {
+   "name": "translation_progress:fam.wmma.not-started",
+   "report": "translation_progress",
+   "numerator": 100,
+   "denominator": 100
+  },
+  {
+   "name": "translation_progress:batch.Batch 1.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 409
+  },
+  {
+   "name": "translation_progress:batch.Batch 1.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 409
+  },
+  {
+   "name": "translation_progress:batch.Batch 1.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 409
+  },
+  {
+   "name": "translation_progress:batch.Batch 1.not-started",
+   "report": "translation_progress",
+   "numerator": 409,
+   "denominator": 409
+  },
+  {
+   "name": "translation_progress:batch.Batch 1b.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 175
+  },
+  {
+   "name": "translation_progress:batch.Batch 1b.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 175
+  },
+  {
+   "name": "translation_progress:batch.Batch 1b.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 175
+  },
+  {
+   "name": "translation_progress:batch.Batch 1b.not-started",
+   "report": "translation_progress",
+   "numerator": 175,
+   "denominator": 175
+  },
+  {
+   "name": "translation_progress:batch.Batch 2 selection candidates.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 46
+  },
+  {
+   "name": "translation_progress:batch.Batch 2 selection candidates.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 46
+  },
+  {
+   "name": "translation_progress:batch.Batch 2 selection candidates.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 46
+  },
+  {
+   "name": "translation_progress:batch.Batch 2 selection candidates.not-started",
+   "report": "translation_progress",
+   "numerator": 46,
+   "denominator": 46
+  },
+  {
+   "name": "translation_progress:batch.Other fcmp-only.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 15
+  },
+  {
+   "name": "translation_progress:batch.Other fcmp-only.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 15
+  },
+  {
+   "name": "translation_progress:batch.Other fcmp-only.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 15
+  },
+  {
+   "name": "translation_progress:batch.Other fcmp-only.not-started",
+   "report": "translation_progress",
+   "numerator": 15,
+   "denominator": 15
+  },
+  {
+   "name": "translation_progress:batch.reach.passing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 873
+  },
+  {
+   "name": "translation_progress:batch.reach.partial",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 873
+  },
+  {
+   "name": "translation_progress:batch.reach.failing",
+   "report": "translation_progress",
+   "numerator": 0,
+   "denominator": 873
+  },
+  {
+   "name": "translation_progress:batch.reach.not-started",
+   "report": "translation_progress",
+   "numerator": 873,
+   "denominator": 873
   }
  ]
 }

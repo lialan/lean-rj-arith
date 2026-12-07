@@ -47,8 +47,10 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "probe_inputs.h"
+
 enum {
-  NSLOT = 32,  // VGPR pointers per operand covered by the contract
+  NSLOT = PROBE_VGPR_FILE, // VGPR pointers per operand covered by the contract
   NPTR = 40,   // pointer-array length; slots NSLOT.. address the guard page
   NWORD = 64,  // uint32_t lane words per VGPR buffer
   NELEM = 256, // elements per pointer-output buffer
@@ -82,25 +84,6 @@ static uint32_t canary_at(uint32_t canary, int op, int index) {
 
 enum kind { K_VIN, K_VOUT, K_SOUT, K_STATUS, K_PIN, K_SIN };
 static const char *const KIND_NAME[] = {"vin", "vout", "sout", "status", "pin", "sin"};
-
-// Value shapes keep inputs inside documented domains; pointer shapes describe the pointee.
-enum shape {
-  RAW,       // value from the stream, truncated to the parameter width
-  VCOUNT,    // VGPR file size for V_MOVREL*: NSLOT
-  SDCOUNT,   // SGPR destination count for S_MOVREL*: 108 (excludes TTMPs)
-  SACOUNT,   // SGPR source count for S_MOVREL*: 124 (SGPRs, VCC, TTMP0..15)
-  BASE,      // register base index: v & 15
-  BASE_EVEN, // B64 scalar base index: v & 14
-  M0,        // relative offset: v & 15
-  M0_2,      // RELSD_2 packed offsets M0[9:0] / M0[25:16]: v & 0x000f000f
-  STRIDE,    // BVH node stride: 128 bytes (Box32 records)
-  U32ARR,    // const uint32_t *: 256 words
-  NODES,     // const void * BVH nodes: 64 records of 128 bytes
-  RAYS,      // const rj_arith_bvh_ray *: 64 rays
-  BVHCTL,    // const rj_arith_bvh_controls *: one record in range
-  GRAD,      // const rj_arith_image_gradients *: 16 quads
-  LODCTL,    // const rj_arith_image_lod_controls *: one record in range
-};
 
 typedef struct {
   const char *name;
@@ -143,18 +126,6 @@ static const struct {
     {"snan", 1, 0x7f800001u}, {"denorm", 1, 1u},   {"zero", 1, 0u},    {"ones", 1, 0xffffffffu},
 };
 
-static uint32_t STATE, FILLVAL;
-static int FILLING;
-
-static uint32_t next32(void) { // std::minstd_rand, two draws for 32 bits (as gen_bitop3.c)
-  if (FILLING) {
-    return FILLVAL;
-  }
-  uint32_t hi = (STATE = (uint32_t)((uint64_t)STATE * 48271u % 2147483647u)) >> 15;
-  uint32_t lo = (STATE = (uint32_t)((uint64_t)STATE * 48271u % 2147483647u)) >> 15;
-  return (hi << 16) ^ lo;
-}
-
 // Seeds 1..3 make minstd's first state < 2^18, so the first word would be tiny (a denormal
 // as FP32); discard four words before use.
 static void select_set(int set) {
@@ -164,113 +135,11 @@ static void select_set(int set) {
   for (int i = 0; i < 4; ++i) next32();
 }
 
-static uint64_t next64(void) {
-  uint64_t hi = next32();
-  return hi << 32 | next32();
-}
-
-static float next_float(void) {
-  uint32_t v = next32();
-  float f;
-  memcpy(&f, &v, sizeof f);
-  return f;
-}
-
-static uint64_t shape_value(const operand *o) {
-  uint64_t v = o->size == 8 ? next64() : next32();
-  switch (o->shape) {
-  case VCOUNT: return NSLOT;
-  case SDCOUNT: return 108;
-  case SACOUNT: return 124;
-  case BASE: return v & 15;
-  case BASE_EVEN: return v & 14;
-  case M0: return v & 15;
-  case M0_2: return v & 0x000f000fu;
-  case STRIDE: return 128;
-  default: return o->size == 2 ? (v & 0xffff) : o->size == 4 ? (v & 0xffffffffu) : v;
-  }
-}
+static uint64_t shape_value(const operand *o) { return probe_shape_value(o->shape, o->size); }
 
 static void fill_pin(const operand *o) {
-  unsigned char *p = (unsigned char *)PDATA[o->slot];
-  size_t size = 0, elem = 0;
-  switch (o->shape) {
-  case U32ARR:
-  case NODES:
-    elem = o->shape == U32ARR ? 4 : 128;
-    size = o->shape == U32ARR ? 256 * 4 : 64 * 128;
-    for (size_t i = 0; i < size; i += 4) {
-      uint32_t v = next32();
-      memcpy(p + i, &v, 4);
-    }
-    break;
-  case RAYS:
-    elem = sizeof(rj_arith_bvh_ray);
-    size = 64 * elem;
-    for (int lane = 0; lane < 64; ++lane) {
-      rj_arith_bvh_ray r;
-      memset(&r, 0, sizeof r);
-      for (int i = 0; i < 3; ++i) r.origin[i] = next_float();
-      for (int i = 0; i < 3; ++i) r.direction[i] = next_float();
-      for (int i = 0; i < 3; ++i) r.inverse[i] = next_float();
-      r.extent = next_float();
-      r.flags = next32();
-      r.node_type = next32() % 8; // tags 0..7 (graphics.h)
-      memcpy(p + lane * elem, &r, sizeof r);
-    }
-    break;
-  case BVHCTL: {
-    rj_arith_bvh_controls c; // grow 0..255, sort 0..3, other fields 0/1 (graphics.h)
-    c.grow = next32() % 256;
-    c.sort = next32() % 4;
-    c.sort_enabled = next32() & 1;
-    c.barycentrics = next32() & 1;
-    c.pointer_flags = next32() & 1;
-    elem = size = sizeof c;
-    memcpy(p, &c, sizeof c);
-    break;
-  }
-  case GRAD:
-    elem = sizeof(rj_arith_image_gradients);
-    size = 16 * elem;
-    for (int q = 0; q < 16; ++q) {
-      rj_arith_image_gradients g;
-      memset(&g, 0, sizeof g);
-      for (int i = 0; i < 3; ++i) g.dx[i] = (double)(int32_t)next32() / 256.0;
-      for (int i = 0; i < 3; ++i) g.dy[i] = (double)(int32_t)next32() / 256.0;
-      g.unbounded = next32() & 1; // rounding stays zero: no cube unfolding ties
-      memcpy(p + q * elem, &g, sizeof g);
-    }
-    break;
-  case LODCTL: {
-    // graphics.h: extents positive, dimensions 1..3, anisotropy 0 or a power of two <= 16,
-    // first_level <= last_level, mip_filter 0..2; other fields in their decoded descriptor
-    // ranges (rocjitsu image_resource.h / image_sampler.h): extents 14-bit + 1, levels 4-bit,
-    // LOD bias signed 14-bit fixed8, min/max/resident LOD unsigned 12-bit fixed8 with
-    // max >= min, perf_mip 0..15, perf_mod 0..7.
-    static const uint32_t aniso[] = {0, 1, 2, 4, 8, 16};
-    rj_arith_image_lod_controls c;
-    memset(&c, 0, sizeof c);
-    for (int i = 0; i < 3; ++i) c.extents[i] = 1 + next32() % 16384;
-    c.dimensions = 1 + next32() % 3;
-    c.max_anisotropy = aniso[next32() % 6];
-    c.bias = (double)((int32_t)(next32() << 18) >> 18) / 256.0;
-    const uint32_t min_lod = next32() % 4096;
-    c.min_lod = min_lod / 256.0;
-    c.max_lod = (min_lod + next32() % (4096 - min_lod)) / 256.0;
-    c.resident_min_lod = (next32() % 4096) / 256.0;
-    c.first_level = next32() % 16;
-    c.last_level = c.first_level + next32() % (16 - c.first_level);
-    c.mip_filter = next32() % 3;
-    c.perf_mip = next32() % 16;
-    c.perf_mod = next32() % 8;
-    elem = size = sizeof c;
-    memcpy(p, &c, sizeof c);
-    break;
-  }
-  default: abort();
-  }
-  PSIZE[o->slot] = size;
+  size_t elem = 0;
+  PSIZE[o->slot] = probe_fill_pin(o->shape, (unsigned char *)PDATA[o->slot], &elem);
   PELEM[o->slot] = elem;
 }
 

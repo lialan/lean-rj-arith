@@ -1,10 +1,12 @@
 # Vector format v1
 
 Format v1 is the canonical format of every oracle and test vector in this repository: the
-generated oracle vectors (`oracle/gen_bitop3.c` → `vectors/bitop3.jsonl`), the recorded
-upstream test calls (`tools/record_tests/` → `vectors/upstream/<family>.jsonl.gz`), and the
-vectors of later tasks. `lake exe rjtest FILE...` replays uncompressed files
-(`RjArithTest/Vectors.lean`).
+generated oracle vectors (`tools/gen_vectors.py` → `vectors/oracle/<family>.jsonl.gz` for every
+arithmetic entry, manifest `inventory/oracle_vectors.manifest.json`; the BITOP3 smoke vectors
+`oracle/gen_bitop3.c` → `vectors/bitop3.jsonl`), the recorded upstream test calls
+(`tools/record_tests/` → `vectors/upstream/<family>.jsonl.gz`), and the vectors of later tasks.
+`lake exe rjtest FILE...` replays uncompressed files (`RjArithTest/Vectors.lean`);
+`scripts/run_vectors.sh` streams the compressed files through it.
 
 ## Line
 
@@ -106,6 +108,8 @@ of 3 doubles), `rounding` (list of 4), `unbounded`; LOD controls `extents` (list
 The number of VGPRs or elements of a pointer operand is its extent, and recorded extents are
 exact per call: a multi-element operand (VGPR list, element array, struct array, BVH nodes)
 holds exactly the prefix that the reference execution accesses, read or written. The recorder
+and the oracle generator share this computation (`tools/record_tests/reference.h`; the generator
+reads its own generated buffers where the recorder reads test memory). The recorder
 starts from the M8 extent (`inventory/db/entry_modes.jsonl`, maximized over modes) as a hint,
 grows it whenever the reference execution touches a guard page beyond it, then shrinks it by
 binary search to the smallest extent that still runs without touching a guard. An operand the
@@ -143,7 +147,14 @@ start from the same pre-call contents, so only an upstream write bug could hide 
 `nan_only_calls_by_entry` counts, per entry and mode, every mismatch with such a NaN-only
 difference, NaN-free or not.
 
-Generated oracle vectors: `{"generator": "<source>", "seed": n, "index": n}`.
+Generated oracle vectors: `{"generator": "<source>", "seed": n, "index": n}`. For
+`tools/gen_vectors.py`, `seed` is the entry's seed (derived from the entry name and the
+generator's `--seed`) and `index` the call's position in the entry's plan, so a record can be
+regenerated; the manifest records the generator version, parameters and source hash, the
+per-file record counts and sha256 of the uncompressed records (the gzip sizes are
+informational), and the records per entry by mode and rc; `gen_vectors.py --check` verifies
+the files against it. A generated
+record has no `extents` (its operands give them) and no `aliased` (operands never overlap).
 
 ## Deduplication and volume (recorded vectors)
 

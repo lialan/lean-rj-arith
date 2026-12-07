@@ -19,6 +19,8 @@ Reports (each starts with the generated-file marker naming the upstream commit):
                                  modelable notes
   qualification_report.md        qualification tiers per mode and suffix, ambiguous matches
   batch_candidates.md            Batch 1 / 1b candidates, exhaustive candidates
+  translation_progress.md        Lean status per family and per batch (lean.status, copied from
+                                 inventory/lean_status.json by build_mapping.py)
 
 Batches (gfx1250-reachable wave32 entries, M7 rj_wave32_reachable; M5b dynamic closures of every
 mode with an rc-0 input set, a lower bound): Batch 1 = no host FP operation and no libm call and a
@@ -964,10 +966,8 @@ def qualification_report(inv, S):
     return '\n'.join(out)
 
 
-def batch_candidates(inv, S):
-    out = [header(inv), '# Batch candidates\n']
-    reach = inv.reach
-
+def batch_groups(inv):
+    """Batch name -> semantic_mapping records of its candidates (module docstring)."""
     def ok_modes(r):
         return [str(m) for m in SEM_MODES if r['modes'][str(m)]['any_success']]
 
@@ -975,7 +975,7 @@ def batch_candidates(inv, S):
         return bool(set(r['mnemonic'].split('_')) & FP_TYPES)
     groups = {'Batch 1': [], 'Batch 1b': [], 'Batch 2 selection candidates': [],
               'Other fcmp-only': []}
-    for e in reach:
+    for e in inv.reach:
         r = inv.by[e]
         modes = ok_modes(r)
         if not modes or any(r['modes'][m].get('libm') for m in modes):
@@ -986,6 +986,13 @@ def batch_candidates(inv, S):
         elif ops == {'fcmp'}:
             sel = SELECTION.search(r['mnemonic']) and fp_typed(r)
             groups['Batch 2 selection candidates' if sel else 'Other fcmp-only'].append(r)
+    return groups
+
+
+def batch_candidates(inv, S):
+    out = [header(inv), '# Batch candidates\n']
+    reach = inv.reach
+    groups = batch_groups(inv)
     out.append(f'Candidates among the gfx1250-reachable wave32 entries (M7 `rj_wave32_reachable`), '
                f'from the M5b dynamic closures of every mode with an rc-0 input set ({LOWER}):\n\n'
                '- Batch 1: no host FP operation and no libm call, integer/bit/lane mnemonic (no FP '
@@ -1044,6 +1051,63 @@ def batch_candidates(inv, S):
     return '\n'.join(out)
 
 
+LEAN_STATUSES = ('passing', 'partial', 'failing', 'not-started')
+
+
+def translation_progress(inv, S):
+    out = [header(inv), '# Translation progress\n']
+    spath = os.path.join(os.path.dirname(inv.db), 'lean_status.json')
+    status = load_json(spath) if os.path.exists(spath) else None
+    out.append('Lean status of every arithmetic entry: `lean.status` of `semantic_mapping.jsonl`, '
+               'copied from `inventory/lean_status.json` (`tools/lean_status.py`). An entry is '
+               '*passing* when its mirror is registered in `rjtest` and every replayed upstream (V1) '
+               'and oracle vector passes, *partial* when its only notTranslated vectors lie in decided '
+               'gaps (SPEC section 11, decision 3: G1/G3 entry-mode pairs) and the reference '
+               'accepted them (out.rc 0), *failing* when a vector '
+               'fails or is notTranslated otherwise, or no vector was replayed, and *not-started* '
+               'without a registered mirror. Vectors are replayed by `scripts/run_vectors.sh`.' +
+               ('' if status else ' `inventory/lean_status.json` is absent: every entry is '
+                'not-started.') + '\n')
+    arith = inv.arith
+
+    def row(name, label, recs):
+        c = collections.Counter(r['lean']['status'] for r in recs)
+        assert set(c) <= set(LEAN_STATUSES), c
+        return [label, f'{len(recs):,}'] + [S.pct(f'{name}.{s}', c[s], len(recs)) for s in LEAN_STATUSES]
+    head = ['Set', 'Entries'] + list(LEAN_STATUSES)
+    out.append(table(head, [row('all', 'All arithmetic entries', arith)]))
+    out.append('\n## By family\n')
+    fams = sorted({r['family'] for r in arith})
+    out.append(table(['Family', 'Entries'] + list(LEAN_STATUSES),
+                     [row(f'fam.{f}', f, [r for r in arith if r['family'] == f]) for f in fams]))
+    out.append('\n## By batch\n')
+    out.append('Batches as defined in `reports/batch_candidates.md` (gfx1250-reachable wave32 '
+               'entries); the last row is every gfx1250-reachable entry.\n')
+    groups = batch_groups(inv)
+    rows = [row(f'batch.{n}', n, g) for n, g in groups.items() if g]
+    rows.append(row('batch.reach', 'All gfx1250-reachable', [inv.by[e] for e in inv.reach]))
+    out.append(table(['Batch', 'Entries'] + list(LEAN_STATUSES), rows))
+    if status:
+        reg = [r for r in arith if status['entries'].get(r['entry'], {}).get('registered')]
+        out.append('\n## Vectors of registered entries\n')
+        out.append(f'Registered mirrors: {S.pct("registered", len(reg), len(arith))}.\n')
+        rows = []
+        for src in ('upstream', 'oracle'):
+            counts = [status['entries'][r['entry']].get(src) for r in reg]
+            counts = [c for c in counts if c]
+            if not counts:
+                continue
+            total = sum(c['pass'] + c['fail'] + c['notTranslated'] for c in counts)
+            rows.append([src, f'{total:,}'] + [
+                S.pct(f'vec.{src}.{k}', sum(c[k] for c in counts), max(total, 1))
+                for k in ('pass', 'fail', 'notTranslated', 'notTranslatedDecided')])
+        if rows:
+            out.append(table(['Source', 'Vectors', 'Pass', 'Fail', 'notTranslated',
+                              'notTranslated in decided gaps'], rows))
+    out.append('')
+    return '\n'.join(out)
+
+
 REPORTS = [('upstream_source_audit', upstream_source_audit),
            ('public_api_inventory', public_api_inventory),
            ('scalar_implementation_audit', scalar_implementation_audit),
@@ -1052,7 +1116,8 @@ REPORTS = [('upstream_source_audit', upstream_source_audit),
            ('gfx1250_coverage_report', gfx1250_coverage_report),
            ('semantic_gap_report', semantic_gap_report),
            ('qualification_report', qualification_report),
-           ('batch_candidates', batch_candidates)]
+           ('batch_candidates', batch_candidates),
+           ('translation_progress', translation_progress)]
 
 
 def main():
