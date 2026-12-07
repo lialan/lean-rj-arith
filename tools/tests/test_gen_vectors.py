@@ -10,7 +10,7 @@
    identical), restores a corrupt file, and rejects a manifest whose records_by_entry differs.
    A selection without both --out and --manifest is refused. Regenerating a smaller selection
    deletes only the family files of the previous manifest (other files stay), and --out at the
-   upstream vector directory is refused.
+   upstream vector directory is refused. Usage errors exit 2 with a message.
 2. Every sample record parses as format v1 with its entry's operand shapes
    (test_record_tests.check_value): key order, canonical hex within the parameter widths, CPU
    level 0, out operands with the extents of their in values, src {"generator", "seed",
@@ -262,6 +262,13 @@ def check_outputs(tmp, out, man):
                            capture_output=True, text=True)
         assert p.returncode == 2 and 'upstream (V1) vector directory' in p.stderr, (out_dir, p)
     assert not os.path.exists(up) and not os.path.exists(os.path.join(tmp, 'x.json'))
+    # Usage errors: exit 2 with a message, no traceback.
+    for args, msg in ((['--entries'], 'expected one argument'), (['--entries', '('], "--entries '('"),
+                      (['--family', 'nosuch'], "--family 'nosuch' is not one of"),
+                      (['--entries', 'no_such_entry', '--out', out, '--manifest', mpath],
+                       'no entry selected')):
+        p = subprocess.run([sys.executable, '-I', GEN, *args], capture_output=True, text=True)
+        assert p.returncode == 2 and msg in p.stderr and 'Traceback' not in p.stderr, (args, p)
 
 
 # ---- the full run --------------------------------------------------------------------------

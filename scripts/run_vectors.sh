@@ -35,18 +35,39 @@ ROOT=$PWD
 ENTRIES='.*' FAMILY='' REGISTERED=0 SOURCES='upstream oracle' STRICT=0
 JOBS=$(nproc)
 usage() { sed -n '/^# Usage:/,/^#   --strict/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+die() { echo "run_vectors: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case $1 in
-    --entries) ENTRIES=${2:?}; shift 2 ;;
-    --family) FAMILY=${2:?}; shift 2 ;;
+    --entries | --family | --jobs)
+      [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs an argument"
+      case $1 in
+        --entries) ENTRIES=$2 ;;
+        --family) FAMILY=$2 ;;
+        --jobs) [[ $2 =~ ^[1-9][0-9]*$ ]] || die "--jobs needs a positive integer, not '$2'"; JOBS=$2 ;;
+      esac
+      shift 2 ;;
     --registered) REGISTERED=1; shift ;;
     --upstream-only) SOURCES=upstream; shift ;;
     --oracle-only) SOURCES=oracle; shift ;;
     --strict) STRICT=1; shift ;;
-    --jobs) JOBS=${2:?}; shift 2 ;;
-    *) usage ;;
+    -h | --help) usage ;;
+    *) echo "run_vectors: unknown argument '$1'" >&2; usage ;;
   esac
 done
+python3 -I - "$ENTRIES" "$FAMILY" <<'PY' || exit 2
+import json, re, sys
+regex, family = sys.argv[1:]
+try:
+    re.compile(regex)
+except re.error as e:
+    print(f'run_vectors: --entries {regex!r}: {e}', file=sys.stderr)
+    sys.exit(2)
+fams = {r['family'] for r in map(json.loads, open('inventory/db/entry_points.jsonl'))
+        if r['category'] == 'arithmetic'}
+if family and family not in fams:
+    print(f'run_vectors: --family {family!r} is not one of {", ".join(sorted(fams))}', file=sys.stderr)
+    sys.exit(2)
+PY
 UPSTREAM_VECTORS=$(realpath -m "${UPSTREAM_VECTORS:-$ROOT/vectors/upstream}")
 ORACLE_VECTORS=$(realpath -m "${ORACLE_VECTORS:-$ROOT/vectors/oracle}")
 RESULTS=$(realpath -m "${RESULTS:-$ROOT/build/vector_results.jsonl}")

@@ -577,7 +577,8 @@ def generate(args, entries, family, seed, budget, manifest_path, previous):
     exe = build(args.work)
     infos = load_infos(entries, family)
     if not infos:
-        raise SystemExit('gen_vectors: no entry selected')
+        print('gen_vectors: no entry selected', file=sys.stderr)
+        sys.exit(2)
     by_family, planned = {}, {}
     for info in infos:
         by_family.setdefault(info.family, []).append(info)
@@ -737,6 +738,17 @@ def main():
     ap.add_argument('--check', action='store_true',
                     help='verify --out against --manifest, regenerating when needed')
     args = ap.parse_args()
+    if args.entries is not None:
+        try:
+            re.compile(args.entries)
+        except re.error as e:
+            ap.error(f'--entries {args.entries!r}: {e}')
+    if args.family is not None:
+        fams = {json.loads(line)['family'] for line in open(path('inventory', 'db', 'entry_points.jsonl'))}
+        if args.family not in fams:
+            ap.error(f'--family {args.family!r} is not one of {", ".join(sorted(fams))}')
+    if args.budget < 1 or args.jobs < 1:
+        ap.error('--budget and --jobs must be positive')
     upstream = [path('vectors', 'upstream')] + [p for p in [os.environ.get('UPSTREAM_VECTORS')] if p]
     if any(same_path(args.out, u) for u in upstream):
         ap.error(f'--out {args.out} is the upstream (V1) vector directory')

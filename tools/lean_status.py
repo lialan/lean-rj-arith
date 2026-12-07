@@ -35,6 +35,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATUSES = ('not-started', 'failing', 'partial', 'passing')
 SOURCES = ('upstream', 'oracle')
+COUNTS = ('pass', 'fail', 'notTranslated', 'notTranslatedDecided')
 
 
 def path(*parts):
@@ -48,9 +49,14 @@ def registered_entries():
     else:
         subprocess.run(['lake', 'build', 'rjtest'], cwd=ROOT, check=True, stdout=sys.stderr)
         argv = [path('.lake', 'build', 'bin', 'rjtest')]
-    p = subprocess.run(argv + ['--list'], cwd=ROOT, capture_output=True, text=True)
+    try:
+        p = subprocess.run(argv + ['--list'], cwd=ROOT, capture_output=True, text=True)
+    except OSError as e:
+        print(f'lean_status: cannot run {argv[0]}: {e}', file=sys.stderr)
+        sys.exit(2)
     if p.returncode:
-        raise SystemExit(f'lean_status: rjtest --list failed: {p.stderr[-1000:]}')
+        print(f'lean_status: rjtest --list failed: {p.stderr[-1000:]}', file=sys.stderr)
+        sys.exit(2)
     return {line.strip() for line in p.stdout.splitlines() if line.strip()}
 
 
@@ -84,9 +90,15 @@ def main():
     reg = registered_entries()
     results = {}
     if os.path.exists(args.results):
-        for line in open(args.results):
-            r = json.loads(line)
-            results[r['entry']] = {s: r[s] for s in SOURCES if s in r}
+        for n, line in enumerate(open(args.results), 1):
+            try:
+                r = json.loads(line)
+                results[r['entry']] = {s: {k: int(r[s][k]) for k in COUNTS}
+                                       for s in SOURCES if s in r}
+            except (ValueError, KeyError, TypeError) as e:
+                print(f'lean_status: {args.results}:{n}: not a run_vectors.sh result line ({e!r})',
+                      file=sys.stderr)
+                return 2
     else:
         print(f'lean_status: {args.results} absent: no vector results', file=sys.stderr)
     arith = [json.loads(l) for l in open(path('inventory', 'db', 'entry_points.jsonl'))]

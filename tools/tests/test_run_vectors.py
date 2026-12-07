@@ -13,7 +13,8 @@ decided-gap counts (G1/G3 (entry, mode) pairs of inventory/db/gaps.jsonl), --reg
 passing, failing (a failure; a notTranslated outside decided gaps; no replayed record; no oracle
 record while the oracle source was replayed), partial (only decided-gap notTranslated) and
 not-started (not registered). A truncated vector file, or a selected family without its file in a
-replayed source, must make run_vectors.sh exit 2 without results.
+replayed source, must make run_vectors.sh exit 2 without results; so must a usage error, with
+a message and no traceback (lean_status.py likewise on a malformed results file).
 
 Usage: test_run_vectors.py   (from the repository root)
 """
@@ -161,6 +162,15 @@ def main():
         assert p.returncode == 0 and set(res) == {PASS}, (p.returncode, sorted(res))
         p, res = run(tmp, '--entries', '^bitop3_b16$')
         assert p.returncode == 2, p.returncode
+        # Usage errors: exit 2 with a message, no traceback and no shell error.
+        for args, msg in ((['--entries'], '--entries needs an argument'),
+                          (['--entries', '('], "--entries '('"),
+                          (['--family', 'nosuch'], "--family 'nosuch' is not one of"),
+                          (['--jobs', 'x'], '--jobs needs a positive integer'),
+                          (['--bogus'], "unknown argument '--bogus'")):
+            p, res = run(tmp, *args)
+            assert p.returncode == 2 and msg in p.stderr and 'Traceback' not in p.stderr \
+                and 'unbound' not in p.stderr, (args, p.returncode, p.stderr)
 
         # A file that does not decompress: exit 2, and an earlier results file is removed.
         shutil.copytree(f'{tmp}/oracle', f'{tmp}/oracle_bad')
@@ -199,6 +209,13 @@ def main():
         # Results without the oracle source (an --upstream-only run): oracle was not requested.
         st = lean_status({'entry': e, 'upstream': keep[e]['upstream']} for e in REGISTERED)
         assert st['entries'][UP_ONLY]['status'] == st['entries'][PASS]['status'] == 'passing'
+        open(f'{tmp}/results.jsonl', 'w').write('{"entry": "x", "oracle": {"pass": 1}}\n')
+        p = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'lean_status.py'),
+                            '--results', f'{tmp}/results.jsonl', '--out', f'{tmp}/status2.json'],
+                           cwd=ROOT, env=dict(os.environ, RJTEST=f'{sys.executable} {tmp}/stub.py'),
+                           capture_output=True, text=True)
+        assert p.returncode == 2 and 'not a run_vectors.sh result line' in p.stderr \
+            and 'Traceback' not in p.stderr and not os.path.exists(f'{tmp}/status2.json'), p
     print('test_run_vectors: ok')
 
 
