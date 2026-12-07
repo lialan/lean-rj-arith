@@ -92,11 +92,17 @@ assert cov['V_FMA_F32']['reason'].startswith('VM refuses bit_exact_strict'), cov
 assert 'VM refuses' in cov['V_ADD_F32']['reason'] and 'mode 2 rejected' in cov['V_ADD_F32']['reason']
 assert 'data-dependent' in cov['V_PK_MINIMUM_F16']['reason']
 
-# wmma/wmma_gfx1250_half.cpp:26-35: Compatibility is loose, strict unsupported; the loose host-float
-# accumulation shows binary-dependent NaN payloads (M5b nan_only).
+# wmma/wmma_gfx1250_half.cpp:26-35: Compatibility resolves to Loose, strict unsupported; the loose
+# host-float accumulation shows binary-dependent NaN payloads (M5b nan_only). rj_arith_wmma.h:43
+# promises "Compatibility retains the legacy FMA and NaN priority where different", so mode 7 is not
+# NaN-free (decision I1), its G4 observed rows stay open and the instruction is host-dependent.
 w = mapping['rj_arith_v_wmma_f32_16x16x32_f16_w32']
 assert tier('rj_arith_v_wmma_f32_16x16x32_f16_w32', 2) == 'rejected'
 assert w['modes']['7']['compat']['probe'] == 'loose' and 'observed' in w['modes']['7']['g4']
+assert w['modes']['7']['nan_freedom'] == 'none'
+assert w['modes']['7']['nan_freedom_rule'] == 'upstream-nan-priority'
+assert [x['at'].rsplit('/', 1)[1] for x in w['modes']['7']['nan_freedom_evidence']] == \
+    ['rj_arith_wmma.h:43']
 assert cov['V_WMMA_F32_16X16X32_F16']['class_final'] == 'rj-arith/host-dependent'
 
 # Header contract rj_arith_conversion.h:200: "gfx1250 inherits the gfx12 numeric model; strict
@@ -175,6 +181,98 @@ assert all(g['evidence'].startswith('inventory/db/m5b_nan_only.jsonl:') for g in
 cand = {(g['entry'], g['mode']) for g in gaps if g['kind'] == 'nan-candidate'}
 assert ('rj_arith_v_sub_f16_w32', 0) in cand and ('rj_arith_v_bitop3_b32_w32', 0) not in cand
 assert sorted(g['function'] for g in gaps if g['kind'] == 'modelable') == sorted(build_mapping.MODELABLE)
+
+# NaN freedom (SPEC 3) and output element layouts.
+def free(e, m):
+    return mapping[e]['modes'][str(m)].get('nan_freedom', 'none')
+
+
+def layout(e, name):
+    return next(o['nan_layout'] for o in mapping[e]['operands']['outputs'] if o['name'] == name)
+
+
+# BITOP3: integer output, so freedom (mode 0 loose by rule) frees nothing; strict in mode 7.
+assert layout('rj_arith_v_bitop3_b32_w32', 'd') == {'format': 'int', 'width': 32}
+assert [free('rj_arith_v_bitop3_b32_w32', m) for m in (0, 1, 2, 3, 7)] == ['loose'] + ['none'] * 4
+# gfx1250 FP32 ADD: f32 result, int status; mode 2 rejected (none). Best-effort runs the integer
+# model (binary_exact/fma_exact in the M5b closure; SPEC section 0 item 2), not mode 0's host-float
+# path, so the strict rejection alone does not make it NaN-free. Compatibility resolves to strict
+# inside the helper (fp/binary.cpp:338 resolve_compatibility(flags, BIT_EXACT_STRICT)).
+a = 'rj_arith_v_add_f32_w32_gfx1250'
+assert layout(a, 'd') == {'format': 'f32', 'width': 32}
+assert layout(a, 'excp_flag_user') == {'format': 'int', 'width': 32}
+assert free(a, 0) == 'loose' and free(a, 2) == 'none' and free(a, 3) == 'none'
+assert free(a, 1) == 'unknown' and mapping[a]['modes']['1']['nan_freedom_rule'] == 'closure-differs'
+m7 = mapping[a]['modes']['7']
+assert free(a, 7) == 'none' and m7['nan_freedom_rule'] == 'helper-strict'
+assert any(x['at'].endswith('src/fp/binary.cpp:338') for x in m7['nan_freedom_evidence'])
+# Helper-level strict resolution hidden from M4 (probe matched only modes 0 and 1):
+# fp/half_minmax.cpp:152 and math/half_trig.cpp:184.
+for e, site in (('rj_arith_v_pk_minimum3_f16_w32', 'src/fp/half_minmax.cpp:152'),
+                ('rj_arith_v_sin_f16_w32_gfx908', 'src/math/half_trig.cpp:184')):
+    m7 = mapping[e]['modes']['7']
+    assert m7['compat']['matches'] == [0, 1] and m7['nan_freedom_rule'] == 'helper-strict', e
+    assert [x['at'].split('arith/')[1] for x in m7['nan_freedom_evidence']] == [site], e
+# scalar_fp.cpp:182: gfx1250 S_ADD_F32 Compatibility resolves to Loose (probe and closure agree).
+assert free('rj_arith_s_add_f32_gfx1250', 7) == 'loose'
+assert layout('rj_arith_s_add_f32_gfx1250', 'd') == {'format': 'f32', 'width': 32}
+# gfx1250 packed FP16 WMMA (wmma_gfx1250_half.cpp:26) resolves Compatibility to Loose, but
+# rj_arith_wmma.h:61 promises "deterministic NaN priority applies only to Compatibility": not free.
+h = 'rj_arith_v_wmma_f16_16x16x32_f16_w32'
+assert free(h, 7) == 'none' and mapping[h]['modes']['7']['nan_freedom_rule'] == 'upstream-nan-priority'
+assert layout(h, 'd') == {'format': 'f16', 'width': 16}
+assert cov['V_WMMA_F16_16X16X32_F16']['class_final'] == 'rj-arith/host-dependent'
+assert free('rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32', 7) == 'none'
+assert layout('rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32', 'd') == {'format': 'bf16', 'width': 16}
+# fp/fp64.cpp:79 "gfx1250 Compatibility uses mode 1 to retain NaN priority": gfx1250 FP64 FMA is
+# not free in mode 7; the source comment names gfx1250 only, so gfx908 FP64 stays loose.
+assert free('rj_arith_v_fma_f64_w32_gfx1250', 7) == 'none'
+assert any(x['at'].endswith('src/fp/fp64.cpp:79') for x in
+           mapping['rj_arith_v_fma_f64_w32_gfx1250']['modes']['7']['nan_freedom_evidence'])
+assert free('rj_arith_v_ceil_f64_w32_gfx908', 7) == 'loose'
+# rj_arith_graphics.h:224/:89: mixed and gfx10 FP16 interpolation P10/P1LL/P1LV write FP32 D; P2
+# writes FP16.
+for e in ('rj_arith_v_interp_p10_f16_f32_w32', 'rj_arith_v_interp_p10_rtz_f16_f32_w64',
+          'rj_arith_v_interp_p1ll_f16_w32_gfx10', 'rj_arith_v_interp_p1lv_f16_w64_gfx10'):
+    assert {k: layout(e, 'd')[k] for k in ('format', 'width')} == {'format': 'f32', 'width': 32}, e
+    assert layout(e, 'd')['at'].rsplit('/', 1)[1] in ('rj_arith_graphics.h:224',
+                                                      'rj_arith_graphics.h:89'), e
+assert layout('rj_arith_v_interp_p2_f16_f32_w32', 'd') == {'format': 'f16', 'width': 16}
+assert layout('rj_arith_v_interp_p2_f16_w32_gfx10', 'd') == {'format': 'f16', 'width': 16}
+# U1 (SPEC 10): the BF8xBF8 F16 WMMA runs Loose in Compatibility; its G4 rows are covered.
+u = 'rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32'
+assert free(u, 7) == 'loose' and cov['V_WMMA_F16_16X16X64_BF8_BF8']['class_final'] == 'rj-arith/compat-only'
+assert all(g['covered_by_nan_freedom'] for g in gaps if g.get('gap') == 'G4' and g.get('entry') == u
+           and g['mode'] in (0, 1, 7))
+# rj_arith_conversion.h:1608: gfx942 FP8/BF8 narrowing is FNUZ, gfx950 OCP; gfx1250 FP8 may be
+# unsigned E5M3 under CLAMP (:1609), so its layout is unknown; BF8 stays OCP.
+assert layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx942', 'd') == {'format': 'fp8_e4m3_fnuz', 'width': 8}
+assert layout('rj_arith_v_cvt_sr_bf8_f32_w64_gfx942', 'd') == {'format': 'bf8_e5m2_fnuz', 'width': 8}
+assert layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx950', 'd') == {'format': 'fp8_e4m3', 'width': 8}
+assert layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250', 'd')['format'] == 'unknown'
+assert layout('rj_arith_v_cvt_pk_bf8_f32_w32_gfx1250', 'd') == {'format': 'bf8_e5m2', 'width': 8}
+# rj_arith_conversion.h:109: the unsuffixed FP32 narrowing is OCP.
+assert layout('rj_arith_v_cvt_pk_fp8_f32_w32', 'd') == {'format': 'fp8_e4m3', 'width': 8}
+# Comparisons write masks; FP64 results are 64-bit elements.
+assert layout('rj_arith_v_cmp_eq_f16_w64', 'd') == {'format': 'int', 'width': 64}
+assert layout('rj_arith_v_add_f64_w32', 'd') == {'format': 'f64', 'width': 64}
+# unary.cpp:1133: gfx942 V_CEIL_F32 rejects mode 2 but resolves Compatibility to strict: mode 7 is
+# bit-exact although its probe matches only modes 0 and 1.
+assert mapping['rj_arith_v_ceil_f32_w32_gfx942']['modes']['7']['compat']['matches'] == [0, 1]
+assert free('rj_arith_v_ceil_f32_w32_gfx942', 7) == 'none'
+# half_binary.cpp:1610: V_PK_ADD_F16 resolves to Loose but hands the Compatibility flag to its
+# kernel (mode 7 matches strict, not loose), and rj_arith_fp.h:857 promises that Compatibility
+# preserves selected gfx11 input NaN bits: not free.
+p = mapping['rj_arith_v_pk_add_f16_w32']['modes']['7']
+assert free('rj_arith_v_pk_add_f16_w32', 7) == 'none' and p['nan_freedom_rule'] == 'upstream-nan-priority'
+assert [x['at'].rsplit('/', 1)[1] for x in p['nan_freedom_evidence']] == ['rj_arith_fp.h:857']
+# gfx1250 packed FP16 MINIMUM rejects NaN inputs in strict only: mode 1 is per call.
+assert free('rj_arith_v_pk_minimum_f16_w32_gfx1250', 1) == 'per-call'
+# Every G4 row of mode 0 is covered; G4 rows of modes 2 and 3 stay open (NaN-input verification).
+g4 = [g for g in gaps if g.get('gap') == 'G4' and g.get('entry')]
+assert all(g['covered_by_nan_freedom'] for g in g4 if g['mode'] == 0)
+assert sum(1 for g in g4 if g['mode'] == 2 and not g['covered_by_nan_freedom']) == 674
+assert sum(1 for g in g4 if g['mode'] == 3 and not g['covered_by_nan_freedom']) == 248
 
 # Primitives: the 23 survey groups are present.
 survey = ['bit-layer', 'decode', 'parametric-rounding', 'stochastic-narrowing', 'exact-fma',

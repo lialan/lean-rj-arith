@@ -4,9 +4,10 @@
 Every record must parse as vector format v1 (docs/vector-format.md) with the operand shapes
 of its entry point (tools/record_tests/gen_wrappers.py classification) and be unique on
 (entry, flags, instruction_flags, exec, in); the manifest's file hashes, counts, totals and
-records_by_entry must hold; every V1 row needs an explanation; extents are exact (the BVH
-NaNVertices test passes one 64-byte node record and its vectors hold exactly that record);
-three records are checked by hand against the documented semantics: a BITOP3 truth table, an
+records_by_entry must hold; every V1 row needs an explanation; nan_freedom calls (SPEC
+section 3) are counted per mode, never in the bit-exact modes 2 and 3, are not V1 rows and are
+part of the per-entry NaN-only counts; extents are exact (the BVH NaNVertices test passes one
+64-byte node record and its vectors hold exactly that record); three records are checked by hand against the documented semantics: a BITOP3 truth table, an
 FMAC whose tied accumulator is the old `d` in `in`, and a Wave64 comparison that reports FP
 status in mode 3.
 
@@ -417,6 +418,14 @@ def main():
     assert sum(b['calls_by_mode_and_category'].values()) == sum(b['calls_by_mode'].values())
     rows = [json.loads(l) for l in open(os.path.join(args.discrepancies, 'V1.jsonl'))]
     assert len(rows) == b['discrepancy_rows'], (len(rows), b['discrepancy_rows'])
+    nf = b['nan_freedom_calls_by_mode']
+    assert nf == {str(m): b['calls_by_mode_and_category'].get(f'{m}/nan_freedom', 0)
+                  for m in range(8)}, nf
+    assert nf['2'] == nf['3'] == 0 and not any('/nan_freedom/' in r['subject'] for r in rows), nf
+    # Every nan_freedom call has a NaN-only difference, so it is counted in nan_only_calls_by_entry.
+    nan_only = man['nan_only_calls_by_entry']
+    assert set(nan_only) <= set(ENTRIES) and all(n > 0 for v in nan_only.values() for n in v.values())
+    assert all(sum(v.get(str(m), 0) for v in nan_only.values()) >= nf[str(m)] for m in range(8))
     assert all(r['method'] == 'V1' and r['explanation'] and r['count'] > 0 and r['example']
                for r in rows), [r['subject'] for r in rows if not r['explanation']]
     g = man['gtest']

@@ -31,6 +31,20 @@ enum Shape : uint8_t {
   S_LODCTL, // one rj_arith_image_lod_controls
 };
 
+// Element format of an output's lane bits (SPEC section 3 NaN freedom; semantic_mapping
+// nan_layout). NF_EXACT: no element may differ (int, fp6, fp4, unknown, and every non-output).
+enum NanFormat : uint8_t {
+  NF_EXACT,
+  NF_F16,
+  NF_BF16,
+  NF_F32,
+  NF_F64,
+  NF_FP8,      // OCP E4M3FN: NaN is S.1111.111
+  NF_BF8,      // OCP E5M2: exponent all ones, mantissa nonzero
+  NF_FP8_FNUZ, // FNUZ: the single NaN 0x80
+  NF_BF8_FNUZ,
+};
+
 constexpr int MAXOP = 16;
 
 struct Operand {
@@ -38,6 +52,7 @@ struct Operand {
   uint8_t kind, shape, size; // size: value bytes, or element bytes of SOUT/STATUS/U32ARR
   int8_t bound;              // operand index of the d_count/a_count value bounding it, or -1
   uint16_t e0;               // initial extent from M8 (VGPRs, elements, or node records)
+  uint8_t nan;               // NanFormat of an output
 };
 
 struct Args {
@@ -51,6 +66,9 @@ struct Entry {
   int (*call)(const Args &);
   uint8_t lanes, nop;
   int8_t ctrl, stride; // operand index of the control word / node_stride, or -1
+  // Bit m: mode-m calls are NaN-free (nan_loose), or NaN-free when strict rejects them
+  // (nan_percall; every mode-1 call that can be free is checked this way).
+  uint8_t nan_loose, nan_percall;
   Operand op[MAXOP];
 };
 
