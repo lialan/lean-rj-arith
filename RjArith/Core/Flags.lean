@@ -329,7 +329,7 @@ inductive Dpp16Ctrl where
   deriving DecidableEq, Repr
 
 /-- Decode a 9-bit DPP16 control; `none` for the encodings upstream rejects (`valid_dpp`).
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:172-175 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:56-59 @ e74d2436 -/
 def Dpp16Ctrl.decode? (ctrl : BitVec 9) : Option Dpp16Ctrl :=
   let n : BitVec 4 := ctrl.setWidth 4
   if ctrl ≤ 0xff then some (.quadPerm (ctrl.setWidth 8))
@@ -367,7 +367,7 @@ inductive DppControls where
 
 /-- Decode bits 32..63 of `instruction_flags`; `none` (the `Option`) exactly when upstream's
 `valid_dpp` rejects them (`Dpp.decode?_isSome` in `RjArith.Core.Dpp`).
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:159-176 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:42-60 @ e74d2436 -/
 def DppControls.decode? (inst : BitVec 64) : Option DppControls :=
   let high := inst &&& ~~~0xffffffff
   let fi := inst &&& RjArith.dppFi != 0

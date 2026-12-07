@@ -34,7 +34,7 @@ namespace RjArith.Dpp
 
 /-- The architectural DPP16 control words: `quad_perm`, `row_shl`, `row_shr`, `row_ror`,
 `row_mirror`, `row_half_mirror`, `row_share`, `row_xmask`.
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:172-175 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:56-59 @ e74d2436 -/
 def validCtrl (ctrl : BitVec 9) : Bool :=
   ctrl ≤ 0xff || (0x101 ≤ ctrl && ctrl ≤ 0x10f) || (0x111 ≤ ctrl && ctrl ≤ 0x11f) ||
     (0x121 ≤ ctrl && ctrl ≤ 0x12f) || ctrl == 0x140 || ctrl == 0x141 ||
@@ -42,7 +42,7 @@ def validCtrl (ctrl : BitVec 9) : Bool :=
 
 /-- `valid_dpp`: bits 32..63 encode no DPP, a DPP8 descriptor, or a DPP16 descriptor with an
 architectural control word. Bits 0..31 are validated by the instruction.
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:158-176 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:42-60 @ e74d2436 -/
 def valid (inst : BitVec 64) : Bool :=
   let high := inst &&& ~~~0xffffffff
   if high == 0 then true
@@ -53,13 +53,13 @@ def valid (inst : BitVec 64) : Bool :=
   else validCtrl (dppCtrl inst)
 
 /-- The source lane of `lane` under DPP8: lane `(lane & ~7) | selector[lane & 7]`.
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:137,153 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:21,37 @ e74d2436 -/
 def dpp8Lane (selectors : BitVec 32) (lane : BitVec 5) : BitVec 5 :=
   (lane &&& ~~~7) ||| ((selectors >>> ((lane &&& 7).setWidth 32 * 3)) &&& 7).setWidth 5
 
 /-- `dpp8_source`: every lane reads its selected lane of the same group of eight; a source lane
 outside EXEC supplies positive zero unless FI is set. Destinations are not read.
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:134-156 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:18-40 @ e74d2436 -/
 def dpp8Source (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) : Vgpr 32 :=
   let selectors : BitVec 32 := (inst >>> 40).setWidth 32
   let fi := inst &&& dppFi != 0
@@ -70,7 +70,7 @@ def dpp8Source (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) : Vgpr 32 :=
 /-- Source lane of `lane` under a DPP16 control: the same row, at the row index the control
 selects (`quad_perm`, `row_shl`, `row_shr`/`row_ror`, `row_mirror`, `row_half_mirror`,
 `row_share`, `row_xmask`, in upstream's order of tests).
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:203-219 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:87-103 @ e74d2436 -/
 def dpp16Lane (ctrl : BitVec 9) (lane : BitVec 5) : BitVec 5 :=
   let sub : BitVec 4 := lane.setWidth 4
   let k : BitVec 4 := ctrl.setWidth 4
@@ -87,7 +87,7 @@ def dpp16Lane (ctrl : BitVec 9) (lane : BitVec 5) : BitVec 5 :=
 
 /-- Row lanes with an in-range source: `row_shl n` drops the last `n` lanes of each row,
 `row_shr n` the first `n`; every other control reads all lanes.
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:182-188 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:66-72 @ e74d2436 -/
 def dpp16ValidRow (ctrl : BitVec 9) : BitVec 16 :=
   let k : BitVec 16 := (ctrl &&& 15).setWidth 16
   if 0x101 ≤ ctrl && ctrl ≤ 0x10f then (0xffff : BitVec 16) >>> k
@@ -95,7 +95,7 @@ def dpp16ValidRow (ctrl : BitVec 9) : BitVec 16 :=
   else 0xffff
 
 /-- Destination lanes that the DPP16 row and bank masks enable, for one Wave32 (rows 0 and 1).
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:226-231 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:110-115 @ e74d2436 -/
 def dpp16Destinations (inst : BitVec 64) : BitVec 32 :=
   let rows : BitVec 32 := (dppRows inst).setWidth 32
   let banks : BitVec 32 := (dppBanks inst).setWidth 32
@@ -112,7 +112,7 @@ source when the source is in range (`dpp16ValidRow`) and active or FI is set; ot
 routed word is positive zero. The destination EXEC keeps the lanes of `exec` that the row and
 bank masks enable and, without BOUND_CTRL, that have a readable source (the others keep their
 old destination word); with BOUND_CTRL the unreadable lanes are written with the zero.
-Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:178-234 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/dpp.cpp:62-118 @ e74d2436 -/
 def dpp16Source (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) : Vgpr 32 × BitVec 32 :=
   let ctrl := dppCtrl inst
   let validRow := dpp16ValidRow ctrl
