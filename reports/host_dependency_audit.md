@@ -91,6 +91,74 @@ Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:540`).
 `rj_arith_s_add_f32_gfx1250` (the gfx1250 `s_add_f32` compatibility site): mode 7 gaps ['G4'], G4 kinds ['candidate'], host FP ops ['fadd'].
 
 
+## NaN freedom (SPEC 3, decision 6)
+
+A call is NaN-free when it executes the loose model; its written floating-point output elements may then hold any NaN where the reference holds a NaN. `nan_freedom` per (entry, mode) (`inventory/db/semantic_mapping.jsonl`, rules in the `tools/build_mapping.py` docstring): loose (every call), per-call (calls that strict rejects), none (bit-exact), unknown (undecided, treated as bit-exact). Mode 1 and 7 values use M5b closures and the M8 probe (lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0).
+
+| Mode | loose | per-call | none | unknown |
+|---|---|---|---|---|
+| 0 | 4,064 / 4,064 (100.0%) | - | - | - |
+| 1 | 675 / 4,064 (16.6%) | 111 / 4,064 (2.7%) | 3,191 / 4,064 (78.5%) | 87 / 4,064 (2.1%) |
+| 2 | - | - | 4,064 / 4,064 (100.0%) | - |
+| 3 | - | - | 4,064 / 4,064 (100.0%) | - |
+| 7 | 551 / 4,064 (13.6%) | - | 3,232 / 4,064 (79.5%) | 281 / 4,064 (6.9%) |
+
+Rules behind the mode-1 and mode-7 values other than none:
+
+| Mode | nan_freedom | Rule | Entries |
+|---|---|---|---|
+| 1 | loose | `strict-rejects` | 675 / 4,064 (16.6%) |
+| 1 | per-call | `strict-controls` | 103 / 4,064 (2.5%) |
+| 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
+| 1 | unknown | `closure-differs` | 87 / 4,064 (2.1%) |
+| 7 | loose | `probe-loose` | 304 / 4,064 (7.5%) |
+| 7 | loose | `static-best-effort` | 31 / 4,064 (0.8%) |
+| 7 | loose | `static-loose` | 216 / 4,064 (5.3%) |
+| 7 | unknown | `best-effort-only` | 19 / 4,064 (0.5%) |
+| 7 | unknown | `closure-differs` | 61 / 4,064 (1.5%) |
+| 7 | unknown | `dedicated` | 172 / 4,064 (4.2%) |
+| 7 | unknown | `probe-ambiguous` | 13 / 4,064 (0.3%) |
+| 7 | unknown | `static-loose-differs` | 16 / 4,064 (0.4%) |
+
+## Output element layouts (`nan_layout`)
+
+Format of the elements an output operand's lane bits split into (SPEC 3 "Element formats"; derivation in the `tools/build_mapping.py` docstring); only NaN-capable formats (f16, bf16, f32, f64, OCP and FNUZ FP8/BF8) can be freed.
+
+| Format | Output operands |
+|---|---|
+| `int` | 4,876 / 6,734 (72.4%) |
+| `f32` | 831 / 6,734 (12.3%) |
+| `f16` | 588 / 6,734 (8.7%) |
+| `f64` | 248 / 6,734 (3.7%) |
+| `bf16` | 54 / 6,734 (0.8%) |
+| `fp6` | 36 / 6,734 (0.5%) |
+| `bf8_e5m2` | 34 / 6,734 (0.5%) |
+| `fp8_e4m3` | 26 / 6,734 (0.4%) |
+| `fp4` | 18 / 6,734 (0.3%) |
+| `unknown` | 15 / 6,734 (0.2%) |
+| `bf8_e5m2_fnuz` | 4 / 6,734 (0.1%) |
+| `fp8_e4m3_fnuz` | 4 / 6,734 (0.1%) |
+
+Unknown layouts by family:
+
+| Family | Output operands |
+|---|---|
+| conversion | `rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_pk_fp8_f32_w64_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_sr_fp8_f32_w32_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_sr_fp8_f32_w64_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_pk_fp8_f16_w32`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)); `rj_arith_v_cvt_pk_fp8_f16_w64`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)); `rj_arith_v_cvt_sr_fp8_f16_w32`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)); `rj_arith_v_cvt_sr_fp8_f16_w64`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)) |
+| graphics | `rj_arith_image_get_lod_w32`.d (no destination type in the mnemonic); `rj_arith_image_get_lod_w64`.d (no destination type in the mnemonic); `rj_arith_image_get_lod_w32_gfx10`.d (no destination type in the mnemonic); `rj_arith_image_get_lod_w64_gfx10`.d (no destination type in the mnemonic); `rj_arith_image_bvh_intersect_ray_w32`.d (no destination type in the mnemonic); `rj_arith_image_bvh_intersect_ray_w64`.d (no destination type in the mnemonic) |
+| image_footprint | `rj_arith_detail_image_footprint`.output (no destination type in the mnemonic) |
+
+## G4 rows covered by NaN freedom
+
+SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or per-call with mode 2 rejecting every input set of a nan-observed row; open rows need NaN-input verification against the oracle.
+
+| Mode | G4 observed covered | G4 observed open | G4 candidate covered | G4 candidate open |
+|---|---|---|---|---|
+| 0 | 107 / 107 (100.0%) | 0 / 107 (0.0%) | 1,321 / 1,321 (100.0%) | 0 / 1,321 (0.0%) |
+| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 425 / 1,143 (37.2%) | 718 / 1,143 (62.8%) |
+| 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) |
+| 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) |
+| 7 | 61 / 61 (100.0%) | 0 / 61 (0.0%) | 336 / 1,180 (28.5%) | 844 / 1,180 (71.5%) |
+
 ## Correctly rounded libm (modelable notes)
 
 | Function | Static closures | Dynamic entries |

@@ -86,12 +86,6 @@
    "denominator": 2
   },
   {
-   "name": "upstream_source_audit:disc.V1",
-   "report": "upstream_source_audit",
-   "numerator": 2,
-   "denominator": 2
-  },
-  {
    "name": "public_api_inventory:arithmetic",
    "report": "public_api_inventory",
    "numerator": 4064,
@@ -3296,6 +3290,306 @@
    "denominator": 50
   },
   {
+   "name": "host_dependency_audit:free.m0.loose",
+   "report": "host_dependency_audit",
+   "numerator": 4064,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.m1.loose",
+   "report": "host_dependency_audit",
+   "numerator": 675,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.m1.per-call",
+   "report": "host_dependency_audit",
+   "numerator": 111,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.m1.none",
+   "report": "host_dependency_audit",
+   "numerator": 3191,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.m1.unknown",
+   "report": "host_dependency_audit",
+   "numerator": 87,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.m2.none",
+   "report": "host_dependency_audit",
+   "numerator": 4064,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.m3.none",
+   "report": "host_dependency_audit",
+   "numerator": 4064,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.m7.loose",
+   "report": "host_dependency_audit",
+   "numerator": 551,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.m7.none",
+   "report": "host_dependency_audit",
+   "numerator": 3232,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.m7.unknown",
+   "report": "host_dependency_audit",
+   "numerator": 281,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m1.loose.strict-rejects",
+   "report": "host_dependency_audit",
+   "numerator": 675,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m1.per-call.strict-controls",
+   "report": "host_dependency_audit",
+   "numerator": 103,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m1.per-call.strict-data",
+   "report": "host_dependency_audit",
+   "numerator": 8,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m1.unknown.closure-differs",
+   "report": "host_dependency_audit",
+   "numerator": 87,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.loose.probe-loose",
+   "report": "host_dependency_audit",
+   "numerator": 304,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.loose.static-best-effort",
+   "report": "host_dependency_audit",
+   "numerator": 31,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.loose.static-loose",
+   "report": "host_dependency_audit",
+   "numerator": 216,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.unknown.best-effort-only",
+   "report": "host_dependency_audit",
+   "numerator": 19,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.unknown.closure-differs",
+   "report": "host_dependency_audit",
+   "numerator": 61,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.unknown.dedicated",
+   "report": "host_dependency_audit",
+   "numerator": 172,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.unknown.probe-ambiguous",
+   "report": "host_dependency_audit",
+   "numerator": 13,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.unknown.static-loose-differs",
+   "report": "host_dependency_audit",
+   "numerator": 16,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:layout.int",
+   "report": "host_dependency_audit",
+   "numerator": 4876,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.f32",
+   "report": "host_dependency_audit",
+   "numerator": 831,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.f16",
+   "report": "host_dependency_audit",
+   "numerator": 588,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.f64",
+   "report": "host_dependency_audit",
+   "numerator": 248,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.bf16",
+   "report": "host_dependency_audit",
+   "numerator": 54,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.fp6",
+   "report": "host_dependency_audit",
+   "numerator": 36,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.bf8_e5m2",
+   "report": "host_dependency_audit",
+   "numerator": 34,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.fp8_e4m3",
+   "report": "host_dependency_audit",
+   "numerator": 26,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.fp4",
+   "report": "host_dependency_audit",
+   "numerator": 18,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.unknown",
+   "report": "host_dependency_audit",
+   "numerator": 15,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.bf8_e5m2_fnuz",
+   "report": "host_dependency_audit",
+   "numerator": 4,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:layout.fp8_e4m3_fnuz",
+   "report": "host_dependency_audit",
+   "numerator": 4,
+   "denominator": 6734
+  },
+  {
+   "name": "host_dependency_audit:g4.m0.observed.covered",
+   "report": "host_dependency_audit",
+   "numerator": 107,
+   "denominator": 107
+  },
+  {
+   "name": "host_dependency_audit:g4.m0.observed.open",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 107
+  },
+  {
+   "name": "host_dependency_audit:g4.m0.candidate.covered",
+   "report": "host_dependency_audit",
+   "numerator": 1321,
+   "denominator": 1321
+  },
+  {
+   "name": "host_dependency_audit:g4.m0.candidate.open",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 1321
+  },
+  {
+   "name": "host_dependency_audit:g4.m1.observed.covered",
+   "report": "host_dependency_audit",
+   "numerator": 73,
+   "denominator": 73
+  },
+  {
+   "name": "host_dependency_audit:g4.m1.observed.open",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 73
+  },
+  {
+   "name": "host_dependency_audit:g4.m1.candidate.covered",
+   "report": "host_dependency_audit",
+   "numerator": 425,
+   "denominator": 1143
+  },
+  {
+   "name": "host_dependency_audit:g4.m1.candidate.open",
+   "report": "host_dependency_audit",
+   "numerator": 718,
+   "denominator": 1143
+  },
+  {
+   "name": "host_dependency_audit:g4.m2.candidate.covered",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 674
+  },
+  {
+   "name": "host_dependency_audit:g4.m2.candidate.open",
+   "report": "host_dependency_audit",
+   "numerator": 674,
+   "denominator": 674
+  },
+  {
+   "name": "host_dependency_audit:g4.m3.candidate.covered",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 248
+  },
+  {
+   "name": "host_dependency_audit:g4.m3.candidate.open",
+   "report": "host_dependency_audit",
+   "numerator": 248,
+   "denominator": 248
+  },
+  {
+   "name": "host_dependency_audit:g4.m7.observed.covered",
+   "report": "host_dependency_audit",
+   "numerator": 61,
+   "denominator": 61
+  },
+  {
+   "name": "host_dependency_audit:g4.m7.observed.open",
+   "report": "host_dependency_audit",
+   "numerator": 0,
+   "denominator": 61
+  },
+  {
+   "name": "host_dependency_audit:g4.m7.candidate.covered",
+   "report": "host_dependency_audit",
+   "numerator": 336,
+   "denominator": 1180
+  },
+  {
+   "name": "host_dependency_audit:g4.m7.candidate.open",
+   "report": "host_dependency_audit",
+   "numerator": 844,
+   "denominator": 1180
+  },
+  {
    "name": "host_dependency_audit:cr.fma.static",
    "report": "host_dependency_audit",
    "numerator": 53,
@@ -3418,7 +3712,7 @@
   {
    "name": "gfx1250_coverage_report:class.rj-arith/compat-only",
    "report": "gfx1250_coverage_report",
-   "numerator": 275,
+   "numerator": 295,
    "denominator": 1335
   },
   {
@@ -3436,7 +3730,7 @@
   {
    "name": "gfx1250_coverage_report:class.rj-arith/host-dependent",
    "report": "gfx1250_coverage_report",
-   "numerator": 27,
+   "numerator": 7,
    "denominator": 1335
   },
   {
@@ -3498,6 +3792,12 @@
    "report": "gfx1250_coverage_report",
    "numerator": 30,
    "denominator": 220
+  },
+  {
+   "name": "gfx1250_coverage_report:g4_free7",
+   "report": "gfx1250_coverage_report",
+   "numerator": 20,
+   "denominator": 886
   },
   {
    "name": "gfx1250_coverage_report:fam.SMEM",
@@ -3796,13 +4096,7 @@
   {
    "name": "gfx1250_coverage_report:fam.VOP3P.rj-arith/compat-only",
    "report": "gfx1250_coverage_report",
-   "numerator": 43,
-   "denominator": 99
-  },
-  {
-   "name": "gfx1250_coverage_report:fam.VOP3P.rj-arith/host-dependent",
-   "report": "gfx1250_coverage_report",
-   "numerator": 18,
+   "numerator": 61,
    "denominator": 99
   },
   {
@@ -3814,13 +4108,7 @@
   {
    "name": "gfx1250_coverage_report:fam.VOP3PX.rj-arith/compat-only",
    "report": "gfx1250_coverage_report",
-   "numerator": 2,
-   "denominator": 4
-  },
-  {
-   "name": "gfx1250_coverage_report:fam.VOP3PX.rj-arith/host-dependent",
-   "report": "gfx1250_coverage_report",
-   "numerator": 2,
+   "numerator": 4,
    "denominator": 4
   },
   {
@@ -3988,7 +4276,7 @@
   {
    "name": "gfx1250_coverage_report:grp.VALU.rj-arith/compat-only",
    "report": "gfx1250_coverage_report",
-   "numerator": 213,
+   "numerator": 233,
    "denominator": 682
   },
   {
@@ -4000,7 +4288,7 @@
   {
    "name": "gfx1250_coverage_report:grp.VALU.rj-arith/host-dependent",
    "report": "gfx1250_coverage_report",
-   "numerator": 27,
+   "numerator": 7,
    "denominator": 682
   },
   {
@@ -4494,6 +4782,102 @@
    "report": "semantic_gap_report",
    "numerator": 61,
    "denominator": 241
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m0.observed.covered",
+   "report": "semantic_gap_report",
+   "numerator": 107,
+   "denominator": 107
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m0.observed.open",
+   "report": "semantic_gap_report",
+   "numerator": 0,
+   "denominator": 107
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m0.candidate.covered",
+   "report": "semantic_gap_report",
+   "numerator": 1321,
+   "denominator": 1321
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m0.candidate.open",
+   "report": "semantic_gap_report",
+   "numerator": 0,
+   "denominator": 1321
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m1.observed.covered",
+   "report": "semantic_gap_report",
+   "numerator": 73,
+   "denominator": 73
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m1.observed.open",
+   "report": "semantic_gap_report",
+   "numerator": 0,
+   "denominator": 73
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m1.candidate.covered",
+   "report": "semantic_gap_report",
+   "numerator": 425,
+   "denominator": 1143
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m1.candidate.open",
+   "report": "semantic_gap_report",
+   "numerator": 718,
+   "denominator": 1143
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m2.candidate.covered",
+   "report": "semantic_gap_report",
+   "numerator": 0,
+   "denominator": 674
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m2.candidate.open",
+   "report": "semantic_gap_report",
+   "numerator": 674,
+   "denominator": 674
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m3.candidate.covered",
+   "report": "semantic_gap_report",
+   "numerator": 0,
+   "denominator": 248
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m3.candidate.open",
+   "report": "semantic_gap_report",
+   "numerator": 248,
+   "denominator": 248
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m7.observed.covered",
+   "report": "semantic_gap_report",
+   "numerator": 61,
+   "denominator": 61
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m7.observed.open",
+   "report": "semantic_gap_report",
+   "numerator": 0,
+   "denominator": 61
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m7.candidate.covered",
+   "report": "semantic_gap_report",
+   "numerator": 336,
+   "denominator": 1180
+  },
+  {
+   "name": "semantic_gap_report:G4.free.m7.candidate.open",
+   "report": "semantic_gap_report",
+   "numerator": 844,
+   "denominator": 1180
   },
   {
    "name": "semantic_gap_report:note.fma.static",

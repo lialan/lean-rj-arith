@@ -93,11 +93,15 @@ assert 'VM refuses' in cov['V_ADD_F32']['reason'] and 'mode 2 rejected' in cov['
 assert 'data-dependent' in cov['V_PK_MINIMUM_F16']['reason']
 
 # wmma/wmma_gfx1250_half.cpp:26-35: Compatibility is loose, strict unsupported; the loose host-float
-# accumulation shows binary-dependent NaN payloads (M5b nan_only).
+# accumulation shows binary-dependent NaN payloads (M5b nan_only). Mode 7 runs the loose model, so
+# its G4 observed rows are covered by NaN freedom (SPEC 3) and the instruction is not
+# host-dependent.
 w = mapping['rj_arith_v_wmma_f32_16x16x32_f16_w32']
 assert tier('rj_arith_v_wmma_f32_16x16x32_f16_w32', 2) == 'rejected'
 assert w['modes']['7']['compat']['probe'] == 'loose' and 'observed' in w['modes']['7']['g4']
-assert cov['V_WMMA_F32_16X16X32_F16']['class_final'] == 'rj-arith/host-dependent'
+assert w['modes']['7']['nan_freedom'] == 'loose'
+assert cov['V_WMMA_F32_16X16X32_F16']['class_final'] == 'rj-arith/compat-only'
+assert 'covered by NaN freedom' in cov['V_WMMA_F32_16X16X32_F16']['reason']
 
 # Header contract rj_arith_conversion.h:200: "gfx1250 inherits the gfx12 numeric model; strict
 # exact is unsupported pending gfx1250 captures."
@@ -175,6 +179,69 @@ assert all(g['evidence'].startswith('inventory/db/m5b_nan_only.jsonl:') for g in
 cand = {(g['entry'], g['mode']) for g in gaps if g['kind'] == 'nan-candidate'}
 assert ('rj_arith_v_sub_f16_w32', 0) in cand and ('rj_arith_v_bitop3_b32_w32', 0) not in cand
 assert sorted(g['function'] for g in gaps if g['kind'] == 'modelable') == sorted(build_mapping.MODELABLE)
+
+# NaN freedom (SPEC 3) and output element layouts.
+def free(e, m):
+    return mapping[e]['modes'][str(m)].get('nan_freedom', 'none')
+
+
+def layout(e, name):
+    return next(o['nan_layout'] for o in mapping[e]['operands']['outputs'] if o['name'] == name)
+
+
+# BITOP3: integer output, so freedom (mode 0 loose by rule) frees nothing; strict in mode 7.
+assert layout('rj_arith_v_bitop3_b32_w32', 'd') == {'format': 'int', 'width': 32}
+assert [free('rj_arith_v_bitop3_b32_w32', m) for m in (0, 1, 2, 3, 7)] == ['loose'] + ['none'] * 4
+# gfx1250 FP32 ADD: f32 result, int status; mode 2 rejected (none). Best-effort and Compatibility run
+# the integer model (binary_exact/fma_exact in the M5b closure; SPEC section 0 item 2), not mode 0's
+# host-float path, so the strict rejection alone does not make them NaN-free.
+a = 'rj_arith_v_add_f32_w32_gfx1250'
+assert layout(a, 'd') == {'format': 'f32', 'width': 32}
+assert layout(a, 'excp_flag_user') == {'format': 'int', 'width': 32}
+assert free(a, 0) == 'loose' and free(a, 2) == 'none' and free(a, 3) == 'none'
+assert free(a, 1) == 'unknown' and mapping[a]['modes']['1']['nan_freedom_rule'] == 'closure-differs'
+assert free(a, 7) == 'unknown'
+# scalar_fp.cpp:182: gfx1250 S_ADD_F32 Compatibility resolves to Loose (probe and closure agree).
+assert free('rj_arith_s_add_f32_gfx1250', 7) == 'loose'
+assert layout('rj_arith_s_add_f32_gfx1250', 'd') == {'format': 'f32', 'width': 32}
+# gfx1250 packed FP16 WMMA (wmma_gfx1250_half.cpp:26): Compatibility is Loose; D holds packed F16.
+h = 'rj_arith_v_wmma_f16_16x16x32_f16_w32'
+assert free(h, 7) == 'loose' and mapping[h]['modes']['7']['nan_freedom_rule'] == 'probe-loose'
+assert layout(h, 'd') == {'format': 'f16', 'width': 16}
+# ... but BF16F32 repairs NaNs in Compatibility only (gfx1250_repair_nan): its closure differs.
+assert free('rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32', 7) == 'unknown'
+assert layout('rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32', 'd') == {'format': 'bf16', 'width': 16}
+# U1 (SPEC 10): the BF8xBF8 F16 WMMA runs Loose in Compatibility; its G4 rows are covered.
+u = 'rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32'
+assert free(u, 7) == 'loose' and cov['V_WMMA_F16_16X16X64_BF8_BF8']['class_final'] == 'rj-arith/compat-only'
+assert all(g['covered_by_nan_freedom'] for g in gaps if g.get('gap') == 'G4' and g.get('entry') == u
+           and g['mode'] in (0, 1, 7))
+# rj_arith_conversion.h:1608: gfx942 FP8/BF8 narrowing is FNUZ, gfx950 OCP; gfx1250 FP8 may be
+# unsigned E5M3 under CLAMP (:1609), so its layout is unknown; BF8 stays OCP.
+assert layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx942', 'd') == {'format': 'fp8_e4m3_fnuz', 'width': 8}
+assert layout('rj_arith_v_cvt_sr_bf8_f32_w64_gfx942', 'd') == {'format': 'bf8_e5m2_fnuz', 'width': 8}
+assert layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx950', 'd') == {'format': 'fp8_e4m3', 'width': 8}
+assert layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250', 'd')['format'] == 'unknown'
+assert layout('rj_arith_v_cvt_pk_bf8_f32_w32_gfx1250', 'd') == {'format': 'bf8_e5m2', 'width': 8}
+# rj_arith_conversion.h:109: the unsuffixed FP32 narrowing is OCP.
+assert layout('rj_arith_v_cvt_pk_fp8_f32_w32', 'd') == {'format': 'fp8_e4m3', 'width': 8}
+# Comparisons write masks; FP64 results are 64-bit elements.
+assert layout('rj_arith_v_cmp_eq_f16_w64', 'd') == {'format': 'int', 'width': 64}
+assert layout('rj_arith_v_add_f64_w32', 'd') == {'format': 'f64', 'width': 64}
+# unary.cpp:1133: gfx942 V_CEIL_F32 rejects mode 2 but resolves Compatibility to strict: mode 7 is
+# bit-exact although its probe matches only modes 0 and 1.
+assert mapping['rj_arith_v_ceil_f32_w32_gfx942']['modes']['7']['compat']['matches'] == [0, 1]
+assert free('rj_arith_v_ceil_f32_w32_gfx942', 7) == 'none'
+# half_binary.cpp:1610: V_PK_ADD_F16 resolves to Loose but hands the Compatibility flag to its
+# kernel; mode 7 matches strict, not loose: unknown.
+assert free('rj_arith_v_pk_add_f16_w32', 7) == 'unknown'
+# gfx1250 packed FP16 MINIMUM rejects NaN inputs in strict only: mode 1 is per call.
+assert free('rj_arith_v_pk_minimum_f16_w32_gfx1250', 1) == 'per-call'
+# Every G4 row of mode 0 is covered; G4 rows of modes 2 and 3 stay open (NaN-input verification).
+g4 = [g for g in gaps if g.get('gap') == 'G4' and g.get('entry')]
+assert all(g['covered_by_nan_freedom'] for g in g4 if g['mode'] == 0)
+assert sum(1 for g in g4 if g['mode'] == 2 and not g['covered_by_nan_freedom']) == 674
+assert sum(1 for g in g4 if g['mode'] == 3 and not g['covered_by_nan_freedom']) == 248
 
 # Primitives: the 23 survey groups are present.
 survey = ['bit-layer', 'decode', 'parametric-rounding', 'stochastic-narrowing', 'exact-fma',

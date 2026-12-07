@@ -95,6 +95,16 @@ Recorded upstream test calls (`tools/record_tests/`):
 | `extents` | extent of every pointer operand present in `in` |
 | `aliased` | optional: pairs of operands whose test storage overlapped (`["d", "d"]`: two VGPRs of `d`). The reference uses separate storage; when two outputs overlap the test result depends on store order, so `baseline_matches_test` can be false by construction. The recorder then re-runs the call at CPU level 0 with the test's overlap layout reproduced in private memory and reports a mismatch only if that re-run differs from the test's result |
 
+A recorded call whose test result differs from the reference is classified per call in the
+manifest (`baseline_matches_test_false`; categories in `tools/record_tests/merge.py`). Kind
+`nan_freedom`: the call is NaN-free under [SPEC §3](SPEC.md) (its entry's `nan_freedom` in
+`inventory/db/semantic_mapping.jsonl` is loose for the mode, or per-call, and in mode 1 always,
+with strict rejecting the call), rc and status agree, and every differing output element is a NaN
+in both results in the format of the operand's `nan_layout` (lane bits split into elements; lanes
+outside EXEC must be equal). The test's result is then in the reference's allowed set: such calls
+are counted per mode (`nan_freedom_calls_by_mode`) and are not V1 rows; the record keeps the CPU
+level 0 result in `out`.
+
 Generated oracle vectors: `{"generator": "<source>", "seed": n, "index": n}`.
 
 ## Deduplication and volume (recorded vectors)

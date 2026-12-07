@@ -18,14 +18,23 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
   discrepancies     every row of every discrepancies/<METHOD>.jsonl has an explanation
   mapping           semantic_mapping covers every entry; tiers, classes and gap references are
                     well formed; text-tier modes have entry-level evidence
+  nan-freedom       (SPEC 3) per arithmetic (entry, mode) nan_freedom is absent (none) or loose,
+                    per-call or unknown, with a rule for modes 1 and 7; mode 0 is loose, modes 2
+                    and 3 are none, per-call only in mode 1; utility entries have none; every
+                    output operand has a nan_layout {format, width} of a known format (unknown
+                    with why)
   gaps              G1-G6 present; generated rows reference existing (entry, mode) pairs; the G4
-                    triples reproduce the M5b m8_outputs:nan_only counts
+                    triples reproduce the M5b m8_outputs:nan_only counts; every G4 row carries its
+                    (entry, mode)'s nan_freedom and covered_by_nan_freedom, covered only for loose
+                    or per-call, always in mode 0, never in modes 2 and 3
   primitives        every M5 function is attached to at most one primitive
   stats             reports/stats.json: unique names, integer 0 <= numerator <= denominator > 0;
                     every "N / D (P%)" in reports/*.md is a recorded statistic of that report with P
                     = 100 N / D to one decimal; no other percentage in the reports; every report
                     starts with the generated-file marker at the pinned commit
-  size              every JSONL under inventory/db is below 15 MB
+  size              every JSONL under inventory/db is below 16 MB (a project guideline against
+                    bloating git history with regenerated tables; GitHub itself warns at 50 MB;
+                    raised from 15 MB when semantic_mapping gained nan_freedom and nan_layout)
   upstream          (needs RJ) git HEAD of $RJ equals the lock's rocm_systems.commit
   citations         (needs RJ) every evidence citation resolves: upstream file:line citations
                     (qualification_text evidence, per-mode evidence, write_order, exec, ambiguous
@@ -60,7 +69,10 @@ TIERS = {'hw-captured', 'inherited-model', 'isa-identity', 'loose', 'rejected', 
 CLASSES = {'rj-arith/exact', 'rj-arith/compat-only', 'rj-arith/host-dependent', 'vm-arith',
            'non-arith', 'unclassified'}
 STAT = re.compile(r'(\d[\d,]*) / (\d[\d,]*) \((\d+\.\d)%\)')
-MAX_BYTES = 15_000_000
+MAX_BYTES = 16_000_000
+FREEDOM = {'loose', 'per-call', 'unknown'}   # "none" is written by omission
+LAYOUTS = {'f16', 'bf16', 'f32', 'f64', 'fp8_e4m3', 'bf8_e5m2', 'fp8_e4m3_fnuz', 'bf8_e5m2_fnuz',
+           'fp6', 'fp4', 'int', 'unknown'}
 
 
 def jsonl(p):
@@ -303,6 +315,30 @@ def main():
             problems.append((c['instruction'], c['class_final']))
     C.check('mapping', not problems, f'{len(mapping):,} records; problems {problems[:5]}')
 
+    # NaN freedom (SPEC 3)
+    problems, outputs = [], 0
+    for e, r in mapping.items():
+        for o in r['operands']['outputs']:
+            outputs += 1
+            lay = o.get('nan_layout')
+            if not lay or lay.get('format') not in LAYOUTS or not (
+                    isinstance(lay.get('width'), int) or lay.get('width') == 'unknown') or \
+                    (lay['format'] == 'unknown') != ('why' in lay):
+                problems.append((e, o['name'], lay))
+        for m, mm in r['modes'].items():
+            f = mm.get('nan_freedom')
+            if r['utility'] or m in ('2', '3'):
+                ok = f is None
+            elif m == '0':
+                ok = f == 'loose'
+            else:
+                ok = f is None or (f in FREEDOM and mm.get('nan_freedom_rule')
+                                   and (f != 'per-call' or m == '1'))
+            if not ok or (f == 'none'):
+                problems.append((e, m, f))
+    C.check('nan-freedom', not problems, f'{len(mapping):,} records, {outputs:,} output operands; '
+                                         f'problems {problems[:5]}')
+
     # gaps
     static = sorted(g['id'] for g in t['gaps'] if g['kind'] == 'gap')
     C.check('gaps G1-G6', static == [f'G{i}' for i in range(1, 7)], str(static))
@@ -320,6 +356,19 @@ def main():
         C.check('gaps G4 triples equal M5b nan_only', got == (n, k), f'{got} vs M5b {(n, k)}')
     else:
         C.check('gaps G4 triples equal M5b nan_only', not nan, f'no M5b row, {len(nan)} G4 rows')
+
+    g4 = [g for g in gen if g['gap'] == 'G4']
+    bad = []
+    for g in g4:
+        f = mapping[g['entry']]['modes'].get(str(g['mode']), {}).get('nan_freedom', 'none')
+        cov = g.get('covered_by_nan_freedom')
+        if g.get('nan_freedom') != f or not isinstance(cov, bool) or \
+                (cov and f not in ('loose', 'per-call')) or (g['mode'] == 0 and not cov) or \
+                (g['mode'] in (2, 3) and cov):
+            bad.append((g['id'], f, cov))
+    C.check('gaps G4 NaN freedom coverage', not bad,
+            f'{sum(1 for g in g4 if g.get("covered_by_nan_freedom")):,} / {len(g4):,} G4 rows covered; '
+            f'mode-0 rows all covered; inconsistent {bad[:3]}')
 
     # primitives
     seen = collections.Counter(i for p in t['primitives'] for i in p['functions'])

@@ -19,8 +19,8 @@ tools/validate_inventory.py --regenerate reruns this tool and report.py and diff
 
 Per-entry record (semantic_mapping.jsonl), beyond the M1/M4 fields copied verbatim (signature
 params are [type, name]; roles are in operands). Fields with no content (per-mode host_fp_ops,
-libm, gaps, g4, primitives, data_dependent_rc; operands.reads_output(_by_mode)) are omitted, so
-absence means none:
+libm, gaps, g4, primitives, data_dependent_rc, nan_freedom; operands.reads_output(_by_mode)) are
+omitted, so absence means none (for nan_freedom: the value "none"):
   architectures   the arch suffix, plus "gfx1250" when M7 lists the entry in some instruction's
                   rj_wave32_reachable. Only the gfx1250 VM bindings were joined, so the list is a
                   lower bound; an unsuffixed entry no gfx1250 instruction reaches is ["unknown"].
@@ -44,10 +44,12 @@ absence means none:
                   contains 3 -> strict+status; [1] -> best-effort; else contains 0 -> loose),
                   matches (numeric_matches only where they differ), static (M4 compat_resolution as
                   a label) and consistent (the static mode is in the match set; "unknown" without
-                  an M4 value). The reserved modes 4..6 are summarized in reserved_modes.
+                  an M4 value). nan_freedom, nan_freedom_rule and nan_freedom_controls: NaN
+                  freedom (below). The reserved modes 4..6 are summarized in reserved_modes.
   operands        inputs/outputs by M1 role with M8 extents: read_extent(_elems) of mode 0 (plus
                   the mode-7 value where it differs), write_extent (or write_extent_by_mode where
-                  successful modes differ), output_read/value_extent, reads_output(_by_mode).
+                  successful modes differ), output_read/value_extent, reads_output(_by_mode);
+                  every output has nan_layout (below).
   closure         static (M5): size, host_fp, fp_ops, libm, libm_shipped, external class counts,
                   status "closed" unless an external is unresolved; dynamic_size (M5b) per mode.
   primitives      static: primitive ids of the static closure's functions; dynamic: union over
@@ -194,9 +196,77 @@ payload is binary-dependent unless the path repairs it. Correctly rounded libm c
 sqrt, frexp, ldexp, ldexpf, nextafter, fmod) give one "modelable" note row per function, not
 gaps.
 
+NaN freedom (docs/SPEC.md section 3 "NaN freedom (decision 6)"; section 11 decision 6). A call is
+NaN-free when it executes the loose model; then only written floating-point output elements are
+free (a NaN may be any NaN of the element's format), everything else stays exact. Per arithmetic
+(entry, mode), modes[m].nan_freedom is
+  loose      every successful call of the mode is NaN-free;
+  per-call   a call is NaN-free exactly when strict semantics reject it (mode 2 returns rc != 0 at
+             CPU level 0 for the call's inputs and controls);
+  unknown    the data cannot decide; treated as not NaN-free;
+  none       bit-exact; the field is then omitted (absence means "none"). Utility entries: n/a.
+nan_freedom_rule names the rule behind a value other than none; nan_freedom_controls is the
+[control-word mask, flags mask] of control bits M8 accepts alone in mode 0 and not in mode 2.
+Conservative reading of SPEC 3 (fewer calls free; closures are the M5b dynamic closures over the
+eight M8 input sets with default controls, P = entry_probe.mode7_matches, S = M4
+compat_resolution):
+  mode 0     loose (SPEC 3: "mode 0").
+  modes 2, 3 none (SPEC 3: bit-exact paths).
+  mode 1     (SPEC 3: "mode 1 when strict semantics would reject that call (best-effort
+             fallback)".) Mode 1 never succeeds: none. Mode 2 succeeds on no input set: loose
+             (strict-rejects) when the mode-1 closure equals the mode-0 closure, i.e. the fallback
+             executes the loose model's code; else unknown (closure-differs: best-effort runs code
+             that mode 0 does not, e.g. the integer model of gfx1250 V_ADD_F32, so a strict
+             rejection alone does not show that the loose model runs). Mode 2 data-dependent:
+             per-call (strict-data) when on every input set mode 1 equals mode 0 where mode 2
+             rejects and mode 2 where it accepts (rc and output hashes) and the mode-1 closure lies
+             in the union of the mode-0 and mode-2 closures; else unknown (data-split). Mode 2
+             succeeds on every input set: unknown (not-strict) when mode 1 differs from mode 2 on
+             an input set; else per-call (strict-controls) when a control bit is accepted in mode
+             0 but not in mode 2; else none.
+  mode 7     (SPEC 3: "mode 7 when the entry's compatibility resolves to the loose model (its
+             probe match set contains mode 0, or its static resolution is LOOSE through
+             resolve_compatibility(..., LOOSE) or loose_only)".) Mode 7 never succeeds: none.
+             S strict or strict+status: none (the code resolves to an exact mode even where the
+             probe cannot tell it from loose, e.g. gfx942 V_CEIL_F32 runs its exact path in mode
+             7). S LOOSE: loose (static-loose) when 0 is in P and the mode-7 closure equals the
+             mode-0 closure, else unknown (static-loose-differs: the entry hands a Compatibility
+             policy to its kernel, e.g. V_PK_ADD_F16, whose mode 7 matches strict). S best-effort:
+             loose (static-best-effort) when mode 1 is loose, 0 is in P and the closures of modes 7
+             and 0 are equal, else unknown (static-best-effort-differs). S unresolved (resolved in
+             helpers): none when P contains 2 or 3 and 0 is not in P or the mode-7 closure equals
+             a successful mode-2/3 closure; loose (probe-loose) when P contains 0 but neither 2 nor
+             3 and the closures of modes 7 and 0 are equal; else unknown (dedicated: P empty;
+             best-effort-only: P = [1]; closure-differs: P loose but the closures differ;
+             probe-ambiguous: P contains 0 and 2 or 3, closures not decisive).
+             Interpretations: "contains mode 0" is the compat probe label loose (0 in P, neither 2
+             nor 3), since P contains 0 for most exact entries too; P is the full match set
+             (status included), not mode7_numeric_matches; probe evidence needs equal closures.
+nan_layout (operands.outputs[*]; SPEC 3 "Element formats"): {format, width} of the elements an
+output's lane bits split into (its VGPR words for one lane concatenated, VGPR 0 lowest; a pointer
+output's bytes little-endian), plus why when unknown:
+  int        status (status_out, fp_status, state), masks and SCC (carry, condition, exec, scc,
+             mode) and every output of a comparison (v_cmp*, v_cmpx*, s_cmp*, s_cmpk*, *_class_*),
+             of the pointee width;
+  otherwise  the destination type of the mnemonic: its first type token; for MFMA/SMFMAC/WMMA/
+             SWMMAC the token after the operation (scale/scale16 skipped, bf16f32 is bf16):
+             f16/bf16 16, f32 32, f64 64, fp6/bf6 fp6 6, fp4 4, integer types (i, u, b, iu) int
+             of their width, fp8/bf8 8: FNUZ fp8_e4m3_fnuz/bf8_e5m2_fnuz for _gfx942 and the
+             unsuffixed MFMA/SMFMAC forms (rj_arith_mfma.h:456, :580), OCP fp8_e4m3/bf8_e5m2 for
+             _gfx950, _gfx12, _gfx1250 and the unsuffixed conversions (rj_arith_conversion.h:109,
+             :1690); an FP8 destination of a _gfx1250 or unsuffixed form whose governing header
+             comment block (the last one before the declaration) says CLAMP selects unsigned E5M3
+             (rj_arith_conversion.h:1609, :1694) is unknown (the format is chosen per call and
+             E5M3 is not a SPEC 3 format); no type token (image_*) is unknown. Packed results
+             (pk, F16/BF16 WMMA) split per element by the width.
+G4 rows (gaps.jsonl, SPEC 3 "Effect on gaps") carry nan_freedom (of their (entry, mode)) and
+covered_by_nan_freedom: true for loose, and for per-call nan-observed rows all of whose input sets
+mode 2 rejects; false otherwise (a per-call nan-candidate row spans every input set).
+
 gfx1250 classification (gfx1250_coverage.jsonl): class_final carries non-arith, vm-arith and
 unclassified from M7 class_static. For rj-arith instructions, entries = rj_wave32_reachable:
-rj-arith/host-dependent if one of them has a mode-7 row of G1, G2, G3 or G4 observed, else
+rj-arith/host-dependent if one of them has a mode-7 row of G1, G2, G3 or G4 observed that NaN
+freedom does not cover (covered rows are named in reason), else
 rj-arith/exact if one of them has mode_support[2] == "ok" and the VM does not refuse strict
 (refuses_bit_exact_strict false), else rj-arith/compat-only; reason names every cause (gap rows;
 the VM refusal; a data-dependent mode 2; entries rejecting mode 2; entries accepting it). Flags:
@@ -1062,6 +1132,165 @@ def compat_record(db, e):
     return out
 
 
+# ---------------------------------------------------------------- NaN freedom (SPEC 3)
+NAN_FREEDOM = ('loose', 'per-call', 'none', 'unknown')
+NAN_FORMATS = ('f16', 'bf16', 'f32', 'f64', 'fp8_e4m3', 'bf8_e5m2', 'fp8_e4m3_fnuz',
+               'bf8_e5m2_fnuz', 'fp6', 'fp4', 'int', 'unknown')
+
+
+def dyn_functions(db, e, m):
+    return frozenset(db.dyn[(e, m)]['functions'])
+
+
+def strict_only_controls(db, e):
+    """[control-word mask, flags mask] of the control bits M8 accepts alone in mode 0 but not in
+    mode 2, or None when there is none or a mode was not probed."""
+    acc = db.probe[e]['accepted_controls']
+    a0, a2 = acc.get('0'), acc.get('2')
+    if not a0 or not a2:
+        return None
+    masks = []
+    for k in ('instruction_flags', 'flags'):
+        only = (set((a0.get(k) or {}).get('accepted', []))
+                - set((a2.get(k) or {}).get('accepted', [])))
+        masks.append(hex(sum(1 << b for b in only)))
+    return masks if masks != ['0x0', '0x0'] else None
+
+
+def nan_freedom_mode1(db, e):
+    """(freedom, rule) of mode 1; see the module docstring."""
+    if not success(db, e, 1):
+        return 'none', None
+    if not success(db, e, 2):
+        if dyn_functions(db, e, 1) == dyn_functions(db, e, 0):
+            return 'loose', 'strict-rejects'
+        return 'unknown', 'closure-differs'
+    r0, r1, r2 = (db.modes[(e, m)] for m in (0, 1, 2))
+    if r2['data_dependent_rc']:
+        def out(r, s):
+            return r['rc_by_input'][s], (r['outputs_hash_by_input'] or {}).get(s)
+        split = all(out(r1, s) == out(r0 if rc else r2, s) for s, rc in r2['rc_by_input'].items())
+        inside = dyn_functions(db, e, 1) <= dyn_functions(db, e, 0) | dyn_functions(db, e, 2)
+        return ('per-call', 'strict-data') if split and inside else ('unknown', 'data-split')
+    if not same_outputs(db, e, 1, 2):
+        return 'unknown', 'not-strict'
+    if strict_only_controls(db, e):
+        return 'per-call', 'strict-controls'
+    return 'none', None
+
+
+def nan_freedom_mode7(db, e, mode1):
+    """(freedom, rule) of mode 7 given mode 1's freedom; see the module docstring."""
+    if not success(db, e, 7):
+        return 'none', None
+    p = set(db.probe[e]['mode7_matches'])
+    static = M4_MODE.get(db.impl[e]['compat_resolution'])
+    f7 = dyn_functions(db, e, 7)
+    as_loose = 0 in p and f7 == dyn_functions(db, e, 0)
+    exact = p & {2, 3}
+    if static in (2, 3):
+        return 'none', None
+    if static == 0:
+        return ('loose', 'static-loose') if as_loose else ('unknown', 'static-loose-differs')
+    if static == 1:
+        return (('loose', 'static-best-effort') if mode1 == 'loose' and as_loose
+                else ('unknown', 'static-best-effort-differs'))
+    if exact and (0 not in p or any(m in p and success(db, e, m) and f7 == dyn_functions(db, e, m)
+                                    for m in (2, 3))):
+        return 'none', None
+    if as_loose and not exact:
+        return 'loose', 'probe-loose'
+    if not p:
+        return 'unknown', 'dedicated'
+    if p == {1}:
+        return 'unknown', 'best-effort-only'
+    return 'unknown', 'closure-differs' if not exact else 'probe-ambiguous'
+
+
+def nan_freedoms(db):
+    """{(entry, mode): (freedom, rule, controls)} for every arithmetic entry and mode 0..7."""
+    out = {}
+    for e in db.order:
+        if db.ep[e]['category'] != 'arithmetic':
+            continue
+        f1 = nan_freedom_mode1(db, e)
+        f7 = nan_freedom_mode7(db, e, f1[0])
+        for m in MODES:
+            f = {0: ('loose', None), 1: f1, 7: f7}.get(m, ('none', None))
+            ctrl = strict_only_controls(db, e) if f[0] == 'per-call' else None
+            out[(e, m)] = (f[0], f[1], ctrl)
+    return out
+
+
+def g4_covered(db, g, freedom):
+    """SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or per-call
+    with mode 2 rejecting every input set of a nan-observed row."""
+    if freedom == 'loose':
+        return True
+    if freedom == 'per-call' and g['kind'] == 'nan-observed':
+        rcs = db.modes[(g['entry'], 2)]['rc_by_input']
+        return all(rcs[s] != 0 for s in g['input_sets'])
+    return False
+
+
+VECTOR_MATRIX = re.compile(r'^v_(?:mfma|smfmac|wmma|swmmac)_')
+COMPARE_OP = re.compile(r'^[vs]_cmpx?k?_|_class_')
+MASK_OUTPUTS = {'carry', 'condition', 'exec', 'scc', 'mode'}
+STATUS_OUTPUTS = {'fp_status', 'state'}
+NAN_FLOAT = {'f16': ('f16', 16), 'bf16': ('bf16', 16), 'f32': ('f32', 32), 'f64': ('f64', 64),
+             'fp6': ('fp6', 6), 'bf6': ('fp6', 6), 'fp4': ('fp4', 4)}
+
+
+def destination_type(mnemonic):
+    """Destination type token of a mnemonic, or None."""
+    toks = mnemonic.split('_')
+    if VECTOR_MATRIX.match(mnemonic):
+        rest = [t for t in toks[2:] if not re.fullmatch(r'scale\d*', t)]
+        t = rest[0] if rest else ''
+        m = re.fullmatch(r'(bf16|f16)f32', t)
+        return m.group(1) if m else t if TYPE_TOKEN.match(t) else None
+    return next((t for t in toks if TYPE_TOKEN.match(t)), None)
+
+
+def governing_block(text, rec):
+    """(file:line, text) of the last header comment block before the entry's declaration."""
+    decl = int(rec['declared_at'].rsplit(':', 1)[1])
+    best = None
+    for first, last, pieces in text.blocks.get(rec['header'], []):
+        if last < decl:
+            best = (f'{ARITH_REL}/include/rj_arith/detail/{rec["header"]}:{first}', ' '.join(pieces))
+    return best
+
+
+def nan_layout(text, rec, ctype, name, role):
+    """{format, width} of an output operand (see the module docstring), with why when unknown."""
+    mn, sfx = rec['mnemonic'], rec['arch_suffix']
+    pointee = C_WIDTH.get(re.sub(r'\[\[\w+\]\]|\bconst\b|\*', '', ctype).strip(), 32)
+    if role == 'status_out' or name in STATUS_OUTPUTS | MASK_OUTPUTS or COMPARE_OP.search(mn):
+        return {'format': 'int', 'width': pointee}
+    t = destination_type(mn)
+    if t is None:
+        return {'format': 'unknown', 'width': 'unknown', 'why': 'no destination type in the mnemonic'}
+    if t in NAN_FLOAT:
+        f, w = NAN_FLOAT[t]
+        return {'format': f, 'width': w}
+    if t in ('fp8', 'bf8'):
+        if t == 'fp8' and sfx in (None, 'gfx1250'):
+            blk = governing_block(text, rec)
+            if blk and 'E5M3' in blk[1] and 'CLAMP' in blk[1]:
+                return {'format': 'unknown', 'width': 8,
+                        'why': f'CLAMP selects unsigned E5M3 per call ({blk[0]})'}
+        if sfx == 'gfx942' or (sfx is None and VECTOR_MATRIX.match(mn)):
+            return {'format': t.replace('fp8', 'fp8_e4m3').replace('bf8', 'bf8_e5m2') + '_fnuz',
+                    'width': 8}
+        if sfx in (None, 'gfx950', 'gfx12', 'gfx1250'):
+            return {'format': 'fp8_e4m3' if t == 'fp8' else 'bf8_e5m2', 'width': 8}
+        return {'format': 'unknown', 'width': 8, 'why': f'FP8 encoding of {sfx} not documented'}
+    if re.fullmatch(r'(?:[iub]|iu)\d+', t):
+        return {'format': 'int', 'width': int(re.sub(r'^[a-z]+', '', t))}
+    return {'format': 'unknown', 'width': 'unknown', 'why': f'destination type {t}'}
+
+
 # ---------------------------------------------------------------- NaN-only evidence
 NAN_ISSUE = re.compile(r'in (\d+) \(entry, mode, input set\) triples over (\d+) entries '
                        r'\(by mode (\{[^}]*\})\)')
@@ -1128,7 +1357,7 @@ def spec_gaps(spec_path):
     return rows, decision
 
 
-def build_gaps(db, nan, nan_line, spec_path):
+def build_gaps(db, nan, nan_line, spec_path, freedom):
     static, decision = spec_gaps(spec_path)
     rank = {e: i for i, e in enumerate(db.order)}
     generated, notes = [], []
@@ -1176,6 +1405,11 @@ def build_gaps(db, nan, nan_line, spec_path):
                       'static_entries': stat,
                       'note': 'correctly rounded libm function: modelable exactly '
                               '(SPEC 10 "Not gaps")'})
+    for g in generated:
+        if g['gap'] == 'G4':
+            f = freedom[(g['entry'], g['mode'])][0]
+            g['nan_freedom'] = f
+            g['covered_by_nan_freedom'] = g4_covered(db, g, f)
     counts = collections.Counter(g['gap'] for g in generated)
     by_kind = collections.defaultdict(collections.Counter)
     for g in generated:
@@ -1343,7 +1577,7 @@ def exhaustive(db, rec):
 
 
 # ---------------------------------------------------------------- operands
-def operands(db, e, ok_modes):
+def operands(db, text, e, ok_modes):
     rec = db.ep[e]
     m0 = db.modes.get((e, 0), {})
     m7 = db.modes.get((e, 7), {})
@@ -1374,6 +1608,7 @@ def operands(db, e, ok_modes):
             for key in ('output_read_extent', 'output_value_extent'):
                 if name in m0.get(key, {}):
                     item[key] = m0[key][name]
+            item['nan_layout'] = nan_layout(text, rec, ctype, name, role)
             outs.append(item)
     p = db.probe.get(e, {})
     out = {'inputs': ins, 'outputs': outs}
@@ -1406,7 +1641,7 @@ def controls(db, e):
     return out
 
 
-def build(db, text, gaps_rows, prim_ids):
+def build(db, text, gaps_rows, prim_ids, freedom):
     fn_prim = prim_ids
     file_prim = {}
 
@@ -1469,7 +1704,7 @@ def build(db, text, gaps_rows, prim_ids):
         r['controls'] = controls(db, e) if not utility else 'unknown'
         if utility:
             r['modes'] = {str(m): {'support': 'n/a'} for m in SEM_MODES}
-            r['operands'] = operands(db, e, [])
+            r['operands'] = operands(db, text, e, [])
         else:
             ok = [m for m in MODES if success(db, e, m)]
             mode1_loose = (not success(db, e, 2) and not success(db, e, 3)
@@ -1510,6 +1745,13 @@ def build(db, text, gaps_rows, prim_ids):
                         mm['g4'] = g4
                 if m == 7:
                     mm['compat'] = compat_record(db, e)
+                f, rule, ctrl = freedom[(e, m)]
+                if f != 'none':
+                    mm['nan_freedom'] = f
+                    if rule:
+                        mm['nan_freedom_rule'] = rule
+                    if ctrl:
+                        mm['nan_freedom_controls'] = ctrl
                 modes[str(m)] = mm
                 dyn_sizes[str(m)] = d['size']
             union = sorted({p for ps in prims_by_mode.values() for p in ps})
@@ -1520,7 +1762,7 @@ def build(db, text, gaps_rows, prim_ids):
             r['_prims_by_mode'] = prims_by_mode
             r['modes'] = modes
             r['closure']['dynamic_size'] = dyn_sizes
-            r['operands'] = operands(db, e, ok)
+            r['operands'] = operands(db, text, e, ok)
         r['gaps'] = sorted({gid for m in MODES for gid, _ in gap_by_pair.get((e, m), [])})
         r['lean'] = lean[e]
         if counts is not None:
@@ -1589,11 +1831,13 @@ def primitive_graph(db, fn_prim, out_path):
 
 def gfx1250_coverage(db, mapping, gaps_rows):
     by_entry = {r['entry']: r for r in mapping}
-    gap7, cand7 = collections.defaultdict(list), set()
+    gap7, cand7, free7 = collections.defaultdict(list), set(), set()
     for g in gaps_rows:
         if g.get('entry') is None or g['mode'] != 7:
             continue
-        if g['kind'] in ('libm-noncr', 'nan-observed'):
+        if g['kind'] == 'nan-observed' and g['covered_by_nan_freedom']:
+            free7.add(g['entry'])
+        elif g['kind'] in ('libm-noncr', 'nan-observed'):
             gap7[g['entry']].append(g['gap'] + ('-observed' if g['kind'] == 'nan-observed' else ''))
         elif g['kind'] == 'nan-candidate':
             cand7.add(g['entry'])
@@ -1636,6 +1880,10 @@ def gfx1250_coverage(db, mapping, gaps_rows):
                     causes.append(', '.join(strict) + (' accepts' if len(strict) == 1 else ' accept')
                                   + ' mode 2')
                 rec['reason'] = '; '.join(causes)
+            free = sorted(e for e in entries if e in free7)
+            if free:
+                rec['reason'] += ('; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): '
+                                  + ', '.join(free))
         rec['flags'] = {
             'shared': any(not e.endswith('_gfx1250') for e in entries),
             'vm_partial': any(a != 'operand-decoding' for a in g['vm_partial_aspects']),
@@ -1667,6 +1915,7 @@ def views(db, mapping, coverage, views_dir):
     header = (['entry', 'category', 'family', 'arch_suffix', 'wave', 'architectures',
                'gfx1250_instructions']
               + [f'support_{m}' for m in SEM_MODES] + [f'tier_{m}' for m in SEM_MODES]
+              + [f'nan_freedom_{m}' for m in SEM_MODES]
               + ['compat_probe', 'compat_static', 'compat_consistent', 'static_closure',
                  'host_fp', 'libm_shipped', 'primitives', 'gaps', 'lean_kernel', 'lean_module',
                  'lean_mirror', 'lean_status', 'exhaustive_candidate', 'exhaustive_bits',
@@ -1679,6 +1928,8 @@ def views(db, mapping, coverage, views_dir):
                      ' '.join(r['architectures']), ' '.join(r['gfx1250_instructions'])]
                     + [modes[str(m)]['support'] for m in SEM_MODES]
                     + [modes[str(m)].get('qualification', {}).get('tier', 'n/a') for m in SEM_MODES]
+                    + [modes[str(m)].get('nan_freedom', 'n/a' if r['utility'] else 'none')
+                       for m in SEM_MODES]
                     + [compat.get('probe', ''), compat.get('static', ''),
                        compat.get('consistent', ''), r['closure']['static_size'],
                        r['closure']['host_fp'], ' '.join(r['closure']['libm_shipped']),
@@ -1715,8 +1966,9 @@ def main():
     fn_prim = attach_primitives(db.functions)
     gaps_path = os.path.join(args.db, 'gaps.jsonl')
     nan, nan_line = nan_observed(db)
-    gaps_rows = build_gaps(db, nan, nan_line, path('docs', 'SPEC.md'))
-    mapping = build(db, text, gaps_rows, fn_prim)
+    freedom = nan_freedoms(db)
+    gaps_rows = build_gaps(db, nan, nan_line, path('docs', 'SPEC.md'), freedom)
+    mapping = build(db, text, gaps_rows, fn_prim, freedom)
     prims = build_primitives(db, mapping, fn_prim)
     coverage = gfx1250_coverage(db, mapping, gaps_rows)
     views_dir = os.path.join(os.path.dirname(args.db), 'views')
@@ -1738,6 +1990,18 @@ def main():
           + f'; unattached {sum(1 for p in fn_prim if p is None)}; graph edges {len(edges)}')
     print('gaps: ' + ', '.join(f'{k} {v}' for k, v in sorted(collections.Counter(
         (g['gap'] or g['kind'], g['kind']) for g in gaps_rows).items(), key=lambda kv: str(kv[0]))))
+    for m in SEM_MODES:
+        fr = collections.Counter(r['modes'][str(m)].get('nan_freedom', 'none')
+                                 for r in mapping if not r['utility'])
+        print(f'  mode {m} nan_freedom: ' + ', '.join(f'{f} {fr[f]}' for f in NAN_FREEDOM if fr[f]))
+    lay = collections.Counter(o['nan_layout']['format'] for r in mapping
+                              for o in r['operands']['outputs'])
+    print('nan_layout: ' + ', '.join(f'{f} {lay[f]}' for f in NAN_FORMATS if lay[f]))
+    g4 = collections.Counter((g['mode'], g['kind'], g['covered_by_nan_freedom']) for g in gaps_rows
+                             if g.get('gap') == 'G4' and g.get('entry'))
+    print('G4 covered/open by mode: ' + ', '.join(
+        f'{m} {k.split("-")[1]} {g4[(m, k, True)]}/{g4[(m, k, False)]}'
+        for m in SEM_MODES for k in ('nan-observed', 'nan-candidate') if g4[(m, k, True)] + g4[(m, k, False)]))
     print('gfx1250 class_final: ' + ', '.join(
         f'{k} {v}' for k, v in collections.Counter(c['class_final'] for c in coverage).most_common()))
     return 0

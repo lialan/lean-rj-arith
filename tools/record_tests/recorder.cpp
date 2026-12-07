@@ -29,7 +29,11 @@
 //      mismatch in Best-effort or Compatibility mode is a per-call Loose fallback
 //      (simd_loose_fallback) when the level-0 result equals Loose at level 0 and the test's
 //      result equals Loose at the test's level, and, for Best-effort, strict rejects the call
-//      (Best-effort is exact wherever strict supports the controls); the nature of a difference
+//      (Best-effort is exact wherever strict supports the controls). Before that, a level0 or
+//      simd mismatch of a NaN-free call (SPEC section 3: the entry's nan_loose mode mask, or
+//      nan_percall with strict rejecting the call at CPU level 0 in the same layout) whose rc and
+//      status agree and whose outputs differ only in elements that are NaN in both results under
+//      the operand's NanFormat, in active lanes, is nan_freedom; the nature of a difference
 //      (rc, status, NaN sign or payload per format, value) is recorded with the first
 //      differing word;
 //   6. deduplicate on what is recorded (entry, flags, instruction_flags, exec, in) and keep at
@@ -754,7 +758,7 @@ void unplace(const Entry &e) {
   }
 }
 
-constexpr int FAULTED = -1000, NOFIT = -1001;
+constexpr int FAULTED = -1000, NOFIT = -1001, NOT_RUN = -1002;
 
 int call_private(const Entry &e, const Args &b) {
   bool faulted;
@@ -896,6 +900,82 @@ void word_nature(uint32_t x, uint32_t y, std::vector<std::string> &kinds) {
       add("value");
     }
   }
+}
+
+int nan_width(uint8_t f) {
+  switch (f) {
+  case NF_F16:
+  case NF_BF16: return 16;
+  case NF_F32: return 32;
+  case NF_F64: return 64;
+  case NF_FP8:
+  case NF_BF8:
+  case NF_FP8_FNUZ:
+  case NF_BF8_FNUZ: return 8;
+  default: return 0;
+  }
+}
+
+bool is_nan(uint8_t f, uint64_t v) {
+  switch (f) {
+  case NF_F16: return (v & 0x7c00) == 0x7c00 && (v & 0x3ff);
+  case NF_BF16: return (v & 0x7f80) == 0x7f80 && (v & 0x7f);
+  case NF_F32: return (v & 0x7f800000u) == 0x7f800000u && (v & 0x7fffffu);
+  case NF_F64:
+    return (v & 0x7ff0000000000000ull) == 0x7ff0000000000000ull && (v & 0xfffffffffffffull);
+  case NF_FP8: return (v & 0x7f) == 0x7f;
+  case NF_BF8: return (v & 0x7c) == 0x7c && (v & 0x3);
+  case NF_FP8_FNUZ:
+  case NF_BF8_FNUZ: return v == 0x80;
+  default: return false;
+  }
+}
+
+// Whether the w-bit elements of x and y (w = 8, 16, 32 or 64; n bytes) are equal or both NaN.
+bool same_or_nan(uint8_t f, int w, const unsigned char *x, const unsigned char *y, size_t n) {
+  const size_t eb = (size_t)w / 8;
+  for (size_t off = 0; off + eb <= n; off += eb) {
+    uint64_t ex = 0, ey = 0;
+    memcpy(&ex, x + off, eb);
+    memcpy(&ey, y + off, eb);
+    if (ex != ey && !(is_nan(f, ex) && is_nan(f, ey))) return false;
+  }
+  return n % eb == 0 || memcmp(x + n / eb * eb, y + n / eb * eb, n % eb) == 0;
+}
+
+// NaN freedom (SPEC section 3): equal rc and status, and every differing output element is a NaN
+// in both t and b under the operand's NanFormat. A VGPR operand's lane bits are its VGPR words for
+// that lane concatenated (VGPR 0 lowest); lanes outside EXEC must be equal.
+bool nan_only(const Entry &e, const Args &a, const Outs &t, const Outs &b) {
+  if (t.rc != b.rc) return false;
+  uint64_t exec = ~0ull;
+  for (int i = 0; i < e.nop; ++i) {
+    if (e.op[i].kind == K_EXEC) exec = a.val[i];
+  }
+  bool differs = false;
+  for (int i = 0; i < e.nop; ++i) {
+    const std::vector<unsigned char> &x = t.op[i], &y = b.op[i];
+    if (x == y) continue;
+    differs = true;
+    const Operand &d = e.op[i];
+    const int w = nan_width(d.nan);
+    if (d.kind == K_STATUS || !w || x.size() != y.size()) return false;
+    if (!is_vgpr(d.kind)) {
+      if (!same_or_nan(d.nan, w, x.data(), y.data(), x.size())) return false;
+      continue;
+    }
+    const size_t lanes = e.lanes, regs = x.size() / (lanes * 4);
+    for (size_t l = 0; l < lanes; ++l) {
+      unsigned char lx[NPTRMAX * 4], ly[NPTRMAX * 4];
+      for (size_t r = 0; r < regs; ++r) {
+        memcpy(lx + r * 4, &x[(r * lanes + l) * 4], 4);
+        memcpy(ly + r * 4, &y[(r * lanes + l) * 4], 4);
+      }
+      if (memcmp(lx, ly, regs * 4) == 0) continue;
+      if (!(exec >> l & 1) || !same_or_nan(d.nan, w, lx, ly, regs * 4)) return false;
+    }
+  }
+  return differs;
 }
 
 // Nature of the difference between the test's result t and a level-0 result b, and the first
@@ -1251,19 +1331,31 @@ int record(int id, Args &a) {
       category = level > CPU_MAX ? "invalid_cpu_level" : level == 0 ? "level0" : "simd";
     }
     kind = nature(e, t_test, *ref, &first);
+    const uint64_t loose = a.flags & ~(CPU_MASK | 0x70000ull);
+    int rc_s = NOT_RUN; // strict at CPU level 0 in the same layout, run on demand
+    auto strict_rejects = [&] {
+      if (rc_s == NOT_RUN) rc_s = run_layout(e, a, loose | 2ull << 16, aliased_layout, t_y);
+      return rc_s != 0 && rc_s != FAULTED && rc_s != NOFIT;
+    };
+    // NaN freedom (SPEC section 3): on a NaN-free call the NaN bits of floating-point output
+    // elements are free, so a difference only there is permitted.
+    if ((category == "level0" || category == "simd") && readable &&
+        ((e.nan_loose >> mode & 1) || ((e.nan_percall >> mode & 1) && strict_rejects())) &&
+        nan_only(e, a, t_test, *ref)) {
+      category = "nan_freedom";
+      if (rc_s != NOT_RUN) diagnosis = "{\"rc_strict\":" + std::to_string(rc_s) + "}";
+    }
     // Best-effort and Compatibility calls resolve per call: the call took the Loose fallback
     // when its level-0 result equals Loose at level 0 and the test's result equals Loose at
     // the test's CPU level (same layout). Best-effort is exact wherever strict supports the
     // controls, so for it strict must also reject the call.
     if (category == "simd" && (mode == 1 || mode == 7)) {
-      const uint64_t loose = a.flags & ~(CPU_MASK | 0x70000ull);
-      const int rc_s = run_layout(e, a, loose | 2ull << 16, aliased_layout, t_y);
+      strict_rejects();
       run_layout(e, a, loose, aliased_layout, t_y);
       const bool base_loose = same_outs(e, t_y, *ref, false);
       run_layout(e, a, loose | (uint64_t)level, aliased_layout, t_z);
       const bool test_loose = readable && same_outs(e, t_z, t_test, false);
-      const bool strict_rejects = rc_s != 0 && rc_s != FAULTED && rc_s != NOFIT;
-      if (base_loose && test_loose && (mode == 7 || strict_rejects)) {
+      if (base_loose && test_loose && (mode == 7 || strict_rejects())) {
         category = "simd_loose_fallback";
       }
       diagnosis = "{\"rc_strict\":" + std::to_string(rc_s) +

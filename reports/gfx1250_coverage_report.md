@@ -9,10 +9,10 @@ Instructions: 1,325 / 1,335 (99.3%) in `amdgpu_isa_cdna5.xml`, 9 / 1,335 (0.7%) 
 | class_final | Instructions |
 |---|---|
 | rj-arith/exact | 584 / 1,335 (43.7%) |
-| rj-arith/compat-only | 275 / 1,335 (20.6%) |
+| rj-arith/compat-only | 295 / 1,335 (22.1%) |
 | non-arith | 246 / 1,335 (18.4%) |
 | vm-arith | 203 / 1,335 (15.2%) |
-| rj-arith/host-dependent | 27 / 1,335 (2.0%) |
+| rj-arith/host-dependent | 7 / 1,335 (0.5%) |
 
 ## Coverage
 
@@ -25,7 +25,7 @@ Instructions: 1,325 / 1,335 (99.3%) in `amdgpu_isa_cdna5.xml`, 9 / 1,335 (0.7%) 
 - Instructions whose entries are reached only through shared helpers: 14 / 886 (1.6%)
 - Flag `host_ieee_mode7` (a reachable entry performs host FP arithmetic in mode 7: IEEE-modelable value, binary-dependent NaN payload; G4 candidate; lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0): 220 / 886 (24.8%) of rj-arith, of them classed exact 30 / 220 (13.6%)
 
-`rj-arith/host-dependent` means a reachable entry has a mode-7 row of G1, G2 or G3 (non-correctly-rounded libm) or G4 observed (binary-dependent NaN payload seen in M5b); G4 candidates only set the flag above. Both are a lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0.
+`rj-arith/host-dependent` means a reachable entry has a mode-7 row of G1, G2 or G3 (non-correctly-rounded libm) or G4 observed (binary-dependent NaN payload seen in M5b) that NaN freedom (SPEC 3) does not cover; G4 candidates only set the flag above. Both are a lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0. Instructions whose mode-7 G4 observed rows are covered: 20 / 886 (2.3%) of rj-arith (named in their reason).
 
 ## By encoding family (M7)
 
@@ -45,8 +45,8 @@ Instructions: 1,325 / 1,335 (99.3%) in `amdgpu_isa_cdna5.xml`, 9 / 1,335 (0.7%) 
 | VOP1 | 110 / 1,335 (8.2%) | 40 / 110 (36.4%) | 63 / 110 (57.3%) | 2 / 110 (1.8%) | - | 5 / 110 (4.5%) |
 | VOP2 | 55 / 1,335 (4.1%) | 32 / 55 (58.2%) | 23 / 55 (41.8%) | - | - | - |
 | VOP3 | 220 / 1,335 (16.5%) | 142 / 220 (64.5%) | 76 / 220 (34.5%) | - | - | 2 / 220 (0.9%) |
-| VOP3P | 99 / 1,335 (7.4%) | 38 / 99 (38.4%) | 43 / 99 (43.4%) | - | - | 18 / 99 (18.2%) |
-| VOP3PX | 4 / 1,335 (0.3%) | - | 2 / 4 (50.0%) | - | - | 2 / 4 (50.0%) |
+| VOP3P | 99 / 1,335 (7.4%) | 38 / 99 (38.4%) | 61 / 99 (61.6%) | - | - | - |
+| VOP3PX | 4 / 1,335 (0.3%) | - | 4 / 4 (100.0%) | - | - | - |
 | VOP3_SDST | 7 / 1,335 (0.5%) | 5 / 7 (71.4%) | 2 / 7 (28.6%) | - | - | - |
 | VOPC | 162 / 1,335 (12.1%) | 162 / 162 (100.0%) | - | - | - | - |
 | VOPD | 26 / 1,335 (1.9%) | 22 / 26 (84.6%) | 4 / 26 (15.4%) | - | - | - |
@@ -62,7 +62,7 @@ Instructions: 1,325 / 1,335 (99.3%) in `amdgpu_isa_cdna5.xml`, 9 / 1,335 (0.7%) 
 | SALU | 212 / 1,335 (15.9%) | 139 / 212 (65.6%) | 62 / 212 (29.2%) | 3 / 212 (1.4%) | 8 / 212 (3.8%) | - |
 | SMEM | 28 / 1,335 (2.1%) | - | - | 28 / 28 (100.0%) | - | - |
 | TRAP | 2 / 1,335 (0.1%) | - | - | 2 / 2 (100.0%) | - | - |
-| VALU | 682 / 1,335 (51.1%) | 440 / 682 (64.5%) | 213 / 682 (31.2%) | 2 / 682 (0.3%) | - | 27 / 682 (4.0%) |
+| VALU | 682 / 1,335 (51.1%) | 440 / 682 (64.5%) | 233 / 682 (34.2%) | 2 / 682 (0.3%) | - | 7 / 682 (1.0%) |
 | VMEM | 362 / 1,335 (27.1%) | 4 / 362 (1.1%) | - | 163 / 362 (45.0%) | 195 / 362 (53.9%) | - |
 | WAVE_CONTROL | 21 / 1,335 (1.6%) | - | - | 21 / 21 (100.0%) | - | - |
 
@@ -116,26 +116,6 @@ Mode 0 is `loose` for every entry by rule.
 | V_TANH_BF16 | `rj_arith_v_tanh_bf16_w32_gfx1250` | mode 7 gap rows: rj_arith_v_tanh_bf16_w32_gfx1250 G1 |
 | V_TANH_F16 | `rj_arith_v_tanh_f16_w32_gfx1250` | mode 7 gap rows: rj_arith_v_tanh_f16_w32_gfx1250 G1 |
 | V_TANH_F32 | `rj_arith_v_tanh_f32_w32_gfx1250` | mode 7 gap rows: rj_arith_v_tanh_f32_w32_gfx1250 G1 |
-| V_WMMA_F16_16X16X128_BF8_BF8 | `rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32 G4-observed |
-| V_WMMA_F16_16X16X128_BF8_FP8 | `rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32 G4-observed |
-| V_WMMA_F16_16X16X128_FP8_BF8 | `rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32 G4-observed |
-| V_WMMA_F16_16X16X128_FP8_FP8 | `rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32 G4-observed |
-| V_WMMA_F16_16X16X32_F16 | `rj_arith_v_wmma_f16_16x16x32_f16_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x32_f16_w32 G4-observed |
-| V_WMMA_F16_16X16X64_BF8_BF8 | `rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32 G4-observed |
-| V_WMMA_F16_16X16X64_BF8_FP8 | `rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32 G4-observed |
-| V_WMMA_F16_16X16X64_FP8_BF8 | `rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32 G4-observed |
-| V_WMMA_F16_16X16X64_FP8_FP8 | `rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32 G4-observed |
-| V_WMMA_F32_16X16X128_BF8_BF8 | `rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32 G4-observed |
-| V_WMMA_F32_16X16X128_BF8_FP8 | `rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32 G4-observed |
-| V_WMMA_F32_16X16X128_FP8_BF8 | `rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32 G4-observed |
-| V_WMMA_F32_16X16X128_FP8_FP8 | `rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32 G4-observed |
-| V_WMMA_F32_16X16X32_F16 | `rj_arith_v_wmma_f32_16x16x32_f16_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x32_f16_w32 G4-observed |
-| V_WMMA_F32_16X16X64_BF8_BF8 | `rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32 G4-observed |
-| V_WMMA_F32_16X16X64_BF8_FP8 | `rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32 G4-observed |
-| V_WMMA_F32_16X16X64_FP8_BF8 | `rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32 G4-observed |
-| V_WMMA_F32_16X16X64_FP8_FP8 | `rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32` | mode 7 gap rows: rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32 G4-observed |
-| V_WMMA_SCALE16_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32` | mode 7 gap rows: rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32 G4-observed |
-| V_WMMA_SCALE_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32` | mode 7 gap rows: rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32 G4-observed |
 
 ### rj-arith/compat-only
 
@@ -409,12 +389,32 @@ Mode 0 is `loose` for every entry by rule.
 | V_TRUNC_F32 | `rj_arith_v_trunc_f32_w32_gfx12` | VM refuses bit_exact_strict before rj-arith (M7 refuses_bit_exact_strict); rj_arith_v_trunc_f32_w32_gfx12 accepts mode 2 |
 | V_WMMA_BF16F32_16X16X32_BF16 | `rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32` | mode 2 rejected: rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32 unsupported_semantics |
 | V_WMMA_BF16_16X16X32_BF16 | `rj_arith_v_wmma_bf16_16x16x32_bf16_w32` | mode 2 rejected: rj_arith_v_wmma_bf16_16x16x32_bf16_w32 unsupported_semantics |
+| V_WMMA_F16_16X16X128_BF8_BF8 | `rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32` | mode 2 rejected: rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f16_16x16x128_bf8_bf8_w32 |
+| V_WMMA_F16_16X16X128_BF8_FP8 | `rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32` | mode 2 rejected: rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f16_16x16x128_bf8_fp8_w32 |
+| V_WMMA_F16_16X16X128_FP8_BF8 | `rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32` | mode 2 rejected: rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f16_16x16x128_fp8_bf8_w32 |
+| V_WMMA_F16_16X16X128_FP8_FP8 | `rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32` | mode 2 rejected: rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f16_16x16x128_fp8_fp8_w32 |
+| V_WMMA_F16_16X16X32_F16 | `rj_arith_v_wmma_f16_16x16x32_f16_w32` | mode 2 rejected: rj_arith_v_wmma_f16_16x16x32_f16_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f16_16x16x32_f16_w32 |
+| V_WMMA_F16_16X16X64_BF8_BF8 | `rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32` | mode 2 rejected: rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32 |
+| V_WMMA_F16_16X16X64_BF8_FP8 | `rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32` | mode 2 rejected: rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f16_16x16x64_bf8_fp8_w32 |
+| V_WMMA_F16_16X16X64_FP8_BF8 | `rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32` | mode 2 rejected: rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f16_16x16x64_fp8_bf8_w32 |
+| V_WMMA_F16_16X16X64_FP8_FP8 | `rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32` | mode 2 rejected: rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f16_16x16x64_fp8_fp8_w32 |
+| V_WMMA_F32_16X16X128_BF8_BF8 | `rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f32_16x16x128_bf8_bf8_w32 |
+| V_WMMA_F32_16X16X128_BF8_FP8 | `rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f32_16x16x128_bf8_fp8_w32 |
 | V_WMMA_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_f32_16x16x128_f8f6f4_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x128_f8f6f4_w32 unsupported_semantics |
+| V_WMMA_F32_16X16X128_FP8_BF8 | `rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f32_16x16x128_fp8_bf8_w32 |
+| V_WMMA_F32_16X16X128_FP8_FP8 | `rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f32_16x16x128_fp8_fp8_w32 |
 | V_WMMA_F32_16X16X32_BF16 | `rj_arith_v_wmma_f32_16x16x32_bf16_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x32_bf16_w32 unsupported_semantics |
+| V_WMMA_F32_16X16X32_F16 | `rj_arith_v_wmma_f32_16x16x32_f16_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x32_f16_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f32_16x16x32_f16_w32 |
 | V_WMMA_F32_16X16X4_F32 | `rj_arith_v_wmma_f32_16x16x4_f32_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x4_f32_w32 unsupported_semantics |
+| V_WMMA_F32_16X16X64_BF8_BF8 | `rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f32_16x16x64_bf8_bf8_w32 |
+| V_WMMA_F32_16X16X64_BF8_FP8 | `rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f32_16x16x64_bf8_fp8_w32 |
+| V_WMMA_F32_16X16X64_FP8_BF8 | `rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f32_16x16x64_fp8_bf8_w32 |
+| V_WMMA_F32_16X16X64_FP8_FP8 | `rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32` | mode 2 rejected: rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32 |
 | V_WMMA_F32_32X16X128_F4 | `rj_arith_v_wmma_f32_32x16x128_f4_w32` | mode 2 rejected: rj_arith_v_wmma_f32_32x16x128_f4_w32 unsupported_semantics |
 | V_WMMA_F64_16X16X4_F64 | `rj_arith_v_wmma_f64_16x16x4_f64_w32` | mode 2 rejected: rj_arith_v_wmma_f64_16x16x4_f64_w32 unsupported_semantics |
+| V_WMMA_SCALE16_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32` | mode 2 rejected: rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32 |
 | V_WMMA_SCALE16_F32_32X16X128_F4 | `rj_arith_v_wmma_scale16_f32_32x16x128_f4_w32` | mode 2 rejected: rj_arith_v_wmma_scale16_f32_32x16x128_f4_w32 unsupported_semantics |
+| V_WMMA_SCALE_F32_16X16X128_F8F6F4 | `rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32` | mode 2 rejected: rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32 unsupported_semantics; mode 7 G4 observed rows covered by NaN freedom (SPEC 3): rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32 |
 | V_WMMA_SCALE_F32_32X16X128_F4 | `rj_arith_v_wmma_scale_f32_32x16x128_f4_w32` | mode 2 rejected: rj_arith_v_wmma_scale_f32_32x16x128_f4_w32 unsupported_semantics |
 
 ## VM-side arithmetic (class vm-arith)

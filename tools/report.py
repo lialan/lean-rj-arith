@@ -12,9 +12,11 @@ Reports (each starts with the generated-file marker naming the upstream commit):
   scalar_implementation_audit.md baseline availability, mode support, forwarding, templates,
                                  compatibility resolution, planned Lean kernels
   semantic_dependency_audit.md   static/dynamic closures, primitives, unattached functions
-  host_dependency_audit.md       host FP and libm by mode, NaN-payload evidence
+  host_dependency_audit.md       host FP and libm by mode, NaN-payload evidence, NaN freedom per
+                                 mode, output element layouts, G4 coverage by NaN freedom
   gfx1250_coverage_report.md     final classification, arithmetic vs total ISA coverage
-  semantic_gap_report.md         G1-G6, generated gap rows, modelable notes
+  semantic_gap_report.md         G1-G6, generated gap rows (G4 covered by NaN freedom or open),
+                                 modelable notes
   qualification_report.md        qualification tiers per mode and suffix, ambiguous matches
   batch_candidates.md            Batch 1 / 1b candidates, exhaustive candidates
 
@@ -406,6 +408,81 @@ def semantic_dependency_audit(inv, S):
     return '\n'.join(out)
 
 
+FREEDOM = ('loose', 'per-call', 'none', 'unknown')
+G4_KINDS = ('nan-observed', 'nan-candidate')
+
+
+def freedom(r, m):
+    """nan_freedom of an arithmetic entry's mode (absent means none)."""
+    return r['modes'][str(m)].get('nan_freedom', 'none')
+
+
+def g4_rows(inv):
+    return [g for g in inv.gaps if g.get('gap') == 'G4' and g.get('entry')]
+
+
+def g4_coverage_table(inv, S, prefix):
+    """Mode x kind table of G4 rows covered by NaN freedom and open."""
+    rows = []
+    g4 = g4_rows(inv)
+    for m in SEM_MODES:
+        row = [m]
+        for kind in G4_KINDS:
+            rs = [g for g in g4 if g['mode'] == m and g['kind'] == kind]
+            cov = sum(1 for g in rs if g['covered_by_nan_freedom'])
+            k = kind.split('-')[1]
+            row += ([S.pct(f'{prefix}.m{m}.{k}.covered', cov, len(rs)),
+                     S.pct(f'{prefix}.m{m}.{k}.open', len(rs) - cov, len(rs))] if rs else ['-', '-'])
+        rows.append(row)
+    return table(['Mode', 'G4 observed covered', 'G4 observed open', 'G4 candidate covered',
+                  'G4 candidate open'], rows)
+
+
+def nan_freedom_section(inv, S):
+    """SPEC 3 NaN freedom per mode, output element layouts and G4 coverage."""
+    ar = inv.arith
+    out = ['## NaN freedom (SPEC 3, decision 6)\n',
+           'A call is NaN-free when it executes the loose model; its written floating-point output '
+           'elements may then hold any NaN where the reference holds a NaN. `nan_freedom` per '
+           '(entry, mode) (`inventory/db/semantic_mapping.jsonl`, rules in the '
+           '`tools/build_mapping.py` docstring): loose (every call), per-call (calls that strict '
+           'rejects), none (bit-exact), unknown (undecided, treated as bit-exact). Mode 1 and 7 '
+           f'values use M5b closures and the M8 probe ({LOWER}).\n']
+    rows = []
+    for m in SEM_MODES:
+        c = collections.Counter(freedom(r, m) for r in ar)
+        rows.append([m] + [S.pct(f'free.m{m}.{f}', c[f], len(ar)) if c[f] else '-' for f in FREEDOM])
+    out.append(table(['Mode'] + list(FREEDOM), rows))
+    rules = collections.Counter((m, r['modes'][str(m)]['nan_freedom'],
+                                 r['modes'][str(m)].get('nan_freedom_rule', '-'))
+                                for r in ar for m in (1, 7) if 'nan_freedom' in r['modes'][str(m)])
+    out.append('\nRules behind the mode-1 and mode-7 values other than none:\n')
+    out.append(table(['Mode', 'nan_freedom', 'Rule', 'Entries'],
+                     [[m, f, code(rule), S.pct(f'free.rule.m{m}.{f}.{rule}', n, len(ar))]
+                      for (m, f, rule), n in sorted(rules.items())]))
+    outs = [(r, o) for r in inv.mapping for o in r['operands']['outputs']]
+    fmt = collections.Counter(o['nan_layout']['format'] for _, o in outs)
+    out.append('\n## Output element layouts (`nan_layout`)\n')
+    out.append('Format of the elements an output operand\'s lane bits split into (SPEC 3 '
+               '"Element formats"; derivation in the `tools/build_mapping.py` docstring); only '
+               'NaN-capable formats (f16, bf16, f32, f64, OCP and FNUZ FP8/BF8) can be freed.\n')
+    out.append(table(['Format', 'Output operands'],
+                     [[code(f), S.pct(f'layout.{f}', n, len(outs))]
+                      for f, n in sorted(fmt.items(), key=lambda kv: (-kv[1], kv[0]))]))
+    unk = collections.defaultdict(list)
+    for r, o in outs:
+        if o['nan_layout']['format'] == 'unknown':
+            unk[r['family']].append(f'{code(r["entry"])}.{o["name"]} ({o["nan_layout"]["why"]})')
+    out.append('\nUnknown layouts by family:\n')
+    out.append(table(['Family', 'Output operands'], [[f, '; '.join(v)] for f, v in sorted(unk.items())]))
+    out.append('\n## G4 rows covered by NaN freedom\n')
+    out.append('SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or '
+               'per-call with mode 2 rejecting every input set of a nan-observed row; open rows '
+               'need NaN-input verification against the oracle.\n')
+    out.append(g4_coverage_table(inv, S, 'g4'))
+    return '\n'.join(out) + '\n'
+
+
 def host_dependency_audit(inv, S):
     out = [header(inv), '# Host dependency audit\n']
     maps, ar, n = inv.mapping, inv.arith, len(inv.mapping)
@@ -477,6 +554,7 @@ def host_dependency_audit(inv, S):
     out.append('\nEntries (modes): ' + ', '.join(f'{code(e)} ({",".join(map(str, ms))})'
                                                  for e, ms in sorted(per.items())) + '\n')
     out.append(spec_sites(inv, S))
+    out.append(nan_freedom_section(inv, S))
     out.append('## Correctly rounded libm (modelable notes)\n')
     notes = [g for g in inv.gaps if g.get('kind') == 'modelable']
     out.append(table(['Function', 'Static closures', 'Dynamic entries'],
@@ -583,7 +661,10 @@ def gfx1250_coverage_report(inv, S):
                f'{S.pct("host_ieee_mode7_exact", sum(1 for c in rj if c["flags"]["host_ieee_mode7"] and c["class_final"] == "rj-arith/exact"), max(1, sum(c["flags"]["host_ieee_mode7"] for c in rj)))}\n\n'
                f'`rj-arith/host-dependent` means a reachable entry has a mode-7 row of G1, G2 or G3 '
                f'(non-correctly-rounded libm) or G4 observed (binary-dependent NaN payload seen in '
-               f'M5b); G4 candidates only set the flag above. Both are a {LOWER}.\n')
+               f'M5b) that NaN freedom (SPEC 3) does not cover; G4 candidates only set the flag '
+               f'above. Both are a {LOWER}. Instructions whose mode-7 G4 observed rows are covered: '
+               f'{S.pct("g4_free7", sum(1 for c in rj if "covered by NaN freedom" in c["reason"]), len(rj))} '
+               f'of rj-arith (named in their reason).\n')
     out.append('## By encoding family (M7)\n')
     fams = sorted({c['family'] or '(none)' for c in cov})
     classes = [c for c, _ in cls.most_common()]
@@ -699,6 +780,8 @@ def semantic_gap_report(inv, S):
             out.append('Other entries: '
                        + (', '.join(f'{code(e)} ({"; ".join(v)})' for e, v in sorted(per.items())
                                     if e not in reach) or 'none') + '\n')
+        if g['id'] == 'G4':
+            out.append(g4_open_section(inv, S))
         if not any(x['gap'] == g['id'] for x in gen):
             out.append('No generated rows.\n')
     out.append('## Modelable libm uses (not gaps)\n')
@@ -709,6 +792,40 @@ def semantic_gap_report(inv, S):
                       for g in notes]))
     out.append('')
     return '\n'.join(out)
+
+
+def g4_open_section(inv, S):
+    """G4 rows covered by NaN freedom and the open rows (NaN-input verification work)."""
+    out = ['### G4 and NaN freedom (SPEC 3)\n',
+           'A G4 row is covered when its (entry, mode) is NaN-free for its calls: `nan_freedom` '
+           'loose, or per-call with mode 2 rejecting every input set of a nan-observed row. Open '
+           'rows are on bit-exact paths (none) or undecided (unknown; per-call candidate rows).\n']
+    out.append(g4_coverage_table(inv, S, 'G4.free'))
+    g4 = [g for g in g4_rows(inv) if not g['covered_by_nan_freedom']]
+    out.append('\n#### Open G4 rows (NaN-input verification work)\n')
+    out.append('Host FP arithmetic on paths whose NaN bits are constrained: each open row needs its '
+               'NaN results verified against the oracle (SPEC 10 G4).\n')
+    rows = []
+    for m in SEM_MODES:
+        rs = [g for g in g4 if g['mode'] == m]
+        if not rs:
+            continue
+        c = collections.Counter((g['kind'], g['nan_freedom']) for g in rs)
+        rows.append([m, len(rs)] + [', '.join(f'{f} {c[(k, f)]}' for f in FREEDOM if c[(k, f)]) or '-'
+                                     for k in G4_KINDS])
+    out.append(table(['Mode', 'Open rows', 'nan-observed by nan_freedom',
+                      'nan-candidate by nan_freedom'], rows))
+    obs = [g for g in g4 if g['kind'] == 'nan-observed']
+    out.append('\nOpen nan-observed rows: '
+               + (', '.join(f'{code(g["entry"])} ({g["mode"]})' for g in obs) or 'none') + '\n')
+    reach = set(inv.reach)
+    for m in SEM_MODES:
+        es = sorted(g['entry'] for g in g4 if g['mode'] == m and g['kind'] == 'nan-candidate'
+                    and g['entry'] in reach)
+        if es:
+            out.append(f'Open mode-{m} nan-candidate rows of gfx1250-reachable entries ({len(es)}): '
+                       + ', '.join(code(e) for e in es) + '\n')
+    return '\n'.join(out) + '\n'
 
 
 def qualification_report(inv, S):

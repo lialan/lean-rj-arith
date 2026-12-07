@@ -26,6 +26,12 @@ shrinks multi-element operands to the accessed prefix (single pointees keep one 
 The M8 maxima also decide the shape: a pointer output whose extent exceeds 1 is an array.
 `d_count`/`a_count` values bound the extents of `d`/`a` (register files).
 
+NaN freedom (docs/SPEC.md section 3) comes from semantic_mapping.jsonl: every output operand
+gets the NanFormat of its nan_layout (NF_EXACT for int, fp6, fp4 and unknown), and each entry the
+mode masks nan_loose (modes whose nan_freedom is loose, except mode 1) and nan_percall (per-call
+modes, and mode 1 when loose: SPEC 3 frees a mode-1 call only when strict rejects it, which the
+recorder checks per call). Run tools/build_mapping.py first.
+
 Usage: gen_wrappers.py DB_DIR OUT_DIR
 """
 import json
@@ -105,10 +111,31 @@ def describe(rec, modes):
     return out, proto, ctrl_index, stride
 
 
+NAN_CODE = {'f16': 'NF_F16', 'bf16': 'NF_BF16', 'f32': 'NF_F32', 'f64': 'NF_F64',
+            'fp8_e4m3': 'NF_FP8', 'bf8_e5m2': 'NF_BF8', 'fp8_e4m3_fnuz': 'NF_FP8_FNUZ',
+            'bf8_e5m2_fnuz': 'NF_BF8_FNUZ'}
+
+
+def nan_masks(rec):
+    """(nan_loose, nan_percall) mode masks of a semantic_mapping record."""
+    loose = percall = 0
+    for m, mm in rec['modes'].items():
+        f = mm.get('nan_freedom', 'none')
+        if f == 'loose' and m != '1':
+            loose |= 1 << int(m)
+        elif f in ('loose', 'per-call'):
+            percall |= 1 << int(m)
+    return loose, percall
+
+
 def main():
     db, out_dir = sys.argv[1], sys.argv[2]
     recs = [json.loads(l) for l in open(os.path.join(db, 'entry_points.jsonl'))]
     recs = [r for r in recs if r['category'] == 'arithmetic']
+    mapping = {}
+    for l in open(os.path.join(db, 'semantic_mapping.jsonl')):
+        r = json.loads(l)
+        mapping[r['entry']] = r
     modes = {}
     for l in open(os.path.join(db, 'entry_modes.jsonl')):
         r = json.loads(l)
@@ -147,9 +174,15 @@ def main():
         lines.append(f'  return rec::record({i}, rec_args);')
         lines.append('}')
         lines.append(f'static_assert(std::is_same_v<decltype(&{e}), decltype(&__wrap_{e})>);')
-        desc = ', '.join(f'{{"{n}", rec::{k}, rec::{s}, {z}, {b}, {e0}}}' for n, k, s, z, b, e0 in ops)
+        m = mapping[e]
+        fmt = {o['name']: NAN_CODE.get(o['nan_layout']['format'], 'NF_EXACT')
+               for o in m['operands']['outputs']}
+        loose, percall = nan_masks(m)
+        desc = ', '.join(f'{{"{n}", rec::{k}, rec::{s}, {z}, {b}, {e0}, '
+                         f'rec::{fmt.get(n, "NF_EXACT") if k in ("K_VOUT", "K_SOUT") else "NF_EXACT"}}}'
+                         for n, k, s, z, b, e0 in ops)
         table.append(f'    {{"{e}", "{r["family"]}", call_{i}, {r["wave"] or 0}, {len(ops)}, {ctrl}, '
-                     f'{stride}, {{{desc}}}}},')
+                     f'{stride}, {loose:#x}, {percall:#x}, {{{desc}}}}},')
     lines += ['', 'namespace rec {', 'const Entry ENTRIES[] = {'] + table + [
         '};', 'const int NENTRY = int(sizeof ENTRIES / sizeof ENTRIES[0]);', '} // namespace rec']
     with open(os.path.join(out_dir, 'wrappers.cpp'), 'w') as f:

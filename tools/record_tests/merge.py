@@ -22,6 +22,11 @@ Mismatch categories (recorder.cpp), decided per call:
                      layout reproduces the test's result: the separate-operand reference
                      differs by construction
   aliased_unverified the overlap layout could not be re-run
+  nan_freedom        a NaN-free call (docs/SPEC.md section 3; the entry's nan_freedom in
+                     semantic_mapping.jsonl, per-call and mode 1 only when strict rejects the
+                     call) whose results differ only in output elements that are NaN in both
+                     under the operand's nan_layout, in active lanes, with equal rc and status;
+                     counted per mode (nan_freedom_calls_by_mode), never a V1 row
   simd_loose_fallback  a Best-effort or Compatibility call whose level-0 result equals Loose at
                      level 0 and whose test result equals Loose at the test's level; for
                      Best-effort, strict must also reject the call
@@ -348,6 +353,7 @@ def main():
             'calls_by_category': dict(sorted(by_cat.items())),
             'calls_by_mode_and_category': {f'{m}/{c}': n for (m, c), n in sorted(by_mode_cat.items())},
             'calls_by_category_and_nature': {f'{c}/{n}': k for (c, n), k in sorted(by_nature.items())},
+            'nan_freedom_calls_by_mode': {str(m): by_mode_cat[(m, 'nan_freedom')] for m in range(8)},
             'calls_in_exact_modes_by_category': dict(sorted(exact_calls.items())),
             'overlapping_operand_calls_rerun_with_test_layout': dict(sorted(alias_total.items())),
             'calls_with_nonzero_test_cpu_level_by_mode': {

@@ -83,6 +83,6 @@ Manifest `inventory/upstream_vectors.manifest.json` (format 1, commit `e74d24360
 | M5b | 13 / 13 (100.0%) |
 | M7 | 5 / 5 (100.0%) |
 | M8 | 2 / 2 (100.0%) |
-| V1 | 2 / 2 (100.0%) |
+| V1 | 0 rows |
 
 All rows are listed with their explanations in `inventory/views/discrepancies.csv`.
