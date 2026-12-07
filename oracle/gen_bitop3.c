@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Oracle vectors for rj_arith_v_bitop3_b32_w32 at CPU level 0 (baseline), as JSONL.
+// Oracle vectors for rj_arith_v_bitop3_b32_w32 at CPU level 0 (baseline), as JSONL in vector
+// format v1 (docs/vector-format.md): every operand is a list of one VGPR.
 #include "rj_arith/rj_arith.h"
 
 #include <inttypes.h>
@@ -15,9 +16,9 @@ static uint32_t next32(void) {  // std::minstd_rand, two draws for 32 bits of hi
 }
 
 static void words(const char *name, const uint32_t *w, int last) {
-  printf("\"%s\":[", name);
+  printf("\"%s\":[[", name);
   for (int i = 0; i < 32; ++i) printf("\"0x%" PRIx32 "\"%s", w[i], i == 31 ? "" : ",");
-  printf("]%s", last ? "" : ",");
+  printf("]]%s", last ? "" : ",");
 }
 
 int main(int argc, char **argv) {
@@ -40,13 +41,16 @@ int main(int argc, char **argv) {
     uint32_t *dp[1] = {d};
     const uint32_t *ap[1] = {a}, *bp[1] = {b}, *cp[1] = {c};
     int rc = rj_arith_v_bitop3_b32_w32(flags, exec, inst, dp, ap, bp, cp);
-    printf("{\"entry\":\"rj_arith_v_bitop3_b32_w32\",\"flags\":\"0x%" PRIx64
+    printf("{\"v\":1,\"entry\":\"rj_arith_v_bitop3_b32_w32\",\"flags\":\"0x%" PRIx64
            "\",\"instruction_flags\":\"0x%" PRIx64 "\",\"exec\":\"0x%" PRIx32 "\",\"in\":{",
            flags, inst, exec);
     words("d", d0, 0); words("a", a, 0); words("b", b, 0); words("c", c, 1);
-    printf("},\"out\":{\"rc\":%d,", rc);
-    words("d", d, 1);
-    printf("}}\n");
+    printf("},\"out\":{\"rc\":%d", rc);
+    if (rc == 0) {
+      printf(",");
+      words("d", d, 1);
+    }
+    printf("},\"src\":{\"generator\":\"oracle/gen_bitop3.c\",\"seed\":1,\"index\":%d}}\n", n);
   }
   return 0;
 }
