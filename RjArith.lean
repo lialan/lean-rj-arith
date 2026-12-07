@@ -17,4 +17,5 @@ import RjArith.Int.Int16Ternary
 import RjArith.Int.Ternary
 import RjArith.Int.MinMax
 import RjArith.Api.Integer
+import RjArith.Api.IntegerArith
 import RjArith.Api.Registry
