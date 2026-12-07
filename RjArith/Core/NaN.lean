@@ -4,7 +4,9 @@ import RjArith.Core.Wave
 
 /-!
 NaN freedom (SPEC decision 6): element formats, element layouts of VGPR operands,
-per-element freedom maps, and the allowed-output relation of mirror results.
+per-element freedom maps, and the allowed-output relation of VGPR output operands
+(`OutOperand`). Whole mirror results, with scalar, element-array and status outputs, are
+`MirrorOut` in `RjArith.Core.Output`.
 
 A mirror returns a representative result and, per output operand, a freedom map. The
 allowed outputs are those that equal the representative in every element except free
@@ -184,37 +186,6 @@ Spec: docs/SPEC.md §3 NaN freedom, "Tests" -/
 def OutOperand.AllowedArray {n : Nat} (o : OutOperand n) (a : Array (Vgpr n)) : Prop :=
   ∃ h : a.size = o.layout.regs, o.Allowed ⟨a, h⟩
 
-/-- Operand-wise `allowedArray` over a list of operands and observed values, of equal length.
-Spec: docs/SPEC.md §3 NaN freedom, "Tests" -/
-def OutOperand.allowedAll {n : Nat} : List (OutOperand n) → List (Array (Vgpr n)) → Bool
-  | [], [] => true
-  | o :: os, a :: as => o.allowedArray a && allowedAll os as
-  | _, _ => false
-
-/-- `Prop` form of `OutOperand.allowedAll`.
-Spec: docs/SPEC.md §3 NaN freedom, "Tests" -/
-def OutOperand.AllowedAll {n : Nat} : List (OutOperand n) → List (Array (Vgpr n)) → Prop
-  | [], [] => True
-  | o :: os, a :: as => o.AllowedArray a ∧ AllowedAll os as
-  | _, _ => False
-
-/-- Result of an entry-point mirror: its VGPR output operands in C parameter order, each with
-its representative value and freedom. Non-VGPR outputs (lane masks, SCC, status) are exact;
-they get plain fields when the first mirror with such an output needs them.
-Spec: docs/SPEC.md §3 NaN freedom, "Semantics" -/
-structure MirrorOut (n : Nat) where
-  vgprs : List (OutOperand n)
-
-/-- Observed output values (in the order of `vgprs`) are in the allowed set of the result.
-Spec: docs/SPEC.md §3 NaN freedom, "Tests" -/
-def MirrorOut.allowed {n : Nat} (m : MirrorOut n) (outs : List (Array (Vgpr n))) : Bool :=
-  OutOperand.allowedAll m.vgprs outs
-
-/-- `Prop` form of `MirrorOut.allowed`.
-Spec: docs/SPEC.md §3 NaN freedom, "Prover" -/
-def MirrorOut.Allowed {n : Nat} (m : MirrorOut n) (outs : List (Array (Vgpr n))) : Prop :=
-  OutOperand.AllowedAll m.vgprs outs
-
 /-! ### Bool and Prop forms agree -/
 
 theorem OutOperand.allowed_iff {n : Nat} (o : OutOperand n) (out : Vector (Vgpr n) o.layout.regs) :
@@ -230,23 +201,10 @@ theorem OutOperand.allowedArray_iff {n : Nat} (o : OutOperand n) (a : Array (Vgp
     exact ⟨fun hx => ⟨h, hx⟩, fun ⟨_, hx⟩ => hx⟩
   · next h => exact ⟨fun hx => absurd hx Bool.false_ne_true, fun ⟨h', _⟩ => absurd h' h⟩
 
-theorem OutOperand.allowedAll_iff {n : Nat} :
-    ∀ (os : List (OutOperand n)) (as : List (Array (Vgpr n))),
-      allowedAll os as = true ↔ AllowedAll os as
-  | [], [] => by simp [allowedAll, AllowedAll]
-  | o :: os, a :: as => by
-    simp [allowedAll, AllowedAll, allowedArray_iff, allowedAll_iff os as]
-  | [], _ :: _ => by simp [allowedAll, AllowedAll]
-  | _ :: _, [] => by simp [allowedAll, AllowedAll]
-
-theorem MirrorOut.allowed_iff {n : Nat} (m : MirrorOut n) (outs : List (Array (Vgpr n))) :
-    m.allowed outs = true ↔ m.Allowed outs :=
-  OutOperand.allowedAll_iff m.vgprs outs
-
 /-! ### Lane bits and elements -/
 
 /-- Two numbers agreeing on `c` consecutive `w`-bit chunks and above them are equal. -/
-private theorem eq_of_chunks (w : Nat) : ∀ (c a b : Nat),
+theorem eq_of_chunks (w : Nat) : ∀ (c a b : Nat),
     (∀ e < c, BitVec.ofNat w (a >>> (e * w)) = BitVec.ofNat w (b >>> (e * w))) →
     a >>> (c * w) = b >>> (c * w) → a = b
   | 0, a, b, _, h => by simpa using h
@@ -366,14 +324,6 @@ theorem OutOperand.allowed_exact {n : Nat} (o : OutOperand n) (hf : ∀ i e, o.f
     exact allowed_lane_exact h ⟨i, hi⟩ (hf _) k hk
   · rintro rfl
     exact o.allowed_refl
-
-/-- The representatives of a mirror result are allowed. -/
-theorem MirrorOut.allowed_refl {n : Nat} (m : MirrorOut n) :
-    m.Allowed (m.vgprs.map (·.rep.toArray)) := by
-  unfold MirrorOut.Allowed
-  induction m.vgprs with
-  | nil => trivial
-  | cons o os ih => exact ⟨⟨o.rep.size_toArray, o.allowed_refl⟩, ih⟩
 
 /-! ### Format boundaries -/
 

@@ -75,10 +75,18 @@ def main : IO UInt32 := do
           unless standardAxioms.contains a do
             if ci matches .thmInfo _ then trust := trust.push s!"{n} trusts {a}"
             else errors := errors.push s!"definition {n} depends on axiom {a}"
-    if (`RjArith.Api).isPrefixOf n && ci matches .defnInfo _ then
+    -- Compiler- and elaborator-generated auxiliaries (`match_1`, `_proof_1`, `eq_1`, ...) of a
+    -- mirror are covered by the mirror's own provenance.
+    let aux := internal || isAuxRecursor env n || isNoConfusion env n ||
+      Meta.isMatcherCore env n || n.isInternalDetail
+    if (`RjArith.Api).isPrefixOf n && ci matches .defnInfo _ && !aux then
       let doc := (← findDocString? env n).getD ""
       unless (doc.splitOn "Upstream:").length > 1 do
         errors := errors.push s!"{n}: missing Upstream: provenance line"
+      -- Entry-point mirrors follow the calling convention (`docs/lean_library_design.md`).
+      if let .str _ s := n then
+        if s.startsWith "rj_arith_" && ci.type != mkConst ``RjArith.Mirror then
+          errors := errors.push s!"{n}: an entry-point mirror must have type RjArith.Mirror"
   IO.println s!"rjlint: {nDefs} definitions, {nThms} theorems checked"
   for t in trust do IO.println s!"trust: {t}"
   for e in errors do IO.eprintln s!"error: {e}"

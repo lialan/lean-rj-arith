@@ -1,29 +1,35 @@
 -- SPDX-License-Identifier: MIT
-import Lean.Data.Json
+import Std.Data.HashMap
 import RjArith
+import RjArithTest.Json
 
 /-!
-JSONL test-vector runner for vector format v1 (`docs/vector-format.md`). One vector per line:
-`{"v": 1, "entry", "flags", "instruction_flags", "exec", "in": {name: value}, "out": {"rc": n,
-name: value}, "src": {...}}`. The runner rejects (as a failure) anything outside the format:
-non-canonical hex (`0x`, lowercase, no leading zeros), values wider than their parameter, a
-nonzero CPU level in `flags` (reference vectors are CPU level 0), unknown or missing keys, a
-missing `src`, and outputs in `out` when `rc` is not 0.
+Generic replay of vector format v1 records (`docs/vector-format.md`) against the mirror registry
+(`docs/lean_library_design.md`, "Mirror calling convention").
 
-A VGPR operand is a list of VGPRs, each a list of hex lane words. Extents are exact: an operand
-the reference execution did not access is `[]`, and `null` is a null pointer from an upstream
-test (validation errors and EXEC = 0 return before any operand access). Such an absent operand
-reads as zeros; an absent destination passes only if Lean leaves it unchanged and `out` has
-the same absent value.
+Per record: format checks (canonical hex no wider than its parameter, CPU level 0, known keys,
+`src` present, outputs in `out` only when `rc` is 0); the entry's mirror from the registry (none:
+`notTranslated`); checks against the entry's declaration in `inventory/db/entry_points.jsonl`
+(`in` holds exactly its operands, status storage optional; `out` only its outputs; `exec` and
+`instruction_flags` present iff declared, `exec` no wider than declared; VGPRs have the entry's
+wave size); then a `Frame` of the record and the mirror's result:
 
-Outputs are compared with the NaN-freedom relation (`docs/SPEC.md` §3, `RjArith/Core/NaN.lean`):
-a vector passes when the oracle's output operands, matched by name, are in the allowed set of
-the mirror's `MirrorOut` (`MirrorOut.allowed`). A mismatch names the operand, lane and element
-and says whether the element was free. The test-only entry `__test_nan_freedom` exercises the
-relation.
+1. The mirror runs on the frame with strict extents. Unless that fails with `badFrame`, its result
+   is compared with the record.
+2. Otherwise the record lacks storage the mirror reads (exact extents: `[]` for unaccessed
+   operands, `null` pointers, prefixes). The mirror runs twice with stand-in storage, zeros and a
+   pattern. Both results must agree on everything the record observes, since the reference did
+   not read that storage; otherwise the operand whose stand-in changes the result is named
+   ("absent although lanes are active"). Each result is then compared with the record.
+
+Comparison: `rc` exactly; on success the outputs by name, each in the allowed set of the mirror's
+representative (`Output.allowed`, NaN freedom). Parts of an output the record does not hold
+(shorter extent) must be unchanged: equal to the pre-call value the mirror read.
 -/
 namespace RjArithTest
-open Lean RjArith
+open RjArith
+
+/-! ## Hex values -/
 
 /-- A canonical hex string (`0x`, lowercase digits, no leading zeros) of at most `bits` bits. -/
 def parseHex (bits : Nat) (what s : String) : Except String Nat := do
@@ -40,40 +46,156 @@ def parseHex (bits : Nat) (what s : String) : Except String Nat := do
   if n ≥ 2 ^ bits then throw s!"{what}: '{s}' exceeds {bits} bits"
   return n
 
-def field (bits : Nat) (j : Json) (k : String) : Except String Nat := do
-  parseHex bits k (← j.getObjValAs? String k)
+def limit32 : Nat := 2 ^ 32
+def limit64 : Nat := 2 ^ 64
 
-/-- Fail unless the object `j` has exactly the keys `want`. -/
-def expectKeys (what : String) (j : Json) (want : List String) : Except String Unit := do
-  let present := (← j.getObj?).keys
-  for k in present do
-    unless want.contains k do throw s!"{what}: unexpected key '{k}'"
-  for k in want do
-    unless present.contains k do throw s!"{what}: missing key '{k}'"
+/-- A 32-bit hex lane word, built without reducing modulo `2 ^ 32` (it is checked smaller). -/
+def word32 (what : String) (j : JV) : Except String (BitVec 32) :=
+  match j with
+  | .hex n => if h : n < limit32 then .ok (BitVec.ofNatLT n h)
+      else .error s!"{what}: '{hexNat n}' exceeds 32 bits"
+  | .str s => (BitVec.ofNat 32 ·) <$> parseHex 32 what s
+  | _ => .error s!"{what}: expected a hex string"
 
-/-- One VGPR of `n` lanes from a list of hex lane words. -/
-def vgprOf (n : Nat) (k : String) (words : Array String) : Except String (Vgpr n) := do
-  let words ← words.mapM (parseHex 32 s!"operand {k} lane word")
-  if h : words.size = n then
-    return Vector.ofFn fun i => BitVec.ofNat 32 (words[i.val]'(by have := i.isLt; omega))
-  else throw s!"operand {k}: expected {n} lanes, got {words.size}"
+/-- A hex value of at most `bits` bits. -/
+def hexOf (bits : Nat) (what : String) : JV → Except String Nat
+  | .hex n => if n < (if bits == 32 then limit32 else if bits == 64 then limit64 else 2 ^ bits)
+      then .ok n else .error s!"{what}: '{hexNat n}' exceeds {bits} bits"
+  | .str s => parseHex bits what s
+  | _ => .error s!"{what}: expected a hex string"
 
-/-- A VGPR operand of at most one VGPR: `none` when absent (`null` or `[]`). -/
-def vgprOpt (n : Nat) (j : Json) (k : String) : Except String (Option (Vgpr n)) := do
-  let v ← j.getObjVal? k
-  if v.isNull then return none
-  let regs ← (← fromJson? (α := Array (Array String)) v).mapM (vgprOf n k)
-  match regs.toList with
-  | [] => return none
-  | [r] => return some r
-  | _ => throw s!"operand {k}: expected at most 1 VGPR, got {regs.size}"
+def getVal (j : JV) (k : String) : Except String JV :=
+  match j.get? k with
+  | some v => .ok v
+  | none => .error s!"property not found: {k}"
 
-/-- A VGPR operand of any number of VGPRs. -/
-def vgprList (n : Nat) (j : Json) (k : String) : Except String (Array (Vgpr n)) := do
-  (← fromJson? (α := Array (Array String)) (← j.getObjVal? k)).mapM (vgprOf n k)
+def natVal (j : JV) (k : String) : Except String Nat := do
+  match ← getVal j k with
+  | .num raw => match raw.toNat? with
+    | some n => pure n
+    | none => throw s!"{k}: '{raw}' is not a natural number"
+  | _ => throw s!"{k}: expected a number"
 
-def hexBits {w : Nat} (x : BitVec w) : String :=
-  "0x" ++ String.ofList (Nat.toDigits 16 x.toNat)
+def strVal (j : JV) (k : String) : Except String String := do
+  match ← getVal j k with
+  | .str s => pure s
+  | .hex n => pure (hexNat n)
+  | _ => throw s!"{k}: expected a string"
+
+def objOf (what : String) (j : JV) : Except String JV :=
+  match j with
+  | .obj _ => .ok j
+  | _ => .error s!"{what}: expected an object"
+
+def countWords (k : Nat) (what : String) : String :=
+  if k == 1 then s!"1 {what}" else s!"{k} {what}s"
+
+def hexBits {w : Nat} (x : BitVec w) : String := hexNat x.toNat
+
+/-! ## Entry declarations -/
+
+/-- An operand parameter of an entry point: C type, name and inventory role (`vgpr_in`,
+`vgpr_out`, `scalar_in`, `scalar_out`, `status_out`). -/
+structure Param where
+  ctype : String
+  name : String
+  role : String
+
+/-- What `inventory/db/entry_points.jsonl` declares about an entry point. -/
+structure Sig where
+  wave : Option Nat
+  exec : Option Nat
+  hasInst : Bool
+  params : Array Param
+
+def outputRoles : List String := ["vgpr_out", "scalar_out", "status_out"]
+
+/-- Status storage, present in a record only when the call accessed it (modes 3 and 7): role
+`status_out`, and the CDNA status words `fp_status`/`state` (role `scalar_out` in the inventory),
+as the recorder classifies them (`tools/gen_probe.py`, `STATUS_LIKE`). -/
+def Param.isStatus (p : Param) : Bool :=
+  p.role == "status_out" || p.name == "fp_status" || p.name == "state"
+
+/-- Parse `entry_points.jsonl`. -/
+def loadSigs (path : System.FilePath) : IO (Std.HashMap String Sig) := do
+  let h ← IO.FS.Handle.mk path .read
+  let sigs ← IO.mkRef ({} : Std.HashMap String Sig)
+  let bad ← IO.mkRef (none : Option String)
+  forEachLine (IO.FS.Stream.ofHandle h) fun buf s e => do
+    if s == e then return
+    match (do
+      let j ← parseJV buf s e
+      let entry ← strVal j "entry"
+      let wave := match j.get? "wave" with
+        | some (.num raw) => raw.toNat?
+        | _ => none
+      let ps ← match ← getVal j "params" with
+        | .arr ps => pure ps
+        | _ => throw "params: expected a list"
+      let mut exec := none
+      let mut hasInst := false
+      let mut params := #[]
+      for p in ps do
+        let .arr #[.str ctype, .str name, .str role] := p
+          | throw s!"{entry}: malformed parameter"
+        if role == "exec" then exec := some (if ctype.endsWith "uint64_t" then 64 else 32)
+        else if role == "instruction_flags" then hasInst := true
+        else if role != "flags" then params := params.push { ctype, name, role }
+      pure (entry, { wave, exec, hasInst, params : Sig }) : Except String (String × Sig)) with
+    | .ok (entry, sig) => sigs.modify (·.insert entry sig)
+    | .error err => bad.set (some err)
+  if let some err ← bad.get then throw (IO.userError s!"{path}: {err}")
+  sigs.get
+
+/-! ## Frames -/
+
+/-- The lane words of one VGPR. -/
+def vgprWords (k : String) (x : JV) : Except String (Array (BitVec 32)) :=
+  let what := s!"operand {k} lane word"
+  match x with
+  | .hexArr ws => ws.mapM (word32 what <| .hex ·)
+  | .arr ws => ws.mapM (word32 what)
+  | _ => .error s!"operand {k}: expected a list of VGPRs"
+
+/-- Lane words of a VGPR operand: a list of VGPRs, each a list of 32-bit hex lane words. -/
+def vgprsOf (lanes? : Option Nat) (k : String) (xs : Array JV) :
+    Except String (Array (Array (BitVec 32))) := do
+  let regs ← xs.mapM (vgprWords k)
+  let lanes := lanes?.getD ((regs[0]?.map (·.size)).getD 0)
+  for r in regs do
+    unless r.size == lanes do throw s!"operand {k}: expected {lanes} lanes, got {r.size}"
+  return regs
+
+mutual
+/-- An operand from its JSON value. Strings that are not canonical hex are rejected when the
+entry has a declaration, and are `text` otherwise (test-only entries). -/
+partial def operandOf (lanes? : Option Nat) (declared : Bool) (k : String) (j : JV) :
+    Except String Operand := do
+  match j with
+  | .null => return .null
+  | .hex n => return .word n
+  | .str s => if declared then return .word (← parseHex 64 s!"operand {k}" s) else return .text s
+  | .hexArr xs =>
+    return .elems (← xs.mapM fun n =>
+      if n < limit64 then pure n else throw s!"operand {k} element: '{hexNat n}' exceeds 64 bits")
+  | .arr xs =>
+    match xs[0]? with
+    | none => return .empty
+    | some (.arr _) | some (.hexArr _) => return .vgprs (← vgprsOf lanes? k xs)
+    | some (.obj _) =>
+      return .structs (← xs.mapM fun x => match x with
+        | .obj kvs => fieldsOf lanes? declared k kvs
+        | _ => throw s!"operand {k}: mixed struct array")
+    | some _ => return .elems (← xs.mapM (hexOf 64 s!"operand {k} element"))
+  | .obj kvs => return .struct (← fieldsOf lanes? declared k kvs)
+  | _ => throw s!"operand {k}: not a vector format v1 value"
+
+partial def fieldsOf (lanes? : Option Nat) (declared : Bool) (k : String)
+    (kvs : Array (String × JV)) : Except String (List (String × Operand)) :=
+  kvs.toList.mapM fun (f, v) => return (f, ← operandOf lanes? declared s!"{k}.{f}" v)
+end
+
+/-! ## Comparison -/
 
 /-- Element format names, as in `docs/SPEC.md` §3. -/
 def formatNames : List (String × ElemFormat) :=
@@ -103,112 +225,364 @@ def explainOperand {n : Nat} (o : OutOperand n) (out : Vector (Vgpr n) o.layout.
       return s!"operand {o.name} lane {i}: bits above the last whole element differ"
   return s!"operand {o.name}: not allowed"
 
-def countVgprs (k : Nat) : String := if k == 1 then "1 VGPR" else s!"{k} VGPRs"
+/-- Why word `x` is outside the allowed set of `rep` (`wordAllowed`). -/
+def explainWord (name : String) (fmt : ElemFormat) {w : Nat} (free : Nat → Bool)
+    (rep x : BitVec w) : String := Id.run do
+  for e in List.range (wordCount fmt w) do
+    let r := wordElem fmt rep e
+    let y := wordElem fmt x e
+    unless elemAllowed fmt (free e) r y do
+      let why := if !free e then ""
+        else if !fmt.isNaN r then "; Lean's element is not NaN"
+        else "; the oracle's element is not NaN"
+      return s!"{name} element {e} ({formatName fmt}, " ++
+        s!"{if free e then "free" else "exact"}): Lean {hexBits r}, oracle {hexBits y}{why}"
+  return s!"{name}: Lean {hexBits rep}, oracle {hexBits x}"
 
-/-- `none` when the oracle's output operands are in the allowed set of the mirror result `m`
-(`MirrorOut.allowed`); otherwise the first operand, lane and element outside it. `outs` holds
-the oracle values by operand name: every operand of `m` must have one, and no other name may
-appear. -/
-def compareOut {n : Nat} (m : MirrorOut n) (outs : List (String × Array (Vgpr n))) :
-    Except String (Option String) := do
-  for (k, _) in outs do
-    unless m.vgprs.any (·.name == k) do throw s!"out: unexpected operand '{k}'"
-  let vals ← m.vgprs.mapM fun o => match outs.lookup o.name with
-    | some a => pure a
-    | none => throw s!"out: missing operand '{o.name}'"
-  if m.allowed vals then return none
-  for (o, a) in m.vgprs.zip vals do
-    unless o.allowedArray a do
-      if h : a.size = o.layout.regs then return some (explainOperand o ⟨a, h⟩)
-      return some (s!"operand {o.name}: Lean has {countVgprs o.layout.regs}, " ++
-        s!"the oracle {countVgprs a.size}")
-  return some "outputs not allowed"
+/-- The first `k ≤ regs` VGPRs of a VGPR output, with the same format and freedom. -/
+def _root_.RjArith.OutOperand.take {n : Nat} (o : OutOperand n) (k : Nat) (hk : k ≤ o.layout.regs) :
+    OutOperand n :=
+  { name := o.name, layout := ⟨o.layout.fmt, k⟩, free := o.free,
+    rep := Vector.ofFn fun i : Fin k => o.rep[i.val]'(by omega) }
 
-/-- `compareOut` on the operands of the JSON object `out`: every key except `rc`. -/
-def compareOutJson {n : Nat} (m : MirrorOut n) (out : Json) : Except String (Option String) := do
-  let keys := (← out.getObj?).keys.filter (· != "rc")
-  compareOut m (← keys.mapM fun k => return (k, ← vgprList n out k))
+/-- The VGPRs of an observed output (`null` and `[]` hold none). -/
+def observedVgprs (n : Nat) (k : String) (j : JV) : Except String (Array (Vgpr n)) := do
+  match j with
+  | .null => return #[]
+  | .arr xs =>
+    let regs ← vgprsOf (some n) k xs
+    return regs.filterMap fun r => if h : r.size = n then some ⟨r, h⟩ else none
+  | .hexArr _ => throw s!"out.{k}: expected a list of VGPRs"
+  | _ => throw s!"out.{k}: expected a VGPR list"
 
-/-- Test-only entry `__test_nan_freedom` (`tools/tests/test_rjtest_nan.py`), a stand-in mirror
-for the comparison: its result is one operand `d` with representative `in.rep` (any number of
-VGPRs of 1 to 64 lanes) in format `in.format`, and freedom `Freedom.written exec written`, where
-bit `e` of `in.written` marks element `e` as written. `out.d` plays the oracle (matched by name,
-like every output operand). Rejected unless
-`src.test` is `"nan_freedom"`, so it cannot pass for an entry point. -/
-def runNanFreedomTest (j : Json) : Except String (Option String) := do
-  match (← j.getObjVal? "src").getObjValAs? String "test" with
-  | .ok "nan_freedom" => pure ()
-  | _ => throw "__test_nan_freedom is test-only: src.test must be \"nan_freedom\""
-  expectKeys "vector" j ["v", "entry", "flags", "exec", "in", "out", "src"]
-  let inp ← j.getObjVal? "in"
-  let out ← j.getObjVal? "out"
-  expectKeys "in" inp ["format", "written", "rep"]
-  if (← field 64 j "flags") != 0 || (← out.getObjValAs? Nat "rc") != 0 then
-    throw "__test_nan_freedom: flags and rc must be 0"
-  let name ← inp.getObjValAs? String "format"
-  let some fmt := formatNames.lookup name
-    | throw s!"__test_nan_freedom: unknown format '{name}'"
-  let repJ ← fromJson? (α := Array (Array String)) (← inp.getObjVal? "rep")
-  let n := (repJ[0]?.map (·.size)).getD 0
-  unless 0 < n && n ≤ 64 do throw "__test_nan_freedom: rep needs 1 to 64 lanes"
-  let rep ← repJ.mapM (vgprOf n "rep")
-  let exec ← field n j "exec"
-  let written ← field 64 inp "written"
-  let o : OutOperand n := { name := "d", layout := ⟨fmt, rep.size⟩, rep := ⟨rep, rfl⟩,
-                            free := Freedom.written (BitVec.ofNat n exec) written.testBit }
-  compareOutJson ⟨[o]⟩ out
+/-- The words of an observed element array (`null` and `[]` hold none). -/
+def observedElems (k : String) (j : JV) : Except String (Array (BitVec 32)) := do
+  match j with
+  | .null => return #[]
+  | .arr xs => xs.mapM fun x => word32 s!"out.{k} element" x
+  | .hexArr xs => xs.mapM fun x => word32 s!"out.{k} element" (.hex x)
+  | _ => throw s!"out.{k}: expected an element list"
 
-/-- Outcome of one vector: `none` when it matches, otherwise a description. Malformed vectors
-throw; `notTranslated` is thrown for entries and controls without a Lean mirror. -/
-def runVector (j : Json) : Except String (Option String) := do
-  let version ← j.getObjValAs? Nat "v"
+/-- Compare one output with its observed value `x`; `none` when allowed. The record holds a
+prefix of a multi-element output; the rest must equal the pre-call value the frame gives. -/
+def compareOne (frame : Frame) (n : Nat) (o : Output n) (x : JV) : Except String (Option String) := do
+  match o with
+  | .vgprs op =>
+    let regs ← observedVgprs n op.name x
+    let r := op.layout.regs
+    let lean := countWords r "VGPR"
+    if h : regs.size ≤ r then
+      if regs.size < r then
+        match frame.vgprs op.name n r with
+        | .error _ => return some s!"operand {op.name}: Lean has {lean}, the oracle {countWords regs.size "VGPR"}"
+        | .ok pre =>
+          for v in [regs.size:r] do
+            if hv : v < r then
+              for i in List.finRange n do
+                unless op.rep[v][i] == pre[v][i] do
+                  return some (s!"operand {op.name} VGPR {v} lane {i}: not accessed by the " ++
+                    s!"reference, but Lean changes {hexBits pre[v][i]} to {hexBits op.rep[v][i]}")
+      let part := op.take regs.size h
+      if hp : regs.size = part.layout.regs then
+        let obs : Vector (Vgpr n) part.layout.regs := ⟨regs, hp⟩
+        if part.rep == obs then return none
+        if part.allowed obs then return none
+        return some (explainOperand part obs)
+      return some s!"operand {op.name}: internal size"
+    else
+      return some s!"operand {op.name}: Lean has {lean}, the oracle {countWords regs.size "VGPR"}"
+  | .word ow =>
+    match x with
+    | .null =>
+      match frame.word ow.name ow.width with
+      | .ok pre => return if pre == ow.rep then none
+          else some s!"operand {ow.name}: null pointer, but Lean writes {hexBits ow.rep}"
+      | .error _ => return some s!"operand {ow.name}: null pointer, but Lean writes it"
+    | _ =>
+      let v ← hexOf 64 s!"out.{ow.name}" x
+      if (Output.word (n := n) ow).allowed (.word v) then return none
+      if v < 2 ^ ow.width then
+        return some (explainWord s!"operand {ow.name}" ow.fmt ow.free ow.rep
+          (BitVec.ofNat ow.width v))
+      return some s!"operand {ow.name}: Lean {hexBits ow.rep}, oracle {hexNat v}"
+  | .status name rep =>
+    let v ← hexOf 32 s!"out.{name}" x
+    return if v == rep.toNat then none
+      else some s!"status {name}: Lean {hexBits rep}, oracle {hexNat v}"
+  | .struct name fs =>
+    match x with
+    | .null =>
+      -- Not accessed: every field keeps its pre-call value.
+      let unchanged : Except RjError Bool := do
+        let sub ← frame.struct name
+        fs.allM fun
+          | .word ow => return (← sub.word ow.name ow.width) == ow.rep
+          | .elems oe => return (← sub.elems oe.name 32 oe.rep.size).toArray == oe.rep
+      return match unchanged with
+        | .ok true => none
+        | _ => some s!"operand {name}: null pointer, but Lean writes it"
+    | .obj kvs =>
+      for (k, _) in kvs do
+        unless fs.any (·.name == k) do throw s!"out.{name}: unexpected field '{k}'"
+      for f in fs do
+        let some y := x.get? f.name | throw s!"out.{name}: missing field '{f.name}'"
+        match f with
+        | .word ow =>
+          let v ← hexOf 64 s!"out.{name}.{ow.name}" y
+          unless f.allowed (.word v) do
+            if v < 2 ^ ow.width then
+              return some (explainWord s!"operand {name}.{ow.name}" ow.fmt ow.free ow.rep
+                (BitVec.ofNat ow.width v))
+            return some s!"operand {name}.{ow.name}: Lean {hexBits ow.rep}, oracle {hexNat v}"
+        | .elems oe =>
+          let ws ← observedElems s!"{name}.{oe.name}" y
+          unless f.allowed (.elems ws) do
+            if ws.size != oe.rep.size then
+              return some (s!"operand {name}.{oe.name}: Lean has {countWords oe.rep.size "element"}, " ++
+                s!"the oracle {ws.size}")
+            for i in List.range ws.size do
+              let r := oe.rep.getD i 0
+              let w := ws.getD i 0
+              unless wordAllowed oe.fmt (oe.free i) r w do
+                return some (explainWord s!"operand {name}.{oe.name} index {i}" oe.fmt (oe.free i) r w)
+      return none
+    | _ => throw s!"out.{name}: expected a struct"
+  | .elems oe =>
+    let ws ← observedElems oe.name x
+    let c := oe.rep.size
+    if ws.size > c then
+      return some s!"operand {oe.name}: Lean has {countWords c "element"}, the oracle {ws.size}"
+    if ws.size < c then
+      match frame.elems oe.name 32 c with
+      | .error _ =>
+        return some s!"operand {oe.name}: Lean has {countWords c "element"}, the oracle {ws.size}"
+      | .ok pre =>
+        for i in List.range c do
+          if ws.size ≤ i && oe.rep.getD i 0 != pre.toArray.getD i 0 then
+            return some (s!"operand {oe.name} element {i}: not accessed by the reference, but " ++
+              s!"Lean changes {hexBits (pre.toArray.getD i 0)} to {hexBits (oe.rep.getD i 0)}")
+    let part : OutElems := { oe with rep := oe.rep.extract 0 ws.size }
+    if part.allowed ws then return none
+    for i in List.range ws.size do
+      let r := part.rep.getD i 0
+      let y := ws.getD i 0
+      unless wordAllowed oe.fmt (oe.free i) r y do
+        return some (explainWord s!"operand {oe.name} index {i}" oe.fmt (oe.free i) r y)
+    return some s!"operand {oe.name}: not allowed"
+
+/-- `none` when the outputs in `out` (every key but `rc`) are in the allowed set of `m`, matched
+by name; every output of `m` must appear in `out` and no other name may. -/
+def compareOut (frame : Frame) (m : MirrorOut) (out : JV) : Except String (Option String) := do
+  for k in out.keys do
+    unless k == "rc" || m.outs.any (·.name == k) do throw s!"out: unexpected operand '{k}'"
+  for o in m.outs do
+    match out.get? o.name, o with
+    | some x, _ => if let some why ← compareOne frame m.lanes o x then return some why
+    | none, .status name rep =>
+      -- Status storage outside the record (modes 0..2 never access it): the mirror must leave
+      -- it unchanged.
+      match frame.word name 32 with
+      | .ok pre => unless pre == rep do
+          return some s!"status {name}: absent from the record, but Lean changes {hexBits pre} to {hexBits rep}"
+      | .error _ => return some s!"status {name}: absent from the record, but Lean writes it"
+    | none, _ => throw s!"out: missing operand '{o.name}'"
+  return none
+
+/-- Outcome of one record. -/
+inductive Outcome where
+  | pass
+  | fail (why : String)
+  | notTranslated (why : String)
+
+/-- Compare a mirror result with the record's `rc` and `out`. -/
+def judge (frame : Frame) (r : Except RjError MirrorOut) (rc : Nat) (out : JV) :
+    Except String Outcome := do
+  match r with
+  | .error (.notTranslated why) => return .notTranslated why
+  | .error (.badFrame msg) => throw msg
+  | .error e => return if e.code? == some rc then .pass else .fail s!"rc {repr e} vs {rc}"
+  | .ok m =>
+    if rc != 0 then return .fail s!"expected rc {rc}, Lean succeeded"
+    match ← compareOut frame m out with
+    | none => return .pass
+    | some why => return .fail why
+
+/-! ## Storage outside the record -/
+
+/-- Number of VGPRs, elements or structs the record holds for an operand. -/
+def extentOf : Option Operand → Nat
+  | some (.vgprs r) => r.size
+  | some (.elems e) => e.size
+  | some (.structs s) => s.size
+  | some (.word _) | some (.struct _) | some (.text _) => 1
+  | _ => 0
+
+/-- The part of a result the record observes: `rc`, or every output cut to the extent `out`
+holds, as words. Two results the record cannot tell apart have equal views. -/
+def recordedView (r : Except RjError MirrorOut) (out : JV) : List (String × Array Nat) :=
+  match r with
+  | .error e => [(s!"error {repr e}", #[])]
+  | .ok m => m.outs.map fun o =>
+    let held := match out.get? o.name with
+      | some (.null) | none => 0
+      | some j => j.size?.getD 1
+    let words : Array Nat := match o with
+      | .vgprs op => ((op.rep.toArray.extract 0 held).map fun v => v.toArray.map (·.toNat)).flatten
+      | .word ow => if held == 0 then #[] else #[ow.rep.toNat]
+      | .elems oe => (oe.rep.extract 0 held).map (·.toNat)
+      | .status _ rep => if held == 0 then #[] else #[rep.toNat]
+      | .struct _ fs => if held == 0 then #[] else (fs.map fun
+          | .word ow => #[ow.rep.toNat]
+          | .elems oe => oe.rep.map (·.toNat)).toArray.flatten
+    (o.name, words)
+
+/-- Stand-in storage: a 64-bit pattern that depends on the operand name and word index. -/
+def pattern (name : String) (i : Nat) : Nat :=
+  (name.hash.toNat * 0x100000001b3 + (i + 1) * 0x9e3779b97f4a7c15) % limit64
+
+/-- `pattern` for operand `k` (and its fields), zeros elsewhere. -/
+def patternOnly (k : String) (name : String) (i : Nat) : Nat :=
+  if name == k || name.startsWith (k ++ ".") || name.startsWith (k ++ "[") then pattern name i
+  else 0
+
+/-- Run a mirror on a frame; see the module docstring for the strict and stand-in runs. -/
+def runMirror (mirror : Mirror) (frame : Frame) (rc : Nat) (out : JV) : Except String Outcome := do
+  match mirror frame with
+  | .error (.badFrame _) =>
+    let f0 := { frame with fill := some fun _ _ => 0 }
+    let fp := { frame with fill := some pattern }
+    let r0 := mirror f0
+    if let .error (.badFrame msg) := r0 then throw msg
+    let rp := mirror fp
+    let v0 := recordedView r0 out
+    if recordedView rp out != v0 then
+      for (k, op) in frame.operands do
+        let rk := mirror { frame with fill := some (patternOnly k) }
+        if recordedView rk out != v0 then
+          let ext := extentOf (some op)
+          let why := "the Lean result depends on it"
+          if ext == 0 then
+            if frame.exec?.getD 0 != 0 then
+              return .fail s!"operand {k}: absent although lanes are active ({why})"
+            return .fail s!"operand {k}: absent although {why}"
+          return .fail s!"operand {k}: only {ext} recorded although the Lean result depends on more"
+      return .fail ("the Lean result depends on storage outside the record " ++
+        "(an operand missing from `in`?)")
+    match ← judge f0 r0 rc out with
+    | .pass => judge fp rp rc out
+    | o => return o
+  | r => judge frame r rc out
+
+/-! ## Records -/
+
+/-- Mirrors and declarations a run uses. `testOnly` entries (with their required `src.test`) have
+no declaration. -/
+structure Ctx where
+  registry : Std.HashMap String Mirror
+  sigs : Std.HashMap String Sig
+  testOnly : List (String × String)
+
+def topKeys : List String :=
+  ["v", "entry", "flags", "instruction_flags", "exec", "in", "out", "src"]
+
+/-- Check `in`, `out` and the top-level control keys against the entry's declaration. -/
+def checkSig (sig : Sig) (j inp out : JV) (rc : Nat) : Except String Unit := do
+  match sig.exec, (j.get? "exec").isSome with
+  | some _, false => throw "vector: missing key 'exec'"
+  | none, true => throw "vector: unexpected key 'exec'"
+  | _, _ => pure ()
+  match sig.hasInst, (j.get? "instruction_flags").isSome with
+  | true, false => throw "vector: missing key 'instruction_flags'"
+  | false, true => throw "vector: unexpected key 'instruction_flags'"
+  | _, _ => pure ()
+  for k in inp.keys do
+    unless sig.params.any (·.name == k) do throw s!"in: unexpected key '{k}'"
+  for p in sig.params do
+    unless p.isStatus || (inp.get? p.name).isSome do
+      throw s!"in: missing key '{p.name}'"
+  if rc == 0 then
+    for k in out.keys do
+      unless k == "rc" || sig.params.any (fun p => p.name == k && outputRoles.contains p.role) do
+        throw s!"out: unexpected key '{k}'"
+
+/-- An output has the same extent in `in` and `out` (vector format v1, "Extents"). -/
+def checkExtents (inp out : JV) : Except String Unit := do
+  for k in out.keys do
+    if k == "rc" then continue
+    let (some a, some b) := (inp.get? k, out.get? k) | continue
+    let state (j : JV) : String := if j.isNull then "null" else "present"
+    unless a.isNull == b.isNull do throw s!"out.{k}: {state b} although in.{k} is {state a}"
+    if let (some x, some y) := (a.size?, b.size?) then
+      unless x == y do throw s!"out.{k}: extent {y} differs from in.{k} extent {x}"
+
+/-- `src.extents` agrees with `in`: an operand with a recorded extent `e` holds exactly `e`
+VGPRs, elements or structs (one for a scalar pointee or struct), so an operand the reference
+accessed is present and not null. BVH `nodes` count `node_stride`-byte records, so they hold
+`e * node_stride / 4` words. Records without `src.extents` (generated vectors) are not checked. -/
+def checkSrcExtents (src inp : JV) (exec : Nat) : Except String Unit := do
+  let some (.obj exts) := src.get? "extents" | return
+  for (k, ej) in exts do
+    let e ← match ej with
+      | .num raw => match raw.toNat? with
+        | some n => pure n
+        | none => throw s!"src.extents.{k}: '{raw}' is not a natural number"
+      | .null => pure 0
+      | _ => throw s!"src.extents.{k}: expected a number"
+    let held : Nat := match inp.get? k with
+      | none | some .null => 0
+      | some j => j.size?.getD 1
+    let want := if k == "nodes" then
+        match inp.get? "node_stride" with
+        | some (.hex stride) => (e * stride + 3) / 4
+        | _ => e
+      else e
+    unless held == want do
+      if held == 0 then
+        if exec != 0 then
+          throw s!"operand {k}: absent although lanes are active (src.extents records {e})"
+        throw s!"operand {k}: absent although src.extents records {e}"
+      throw s!"operand {k}: extent {held} differs from src.extents {e}"
+
+/-- Outcome of one record; malformed records throw. -/
+def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do
+  let .obj top := j | throw "vector: not a JSON object"
+  let version ← natVal j "v"
   if version != 1 then throw s!"unsupported vector format {version}"
-  for k in (← j.getObj?).keys do
-    unless ["v", "entry", "flags", "instruction_flags", "exec", "in", "out", "src"].contains k do
-      throw s!"vector: unexpected key '{k}'"
-  let entry ← j.getObjValAs? String "entry"
-  let flagsNat ← field 64 j "flags"
-  if flagsNat % 16 != 0 then throw s!"flags: CPU level {flagsNat % 16}, reference vectors are level 0"
-  let flags := BitVec.ofNat 64 flagsNat
-  let _ ← (← j.getObjVal? "src").getObj?
-  let inp ← j.getObjVal? "in"
-  let out ← j.getObjVal? "out"
-  let rc ← out.getObjValAs? Nat "rc"
+  for (k, _) in top do
+    unless topKeys.contains k do throw s!"vector: unexpected key '{k}'"
+  let entry ← strVal j "entry"
+  let flags ← hexOf 64 "flags" (← getVal j "flags")
+  if flags % 16 != 0 then throw s!"flags: CPU level {flags % 16}, reference vectors are level 0"
+  let src ← objOf "src" (← getVal j "src")
+  let inp ← objOf "in" (← getVal j "in")
+  let out ← objOf "out" (← getVal j "out")
+  let rc ← natVal out "rc"
   if rc > 3 then throw s!"rc {rc} is not an rj-arith return code"
-  match entry with
-  | "rj_arith_v_bitop3_b32_w32" =>
-    expectKeys "vector" j ["v", "entry", "flags", "instruction_flags", "exec", "in", "out", "src"]
-    expectKeys "in" inp ["d", "a", "b", "c"]
-    expectKeys "out" out (if rc == 0 then ["rc", "d"] else ["rc"])
-    let instNat ← field 64 j "instruction_flags"
-    let inst := BitVec.ofNat 64 instNat
-    let exec ← field 32 j "exec"
-    let d? ← vgprOpt 32 inp "d"
-    let a? ← vgprOpt 32 inp "a"
-    let b? ← vgprOpt 32 inp "b"
-    let c? ← vgprOpt 32 inp "c"
-    -- Without DPP, a successful call with active lanes reads A, B and C and writes D.
-    if rc == 0 && exec != 0 && instNat >>> 32 == 0 then
-      for (k, o) in [("d", d?.isSome), ("a", a?.isSome), ("b", b?.isSome), ("c", c?.isSome)] do
-        unless o do throw s!"operand {k}: absent although lanes are active"
-    let zero : Vgpr 32 := Vector.replicate 32 0
-    let d := d?.getD zero
-    let got := Api.rj_arith_v_bitop3_b32_w32 flags inst (BitVec.ofNat 32 exec) d
-      (a?.getD zero) (b?.getD zero) (c?.getD zero)
-    match got with
-    | .ok m =>
-      if rc != 0 then return some s!"expected rc {rc}, Lean succeeded"
-      match d?, ← vgprOpt 32 out "d" with
-      | none, none =>
-        if (← out.getObjVal? "d") != (← inp.getObjVal? "d") then
-          throw "out.d: absent destination must keep its in value"
-        return (← compareOut m [("d", #[d])]).map ("absent destination changed: " ++ ·)
-      | none, some _ => throw "out.d: present although in.d is absent"
-      | some _, none => throw "out.d: absent although in.d is present"
-      | some _, some want => compareOut m [("d", #[want])]
-    | .error (.notTranslated why) => throw s!"notTranslated: {why}"
-    | .error e => return if e.code? == some rc then none else some s!"rc {repr e} vs {rc}"
-  | "__test_nan_freedom" => runNanFreedomTest j
-  | other => throw s!"notTranslated: no mirror for {other}"
+  if rc != 0 then
+    for k in out.keys do
+      unless k == "rc" do throw s!"out: unexpected key '{k}'"
+  let testTag := ctx.testOnly.lookup entry
+  if let some tag := testTag then
+    match src.get? "test" with
+    | some (.str t) => unless t == tag do
+        throw s!"{entry} is test-only: src.test must be \"{tag}\""
+    | _ => throw s!"{entry} is test-only: src.test must be \"{tag}\""
+  -- Format checks against the declaration, for every record, translated or not.
+  let sig? := ctx.sigs[entry]?
+  if let some sig := sig? then checkSig sig j inp out rc
+  else if testTag.isNone then throw s!"{entry}: not declared in inventory/db/entry_points.jsonl"
+  let execBits := (sig?.bind (·.exec)).getD 64
+  let exec ← (j.get? "exec").mapM (hexOf execBits "exec")
+  let inst ← (j.get? "instruction_flags").mapM (hexOf 64 "instruction_flags")
+  checkSrcExtents src inp (exec.getD 0)
+  let lanes? := sig?.bind (·.wave)
+  let operands ← inp.keys.toList.mapM fun k => do
+    return (k, ← operandOf lanes? sig?.isSome k ((inp.get? k).getD .null))
+  let some mirror := ctx.registry[entry]? | return .notTranslated s!"no mirror for {entry}"
+  let frame : Frame := { flags := BitVec.ofNat 64 flags,
+                         instructionFlags? := inst.map (BitVec.ofNat 64), exec? := exec, operands }
+  let outcome ← runMirror mirror frame rc out
+  if let .pass := outcome then checkExtents inp out
+  return outcome
 
 end RjArithTest

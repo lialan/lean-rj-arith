@@ -1,0 +1,13 @@
+-- SPDX-License-Identifier: MIT
+import RjArith.Api.Integer
+
+namespace RjArith.Api
+
+/-- Every translated entry point, by upstream name: the concatenation of the family registries
+(`RjArith.Api.<Family>.registry`). Test runners look entries up here; an entry point that is not
+registered is not translated.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/rj_arith.h:7-21 @ e74d2436 -/
+def registry : List (String × Mirror) :=
+  Integer.registry
+
+end RjArith.Api

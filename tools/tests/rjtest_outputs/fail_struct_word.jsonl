@@ -1,0 +1,1 @@
+{"v": 1, "entry": "__test_outputs", "flags": "0x0", "in": {"causes": "0x0", "fields": {"x": "0x5", "v": ["0x1", "0x2"]}}, "out": {"rc": 0, "s": {"x": "0x7", "v": ["0x1", "0x2"]}}, "src": {"test": "outputs"}}

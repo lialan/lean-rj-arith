@@ -5,8 +5,14 @@ generated oracle vectors (`tools/gen_vectors.py` → `vectors/oracle/<family>.js
 arithmetic entry, manifest `inventory/oracle_vectors.manifest.json`; the BITOP3 smoke vectors
 `oracle/gen_bitop3.c` → `vectors/bitop3.jsonl`), the recorded upstream test calls
 (`tools/record_tests/` → `vectors/upstream/<family>.jsonl.gz`), and the vectors of later tasks.
-`lake exe rjtest FILE...` replays uncompressed files (`RjArithTest/Vectors.lean`);
-`scripts/run_vectors.sh` streams the compressed files through it.
+`lake exe rjtest [--list] [--per-entry] [--max-failures N] [FILE|-]...` replays files, or
+standard input for `-` (`zcat vectors/upstream/integer.jsonl.gz | lake exe rjtest -`), against the
+mirror registry (`RjArithTest/Vectors.lean`; `docs/lean_library_design.md`, "Mirror calling
+convention"). `--list` prints the registered entry points; `--per-entry` prints
+`{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary
+`pass N, fail N, notTranslated N`; `--max-failures N` (default 5) bounds the failures printed. The
+exit code is 0 only when there were records and none failed or was untranslated.
+`scripts/run_vectors.sh` streams the compressed upstream and oracle files through it per entry.
 
 ## Line
 
@@ -37,19 +43,37 @@ The reference is `R(e, m)` of [SPEC §3](SPEC.md): the pinned upstream library c
 level 0 in the default host FP environment, with every operand in its own storage (no aliasing
 between operands).
 
-`lake exe rjtest` rejects, as a failure, any line outside this format: an unknown or missing
-key (top level, `in`, `out`), a missing `src`, a nonzero CPU level in `flags`, an output in
-`out` when `rc` is not 0, and any number that is not canonical hex or is wider than its
-parameter (`tools/tests/test_rjtest_malformed.py` checks this).
+`lake exe rjtest` rejects, as a failure, any line outside this format: a duplicate key, an
+unknown or missing key (top level, `in`, `out`, judged against the entry's parameters in
+`inventory/db/entry_points.jsonl`; status storage may be absent), a missing `src`, a nonzero CPU
+level in `flags`, an output in `out` when `rc` is not 0, an output whose extent in `out` differs
+from `in`, an operand whose extent in `in` differs from `src.extents` (an operand the reference
+accessed must be present and not null; BVH `nodes` hold `node_stride / 4` words per recorded
+record), a VGPR whose lane count is not the entry's wave size, and any number that is not
+canonical hex or is wider than its parameter (`tools/tests/test_rjtest_malformed.py` checks
+this). These checks run for every record; entries without a mirror then count as
+`notTranslated`.
 
 ## Comparison
 
-`rjtest` calls the entry's Lean mirror with `flags`, `instruction_flags`, `exec` and `in`, and
-compares `rc` exactly. On success the mirror returns a `MirrorOut` (`RjArith/Core/NaN.lean`):
-for each VGPR output operand a representative value, an element layout (format and VGPRs per
-lane) and a freedom map per (lane, element). Operands are matched by name: `out` must hold
-exactly the mirror's output operands besides `rc`, and a missing or unexpected operand rejects
-the vector. The vector passes when every output operand in `out` is in the allowed set of the
+`rjtest` builds a `Frame` (`RjArith/Core/Frame.lean`) of `flags`, `instruction_flags`, `exec`
+and `in`, calls the entry's Lean mirror on it and compares `rc` exactly. On success the mirror
+returns a `MirrorOut` (`RjArith/Core/Output.lean`): for each output operand a representative
+value with its freedom; for a VGPR output an element layout (format and VGPRs per lane) and a
+freedom map per (lane, element), for a scalar word a format and per-element freedom, for status an
+exact word; for a struct output its named fields. Operands are matched by name: `out` must hold
+exactly the mirror's output operands besides `rc`, and a missing or unexpected operand rejects the
+vector; the exception is status storage the record does not hold (modes 0..2), which the mirror
+must leave at its pre-call value.
+
+Mirrors read whole declared operands, while records hold exact extents. When the mirror reads
+storage the record does not hold (`[]`, `null`, a prefix, status storage absent in modes 0..2),
+`rjtest` runs it twice with different stand-ins for that storage, zeros and a pattern. The
+reference did not read that storage, so the two results must agree on everything the record
+holds (rc and the recorded output extents); otherwise the vector fails and names the operand
+(`operand a: absent although lanes are active (the Lean result depends on it)`). Output storage
+outside the record must keep its stand-in: the reference did not write it. Each result is then
+compared as below. The vector passes when every output operand in `out` is in the allowed set of the
 representative ([SPEC §3](SPEC.md), NaN freedom): each element equals the representative's,
 or it is free and both are NaN. A lane's elements are its VGPR words concatenated (VGPR 0
 lowest) and cut at the format width, so an `f64` in two VGPRs is one element and packed `f16`

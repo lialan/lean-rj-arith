@@ -1,24 +1,111 @@
 -- SPDX-License-Identifier: MIT
-import RjArithTest.Vectors
+import RjArithTest.NanFreedom
 
-open Lean RjArithTest
+/-!
+`rjtest [--list] [--per-entry] [--max-failures N] [FILE|-]...`
+
+Replays vector format v1 records (`docs/vector-format.md`) from each FILE, or from standard input
+for `-`, against the mirror registry (`RjArithTest/Vectors.lean`) and prints
+`pass N, fail N, notTranslated N`; the exit code is 0 only when there were records and none
+failed or was untranslated. The first `N` failures (default 5) are printed with their record. `--list` prints the registered entry names (`RjArith.Api.registry`, without the
+test-only entries), one per line, and exits 0. `--per-entry` first prints one JSON line per entry,
+`{"entry":"...","pass":n,"fail":n,"notTranslated":n}`, sorted by name.
+
+Entry declarations come from `inventory/db/entry_points.jsonl`: `$RJTEST_INVENTORY` if set,
+else relative to the working directory, else relative to the executable
+(`.lake/build/bin/rjtest`).
+-/
+open RjArithTest
+
+structure Counts where
+  pass : Nat := 0
+  fail : Nat := 0
+  notTranslated : Nat := 0
+
+def findInventory : IO System.FilePath := do
+  if let some p ← IO.getEnv "RJTEST_INVENTORY" then return p
+  let rel : System.FilePath := "inventory" / "db" / "entry_points.jsonl"
+  if ← rel.pathExists then return rel
+  let app ← IO.appPath
+  if let some root := app.parent >>= (·.parent) >>= (·.parent) >>= (·.parent) then
+    if ← (root / rel).pathExists then return root / rel
+  throw (IO.userError
+    "rjtest: cannot find inventory/db/entry_points.jsonl (run from the repository root or set RJTEST_INVENTORY)")
+
+/-- A JSON string literal. -/
+def jsonString (s : String) : String :=
+  "\"" ++ (s.toList.map fun c => if c == '"' || c == '\\' then s!"\\{c}" else c.toString).foldl (· ++ ·) "" ++ "\""
+
+def lineText (buf : ByteArray) (s e : Nat) : String :=
+  toString (((String.fromUTF8? (buf.extract s (min e (s + 600)))).getD "<binary>").take 300)
+
+/-- Command-line options. -/
+structure Options where
+  list : Bool := false
+  perEntry : Bool := false
+  maxFailures : Nat := 5
+  files : Array String := #[]
+
+def parseArgs : List String → Options → Except String Options
+  | [], o => .ok o
+  | "--list" :: rest, o => parseArgs rest { o with list := true }
+  | "--per-entry" :: rest, o => parseArgs rest { o with perEntry := true }
+  | "--max-failures" :: n :: rest, o => match n.toNat? with
+    | some k => parseArgs rest { o with maxFailures := k }
+    | none => .error s!"--max-failures: '{n}' is not a number"
+  | ["--max-failures"], _ => .error "--max-failures needs a number"
+  | a :: rest, o =>
+    if a.startsWith "--" then .error s!"unknown option {a}"
+    else parseArgs rest { o with files := o.files.push a }
 
 def main (args : List String) : IO UInt32 := do
-  let mut pass := 0
-  let mut fail := 0
-  let mut notTranslated := 0
-  for path in args do
-    for line in ← IO.FS.lines path do
-      if line.trimAscii.isEmpty then continue
-      match Json.parse line >>= runVector with
-      | .ok none => pass := pass + 1
-      | .ok (some why) =>
-        fail := fail + 1
-        if fail ≤ 5 then IO.eprintln s!"FAIL {why}\n  {line.take 300}"
-      | .error e =>
-        if e.startsWith "notTranslated" then notTranslated := notTranslated + 1
-        else
-          fail := fail + 1
-          if fail ≤ 5 then IO.eprintln s!"ERROR {e}"
-  IO.println s!"pass {pass}, fail {fail}, notTranslated {notTranslated}"
-  return if fail == 0 && notTranslated == 0 then 0 else 1
+  let opts ← match parseArgs args {} with
+    | .ok o => pure o
+    | .error e =>
+      IO.eprintln s!"rjtest: {e}"
+      return 2
+  if opts.list then
+    for (name, _) in RjArith.Api.registry do IO.println name
+    return 0
+  let perEntry := opts.perEntry
+  let files := opts.files.toList
+  let sigs ← if files.isEmpty then pure {} else loadSigs (← findInventory)
+  let ctx : Ctx := { registry := Std.HashMap.ofList testRegistry, sigs, testOnly }
+  let total ← IO.mkRef ({} : Counts)
+  let byEntry ← IO.mkRef ({} : Std.HashMap String Counts)
+  let shown ← IO.mkRef 0
+  let record (entry : String) (k : Counts → Counts) : IO Unit := do
+    total.modify k
+    byEntry.modify fun m => m.insert entry (k (m.getD entry {}))
+  for path in files do
+    let stream ← if path == "-" then IO.getStdin
+      else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
+    forEachLine stream fun buf s e => do
+      if Parse.skipWs buf e s == e then return
+      let j? := parseJV buf s e
+      let entry := match j? with
+        | .ok j => match j.get? "entry" with
+          | some (.str n) => n
+          | _ => "<unknown>"
+        | .error _ => "<unknown>"
+      match j? >>= runRecord ctx with
+      | .ok .pass => record entry fun c => { c with pass := c.pass + 1 }
+      | .ok (.notTranslated _) => record entry fun c => { c with notTranslated := c.notTranslated + 1 }
+      | .ok (.fail why) =>
+        record entry fun c => { c with fail := c.fail + 1 }
+        shown.modify (· + 1)
+        if (← shown.get) ≤ opts.maxFailures then IO.eprintln s!"FAIL {why}\n  {lineText buf s e}"
+      | .error err =>
+        record entry fun c => { c with fail := c.fail + 1 }
+        shown.modify (· + 1)
+        if (← shown.get) ≤ opts.maxFailures then IO.eprintln s!"ERROR {err}\n  {lineText buf s e}"
+  if perEntry then
+    let rows := (← byEntry.get).toArray.qsort (fun a b => a.1 < b.1)
+    for (entry, c) in rows do
+      IO.println s!"\{\"entry\":{jsonString entry},\"pass\":{c.pass},\"fail\":{c.fail},\"notTranslated\":{c.notTranslated}}"
+  let c ← total.get
+  IO.println s!"pass {c.pass}, fail {c.fail}, notTranslated {c.notTranslated}"
+  if c.pass + c.fail + c.notTranslated == 0 then
+    IO.eprintln "rjtest: no records"
+    return 1
+  return if c.fail == 0 && c.notTranslated == 0 then 0 else 1

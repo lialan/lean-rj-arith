@@ -22,15 +22,216 @@ primitives (no function unattached). Their Lean homes:
 
 ## Naming
 
-- Entry mirror: `RjArith.Api.<entry>` in module `RjArith.Api.<Family>` (the
-  BITOP3 seed follows it).
-- Kernel: by primitive group and forwarding template, e.g. `RjArith.Int.bitop3`;
-  `semantic_mapping.jsonl` records the proposed module and kernel per entry.
+- Entry mirror: `RjArith.Api.<entry> : Mirror` in module `RjArith.Api.<Family>`, registered in
+  `RjArith.Api.<Family>.registry` ("Mirror calling convention" below).
+- Kernel: by primitive group and forwarding template, e.g. `RjArith.Int.bitop3` (the Wave32
+  template `bitop3<Half>`) and `RjArith.Int.bitop3Wave64`, with per-lane helpers beside them
+  (`RjArith.Int.truthTable`); `semantic_mapping.jsonl` records the proposed module and kernel per
+  entry.
+
+## Mirror calling convention
+
+Every entry point `rj_arith_<e>` has one mirror, `RjArith.Api.rj_arith_<e> : Mirror`, in module
+`RjArith.Api.<Family>`, where
+
+```lean
+abbrev Mirror := Frame → Except RjError MirrorOut      -- RjArith/Core/Frame.lean
+```
+
+A mirror is a thin adapter: it decodes its operands from the frame, runs the entry's prologue
+(usually `resolveAndValidate`), calls the family's typed kernel and wraps the result. Kernels
+stay typed and frame-free (`BitVec`, `Vgpr n`, explicit `flags`/`mode`/`exec`), so the prover
+uses them directly; each mirror has an `_eq` theorem that states it equals prologue plus kernel on
+a complete frame, proved by `frame_simp [mirror]`. The BITOP3 Wave32 mirror is the pattern:
+
+```lean
+/-- `V_BITOP3_B32`, Wave32: truth table in `instruction_flags[7:0]`, CLAMP ignored, DPP routes A.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:470-479 @ e74d2436 -/
+def rj_arith_v_bitop3_b32_w32 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
+  let flags ← resolveAndValidate f.flags semStrict
+  Int.bitop3 false flags (← f.instructionFlags) (← f.exec 32)
+    (← f.vgpr "d" 32) (← f.vgpr "a" 32) (← f.vgpr "b" 32) (← f.vgpr "c" 32)
+
+theorem rj_arith_v_bitop3_b32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
+    rj_arith_v_bitop3_b32_w32 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
+      MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
+        Int.bitop3 false flags inst exec d a b c) := by
+  frame_simp [rj_arith_v_bitop3_b32_w32]
+```
+
+### Frames (`RjArith/Core/Frame.lean`)
+
+`Frame` mirrors one vector-format-v1 record: `flags`, `instructionFlags? : Option (BitVec 64)`
+and `exec? : Option Nat` (`none` for entry points without them; the accessors
+`f.instructionFlags` and `f.exec n` fail with `badFrame` then), and
+`operands : List (String × Operand)` by C parameter name, inputs and the pre-call contents of
+outputs alike. `Operand` has one constructor per v1 value kind: `vgprs` (VGPR-major lane words),
+`word` (value parameters such as `controls`/`mode`/`literal`, and pointees of scalar pointers),
+`elems` (element arrays behind `uint32_t *`), `struct` and `structs` (named fields), `null`,
+`empty` (`[]`) and `text` (test-only entries).
+
+Accessors state the shape the entry declares and return `Except RjError`:
+
+| Accessor | Result |
+|---|---|
+| `f.exec n`, `f.instructionFlags` | `BitVec n`, `BitVec 64`; `badFrame` when the record lacks them or EXEC is wider |
+| `f.vgprs name n regs`, `f.vgpr name n` | `Vector (Vgpr n) regs`, `Vgpr n` |
+| `f.word name w` | `BitVec w` |
+| `f.elems name w count`, `f.elem name w i` | `Vector (BitVec w) count`; element `i` (data-dependent reads such as BVH `nodes`) |
+| `f.struct name`, `f.structs name count` | the fields as a `Frame`, one `Frame` per element |
+| `f.isNull name`, `f.has name`, `f.text name` | null pointers, status storage present (modes 3 and 7), test-only text |
+
+`RjError.badFrame msg` (Lean-only, `code? = none`, never equal to an upstream rc, counted as a
+failure) reports a missing or mis-shaped operand: more VGPRs or elements than declared, a lane
+count other than the wave size, a word wider than its parameter, the wrong operand kind.
+
+Records hold exact extents: an operand the reference did not access is `[]` (EXEC 0, early
+errors), a null pointer is `null`, and a partly accessed operand is a prefix (format-dependent
+WMMA/MFMA operands, register files, opsel-selected halves). Mirrors are still written against the
+declared shape and may decode every operand before validating. `Frame.fill` decides what storage
+outside the record reads as: `none` (strict) makes it `badFrame`; `some g` makes word `i` of
+operand `name` (flat index: `reg * lanes + lane`, element index, 0 for a word; struct fields are
+`name.field`, `name[j].field`) read as `g name i`.
+
+Proofs use complete frames, where `fill` is never consulted: `Frame.complete flags inst exec ops`
+with operands built by `Operand.ofVgprs` (any VGPR count, e.g. WMMA operands), `Operand.ofVgpr`,
+`Operand.ofWord` (literals, controls, carry-in), `Operand.ofElems` (element arrays) and
+`Operand.struct`; `Frame.ofVgprs` is the one-VGPR special case. Every accessor reads its operand
+through a function of the operand (`Frame.readVgprs`, `readWord`, `readElems`, `readElem`,
+`readStruct`, `readExec`), and the lemmas `readVgprs_ofVgprs`, `readWord_ofWord`,
+`readElems_ofElems`, `readElem_ofElems`, `readStruct_struct` and `readExec_toNat` rewrite a
+complete operand back to its value. The tactic `frame_simp [t, ...]` is `simp` with exactly these
+lemmas plus the given terms; `_eq` theorems are `by frame_simp [mirror]` (an `example` in
+`RjArith/Core/Frame.lean` reads back every operand kind).
+
+### Results (`RjArith/Core/Output.lean`)
+
+`MirrorOut` holds the wave size `lanes` and the outputs in C parameter order, each an `Output`:
+
+- `.vgprs (o : OutOperand n)`: layout (format, VGPRs per lane) and per-(lane, element) freedom;
+- `.word (o : OutWord)`: a scalar output word of `width` bits with an element format and
+  per-element freedom (scalar FP results such as `s_add_f32`'s `d` can be NaN-free in loose mode);
+  `Output.mask name x` builds an exact integer word (carry, masks, SCC);
+- `.elems (o : OutElems)`: element-array words with per-(word, element) freedom;
+- `.status name rep`: the whole status register after OR accumulation, always exact. A record of
+  mode 0..2 holds no status storage; the runner then accepts the output only if it equals the
+  storage's pre-call value (the C contract: those modes leave status unchanged);
+- `.struct name fields`: a struct output (`rj_arith_image_footprint`), fields `OutField.word` and
+  `OutField.elems` matched by name (`tools/tests/test_rjtest_outputs.py`).
+
+`MirrorOut.vgpr name fmt v` is the common single-VGPR result. Errors carry no outputs (the C
+contract leaves every output unchanged). The allowed relation has `Bool` and `Prop` forms with
+agreement lemmas (`Output.allowed_iff`, `MirrorOut.allowed_iff`), `allowed_refl` for outputs and
+results, and `Output.allowed_exact`/`MirrorOut.allowed_exact` (no free element: only the
+representative); `MirrorOut.vgpr_exact` and `MirrorOut.vgpr_of_map_ok` discharge the shape of
+single-VGPR mirrors (`bitop3_results_exact`).
+
+### Registries
+
+Each family module exports `RjArith.Api.<Family>.registry : List (String × Mirror)`, written
+`mirrors% [rj_arith_x, rj_arith_y]` so that a registered name is always the mirror's own name, and
+`RjArith/Api/Registry.lean` concatenates them into `RjArith.Api.registry`. An entry point that is
+not registered is `notTranslated`. Rules, all checked:
+
+- `rjlint`: every `RjArith.Api.*` definition has an `Upstream:` line (compiler auxiliaries such as
+  `match_1` are exempt), and every `RjArith.Api.rj_arith_*` definition has type `Mirror`;
+- `tools/tests/test_registry.py`: `lake exe rjtest --list` names are unique and declared in
+  `inventory/db/entry_points.jsonl`; every `def rj_arith_*` in `RjArith/Api/` is registered; every
+  family registry is part of `RjArith.Api.registry`.
+
+Test-only mirrors (`__test_nan_freedom`) are registered only in the test package
+(`RjArithTest.testRegistry`) and are not listed by `--list`.
+
+### Flags (`RjArith/Core/Flags.lean`)
+
+Every field of `flags` (CPU level and feature bits, semantics, FP16_OVFL, input/output denormal
+flush, IEEE, DX10_CLAMP_OFF, rounding, F16 input-denormal override, FP32 intermediate rounding)
+and `instruction_flags` (ALU NEG/ABS/OMOD/CLAMP/HIGH_A..D, MIX F16/BF16 selectors, ALU/CVT SDWA,
+packed NEG/CLAMP/half selectors, DPP8/DPP16 fields, the exception-cause bits) is a `BitVec 64`
+constant with its upstream name in lowerCamelCase (`RJ_ARITH_FP_IEEE_MODE` is `fpIeeeMode`).
+Mirrors test them as upstream does (`flags &&& fpIeeeMode != 0`); typed views decode them all:
+`FlagFields.decode`, `AluModifiers.decode`, `PackedModifiers.decode`, `DppControls.decode?` (with
+`Dpp16Ctrl`, `Rounding`, `Omod`, `F16InputDenormals`). `validation.h` is translated beside them:
+`resolveCompatibility`, `cpuLevelAtLeast`, `isExact`, `reportsFpStatus`, `withoutFpStatus`,
+`validateSemantics`, `looseOnly` (returns the resolved flags that upstream updates in place),
+`validate`, the FMA masks, and `resolveAndValidate` (the common entry prologue).
+`RjArith.Core.Validation` re-exports the module under its SPEC name.
+
+### DPP (`RjArith/Core/Dpp.lean`)
+
+`Dpp.valid` (`valid_dpp`), `Dpp.dpp8Source`, `Dpp.dpp16Source` (routed source and effective
+EXEC: row/bank masks, BOUND_CTRL, FI, `row_shl`/`row_shr` validity), `Dpp.route`,
+`Dpp.halfWaveFlags` and the two templates every VALU family reuses:
+
+```lean
+-- `if (mode >> 32) return execute_dpp(..., uint32_t(mode) ...)` around a Wave32 body
+Dpp.dispatch (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32)
+  (run : BitVec 64 → BitVec 32 → Vgpr 32 → Except RjError α) : Except RjError α
+-- validate with EXEC 0, `empty` on empty EXEC, run the halves with their own DPP16 rows, combine
+Dpp.wave64Halves (exec mode : BitVec 64) (empty : β)
+  (run : Nat → BitVec 64 → BitVec 32 → Except RjError α) (combine : α → α → β) : Except RjError β
+```
+
+The Wave64 template follows `bitop3_wave64`/`boolean_wave64`/`carry.cpp run_wave64`: the
+Wave32 function runs once with EXEC 0 on the full controls (its validation; the result is
+discarded), an empty EXEC returns `empty`, and otherwise the low then the high half run with
+`halfWaveFlags` (their own two DPP16 rows) and `execHalf`, and `combine` assembles the result.
+One VGPR destination: `empty := d`, `combine := Vgpr.ofHalves` (BITOP3). Carry/borrow: the half
+returns `(d, carry)`, `empty := (d, 0)` (an empty EXEC writes carry 0), `combine lo hi :=
+(Vgpr.ofHalves lo.1 hi.1, hi.2 ++ lo.2)`. Compares: `combine lo hi := hi ++ lo` on the half masks.
+FP status: the half returns its cause bits and `combine` ORs them before the mirror ORs them into
+the old register. Family-specific Wave32 behaviour (carry's own DPP flow with no zero-mask early
+return, SUBREV routing B) stays in the Wave32 function.
+
+`Dpp.execute` keeps `execute_dpp`'s order of checks: no DPP8/DPP16 bit or an invalid descriptor
+is `INVALID_FLAGS` before anything else; then the instruction runs with EXEC 0, so it validates its
+own (low 32-bit) controls before any routing and its unchanged result is returned for an empty
+EXEC or a zero DPP16 row or bank mask; otherwise it runs on the routed source with the routed
+EXEC. The body must leave its outputs unchanged for EXEC 0 (`dpp.h:64-66`). Families that call
+`dpp8_source`/`dpp16_source` directly (compares, carry, class) use `Dpp.route` with their own
+order. Routing indices are `BitVec 5` formulas, so `bv_decide` proves routing facts for all
+controls (`dpp8Lane_group`, `dpp16Lane_row`, identities); `decode?_isSome` ties the decoder to
+`valid_dpp`.
+
+### Compiled `BitVec` arithmetic (`RjArith/Core/BitVecRuntime.lean`)
+
+The core definitions of `BitVec.ofNat`, `~~~`, `+`, `-`, `*`, `<<<`, `setWidth`, `extractLsb'`
+and `allOnes` compute `2 ^ n` at run time (a big-number allocation for `n ≥ 32`, about 50 ns).
+`@[csimp]` theorems prove each equal to a version that reads `2 ^ n` from a table, and the compiler
+substitutes them in executables (`rjtest`): the BITOP3 Wave32 kernel went from 6.5 µs to 1.6 µs
+per call. Definitions, proofs, `decide` and `bv_decide` are unaffected; there is no
+`implemented_by`, `extern` or axiom. Kernels are therefore written with ordinary `BitVec`
+operators; hoisting per-call constants out of per-lane functions still pays (BITOP3's table words).
+
+### Test runner (`lake exe rjtest`)
+
+`rjtest [--list] [--per-entry] [--max-failures N] [FILE|-]...` replays v1 records (`-` is standard input, e.g.
+`zcat integer.jsonl.gz | lake exe rjtest -`). Per record: format checks; the mirror from the
+registry (none: `notTranslated`); checks against the entry's declaration in
+`inventory/db/entry_points.jsonl` (`in` holds exactly its operands, status storage optional; `out`
+only outputs; `exec`/`instruction_flags` present iff declared; widths; VGPR lane counts); a
+`Frame`; then the mirror:
+
+1. strictly (`fill = none`); unless that fails with `badFrame`, its result is compared;
+2. otherwise with stand-in storage twice (zeros, then a pattern): both results must agree on all
+   that the record observes (rc, recorded output extents), since the reference did not read that
+   storage. If they differ, the operand whose stand-in changes the result is reported (`operand a:
+   absent although lanes are active (the Lean result depends on it)`). Each result is then
+   compared.
+
+Comparison is by output name with `Output.allowed` (NaN freedom); outputs present in the record
+with a shorter extent than the mirror's are compared on the recorded prefix, and the rest must
+equal the pre-call value the mirror read (unchanged). `--per-entry` prints
+`{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary. Throughput on
+nod: about 36,000 generated BITOP3 records per second, 23,000 for the upstream BITOP3 records (a
+sixth of them need the stand-in runs).
+
 
 ## Operands and aliasing
 
-- M8 measured exact read and write extents for every operand; Lean adapters
-  use them, and kernels take whole operand vectors.
+- M8 measured exact read and write extents for every operand, and recorded vectors hold exact
+  extents; mirrors decode whole declared operands and kernels take whole operand vectors, so
+  `rjtest` supplies stand-ins for storage outside a record (`Frame.fill`).
 - 719 output operands are also read (tied accumulators, partial 16-bit writes,
   swaps). Their old values are explicit kernel inputs, beside the inactive-lane
   old values that `Vgpr.mapExec` already takes.
@@ -65,8 +266,9 @@ over the representative alone, and use `allowed_refl`, `allowed_exact`, `allowed
 `allowed_NaN`, `allowed_lane_exact` and `allowed_inactive`. Bits above the last whole element
 (whenever 32 times the VGPR count is not a multiple of the width, e.g. `fp6` in 4 VGPRs or
 `f64` in an odd number of VGPRs) compare exactly, a stricter reading than the SPEC text.
-Non-VGPR outputs (masks, SCC, status) are always exact; they become plain `MirrorOut` fields
-when the first mirror needs them.
+Scalar words (per-element freedom), element arrays, structs and status registers (exact) are
+the other `Output` kinds of `MirrorOut` (`RjArith/Core/Output.lean`, "Mirror calling
+convention").
 
 ## Host floating point
 
