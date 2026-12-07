@@ -8,6 +8,12 @@ import RjArith.Core.Dpp
 import RjArith.Core.NaN
 import RjArith.Core.Output
 import RjArith.Core.Frame
+import RjArith.Float.Format
+import RjArith.Float.Status
+import RjArith.Float.Exact
+import RjArith.Float.Unpacked
+import RjArith.Float.Round
+import RjArith.Float.Host
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Api.Integer
