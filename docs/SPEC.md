@@ -304,12 +304,12 @@ lean-rj-arith/
   lean-toolchain                leanprover/lean4:v4.36.0
   lakefile.toml
   RjArith/                      core library (Init/Std only)
-    Core/Basic.lean             RjError, Semantics, flag fields
+    Core/Basic.lean             RjError (Lean-only notTranslated, badFrame), Semantics; BitVecRuntime.lean
     Core/Flags.lean             total decoding of flags/instruction_flags, upstream validation order
     Core/Wave.lean              Vgpr n = Vector (BitVec 32) n, EXEC lifting, multi-VGPR operands
     Core/Status.lean            exception cause bits, OR accumulation
     Core/Dpp.lean               DPP8/DPP16 source routing, bound control, FI
-    Core/Validation.lean        upstream validation helpers (resolve_compatibility, validate, ...)
+    Core/Frame.lean, Output.lean call frames, Mirror, MirrorOut (Validation.lean re-exports Flags)
     Int/*.lean                  integer kernels: BITOP3, carry/borrow, saturation, bit counts, bitfield, funnel, mul-hi
     Float/Format.lean           binary16/32/64, bf16, tf32/xf32, OCP/FNUZ fp8 e4m3/e5m2, fp6, fp4, e8m0
     Float/Unpacked.lean         classify, decode/encode, exact (sign, Nat significand, Int exponent)
@@ -318,8 +318,8 @@ lean-rj-arith/
     Amdgpu/Policy.lean          per-target FP policy records (NaN priority, sNaN quieting, flush, OMOD/CLAMP order, ...)
     Amdgpu/Modifiers.lean       NEG/ABS/OMOD/CLAMP, opsel/high halves, packed selectors, SDWA where accepted
     Amdgpu/<Family>/*.lean      FP-family kernels: Compare, Fp, Scalar, Conversion, Math, Dot, Wmma, Mfma, Dual, Graphics, Register
-    Api/<Family>.lean           one mirror per rj_arith_* entry point (C-ABI shaped)
-  RjArithTest/                  vector runner, generated per-entry adapters, exhaustive drivers (exe)
+    Api/<Family>.lean           one Mirror per rj_arith_* entry point, Api.<Family>.registry; Registry.lean
+  RjArithTest/                  rjtest: generic runner over frames and the registry, test-only entries
   RjArithLint/                  rjlint (exe; imports Lean)
   oracle/                       C++ harness + CMake against the pinned upstream build
   inventory/                    tools + JSONL database + generated views
@@ -332,11 +332,11 @@ Design rules:
   `(policy, variant, decoded controls)`. Wave behavior (EXEC, inactive lanes,
   DPP routing, wave32/wave64) is one generic lifting with proved lemmas
   (`Vgpr.mapExec_inactive` and friends), not re-implemented per entry point.
-- **Entry-point mirrors** take raw `flags : BitVec 64`,
-  `instruction_flags : BitVec 64`, `exec : BitVec n`, operand vectors and old
-  destination values, and return `Except RjError Outputs`. They reproduce the
-  upstream validation order (reserved modes, invalid controls, unsupported
-  modes) before any arithmetic.
+- **Entry-point mirrors** are `Mirror := Frame → Except RjError MirrorOut`: a `Frame` holds
+  `flags`, `instruction_flags`, EXEC and the named operands of one call (vector format v1),
+  and each family registers its mirrors (`RjArith.Api.<Family>.registry`). Mirrors decode the
+  frame, reproduce the upstream validation order and call typed kernels; `_eq` theorems state
+  it (`docs/lean_library_design.md`, "Mirror calling convention").
 - **Bit-blastable by construction where practical.** Integer, bitwise, lane,
   compare, and small-format FP kernels are written over `BitVec` operations
   that `bv_decide` supports (no `Nat.testBit` on literals, no list folds in
