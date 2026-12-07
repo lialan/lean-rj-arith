@@ -5,8 +5,8 @@ tools/tests/rjtest_malformed/ holds the review probes: one valid BITOP3 vector (
 one mutation of it per rule of docs/vector-format.md. Each mutation must count as a failure
 with the expected message; mal_ok must pass. (The review's original mal_uppercase_hex
 uppercased the all-digit exec word and so equalled mal_ok; this copy uppercases a lane word.
-mal_null_src_rc0 uses truth table 0xf0, so that its result depends on the null source A: the
-generic runner rejects an absent operand only when the mirror's result depends on it.)
+mal_null_* and mal_two_vgprs_d disagree with their src.extents; mal_two_vgprs_d_extents2 agrees
+with them and reaches the mirror's operand check.)
 
 Usage: test_rjtest_malformed.py   (from the repository root, after `lake build rjtest`)
 """
@@ -31,7 +31,8 @@ EXPECT = {
     'mal_null_src_rc0': 'operand a: absent although lanes are active',
     'mal_rc2': "out: unexpected key 'd'",
     'mal_rc_err_with_out_d': "out: unexpected key 'd'",
-    'mal_two_vgprs_d': 'operand d: expected at most 1 VGPR, got 2',
+    'mal_two_vgprs_d': 'operand d: extent 2 differs from src.extents 1',
+    'mal_two_vgprs_d_extents2': 'operand d: expected at most 1 VGPR, got 2',
     'mal_uppercase_hex': 'is not lowercase hexadecimal',
     'mal_v2': 'unsupported vector format 2',
 }

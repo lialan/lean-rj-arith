@@ -43,9 +43,12 @@ between operands).
 key (top level, `in`, `out`, judged against the entry's parameters in
 `inventory/db/entry_points.jsonl`; status storage may be absent), a missing `src`, a nonzero CPU
 level in `flags`, an output in `out` when `rc` is not 0, an output whose extent in `out` differs
-from `in`, a VGPR whose lane count is not the entry's wave size, and any number that is not
+from `in`, an operand whose extent in `in` differs from `src.extents` (an operand the reference
+accessed must be present and not null; BVH `nodes` hold `node_stride / 4` words per recorded
+record), a VGPR whose lane count is not the entry's wave size, and any number that is not
 canonical hex or is wider than its parameter (`tools/tests/test_rjtest_malformed.py` checks
-this). Entries without a mirror count as `notTranslated`.
+this). These checks run for every record; entries without a mirror then count as
+`notTranslated`.
 
 ## Comparison
 

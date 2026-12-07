@@ -466,6 +466,34 @@ def checkExtents (inp out : JV) : Except String Unit := do
     if let (some x, some y) := (a.size?, b.size?) then
       unless x == y do throw s!"out.{k}: extent {y} differs from in.{k} extent {x}"
 
+/-- `src.extents` agrees with `in`: an operand with a recorded extent `e` holds exactly `e`
+VGPRs, elements or structs (one for a scalar pointee or struct), so an operand the reference
+accessed is present and not null. BVH `nodes` count `node_stride`-byte records, so they hold
+`e * node_stride / 4` words. Records without `src.extents` (generated vectors) are not checked. -/
+def checkSrcExtents (src inp : JV) (exec : Nat) : Except String Unit := do
+  let some (.obj exts) := src.get? "extents" | return
+  for (k, ej) in exts do
+    let e ← match ej with
+      | .num raw => match raw.toNat? with
+        | some n => pure n
+        | none => throw s!"src.extents.{k}: '{raw}' is not a natural number"
+      | .null => pure 0
+      | _ => throw s!"src.extents.{k}: expected a number"
+    let held : Nat := match inp.get? k with
+      | none | some .null => 0
+      | some j => j.size?.getD 1
+    let want := if k == "nodes" then
+        match inp.get? "node_stride" with
+        | some (.hex stride) => (e * stride + 3) / 4
+        | _ => e
+      else e
+    unless held == want do
+      if held == 0 then
+        if exec != 0 then
+          throw s!"operand {k}: absent although lanes are active (src.extents records {e})"
+        throw s!"operand {k}: absent although src.extents records {e}"
+      throw s!"operand {k}: extent {held} differs from src.extents {e}"
+
 /-- Outcome of one record; malformed records throw. -/
 def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do
   let .obj top := j | throw "vector: not a JSON object"
@@ -490,22 +518,20 @@ def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do
     | some (.str t) => unless t == tag do
         throw s!"{entry} is test-only: src.test must be \"{tag}\""
     | _ => throw s!"{entry} is test-only: src.test must be \"{tag}\""
-  let some mirror := ctx.registry[entry]? | return .notTranslated s!"no mirror for {entry}"
+  -- Format checks against the declaration, for every record, translated or not.
   let sig? := ctx.sigs[entry]?
   if let some sig := sig? then checkSig sig j inp out rc
   else if testTag.isNone then throw s!"{entry}: not declared in inventory/db/entry_points.jsonl"
   let execBits := (sig?.bind (·.exec)).getD 64
-  let exec ← match j.get? "exec" with
-    | some v => hexOf execBits "exec" v
-    | none => pure 0
-  let inst ← match j.get? "instruction_flags" with
-    | some v => hexOf 64 "instruction_flags" v
-    | none => pure 0
+  let exec ← (j.get? "exec").mapM (hexOf execBits "exec")
+  let inst ← (j.get? "instruction_flags").mapM (hexOf 64 "instruction_flags")
+  checkSrcExtents src inp (exec.getD 0)
   let lanes? := sig?.bind (·.wave)
   let operands ← inp.keys.toList.mapM fun k => do
     return (k, ← operandOf lanes? sig?.isSome k ((inp.get? k).getD .null))
-  let frame : Frame := { flags := BitVec.ofNat 64 flags, instructionFlags := BitVec.ofNat 64 inst,
-                         execMask := exec, operands }
+  let some mirror := ctx.registry[entry]? | return .notTranslated s!"no mirror for {entry}"
+  let frame : Frame := { flags := BitVec.ofNat 64 flags, instructionFlags := BitVec.ofNat 64 (inst.getD 0),
+                         execMask := exec.getD 0, operands }
   let outcome ← runMirror mirror frame rc out
   if let .pass := outcome then checkExtents inp out
   return outcome
