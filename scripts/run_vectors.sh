@@ -3,8 +3,9 @@
 # Replay the recorded upstream vectors (V1) and the generated oracle vectors through the Lean
 # runner and write per-entry results.
 #
-# Every selected family file of each source is streamed through `zcat | grep | rjtest
-# --per-entry -` (files in parallel): grep keeps the records of the selected entries. The
+# The file <family>.jsonl.gz of every selected entry's family must exist in each replayed source
+# (else exit 2); each is streamed through `zcat | grep | rjtest --per-entry -` (files in
+# parallel): grep keeps the records of the selected entries. The
 # per-entry lines of rjtest are folded into $RESULTS (default build/vector_results.jsonl), one
 # line per selected entry in inventory order (written only when every replay succeeded: a file
 # that does not decompress, a grep error, a runner exit status other than 0 or 1, or a runner
@@ -52,10 +53,6 @@ if [ -z "${RJTEST:-}" ]; then
   lake build rjtest >&2
   RJTEST="$ROOT/.lake/build/bin/rjtest"
 fi
-for src in $SOURCES; do
-  dir=$([ "$src" = upstream ] && echo "$UPSTREAM_VECTORS" || echo "$ORACLE_VECTORS")
-  ls "$dir"/*.jsonl.gz > /dev/null 2>&1 || { echo "run_vectors: no $src vectors in $dir" >&2; exit 2; }
-done
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -110,17 +107,27 @@ PY
 
 # Jobs: "<source>\t<pass>\t<file>"; pass "all" replays every selected record, "gap" the
 # decided-gap records only.
+# Every selected family needs its file in every replayed source.
 : > "$WORK/jobs.txt"
+MISSING=()
 for src in $SOURCES; do
   dir=$([ "$src" = upstream ] && echo "$UPSTREAM_VECTORS" || echo "$ORACLE_VECTORS")
-  for f in "$dir"/*.jsonl.gz; do
-    fam=$(basename "$f" .jsonl.gz)
-    [ -n "$FAMILY" ] && [ "$fam" != "$FAMILY" ] && continue
-    grep -qx "$fam" "$WORK/families.txt" || continue
+  while read -r fam; do
+    f="$dir/$fam.jsonl.gz"
+    if [ ! -f "$f" ]; then
+      MISSING+=("$f")
+      continue
+    fi
     printf '%s\tall\t%s\n' "$src" "$f" >> "$WORK/jobs.txt"
     if grep -qx "$fam" "$WORK/gap_families.txt"; then printf '%s\tgap\t%s\n' "$src" "$f" >> "$WORK/jobs.txt"; fi
-  done
+  done < "$WORK/families.txt"
 done
+if [ ${#MISSING[@]} -gt 0 ]; then
+  printf 'run_vectors: missing vector file %s\n' "${MISSING[@]}" >&2
+  echo "run_vectors: every selected family needs a file in each replayed source" \
+    "(tools/record_tests/run.sh for upstream, tools/gen_vectors.py for oracle)" >&2
+  exit 2
+fi
 # Job k (line k of jobs.txt) writes out.<source>.<pass>.<family>.{jsonl,log,zlog,status}; status
 # holds the exit codes of zcat, grep and the runner.
 replay() {

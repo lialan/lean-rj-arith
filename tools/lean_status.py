@@ -14,7 +14,8 @@ Status:
   not-started  no registered Lean mirror
   failing      registered, and a record failed, or was notTranslated outside the decided gaps
                (docs/SPEC.md section 11 decision 3: G1/G3 (entry, mode) pairs), or no record of
-               the entry was replayed
+               the entry was replayed, or oracle vectors were replayed (the results carry the
+               oracle source) but none of the entry (every arithmetic entry has oracle vectors)
   partial      registered, no failure, every notTranslated record in a decided gap
   passing      registered, every replayed record passed
 tools/build_mapping.py copies the status into semantic_mapping lean.status (not-started when
@@ -57,11 +58,13 @@ def status(registered, counts):
     """Status of one entry from its per-source counts (see the module docstring)."""
     if not registered:
         return 'not-started'
-    replayed = sum(c['pass'] + c['fail'] + c['notTranslated'] for c in counts.values())
+    def total(c):
+        return c['pass'] + c['fail'] + c['notTranslated']
+    replayed = sum(total(c) for c in counts.values())
     fail = sum(c['fail'] for c in counts.values())
     nt = sum(c['notTranslated'] for c in counts.values())
     decided = sum(c.get('notTranslatedDecided', 0) for c in counts.values())
-    if not replayed or fail or nt > decided:
+    if not replayed or fail or nt > decided or ('oracle' in counts and not total(counts['oracle'])):
         return 'failing'
     return 'partial' if nt else 'passing'
 

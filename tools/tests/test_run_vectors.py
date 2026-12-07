@@ -10,9 +10,10 @@ semantic mode, FP bits around the mode field (FP16_OVFL bit 19, rounding bits 24
 reserved mode. The test checks the per-entry counts in the results file against the rules, the
 decided-gap counts (G1/G3 (entry, mode) pairs of inventory/db/gaps.jsonl), --registered,
 --entries, --family, --oracle-only, the exit status, and lean_status.py's statuses:
-passing, failing (a failure; a notTranslated outside decided gaps; no replayed record), partial
-(only decided-gap notTranslated) and not-started (not registered). A truncated vector file must
-make run_vectors.sh exit 2 without results.
+passing, failing (a failure; a notTranslated outside decided gaps; no replayed record; no oracle
+record while the oracle source was replayed), partial (only decided-gap notTranslated) and
+not-started (not registered). A truncated vector file, or a selected family without its file in a
+replayed source, must make run_vectors.sh exit 2 without results.
 
 Usage: test_run_vectors.py   (from the repository root)
 """
@@ -32,13 +33,14 @@ GAP = 'rj_arith_v_tanh_f32_w32_gfx1250'   # math: G1 in modes 0, 1, 7; notTransl
 GAP_PART = 'rj_arith_v_exp_f32_w32'       # math: G3 in mode 0 only; notTranslated in 0 and 1
 UNREG = 'rj_arith_v_or_b32_w32'           # integer: not registered
 NONE = 'rj_arith_v_xor_b32_w32'           # registered, no records
-REGISTERED = [PASS, FAIL, NT, GAP, GAP_PART, NONE]
+UP_ONLY = 'rj_arith_v_not_b32_w32'        # integer: passes, upstream records only
+REGISTERED = [PASS, FAIL, NT, GAP, GAP_PART, NONE, UP_ONLY]
 DECIDED = {GAP: {0, 1, 7}, GAP_PART: {0}}
 FLAGS = [0x0, 0x80000, 0x1000000, 0x3080000, 0x10000, 0x1090000, 0x20000, 0x30000, 0x40000,
          0x70000, 0xf0000, 0x3f70000]
 IFLAGS = [0x0, 0x100, 1 << 32 | 0xff, 0x1ff]
 FAMILY = {PASS: 'integer', FAIL: 'integer', NT: 'integer', UNREG: 'integer', GAP: 'math',
-          GAP_PART: 'math'}
+          GAP_PART: 'math', UP_ONLY: 'integer'}
 
 STUB = r'''
 import json, sys
@@ -91,6 +93,8 @@ def write_sources(tmp):
                     for k, (fl, ins) in enumerate((fl, ins) for fl in FLAGS for ins in IFLAGS):
                         if src == 'upstream' and k % 3 == 0:
                             continue  # the sources differ in content
+                        if src == 'oracle' and e == UP_ONLY:
+                            continue
                         r = record(e, fl, ins, {'generator': 'test', 'seed': 0, 'index': k})
                         recs.setdefault((src, e), []).append(r)
                         f.write(json.dumps(r, separators=(',', ':')) + '\n')
@@ -161,23 +165,35 @@ def main():
         open(f'{tmp}/results.jsonl', 'w').write('stale\n')
         p, res = run(tmp, '--registered', oracle='oracle_bad')
         assert p.returncode == 2 and res == {} and 'zcat 1' in p.stderr, (p.returncode, p.stderr)
+        # A selected family without its file in a replayed source: exit 2.
+        os.remove(f'{tmp}/oracle_bad/math.jsonl.gz')
+        p, res = run(tmp, '--family', 'math', '--registered', oracle='oracle_bad')
+        assert p.returncode == 2 and res == {} and 'oracle_bad/math.jsonl.gz' in p.stderr, p.stderr
+        p, res = run(tmp, '--family', 'math', '--registered', '--upstream-only', oracle='oracle_bad')
+        assert p.returncode == 0 and set(res) == {GAP, GAP_PART}, (p.returncode, p.stderr)
 
-        with open(f'{tmp}/results.jsonl', 'w') as f:
-            for e in REGISTERED:
-                f.write(json.dumps(keep[e]) + '\n')
-        env = dict(os.environ, RJTEST=f'{sys.executable} {tmp}/stub.py')
-        subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'lean_status.py'),
-                        '--results', f'{tmp}/results.jsonl', '--out', f'{tmp}/status.json'],
-                       cwd=ROOT, env=env, check=True, capture_output=True)
-        st = json.load(open(f'{tmp}/status.json'))
+        def lean_status(rows):
+            with open(f'{tmp}/results.jsonl', 'w') as f:
+                for r in rows:
+                    f.write(json.dumps(r) + '\n')
+            env = dict(os.environ, RJTEST=f'{sys.executable} {tmp}/stub.py')
+            subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'lean_status.py'),
+                            '--results', f'{tmp}/results.jsonl', '--out', f'{tmp}/status.json'],
+                           cwd=ROOT, env=env, check=True, capture_output=True)
+            return json.load(open(f'{tmp}/status.json'))
+        st = lean_status(keep[e] for e in REGISTERED)
         got = {e: st['entries'][e]['status'] for e in REGISTERED + [UNREG]}
         assert got == {PASS: 'passing', FAIL: 'failing', NT: 'failing', GAP: 'partial',
-                       GAP_PART: 'failing', NONE: 'failing', UNREG: 'not-started'}, got
+                       GAP_PART: 'failing', NONE: 'failing', UP_ONLY: 'failing',
+                       UNREG: 'not-started'}, got
         assert st['entries'][PASS]['oracle'] == keep[PASS]['oracle']
         assert not st['entries'][UNREG]['registered'] and 'oracle' not in st['entries'][UNREG]
         s = st['summary']
         assert s['registered'] == len(REGISTERED) and s['entries'] == len(st['entries']) == 4064, s
-        assert s['by_status'] == {'not-started': 4064 - 6, 'failing': 4, 'partial': 1, 'passing': 1}, s
+        assert s['by_status'] == {'not-started': 4064 - 7, 'failing': 5, 'partial': 1, 'passing': 1}, s
+        # Results without the oracle source (an --upstream-only run): oracle was not requested.
+        st = lean_status({'entry': e, 'upstream': keep[e]['upstream']} for e in REGISTERED)
+        assert st['entries'][UP_ONLY]['status'] == st['entries'][PASS]['status'] == 'passing'
     print('test_run_vectors: ok')
 
 
