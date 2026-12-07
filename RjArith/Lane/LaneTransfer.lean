@@ -15,20 +15,20 @@ namespace RjArith.Lane
 
 /-- The lane READFIRSTLANE reads: the lowest set bit of EXEC (`bit_count_zero<true>`), lane 0
 for an empty EXEC.
-Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:188 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:39 @ e74d2436 -/
 def firstActiveLane {n : Nat} (exec : BitVec n) : Nat :=
   ((List.range n).find? exec.getLsbD).getD 0
 
 /-- `rj_arith_v_readfirstlane_b32_w32/_w64` after the prologue: validate the controls, then read
 A at the first active lane.
-Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:177-191 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:28-42 @ e74d2436 -/
 def readFirstLane {n : Nat} (flags mode : BitVec 64) (exec : BitVec n) (a : Vgpr n) :
     Except RjError (BitVec 32) := do
   noDppValidate flags mode
   return a.lane (firstActiveLane exec)
 
 /-- `rj_arith_v_readlane_b32_w32/_w64` after the prologue: A at lane `lane mod n`.
-Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:193-206 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:44-57 @ e74d2436 -/
 def readLane {n : Nat} (flags mode : BitVec 64) (a : Vgpr n) (lane : BitVec 32) :
     Except RjError (BitVec 32) := do
   noDppValidate flags mode
@@ -36,7 +36,7 @@ def readLane {n : Nat} (flags mode : BitVec 64) (a : Vgpr n) (lane : BitVec 32) 
 
 /-- `rj_arith_v_writelane_b32_w32/_w64` after the prologue: D with lane `lane mod n` replaced by
 the scalar `x`.
-Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:208-221 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:59-72 @ e74d2436 -/
 def writeLane {n : Nat} (flags mode : BitVec 64) (d : Vgpr n) (x lane : BitVec 32) :
     Except RjError (Vgpr n) := do
   noDppValidate flags mode

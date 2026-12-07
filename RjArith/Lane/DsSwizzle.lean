@@ -16,7 +16,7 @@ namespace RjArith.Lane
 
 /-- The source lane of `lane` for a swizzle `offset`, in upstream's unsigned arithmetic; the
 result keeps bit 5 of the lane (the 32-lane row) and takes the mode's five-bit row index.
-Upstream: emulation/rocjitsu/lib/arith/src/register/ds_swizzle.cpp:217-239 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/ds_swizzle.cpp:45-67 @ e74d2436 -/
 def swizzleSource (offset : BitVec 16) (lane : BitVec 32) : BitVec 32 :=
   let off : BitVec 32 := offset.setWidth 32
   let mask := off &&& 31
@@ -39,7 +39,7 @@ def swizzleSource (offset : BitVec 16) (lane : BitVec 32) : BitVec 32 :=
 /-- `swizzle<Lanes>`: controls above bit 31 are `INVALID_FLAGS`, every low control is
 unsupported, an empty EXEC keeps `d`; otherwise every active lane reads A at its
 `swizzleSource` when that lane is active, else zero.
-Upstream: emulation/rocjitsu/lib/arith/src/register/ds_swizzle.cpp:192-248 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/ds_swizzle.cpp:21-76 @ e74d2436 -/
 def dsSwizzle {n : Nat} (flags mode : BitVec 64) (exec : BitVec n) (d a : Vgpr n)
     (offset : BitVec 16) : Except RjError (Vgpr n) := do
   noDppValidate flags mode

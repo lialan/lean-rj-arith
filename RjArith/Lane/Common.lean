@@ -24,7 +24,7 @@ namespace RjArith.Lane
 /-- The common prologue of the register operations without DPP or modifiers: any of bits 32..63
 of the controls is `INVALID_FLAGS`, then `validate` rejects every low control bit, unknown
 `flags` bits, CPU levels above Zen 4 and reserved semantics.
-Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:167-173 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/lane_transfer.cpp:18-24 @ e74d2436 -/
 def noDppValidate (flags mode : BitVec 64) : Except RjError Unit := do
   if mode >>> 32 != 0 then throw .invalidFlags
   validate flags (mode &&& 0xffffffff)

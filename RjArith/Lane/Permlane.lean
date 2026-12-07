@@ -99,7 +99,7 @@ def permlane64 (flags mode exec : BitVec 64) (d a : Vgpr 64) : Except RjError (V
   return Vgpr.mapExec exec d fun i => a.lane (i.val ^^^ 32)
 
 /-- The group permutations of `group_permutation`.
-Upstream: emulation/rocjitsu/lib/arith/src/register/permlane.h:9 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/permlane.h:12 @ e74d2436 -/
 inductive GroupPermutation where
   | bcast
   | up

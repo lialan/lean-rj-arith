@@ -22,7 +22,7 @@ namespace RjArith.Lane
 
 /-- `run<Half>` on one lane: the selected source (B when `cond`, else A), after its half shift,
 ABS and NEG; B16 writes it to the HIGH_D half of `old` and keeps the other half.
-Upstream: emulation/rocjitsu/lib/arith/src/register/cndmask.cpp:45-61 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/cndmask.cpp:53-70 @ e74d2436 -/
 def cndmaskWord (half : Bool) (mode : BitVec 64) (cond : Bool) (old a b : BitVec 32) :
     BitVec 32 :=
   let sign : BitVec 32 := if half then 0x8000 else 0x80000000
@@ -39,7 +39,7 @@ def cndmaskWord (half : Bool) (mode : BitVec 64) (cond : Bool) (old a b : BitVec
 /-- `run<Half>` on one Wave32 (after the entry prologue): DPP routes A (`Dpp.dispatch`); the low
 controls accept CLAMP (ignored), ABS_A/B and NEG_A/B, and for B16 HIGH_A/B/D; an empty EXEC
 changes nothing; active lanes get `cndmaskWord` with condition bit `lane`.
-Upstream: emulation/rocjitsu/lib/arith/src/register/cndmask.cpp:13-71 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/cndmask.cpp:21-77 @ e74d2436 -/
 def cndmask (half : Bool) (flags mode : BitVec 64) (exec : BitVec 32) (d a b : Vgpr 32)
     (condition : BitVec 32) : Except RjError (Vgpr 32) :=
   Dpp.dispatch exec mode a fun mode exec a => do
@@ -53,7 +53,7 @@ def cndmask (half : Bool) (flags mode : BitVec 64) (exec : BitVec 32) (d a b : V
 then run `cndmask` on each 32-lane half with that half's EXEC, condition bits and DPP16 rows
 (`Dpp.wave64Halves`). Without DPP upstream shares one SIMD call across the wave above CPU level
 0; the baseline is the two halves.
-Upstream: emulation/rocjitsu/lib/arith/src/register/cndmask.cpp:73-122 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/cndmask.cpp:81-128 @ e74d2436 -/
 def cndmaskWave64 (half : Bool) (flags mode exec : BitVec 64) (d a b : Vgpr 64)
     (condition : BitVec 64) : Except RjError (Vgpr 64) :=
   Dpp.wave64Halves exec mode d
@@ -65,7 +65,7 @@ def cndmaskWave64 (half : Bool) (flags mode exec : BitVec 64) (d a b : Vgpr 64)
 (no controls), then set the words of `d` selected by `lanes` to all ones and keep the others.
 `d` is an in-place element array: its old value is an input and the result replaces it; an empty
 `lanes` mask touches nothing (upstream accepts a null `d` then).
-Upstream: emulation/rocjitsu/lib/arith/src/register/cndmask.cpp:124-152 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/cndmask.cpp:133-159 @ e74d2436 -/
 def cndmaskInplaceOnes (flags : BitVec 64) (lanes : BitVec 32) (d : Vector (BitVec 32) 32) :
     Except RjError (Vector (BitVec 32) 32) := do
   let flags := resolveCompatibility flags semStrict

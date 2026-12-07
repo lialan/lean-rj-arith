@@ -17,7 +17,7 @@ namespace RjArith.Lane
 controls for `V_MOV_B64`, PK_LO_A_HIGH and PK_LO_B_HIGH for `V_PK_MOV_B32`; there is no DPP),
 keep `d` for an empty EXEC, then copy the selected low and high source registers into D0 and D1
 in active lanes. `b` is read only by the packed form.
-Upstream: emulation/rocjitsu/lib/arith/src/register/pair_move.cpp:162-202 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/pair_move.cpp:12-50 @ e74d2436 -/
 def pairMove {n : Nat} (packed : Bool) (flags mode : BitVec 64) (exec : BitVec n)
     (d a b : Vector (Vgpr n) 2) : Except RjError (Vector (Vgpr n) 2) := do
   let flags := resolveCompatibility flags semStrict

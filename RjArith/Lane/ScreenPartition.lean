@@ -19,7 +19,7 @@ Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith
 namespace RjArith.Lane
 
 /-- `screen_partition_table`, verbatim: eight four-bit coverage masks per word.
-Upstream: emulation/rocjitsu/lib/arith/src/register/screen_partition.cpp:12-19 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/screen_partition.cpp:19-25 @ e74d2436 -/
 def screenPartitionTable : Vector (BitVec 32) 32 := #v[
   0xfff5f731, 0xfffffff7, 0xffafe62f, 0xffffffbf, 0xf5ffc4fd, 0xfffffdff, 0xafff8fb9,
   0xffffefff, 0xfdc4ffff, 0xfffefff6, 0xb98fffff, 0xffdff99f, 0x31f7ffff, 0xfbfff9ff,
@@ -28,7 +28,7 @@ def screenPartitionTable : Vector (BitVec 32) 32 := #v[
   0xf7fff6ff, 0x32fbffff, 0xbfff9ff9, 0x1fd9ffff]
 
 /-- One lane: the coverage of rectangle `x[7:0]`.
-Upstream: emulation/rocjitsu/lib/arith/src/register/screen_partition.cpp:52-54 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/screen_partition.cpp:60-61 @ e74d2436 -/
 def screenPartitionWord (x : BitVec 32) : BitVec 32 :=
   let selector := x &&& 255
   (screenPartitionTable.getD (selector >>> 3).toNat 0 >>> ((selector &&& 7) * 4)) &&& 15
@@ -36,7 +36,7 @@ def screenPartitionWord (x : BitVec 32) : BitVec 32 :=
 /-- `rj_arith_v_screen_partition_4se_b32_w64`: resolve Compatibility to Loose, validate `flags`
 and all controls (none is supported), reject the strict modes with `UNSUPPORTED_SEMANTICS`, keep
 `d` for an empty EXEC, then `screenPartitionWord` in active lanes.
-Upstream: emulation/rocjitsu/lib/arith/src/register/screen_partition.cpp:22-61 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/register/screen_partition.cpp:30-69 @ e74d2436 -/
 def screenPartition (flags mode exec : BitVec 64) (d a : Vgpr 64) : Except RjError (Vgpr 64) := do
   let flags := resolveCompatibility flags semLoose
   validate flags mode

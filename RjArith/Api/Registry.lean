@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Api.Integer
+import RjArith.Api.Register
 
 namespace RjArith.Api
 
@@ -8,6 +9,6 @@ namespace RjArith.Api
 registered is not translated.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/rj_arith.h:7-21 @ e74d2436 -/
 def registry : List (String × Mirror) :=
-  Integer.registry
+  Integer.registry ++ Register.registry
 
 end RjArith.Api
