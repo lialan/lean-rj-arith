@@ -81,29 +81,30 @@ structure ElemLayout where
 Spec: docs/SPEC.md §3 NaN freedom, "Element formats" -/
 def ElemLayout.count (l : ElemLayout) : Nat := 32 * l.regs / l.fmt.width
 
-/-- Concatenation of a lane's words, the first word lowest.
-Spec: docs/SPEC.md §3 NaN freedom, "Element formats" (VGPR 0 lowest) -/
-def laneValue : List (BitVec 32) → Nat
-  | [] => 0
-  | w :: ws => w.toNat + 2 ^ 32 * laneValue ws
-
-/-- The words of lane `i` of a multi-VGPR operand, VGPR 0 first.
+/-- The bits of lane `i` of an `r`-VGPR operand: its words concatenated with `++`, VGPR `r - 1`
+highest and VGPR 0 lowest.
 Spec: docs/SPEC.md §3 NaN freedom, "Element formats" -/
-def laneWords {n r : Nat} (v : Vector (Vgpr n) r) (i : Fin n) : List (BitVec 32) :=
-  v.toList.map (·[i])
+def laneBits {n : Nat} : {r : Nat} → Vector (Vgpr n) r → Fin n → BitVec (32 * r)
+  | 0, _, _ => 0#0
+  | r + 1, v, i => laneBits (Vector.ofFn fun k : Fin r => v[k.val + 1]) i ++ v[0][i]
 
-/-- Element `e` of lane `i`: bits `[e * w, e * w + w)` of the lane's concatenated words, where
-`w` is the format width. An f64 in two VGPRs is one element; packed f16 is two elements per word.
+/-- Element `e` of lane `i`: bits `[e * w, e * w + w)` of `laneBits`, where `w` is the format
+width. An f64 in two VGPRs is one element; packed f16 is two elements per word.
+`elem_one` and `elem_two` rewrite it into a slice of the lane's words that `bv_decide`
+bit-blasts; keep `ElemFormat.width` in the simp set so the element width is a literal:
+`simp only [ElemLayout.elem_two, ElemFormat.isNaN, ElemFormat.width]; bv_decide`
+(see `isNaN_f64_two`).
 Spec: docs/SPEC.md §3 NaN freedom, "Element formats" -/
 def ElemLayout.elem {n : Nat} (l : ElemLayout) (v : Vector (Vgpr n) l.regs) (i : Fin n)
     (e : Nat) : BitVec l.fmt.width :=
-  BitVec.ofNat _ (laneValue (laneWords v i) >>> (e * l.fmt.width))
+  (laneBits v i).extractLsb' (e * l.fmt.width) l.fmt.width
 
-/-- Lane bits above the last whole element. They exist only when the format width does not
-divide the lane width (`fp6` in fewer than three VGPRs) and always compare exactly.
+/-- Lane bits above the last whole element. They exist whenever `32 * regs` is not a multiple
+of the format width (`fp6` in 4 VGPRs: 21 elements and 2 bits; `f64` in an odd number of
+VGPRs) and always compare exactly.
 Spec: docs/SPEC.md §3 NaN freedom (stricter reading: uncovered bits are not elements) -/
 def ElemLayout.rest {n : Nat} (l : ElemLayout) (v : Vector (Vgpr n) l.regs) (i : Fin n) : Nat :=
-  laneValue (laneWords v i) >>> (l.count * l.fmt.width)
+  (laneBits v i).toNat >>> (l.count * l.fmt.width)
 
 /-- Freedom map of one output operand: `free i e` lets element `e` of lane `i` be any NaN when
 the representative element is a NaN. Elements past `ElemLayout.count` are not consulted.
@@ -242,10 +243,10 @@ theorem MirrorOut.allowed_iff {n : Nat} (m : MirrorOut n) (outs : List (Array (V
     m.allowed outs = true ↔ m.Allowed outs :=
   OutOperand.allowedAll_iff m.vgprs outs
 
-/-! ### Elements determine the lane -/
+/-! ### Lane bits and elements -/
 
 /-- Two numbers agreeing on `c` consecutive `w`-bit chunks and above them are equal. -/
-theorem eq_of_chunks (w : Nat) : ∀ (c a b : Nat),
+private theorem eq_of_chunks (w : Nat) : ∀ (c a b : Nat),
     (∀ e < c, BitVec.ofNat w (a >>> (e * w)) = BitVec.ofNat w (b >>> (e * w))) →
     a >>> (c * w) = b >>> (c * w) → a = b
   | 0, a, b, _, h => by simpa using h
@@ -262,29 +263,46 @@ theorem eq_of_chunks (w : Nat) : ∀ (c a b : Nat),
     rw [← Nat.mod_add_div a (2 ^ w), ← Nat.mod_add_div b (2 ^ w), h0,
       ← Nat.shiftRight_eq_div_pow, ← Nat.shiftRight_eq_div_pow, hs]
 
-theorem laneValue_inj : ∀ {ws vs : List (BitVec 32)},
-    ws.length = vs.length → laneValue ws = laneValue vs → ws = vs
-  | [], [], _, _ => rfl
-  | w :: ws, v :: vs, hl, h => by
-    simp only [laneValue] at h
-    have hw : w.toNat = v.toNat := by
-      have := congrArg (· % 2 ^ 32) h
-      simpa [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt w.isLt, Nat.mod_eq_of_lt v.isLt]
-        using this
-    have hr : laneValue ws = laneValue vs := by
-      have := congrArg (· / 2 ^ 32) h
-      simpa [Nat.add_mul_div_left _ _ (Nat.two_pow_pos 32), Nat.div_eq_of_lt w.isLt,
-        Nat.div_eq_of_lt v.isLt] using this
-    rw [BitVec.eq_of_toNat_eq hw, laneValue_inj (by simpa using hl) hr]
-  | [], _ :: _, hl, _ => by simp at hl
-  | _ :: _, [], hl, _ => by simp at hl
+/-- Equal lane bits mean equal lane words. -/
+private theorem laneBits_inj {n : Nat} (i : Fin n) : ∀ {r : Nat} (a b : Vector (Vgpr n) r),
+    laneBits a i = laneBits b i → ∀ k (hk : k < r), a[k][i] = b[k][i]
+  | 0, _, _, _, _, hk => absurd hk (Nat.not_lt_zero _)
+  | r + 1, a, b, h, k, hk => by
+    simp only [laneBits] at h
+    have hn := congrArg BitVec.toNat h
+    rw [BitVec.toNat_append_eq_mul_add, BitVec.toNat_append_eq_mul_add] at hn
+    have ha := a[0][i].isLt
+    have hb := b[0][i].isLt
+    have hlo : a[0][i].toNat = b[0][i].toNat := by omega
+    have hhi := laneBits_inj i (Vector.ofFn fun k : Fin r => a[k.val + 1])
+      (Vector.ofFn fun k : Fin r => b[k.val + 1]) (BitVec.eq_of_toNat_eq (by omega))
+    cases k with
+    | zero => exact BitVec.eq_of_toNat_eq hlo
+    | succ k =>
+      have := hhi k (by omega)
+      rwa [Vector.getElem_ofFn, Vector.getElem_ofFn] at this
 
-/-- In a one-VGPR operand, element `e` is a slice of the lane's word, which `bv_decide`
-bit-blasts. -/
+/-- In a one-VGPR operand, element `e` is a slice of the lane's word. -/
 theorem ElemLayout.elem_one {n : Nat} (f : ElemFormat) (v : Vector (Vgpr n) 1) (i : Fin n)
     (e : Nat) : ElemLayout.elem ⟨f, 1⟩ v i e = v[0][i].extractLsb' (e * f.width) f.width := by
-  obtain ⟨⟨_ | ⟨x, _ | ⟨_, _⟩⟩⟩, h⟩ := v <;> simp at h
-  simp [ElemLayout.elem, laneWords, laneValue, BitVec.extractLsb']
+  apply BitVec.eq_of_toNat_eq
+  simp [ElemLayout.elem, laneBits]
+
+/-- In a two-VGPR operand, element `e` is a slice of the lane's words, VGPR 1 high. -/
+theorem ElemLayout.elem_two {n : Nat} (f : ElemFormat) (v : Vector (Vgpr n) 2) (i : Fin n)
+    (e : Nat) :
+    ElemLayout.elem ⟨f, 2⟩ v i e = (v[1][i] ++ v[0][i]).extractLsb' (e * f.width) f.width := by
+  apply BitVec.eq_of_toNat_eq
+  simp [ElemLayout.elem, laneBits]
+
+/-- Example of the `bv_decide` recipe: an f64 in two VGPRs is NaN iff the high word has an
+all-ones exponent and the mantissa (high-word bits 19..0 and the low word) is nonzero. -/
+theorem isNaN_f64_two {n : Nat} (v : Vector (Vgpr n) 2) (i : Fin n) :
+    ElemFormat.isNaN .f64 (ElemLayout.elem ⟨.f64, 2⟩ v i 0) =
+      (v[1][i] &&& 0x7ff00000 == 0x7ff00000 &&
+        (v[1][i] &&& 0x000fffff != 0 || v[0][i] != 0)) := by
+  simp only [ElemLayout.elem_two, ElemFormat.isNaN, ElemFormat.width]
+  bv_decide
 
 /-! ### The allowed set -/
 
@@ -323,13 +341,10 @@ theorem OutOperand.allowed_NaN {n : Nat} {o : OutOperand n}
 theorem OutOperand.allowed_lane_exact {n : Nat} {o : OutOperand n}
     {out : Vector (Vgpr n) o.layout.regs} (h : o.Allowed out) (i : Fin n)
     (hf : ∀ e, o.free i e = false) (k : Nat) (hk : k < o.layout.regs) :
-    out[k][i] = o.rep[k][i] := by
-  have hw : laneWords out i = laneWords o.rep i :=
-    laneValue_inj (by simp [laneWords])
-      (eq_of_chunks o.layout.fmt.width o.layout.count _ _
-        (fun e he => allowed_notFree h i he (hf e)) (h i).2)
-  have := List.getElem_of_eq hw (by simpa [laneWords] using hk)
-  simpa [laneWords] using this
+    out[k][i] = o.rep[k][i] :=
+  laneBits_inj i out o.rep
+    (BitVec.eq_of_toNat_eq (eq_of_chunks o.layout.fmt.width o.layout.count _ _
+      (fun e he => allowed_notFree h i he (hf e)) (h i).2)) k hk
 
 /-- Under `Freedom.written`, inactive lanes keep every word. -/
 theorem OutOperand.allowed_inactive {n : Nat} {o : OutOperand n}
@@ -403,7 +418,8 @@ theorem isNaN_bf8E5M2 :
 
 /-- FNUZ formats have exactly one NaN, `0x80`. -/
 theorem isNaN_fnuz (x : BitVec 8) :
-    ElemFormat.isNaN .fp8E4M3Fnuz x = (x == 0x80) ∧ ElemFormat.isNaN .bf8E5M2Fnuz x = (x == 0x80) :=
+    ElemFormat.isNaN .fp8E4M3Fnuz x = (x == 0x80) ∧
+    ElemFormat.isNaN .bf8E5M2Fnuz x = (x == 0x80) :=
   ⟨rfl, rfl⟩
 
 theorem isNaN_fnuz_boundaries :
@@ -417,21 +433,5 @@ theorem isNaN_fnuz_boundaries :
 theorem isNaN_noNaN (f : ElemFormat) (hf : f = .fp6 ∨ f = .fp4 ∨ f = .int)
     (x : BitVec f.width) : f.isNaN x = false := by
   rcases hf with rfl | rfl | rfl <;> rfl
-
-/-- Outside FNUZ, NaN-ness ignores the sign bit, for every encoding. -/
-theorem isNaN_xor_sign :
-    (∀ x : BitVec 16,
-      ElemFormat.isNaN .f16 (x ^^^ 0x8000 : BitVec 16) = ElemFormat.isNaN .f16 x) ∧
-    (∀ x : BitVec 16,
-      ElemFormat.isNaN .bf16 (x ^^^ 0x8000 : BitVec 16) = ElemFormat.isNaN .bf16 x) ∧
-    (∀ x : BitVec 32,
-      ElemFormat.isNaN .f32 (x ^^^ 0x80000000 : BitVec 32) = ElemFormat.isNaN .f32 x) ∧
-    (∀ x : BitVec 64,
-      ElemFormat.isNaN .f64 (x ^^^ 0x8000000000000000 : BitVec 64) = ElemFormat.isNaN .f64 x) ∧
-    (∀ x : BitVec 8,
-      ElemFormat.isNaN .fp8E4M3 (x ^^^ 0x80 : BitVec 8) = ElemFormat.isNaN .fp8E4M3 x) ∧
-    (∀ x : BitVec 8,
-      ElemFormat.isNaN .bf8E5M2 (x ^^^ 0x80 : BitVec 8) = ElemFormat.isNaN .bf8E5M2 x) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intro x <;> simp only [ElemFormat.isNaN] <;> bv_decide
 
 end RjArith

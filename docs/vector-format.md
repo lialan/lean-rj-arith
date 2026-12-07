@@ -45,12 +45,15 @@ parameter (`tools/tests/test_rjtest_malformed.py` checks this).
 `rjtest` calls the entry's Lean mirror with `flags`, `instruction_flags`, `exec` and `in`, and
 compares `rc` exactly. On success the mirror returns a `MirrorOut` (`RjArith/Core/NaN.lean`):
 for each VGPR output operand a representative value, an element layout (format and VGPRs per
-lane) and a freedom map per (lane, element). The vector passes when every output operand in
-`out` is in the allowed set of the representative ([SPEC §3](SPEC.md), NaN freedom): each
-element equals the representative's, or it is free and both are NaN. A lane's elements are
-its VGPR words concatenated (VGPR 0 lowest) and cut at the format width, so an `f64` in two
-VGPRs is one element and packed `f16` two elements per word; bits above the last whole element
-(only `fp6` in fewer than three VGPRs) compare exactly. Mirrors free only the written elements
+lane) and a freedom map per (lane, element). Operands are matched by name: `out` must hold
+exactly the mirror's output operands besides `rc`, and a missing or unexpected operand rejects
+the vector. The vector passes when every output operand in `out` is in the allowed set of the
+representative ([SPEC §3](SPEC.md), NaN freedom): each element equals the representative's,
+or it is free and both are NaN. A lane's elements are its VGPR words concatenated (VGPR 0
+lowest) and cut at the format width, so an `f64` in two VGPRs is one element and packed `f16`
+two elements per word. Bits above the last whole element, which exist whenever 32 times the
+VGPR count is not a multiple of the width (`fp6` in 4 VGPRs: 21 elements and 2 bits; `f64` in
+an odd number of VGPRs), compare exactly. Mirrors free only the written elements
 of active lanes of floating-point outputs of loose-model calls. Everything else (inactive
 lanes, preserved halves, integer outputs, bit-exact calls) must match bit for bit, and so must
 every element whose representative is not NaN, which keeps the sign of infinities. A failure

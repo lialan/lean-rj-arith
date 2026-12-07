@@ -17,9 +17,10 @@ reads as zeros; an absent destination passes only if Lean leaves it unchanged an
 the same absent value.
 
 Outputs are compared with the NaN-freedom relation (`docs/SPEC.md` §3, `RjArith/Core/NaN.lean`):
-a vector passes when the oracle's output operands are in the allowed set of the mirror's
-`MirrorOut` (`MirrorOut.allowed`). A mismatch names the operand, lane and element and says
-whether the element was free. The test-only entry `__test_nan_freedom` exercises the relation.
+a vector passes when the oracle's output operands, matched by name, are in the allowed set of
+the mirror's `MirrorOut` (`MirrorOut.allowed`). A mismatch names the operand, lane and element
+and says whether the element was free. The test-only entry `__test_nan_freedom` exercises the
+relation.
 -/
 namespace RjArithTest
 open Lean RjArith
@@ -102,20 +103,37 @@ def explainOperand {n : Nat} (o : OutOperand n) (out : Vector (Vgpr n) o.layout.
       return s!"operand {o.name} lane {i}: bits above the last whole element differ"
   return s!"operand {o.name}: not allowed"
 
-/-- `none` when the oracle values `outs` (in the order of `m.vgprs`) are in the allowed set of
-the mirror result `m`; otherwise the first operand, lane and element outside it. -/
-def compareOut {n : Nat} (m : MirrorOut n) (outs : List (Array (Vgpr n))) : Option String :=
-  if m.allowed outs then none
-  else some <| match (m.vgprs.zip outs).find? (fun (o, a) => !o.allowedArray a) with
-    | some (o, a) =>
-      if h : a.size = o.layout.regs then explainOperand o ⟨a, h⟩
-      else s!"operand {o.name}: Lean has {o.layout.regs} VGPRs, the oracle {a.size}"
-    | none => s!"Lean has {m.vgprs.length} output operands, the oracle {outs.length}"
+def countVgprs (k : Nat) : String := if k == 1 then "1 VGPR" else s!"{k} VGPRs"
+
+/-- `none` when the oracle's output operands are in the allowed set of the mirror result `m`
+(`MirrorOut.allowed`); otherwise the first operand, lane and element outside it. `outs` holds
+the oracle values by operand name: every operand of `m` must have one, and no other name may
+appear. -/
+def compareOut {n : Nat} (m : MirrorOut n) (outs : List (String × Array (Vgpr n))) :
+    Except String (Option String) := do
+  for (k, _) in outs do
+    unless m.vgprs.any (·.name == k) do throw s!"out: unexpected operand '{k}'"
+  let vals ← m.vgprs.mapM fun o => match outs.lookup o.name with
+    | some a => pure a
+    | none => throw s!"out: missing operand '{o.name}'"
+  if m.allowed vals then return none
+  for (o, a) in m.vgprs.zip vals do
+    unless o.allowedArray a do
+      if h : a.size = o.layout.regs then return some (explainOperand o ⟨a, h⟩)
+      return some (s!"operand {o.name}: Lean has {countVgprs o.layout.regs}, " ++
+        s!"the oracle {countVgprs a.size}")
+  return some "outputs not allowed"
+
+/-- `compareOut` on the operands of the JSON object `out`: every key except `rc`. -/
+def compareOutJson {n : Nat} (m : MirrorOut n) (out : Json) : Except String (Option String) := do
+  let keys := (← out.getObj?).keys.filter (· != "rc")
+  compareOut m (← keys.mapM fun k => return (k, ← vgprList n out k))
 
 /-- Test-only entry `__test_nan_freedom` (`tools/tests/test_rjtest_nan.py`), a stand-in mirror
 for the comparison: its result is one operand `d` with representative `in.rep` (any number of
 VGPRs of 1 to 64 lanes) in format `in.format`, and freedom `Freedom.written exec written`, where
-bit `e` of `in.written` marks element `e` as written. `out.d` plays the oracle. Rejected unless
+bit `e` of `in.written` marks element `e` as written. `out.d` plays the oracle (matched by name,
+like every output operand). Rejected unless
 `src.test` is `"nan_freedom"`, so it cannot pass for an entry point. -/
 def runNanFreedomTest (j : Json) : Except String (Option String) := do
   match (← j.getObjVal? "src").getObjValAs? String "test" with
@@ -125,7 +143,6 @@ def runNanFreedomTest (j : Json) : Except String (Option String) := do
   let inp ← j.getObjVal? "in"
   let out ← j.getObjVal? "out"
   expectKeys "in" inp ["format", "written", "rep"]
-  expectKeys "out" out ["rc", "d"]
   if (← field 64 j "flags") != 0 || (← out.getObjValAs? Nat "rc") != 0 then
     throw "__test_nan_freedom: flags and rc must be 0"
   let name ← inp.getObjValAs? String "format"
@@ -139,7 +156,7 @@ def runNanFreedomTest (j : Json) : Except String (Option String) := do
   let written ← field 64 inp "written"
   let o : OutOperand n := { name := "d", layout := ⟨fmt, rep.size⟩, rep := ⟨rep, rfl⟩,
                             free := Freedom.written (BitVec.ofNat n exec) written.testBit }
-  return compareOut ⟨[o]⟩ [← vgprList n out "d"]
+  compareOutJson ⟨[o]⟩ out
 
 /-- Outcome of one vector: `none` when it matches, otherwise a description. Malformed vectors
 throw; `notTranslated` is thrown for entries and controls without a Lean mirror. -/
@@ -185,10 +202,10 @@ def runVector (j : Json) : Except String (Option String) := do
       | none, none =>
         if (← out.getObjVal? "d") != (← inp.getObjVal? "d") then
           throw "out.d: absent destination must keep its in value"
-        return (compareOut m [#[d]]).map ("absent destination changed: " ++ ·)
+        return (← compareOut m [("d", #[d])]).map ("absent destination changed: " ++ ·)
       | none, some _ => throw "out.d: present although in.d is absent"
       | some _, none => throw "out.d: absent although in.d is present"
-      | some _, some want => return compareOut m [#[want]]
+      | some _, some want => compareOut m [("d", #[want])]
     | .error (.notTranslated why) => throw s!"notTranslated: {why}"
     | .error e => return if e.code? == some rc then none else some s!"rc {repr e} vs {rc}"
   | "__test_nan_freedom" => runNanFreedomTest j

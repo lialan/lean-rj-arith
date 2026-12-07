@@ -6,8 +6,10 @@ tools/tests/rjtest_nan/ holds one vector per file. Most use the test-only entry
 `in.format`, elements in the `in.written` mask of lanes active in `exec` are free, and `out.d`
 plays the oracle. `pass_*` vectors differ from the representative only in free NaN elements and
 must pass; `fail_*` vectors must fail with the expected operand/lane/element message;
-`reject_no_test_src` checks that the synthetic entry is refused outside its test;
-`fail_bitop3_int_exact` checks that a real integer mirror has no freedom.
+`reject_*` vectors are refused: the synthetic entry outside its test, and an `out` whose operand
+names do not match the mirror's. `*_bitop3_select_a*` replay a real integer mirror in loose
+mode (table 0xf0 copies A, whose lane 0 is a NaN pattern): exact output passes, and a NaN-to-NaN
+change fails as an exact element.
 
 Usage: test_rjtest_nan.py   (from the repository root, after `lake build rjtest`)
 """
@@ -40,9 +42,13 @@ EXPECT = {
                        " oracle 0x7fc00001; Lean's element is not NaN",
     'fail_f64_low_word': 'operand d lane 0 element 0 (f64, free): Lean 0x3ff0000000000000,'
                          " oracle 0x3ff0000000000001; Lean's element is not NaN",
-    'fail_vgpr_count': 'operand d: Lean has 2 VGPRs, the oracle 1',
+    'fail_vgpr_count': 'operand d: Lean has 2 VGPRs, the oracle 1 VGPR\n',
     'reject_no_test_src': '__test_nan_freedom is test-only: src.test must be "nan_freedom"',
-    'fail_bitop3_int_exact': 'operand d lane 0 element 0 (int, exact): Lean 0x0, oracle 0x1\n',
+    'reject_missing_operand': "out: missing operand 'd'",
+    'reject_unexpected_operand': "out: unexpected operand 'e'",
+    'pass_bitop3_select_a': None,
+    'fail_bitop3_select_a_nan': 'operand d lane 0 element 0 (int, exact): Lean 0x7fc00000,'
+                                ' oracle 0x7fc00001\n',
 }
 
 names = sorted(f[:-len('.jsonl')] for f in os.listdir(PROBES) if f.endswith('.jsonl'))
