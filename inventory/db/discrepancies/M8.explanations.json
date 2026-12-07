@@ -1,0 +1,4 @@
+{
+  "M8:rj_arith_v_permlane64_b32_w32/no_writes": "documented no-op: rj_arith_register.h:60 'Wave32 PERMLANE64 is a no-op: no EXEC input and no operand access; null pointers are allowed'; src/register/permlane.cpp:296-306 only validates semantics and instruction_flags (d and a are unnamed parameters). Not a harness artifact: read and write extents are both 0.",
+  "M8:rj_arith_v_permlane32_swap_b32_w32/no_writes": "documented no-op: rj_arith_register.h:316 '32-row swaps are a no-op for Wave32'; src/register/swap.cpp swap_rows<32, 32> returns RJ_ARITH_SUCCESS after validation because Lanes <= Stride. The Wave64 form and both PERMLANE16_SWAP forms write (seen once outputs got a distinct initial value per word)."
+}
