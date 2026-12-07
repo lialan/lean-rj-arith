@@ -3,7 +3,8 @@
 # Compiled `BitVec` arithmetic without `2 ^ n`
 
 Lean compiles `BitVec n` to its `Nat` value, and the core definitions of `BitVec.ofNat`, `~~~`,
-`-`, `+`, `*`, `<<<`, `setWidth` and `allOnes` compute `2 ^ n` at run time, which allocates a
+`-`, `+`, `*`, `<<<`, `setWidth`, `extractLsb'`, `allOnes` and the signed views `toInt`, `ofInt`
+(`IntCast`), `signExtend`, `slt`, `sle` and `sshiftRight` compute `2 ^ n` at run time, which allocates a
 big number for `n ≥ 32` (about 50 ns per operation). This module gives the compiler equivalent
 definitions that read `2 ^ n` from a table for `n ≤ 64`, through `@[csimp]` theorems: each states
 that the core function or instance *equals* the faster one, and the compiler substitutes it in
@@ -93,6 +94,42 @@ def extractLsb' {n : Nat} (start len : Nat) (x : BitVec n) : BitVec len :=
 @[csimp] theorem extractLsb'_csimp : @BitVec.extractLsb' = @extractLsb' := by
   funext n start len x; simp only [extractLsb', ofNat_eq]; rfl
 
+/-! Signed views (for the signed integer families). -/
+
+def toInt {n : Nat} (x : BitVec n) : Int :=
+  if 2 * x.toNat < pow2 n then x.toNat else (x.toNat : Int) - (pow2 n : Nat)
+
+@[csimp] theorem toInt_csimp : @BitVec.toInt = @toInt := by
+  funext n x; simp only [toInt, BitVec.toInt, pow2_eq]
+
+def ofInt (n : Nat) (i : Int) : BitVec n :=
+  BitVec.ofNatLT (i % Int.ofNat (pow2 n)).toNat (by rw [pow2_eq]; exact (BitVec.ofInt n i).isLt)
+
+@[csimp] theorem ofInt_csimp : @BitVec.ofInt = @ofInt := by
+  funext n i
+  apply BitVec.eq_of_toNat_eq
+  simp only [ofInt, BitVec.ofInt, BitVec.toNat_ofNatLT, pow2_eq]
+
+def signExtend {w : Nat} (v : Nat) (x : BitVec w) : BitVec v := ofInt v (toInt x)
+
+@[csimp] theorem signExtend_csimp : @BitVec.signExtend = @signExtend := by
+  funext w v x; simp only [signExtend, BitVec.signExtend, ofInt_csimp, toInt_csimp]
+
+def slt {n : Nat} (x y : BitVec n) : Bool := toInt x < toInt y
+
+@[csimp] theorem slt_csimp : @BitVec.slt = @slt := by
+  funext n x y; simp only [slt, BitVec.slt, toInt_csimp]
+
+def sle {n : Nat} (x y : BitVec n) : Bool := toInt x ≤ toInt y
+
+@[csimp] theorem sle_csimp : @BitVec.sle = @sle := by
+  funext n x y; simp only [sle, BitVec.sle, toInt_csimp]
+
+def sshiftRight {n : Nat} (x : BitVec n) (s : Nat) : BitVec n := ofInt n (toInt x >>> s)
+
+@[csimp] theorem sshiftRight_csimp : @BitVec.sshiftRight = @sshiftRight := by
+  funext n x s; simp only [sshiftRight, BitVec.sshiftRight, ofInt_csimp, toInt_csimp]
+
 /-! The operators elaborate to instances; replace the instances too. -/
 
 @[instance_reducible] def instComplement {w : Nat} : Complement (BitVec w) := ⟨not⟩
@@ -104,6 +141,11 @@ def extractLsb' {n : Nat} (start len : Nat) (x : BitVec n) : BitVec len :=
   ⟨shiftLeft⟩
 @[instance_reducible] def instHShiftLeft {m n : Nat} : HShiftLeft (BitVec m) (BitVec n) (BitVec m) :=
   ⟨fun x y => shiftLeft x y.toNat⟩
+
+@[instance_reducible] def instIntCast {w : Nat} : IntCast (BitVec w) := ⟨ofInt w⟩
+
+@[csimp] theorem instIntCast_csimp : @BitVec.instIntCast = @instIntCast := by
+  funext w; simp only [instIntCast, BitVec.instIntCast, ← ofInt_csimp]
 
 @[csimp] theorem instComplement_csimp : @BitVec.instComplement = @instComplement := by
   funext w; simp only [instComplement, BitVec.instComplement, ← not_csimp]
