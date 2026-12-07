@@ -50,6 +50,20 @@ primitives (no function unattached). Their Lean homes:
 - Data-dependent rejection (8 gfx1250 packed FP16 min/max entries reject NaN
   inputs in strict mode) is part of the mirror, not an error of the port.
 
+## NaN freedom
+
+`Core/NaN` implements SPEC decision 6. `ElemFormat.isNaN` classifies f16, bf16, f32, f64, OCP
+and FNUZ FP8 encodings with masks that `bv_decide` bit-blasts; `ElemLayout` cuts a lane's
+concatenated VGPR words into elements. Mirrors return a `MirrorOut`: per VGPR output operand
+the representative value and a per-(lane, element) `Freedom` map, `Freedom.exact` or
+`Freedom.written exec written` for floating-point outputs of loose-model calls. Proofs quantify
+over `OutOperand.Allowed`/`MirrorOut.Allowed` (Bool forms `allowed`, agreement lemmas), never
+over the representative alone, and use `allowed_refl`, `allowed_exact`, `allowed_nonNaN`,
+`allowed_NaN`, `allowed_lane_exact` and `allowed_inactive`. Bits above the last whole element
+(`fp6` in fewer than three VGPRs) compare exactly, a stricter reading than the SPEC text.
+Non-VGPR outputs (masks, SCC, status) are always exact; they become plain `MirrorOut` fields
+when the first mirror needs them.
+
 ## Host floating point
 
 - No `Float` anywhere in `RjArith`. Loose and compatibility paths that use host

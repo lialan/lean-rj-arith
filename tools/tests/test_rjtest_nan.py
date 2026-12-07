@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: MIT
+"""Runner test of the NaN-freedom comparison (docs/SPEC.md §3, docs/vector-format.md).
+
+tools/tests/rjtest_nan/ holds one vector per file. Most use the test-only entry
+`__test_nan_freedom` (RjArithTest/Vectors.lean): its `in.rep` is the representative result in
+`in.format`, elements in the `in.written` mask of lanes active in `exec` are free, and `out.d`
+plays the oracle. `pass_*` vectors differ from the representative only in free NaN elements and
+must pass; `fail_*` vectors must fail with the expected operand/lane/element message;
+`reject_no_test_src` checks that the synthetic entry is refused outside its test;
+`fail_bitop3_int_exact` checks that a real integer mirror has no freedom.
+
+Usage: test_rjtest_nan.py   (from the repository root, after `lake build rjtest`)
+"""
+import os
+import subprocess
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PROBES = os.path.join(ROOT, 'tools', 'tests', 'rjtest_nan')
+EXPECT = {
+    'pass_f16x2': None,
+    'pass_bf16x2': None,
+    'pass_f32': None,
+    'pass_f64_two_vgprs': None,
+    'pass_fp8_e4m3x4': None,
+    'pass_bf8_e5m2x4': None,
+    'fail_not_written': 'operand d lane 0 element 1 (f16, exact): Lean 0x7e00, oracle 0x7e01\n',
+    'fail_rep_not_nan': 'operand d lane 0 element 0 (f32, free): Lean 0x3f800000,'
+                        " oracle 0x7fc00000; Lean's element is not NaN",
+    'fail_inactive_lane': 'operand d lane 1 element 0 (f32, exact): Lean 0x7fc00000,'
+                          ' oracle 0x7fc00001\n',
+    'fail_inf_sign': "operand d lane 0 element 0 (f16, free): Lean 0x7c00, oracle 0xfc00;"
+                     " Lean's element is not NaN",
+    'fail_nan_to_non_nan': 'operand d lane 0 element 0 (f32, free): Lean 0x7fc00000,'
+                           " oracle 0x7f800000; the oracle's element is not NaN",
+    'fail_fnuz_e4m3': 'operand d lane 0 element 0 (fp8_e4m3_fnuz, free): Lean 0x80, oracle 0xff;'
+                      " the oracle's element is not NaN",
+    'fail_fnuz_e5m2': 'operand d lane 0 element 0 (bf8_e5m2_fnuz, free): Lean 0xff, oracle 0xfe;'
+                      " Lean's element is not NaN",
+    'fail_int_no_nan': 'operand d lane 0 element 0 (int, free): Lean 0x7fc00000,'
+                       " oracle 0x7fc00001; Lean's element is not NaN",
+    'fail_f64_low_word': 'operand d lane 0 element 0 (f64, free): Lean 0x3ff0000000000000,'
+                         " oracle 0x3ff0000000000001; Lean's element is not NaN",
+    'fail_vgpr_count': 'operand d: Lean has 2 VGPRs, the oracle 1',
+    'reject_no_test_src': '__test_nan_freedom is test-only: src.test must be "nan_freedom"',
+    'fail_bitop3_int_exact': 'operand d lane 0 element 0 (int, exact): Lean 0x0, oracle 0x1\n',
+}
+
+names = sorted(f[:-len('.jsonl')] for f in os.listdir(PROBES) if f.endswith('.jsonl'))
+assert names == sorted(EXPECT), (names, sorted(EXPECT))
+for name in names:
+    p = subprocess.run(['lake', 'exe', 'rjtest', os.path.join(PROBES, name + '.jsonl')],
+                       cwd=ROOT, capture_output=True, text=True)
+    text = p.stdout + p.stderr
+    if EXPECT[name] is None:
+        assert p.returncode == 0 and 'pass 1, fail 0, notTranslated 0' in text, (name, text)
+    else:
+        assert p.returncode == 1 and 'pass 0, fail 1, notTranslated 0' in text, (name, text)
+        assert EXPECT[name] in text, (name, text)
+print(f'test_rjtest_nan: ok ({len(names)} vectors)')

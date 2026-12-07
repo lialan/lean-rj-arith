@@ -40,6 +40,37 @@ key (top level, `in`, `out`), a missing `src`, a nonzero CPU level in `flags`, a
 `out` when `rc` is not 0, and any number that is not canonical hex or is wider than its
 parameter (`tools/tests/test_rjtest_malformed.py` checks this).
 
+## Comparison
+
+`rjtest` calls the entry's Lean mirror with `flags`, `instruction_flags`, `exec` and `in`, and
+compares `rc` exactly. On success the mirror returns a `MirrorOut` (`RjArith/Core/NaN.lean`):
+for each VGPR output operand a representative value, an element layout (format and VGPRs per
+lane) and a freedom map per (lane, element). The vector passes when every output operand in
+`out` is in the allowed set of the representative ([SPEC §3](SPEC.md), NaN freedom): each
+element equals the representative's, or it is free and both are NaN. A lane's elements are
+its VGPR words concatenated (VGPR 0 lowest) and cut at the format width, so an `f64` in two
+VGPRs is one element and packed `f16` two elements per word; bits above the last whole element
+(only `fp6` in fewer than three VGPRs) compare exactly. Mirrors free only the written elements
+of active lanes of floating-point outputs of loose-model calls. Everything else (inactive
+lanes, preserved halves, integer outputs, bit-exact calls) must match bit for bit, and so must
+every element whose representative is not NaN, which keeps the sign of infinities. A failure
+names the operand, lane and element, the format, whether the element was free, both values
+and, for a free element, which side is not NaN:
+
+```
+FAIL operand d lane 0 element 1 (f16, exact): Lean 0x7e00, oracle 0x7e01
+FAIL operand d lane 0 element 0 (f32, free): Lean 0x7fc00000, oracle 0x7f800000; the oracle's element is not NaN
+```
+
+The test-only entry `__test_nan_freedom` exercises this comparison
+(`tools/tests/test_rjtest_nan.py`, vectors in `tools/tests/rjtest_nan/`). It stands in for a
+mirror whose result is one operand `d`: `in.rep` is the representative (a VGPR list of 1 to 64
+lanes), `in.format` its element format (`f16`, `bf16`, `f32`, `f64`, `fp8_e4m3`, `bf8_e5m2`,
+`fp8_e4m3_fnuz`, `bf8_e5m2_fnuz`, `fp6`, `fp4`, `int`), bit `e` of `in.written` marks element
+`e` written, and elements written in lanes active in `exec` are free. `out.d` is checked
+against it; `flags` and `out.rc` are 0. `rjtest` rejects the entry unless `src.test` is
+`"nan_freedom"`.
+
 ## Values
 
 All numbers are canonical hexadecimal strings: a `0x` prefix, lowercase digits, no leading

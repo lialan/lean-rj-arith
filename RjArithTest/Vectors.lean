@@ -15,6 +15,11 @@ the reference execution did not access is `[]`, and `null` is a null pointer fro
 test (validation errors and EXEC = 0 return before any operand access). Such an absent operand
 reads as zeros; an absent destination passes only if Lean leaves it unchanged and `out` has
 the same absent value.
+
+Outputs are compared with the NaN-freedom relation (`docs/SPEC.md` §3, `RjArith/Core/NaN.lean`):
+a vector passes when the oracle's output operands are in the allowed set of the mirror's
+`MirrorOut` (`MirrorOut.allowed`). A mismatch names the operand, lane and element and says
+whether the element was free. The test-only entry `__test_nan_freedom` exercises the relation.
 -/
 namespace RjArithTest
 open Lean RjArith
@@ -62,8 +67,79 @@ def vgprOpt (n : Nat) (j : Json) (k : String) : Except String (Option (Vgpr n)) 
   | [r] => return some r
   | _ => throw s!"operand {k}: expected at most 1 VGPR, got {regs.size}"
 
-def hex32 {n : Nat} (v : Vgpr n) : Array String :=
-  v.toArray.map fun w => "0x" ++ String.ofList (Nat.toDigits 16 w.toNat)
+/-- A VGPR operand of any number of VGPRs. -/
+def vgprList (n : Nat) (j : Json) (k : String) : Except String (Array (Vgpr n)) := do
+  (← fromJson? (α := Array (Array String)) (← j.getObjVal? k)).mapM (vgprOf n k)
+
+def hexBits {w : Nat} (x : BitVec w) : String :=
+  "0x" ++ String.ofList (Nat.toDigits 16 x.toNat)
+
+/-- Element format names, as in `docs/SPEC.md` §3. -/
+def formatNames : List (String × ElemFormat) :=
+  [("f16", .f16), ("bf16", .bf16), ("f32", .f32), ("f64", .f64), ("fp8_e4m3", .fp8E4M3),
+   ("bf8_e5m2", .bf8E5M2), ("fp8_e4m3_fnuz", .fp8E4M3Fnuz), ("bf8_e5m2_fnuz", .bf8E5M2Fnuz),
+   ("fp6", .fp6), ("fp4", .fp4), ("int", .int)]
+
+def formatName (f : ElemFormat) : String :=
+  ((formatNames.find? (·.2 == f)).map (·.1)).getD "?"
+
+/-- Why `out` is outside the allowed set of `o`: the first lane and element that fail. -/
+def explainOperand {n : Nat} (o : OutOperand n) (out : Vector (Vgpr n) o.layout.regs) :
+    String := Id.run do
+  let f := o.layout.fmt
+  for i in List.finRange n do
+    for e in List.range o.layout.count do
+      let r := o.layout.elem o.rep i e
+      let x := o.layout.elem out i e
+      let free := o.free i e
+      unless elemAllowed f free r x do
+        let why := if !free then ""
+          else if !f.isNaN r then "; Lean's element is not NaN"
+          else "; the oracle's element is not NaN"
+        return s!"operand {o.name} lane {i} element {e} ({formatName f}, " ++
+          s!"{if free then "free" else "exact"}): Lean {hexBits r}, oracle {hexBits x}{why}"
+    unless o.layout.rest out i == o.layout.rest o.rep i do
+      return s!"operand {o.name} lane {i}: bits above the last whole element differ"
+  return s!"operand {o.name}: not allowed"
+
+/-- `none` when the oracle values `outs` (in the order of `m.vgprs`) are in the allowed set of
+the mirror result `m`; otherwise the first operand, lane and element outside it. -/
+def compareOut {n : Nat} (m : MirrorOut n) (outs : List (Array (Vgpr n))) : Option String :=
+  if m.allowed outs then none
+  else some <| match (m.vgprs.zip outs).find? (fun (o, a) => !o.allowedArray a) with
+    | some (o, a) =>
+      if h : a.size = o.layout.regs then explainOperand o ⟨a, h⟩
+      else s!"operand {o.name}: Lean has {o.layout.regs} VGPRs, the oracle {a.size}"
+    | none => s!"Lean has {m.vgprs.length} output operands, the oracle {outs.length}"
+
+/-- Test-only entry `__test_nan_freedom` (`tools/tests/test_rjtest_nan.py`), a stand-in mirror
+for the comparison: its result is one operand `d` with representative `in.rep` (any number of
+VGPRs of 1 to 64 lanes) in format `in.format`, and freedom `Freedom.written exec written`, where
+bit `e` of `in.written` marks element `e` as written. `out.d` plays the oracle. Rejected unless
+`src.test` is `"nan_freedom"`, so it cannot pass for an entry point. -/
+def runNanFreedomTest (j : Json) : Except String (Option String) := do
+  match (← j.getObjVal? "src").getObjValAs? String "test" with
+  | .ok "nan_freedom" => pure ()
+  | _ => throw "__test_nan_freedom is test-only: src.test must be \"nan_freedom\""
+  expectKeys "vector" j ["v", "entry", "flags", "exec", "in", "out", "src"]
+  let inp ← j.getObjVal? "in"
+  let out ← j.getObjVal? "out"
+  expectKeys "in" inp ["format", "written", "rep"]
+  expectKeys "out" out ["rc", "d"]
+  if (← field 64 j "flags") != 0 || (← out.getObjValAs? Nat "rc") != 0 then
+    throw "__test_nan_freedom: flags and rc must be 0"
+  let name ← inp.getObjValAs? String "format"
+  let some fmt := formatNames.lookup name
+    | throw s!"__test_nan_freedom: unknown format '{name}'"
+  let repJ ← fromJson? (α := Array (Array String)) (← inp.getObjVal? "rep")
+  let n := (repJ[0]?.map (·.size)).getD 0
+  unless 0 < n && n ≤ 64 do throw "__test_nan_freedom: rep needs 1 to 64 lanes"
+  let rep ← repJ.mapM (vgprOf n "rep")
+  let exec ← field n j "exec"
+  let written ← field 64 inp "written"
+  let o : OutOperand n := { name := "d", layout := ⟨fmt, rep.size⟩, rep := ⟨rep, rfl⟩,
+                            free := Freedom.written (BitVec.ofNat n exec) written.testBit }
+  return compareOut ⟨[o]⟩ [← vgprList n out "d"]
 
 /-- Outcome of one vector: `none` when it matches, otherwise a description. Malformed vectors
 throw; `notTranslated` is thrown for entries and controls without a Lean mirror. -/
@@ -103,19 +179,19 @@ def runVector (j : Json) : Except String (Option String) := do
     let got := Api.rj_arith_v_bitop3_b32_w32 flags inst (BitVec.ofNat 32 exec) d
       (a?.getD zero) (b?.getD zero) (c?.getD zero)
     match got with
-    | .ok d' =>
+    | .ok m =>
       if rc != 0 then return some s!"expected rc {rc}, Lean succeeded"
       match d?, ← vgprOpt 32 out "d" with
       | none, none =>
         if (← out.getObjVal? "d") != (← inp.getObjVal? "d") then
           throw "out.d: absent destination must keep its in value"
-        return if d' == d then none else some "absent destination changed"
+        return (compareOut m [#[d]]).map ("absent destination changed: " ++ ·)
       | none, some _ => throw "out.d: present although in.d is absent"
       | some _, none => throw "out.d: absent although in.d is present"
-      | some _, some want =>
-        return if d' == want then none else some s!"d mismatch: {hex32 d'} vs {hex32 want}"
+      | some _, some want => return compareOut m [#[want]]
     | .error (.notTranslated why) => throw s!"notTranslated: {why}"
     | .error e => return if e.code? == some rc then none else some s!"rc {repr e} vs {rc}"
+  | "__test_nan_freedom" => runNanFreedomTest j
   | other => throw s!"notTranslated: no mirror for {other}"
 
 end RjArithTest

@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MIT
+import RjArith.Core.NaN
 import RjArith.Core.Validation
 import RjArith.Core.Wave
 import RjArith.Int.Bitop3
@@ -8,15 +9,29 @@ open RjArith
 
 /-- `V_BITOP3_B32`, Wave32: truth table in `instruction_flags[7:0]`, `CLAMP` ignored.
 DPP routing of A (`instruction_flags[63:32] ≠ 0`) is not translated yet.
+The result is the output operand `d` (one VGPR); it is an integer result, so it has no
+NaN freedom.
 Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:381-441,471-479 @ e74d2436 -/
 def rj_arith_v_bitop3_b32_w32 (flags instructionFlags : BitVec 64) (exec : BitVec 32)
-    (d a b c : Vgpr 32) : Except RjError (Vgpr 32) := do
+    (d a b c : Vgpr 32) : Except RjError (MirrorOut 32) := do
   let flags := resolveCompatibility flags semStrict
   validateSemantics flags
   if instructionFlags >>> 32 != 0 then
     throw (.notTranslated "DPP routing (execute_dpp)")
   validate flags (instructionFlags &&& ~~~0x1ff)
-  if exec == 0 then return d
-  return Vgpr.mapExec exec d fun i => Int.bitop3 (instructionFlags.setWidth 8) a[i] b[i] c[i]
+  let d := if exec == 0 then d
+    else Vgpr.mapExec exec d fun i => Int.bitop3 (instructionFlags.setWidth 8) a[i] b[i] c[i]
+  return { vgprs := [.exact "d" .int #v[d]] }
+
+/-- BITOP3 results have no NaN freedom, so their allowed set is the representative alone
+(`OutOperand.allowed_exact`). -/
+theorem rj_arith_v_bitop3_b32_w32_exact (flags instructionFlags : BitVec 64) (exec : BitVec 32)
+    (d a b c : Vgpr 32) (m : MirrorOut 32)
+    (h : rj_arith_v_bitop3_b32_w32 flags instructionFlags exec d a b c = .ok m) :
+    ∀ o ∈ m.vgprs, ∀ i e, o.free i e = false := by
+  simp only [rj_arith_v_bitop3_b32_w32, validateSemantics, validate] at h
+  repeat' split at h
+  all_goals cases h
+  all_goals simp [OutOperand.exact, Freedom.exact]
 
 end RjArith.Api
