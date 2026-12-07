@@ -4,7 +4,9 @@
 tools/tests/rjtest_malformed/ holds the review probes: one valid BITOP3 vector (mal_ok) and
 one mutation of it per rule of docs/vector-format.md. Each mutation must count as a failure
 with the expected message; mal_ok must pass. (The review's original mal_uppercase_hex
-uppercased the all-digit exec word and so equalled mal_ok; this copy uppercases a lane word.)
+uppercased the all-digit exec word and so equalled mal_ok; this copy uppercases a lane word.
+mal_null_src_rc0 uses truth table 0xf0, so that its result depends on the null source A: the
+generic runner rejects an absent operand only when the mirror's result depends on it.)
 
 Usage: test_rjtest_malformed.py   (from the repository root, after `lake build rjtest`)
 """
