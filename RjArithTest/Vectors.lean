@@ -270,13 +270,12 @@ def compareOne (frame : Frame) (n : Nat) (o : Output n) (x : JV) : Except String
         match frame.vgprs op.name n r with
         | .error _ => return some s!"operand {op.name}: Lean has {lean}, the oracle {countWords regs.size "VGPR"}"
         | .ok pre =>
-          for v in List.range r do
-            if regs.size ≤ v then
-              if hv : v < r then
-                for i in List.finRange n do
-                  unless op.rep[v][i] == pre[v][i] do
-                    return some (s!"operand {op.name} VGPR {v} lane {i}: not accessed by the " ++
-                      s!"reference, but Lean changes {hexBits pre[v][i]} to {hexBits op.rep[v][i]}")
+          for v in [regs.size:r] do
+            if hv : v < r then
+              for i in List.finRange n do
+                unless op.rep[v][i] == pre[v][i] do
+                  return some (s!"operand {op.name} VGPR {v} lane {i}: not accessed by the " ++
+                    s!"reference, but Lean changes {hexBits pre[v][i]} to {hexBits op.rep[v][i]}")
       let part := op.take regs.size h
       if hp : regs.size = part.layout.regs then
         let obs : Vector (Vgpr n) part.layout.regs := ⟨regs, hp⟩
@@ -455,16 +454,11 @@ def checkSig (sig : Sig) (j inp out : JV) (rc : Nat) : Except String Unit := do
 def checkExtents (inp out : JV) : Except String Unit := do
   for k in out.keys do
     if k == "rc" then continue
-    let some a := inp.get? k | continue
-    let some b := out.get? k | continue
-    let size : JV → Option Nat := fun
-      | .null => some 0
-      | j => j.size?
-    if let (some x, some y) := (size a, size b) then
-      unless x == y || (a.isNull != b.isNull && false) do
-        throw s!"out.{k}: extent {y} differs from in.{k} extent {x}"
-    if a.isNull != b.isNull then
-      throw s!"out.{k}: {if b.isNull then "null" else "present"} although in.{k} is {if a.isNull then "null" else "present"}"
+    let (some a, some b) := (inp.get? k, out.get? k) | continue
+    let state (j : JV) : String := if j.isNull then "null" else "present"
+    unless a.isNull == b.isNull do throw s!"out.{k}: {state b} although in.{k} is {state a}"
+    if let (some x, some y) := (a.size?, b.size?) then
+      unless x == y do throw s!"out.{k}: extent {y} differs from in.{k} extent {x}"
 
 /-- Outcome of one record; malformed records throw. -/
 def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do

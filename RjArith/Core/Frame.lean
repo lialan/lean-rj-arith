@@ -131,14 +131,14 @@ def vgpr (f : Frame) (name : String) (n : Nat) : Except RjError (Vgpr n) := do
   return (← f.vgprs name n 1)[0]
 
 /-- Scalar word `name` of `w` bits: a value parameter or the pointee of a scalar pointer. A null
-or missing pointer is storage outside the record. -/
+or missing pointer is storage outside the record (its stand-in is cut to `w` bits). -/
 def word (f : Frame) (name : String) (w : Nat) : Except RjError (BitVec w) := do
-  let x ← match f.find? name with
-    | some (.word x) => pure x
-    | some .null | none => f.standIn name 0
-    | some _ => bad s!"operand {name}: not a scalar word"
-  if x < 2 ^ w then pure (BitVec.ofNat w x)
-  else bad s!"operand {name}: '{hexNat x}' exceeds {w} bits"
+  match f.find? name with
+  | some (.word x) =>
+    if x < 2 ^ w then pure (BitVec.ofNat w x)
+    else bad s!"operand {name}: '{hexNat x}' exceeds {w} bits"
+  | some .null | none => return BitVec.ofNat w (← f.standIn name 0)
+  | some _ => bad s!"operand {name}: not a scalar word"
 
 /-- Element array `name` as `count` elements of `w` bits; the record may hold a prefix. -/
 def elems (f : Frame) (name : String) (w count : Nat) : Except RjError (Vector (BitVec w) count) := do
@@ -149,9 +149,11 @@ def elems (f : Frame) (name : String) (w count : Nat) : Except RjError (Vector (
   if recorded.size > count then
     bad s!"operand {name}: expected at most {countWords count "element"}, got {recorded.size}"
   let xs ← (List.range count).mapM fun i => do
-    let x ← if h : i < recorded.size then pure recorded[i] else f.standIn name i
-    if x < 2 ^ w then pure (BitVec.ofNat w x)
-    else bad s!"operand {name}: element {i} '{hexNat x}' exceeds {w} bits"
+    if h : i < recorded.size then
+      let x := recorded[i]
+      if x < 2 ^ w then pure (BitVec.ofNat w x)
+      else bad s!"operand {name}: element {i} '{hexNat x}' exceeds {w} bits"
+    else return BitVec.ofNat w (← f.standIn name i)
   if h : xs.length = count then pure ⟨xs.toArray, by simpa using h⟩
   else bad s!"operand {name}: internal element count"
 
