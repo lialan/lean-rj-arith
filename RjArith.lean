@@ -10,5 +10,11 @@ import RjArith.Core.Output
 import RjArith.Core.Frame
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
+import RjArith.Int.ArithBits
+import RjArith.Int.Add
+import RjArith.Int.Int16
+import RjArith.Int.Int16Ternary
+import RjArith.Int.Ternary
+import RjArith.Int.MinMax
 import RjArith.Api.Integer
 import RjArith.Api.Registry
