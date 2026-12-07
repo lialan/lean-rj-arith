@@ -58,7 +58,7 @@ this). These checks run for every record; entries without a mirror then count as
 and `in`, calls the entry's Lean mirror on it and compares `rc` exactly. On success the mirror
 returns a `MirrorOut` (`RjArith/Core/Output.lean`): for each output operand a representative
 value with its freedom; for a VGPR output an element layout (format and VGPRs per lane) and a
-freedom map per (lane, element), for a scalar word a format and one freedom flag, for status an
+freedom map per (lane, element), for a scalar word a format and per-element freedom, for status an
 exact word; for a struct output its named fields. Operands are matched by name: `out` must hold
 exactly the mirror's output operands besides `rc`, and a missing or unexpected operand rejects the
 vector; the exception is status storage the record does not hold (modes 0..2), which the mirror

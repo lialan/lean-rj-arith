@@ -266,7 +266,7 @@ over the representative alone, and use `allowed_refl`, `allowed_exact`, `allowed
 `allowed_NaN`, `allowed_lane_exact` and `allowed_inactive`. Bits above the last whole element
 (whenever 32 times the VGPR count is not a multiple of the width, e.g. `fp6` in 4 VGPRs or
 `f64` in an odd number of VGPRs) compare exactly, a stricter reading than the SPEC text.
-Scalar words (with one freedom flag), element arrays and status registers (always exact) are
+Scalar words (per-element freedom), element arrays, structs and status registers (exact) are
 the other `Output` kinds of `MirrorOut` (`RjArith/Core/Output.lean`, "Mirror calling
 convention").
 
