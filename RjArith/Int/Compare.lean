@@ -200,7 +200,8 @@ def compareWave32 (w : Width) (signed : Bool) (p : ComparePredicate) (flags mode
     validate flags ((mode &&& 0xffffffff) &&& ~~~w.known)
     if exec == 0 then return 0
     let routed := Dpp.route exec mode (a[0]'w.words_pos)
-    compareWave32Body w signed p flags (mode &&& 0xffffffff) routed.2 (a.set 0 routed.1 w.words_pos) b
+    compareWave32Body w signed p flags (mode &&& 0xffffffff) routed.2
+      (a.set 0 routed.1 w.words_pos) b
 
 /-- `__builtin_ctzll` of a nonzero mask: the index of its lowest set bit (64 for 0, which the
 caller excludes).
@@ -218,7 +219,8 @@ def compareSingleLane (w : Width) (signed : Bool) (p : ComparePredicate) (exec :
   let x := laneValue w signed false (laneWord a 0 lane) (laneWord a 1 lane)
   let y := laneValue w signed false (laneWord b 0 lane) (laneWord b 1 lane)
   let r : BitVec 32 :=
-    integerCompareResult p ((BitVec.ofBool (x.ult y)).setWidth 32) ((BitVec.ofBool (x == y)).setWidth 32)
+    integerCompareResult p ((BitVec.ofBool (x.ult y)).setWidth 32)
+      ((BitVec.ofBool (x == y)).setWidth 32)
   if r &&& 1 != 0 then exec else 0
 
 /-- `compare_wave64<Bits, Signed, Predicate>`: validate all controls with one EXEC-0 Wave32 run;
@@ -264,14 +266,17 @@ theorem laneCompare_b16 (signed : Bool) (mode : BitVec 64) (a0 a1 b0 b1 : BitVec
 
 /-- 32-bit lanes compare the words. -/
 theorem laneCompare_b32 (signed : Bool) (mode : BitVec 64) (a0 a1 b0 b1 : BitVec 32) :
-    laneCompare .b32 signed mode a0 a1 b0 b1 = (if signed then a0.slt b0 else a0.ult b0, a0 == b0) := by
+    laneCompare .b32 signed mode a0 a1 b0 b1 =
+      (if signed then a0.slt b0 else a0.ult b0, a0 == b0) := by
   simp only [laneCompare, laneValue, laneOperand, Width.signBit]
   cases signed <;> simp only [Prod.mk.injEq] <;> constructor <;> bv_decide
 
 /-- 64-bit lanes compare `hi ++ lo` of the VGPR pairs. -/
 theorem laneCompare_b64 (signed : Bool) (mode : BitVec 64) (a0 a1 b0 b1 : BitVec 32) :
     laneCompare .b64 signed mode a0 a1 b0 b1 =
-      (if signed then (a1 ++ a0).slt (b1 ++ b0) else (a1 ++ a0).ult (b1 ++ b0), a1 ++ a0 == b1 ++ b0) := by
+      let x := a1 ++ a0
+      let y := b1 ++ b0
+      (if signed then x.slt y else x.ult y, x == y) := by
   simp only [laneCompare, laneValue, laneOperand, Width.signBit]
   cases signed <;> simp only [Prod.mk.injEq] <;> constructor <;> bv_decide
 
@@ -289,7 +294,8 @@ theorem laneCompare_swap (w : Width) (signed : Bool) (mode mode' : BitVec 64)
     (hA : (mode' &&& aluHighA != 0) = (mode &&& aluHighB != 0))
     (hB : (mode' &&& aluHighB != 0) = (mode &&& aluHighA != 0)) :
     (laneCompare w signed mode' b0 b1 a0 a1).1 =
-        (!(laneCompare w signed mode a0 a1 b0 b1).1 && !(laneCompare w signed mode a0 a1 b0 b1).2) ∧
+        (!(laneCompare w signed mode a0 a1 b0 b1).1 &&
+          !(laneCompare w signed mode a0 a1 b0 b1).2) ∧
       (laneCompare w signed mode' b0 b1 a0 a1).2 = (laneCompare w signed mode a0 a1 b0 b1).2 := by
   simp only [laneCompare, hA, hB]
   generalize laneValue w signed (mode &&& aluHighA != 0) a0 a1 = x
@@ -321,7 +327,8 @@ theorem compareLanes_complement (w : Width) (signed : Bool) (mode : BitVec 64) (
       compareLanes w signed .greater mode exec a b =
         exec &&& ~~~compareLanes w signed .lessEqual mode exec a b ∧
       compareLanes w signed .lessEqual mode exec a b =
-        compareLanes w signed .less mode exec a b ||| compareLanes w signed .equal mode exec a b := by
+        compareLanes w signed .less mode exec a b |||
+          compareLanes w signed .equal mode exec a b := by
   simp only [compareLanes, integerCompareResult]
   exact mask_algebra _ _ _
 
@@ -331,8 +338,8 @@ theorem compareLanes_greater_swap (w : Width) (signed : Bool) (mode mode' : BitV
     (hA : (mode' &&& aluHighA != 0) = (mode &&& aluHighB != 0))
     (hB : (mode' &&& aluHighB != 0) = (mode &&& aluHighA != 0)) :
     compareLanes w signed .greater mode exec a b = compareLanes w signed .less mode' exec b a := by
-  simp only [compareLanes, integerCompareResult, (laneCompare_swap w signed mode mode' _ _ _ _ hA hB).1,
-    laneMask_nor]
+  simp only [compareLanes, integerCompareResult,
+    (laneCompare_swap w signed mode mode' _ _ _ _ hA hB).1, laneMask_nor]
 
 /-- EQ and NE masks do not depend on signedness. -/
 theorem compareLanes_eq_signed (w : Width) (p : ComparePredicate)
@@ -362,7 +369,8 @@ theorem compareWave32_eq_signed (w : Width) (p : ComparePredicate)
 theorem compareSingleLane_eq_signed (w : Width) (p : ComparePredicate)
     (hp : p = .equal ∨ p = .notEqual) (exec : BitVec 64) (a b : Vector (Vgpr 64) w.words) :
     compareSingleLane w true p exec a b = compareSingleLane w false p exec a b := by
-  rcases hp with rfl | rfl <;> simp [compareSingleLane, integerCompareResult, laneValue, beq_xor_xor]
+  rcases hp with rfl | rfl <;>
+    simp [compareSingleLane, integerCompareResult, laneValue, beq_xor_xor]
 
 /-- The Wave64 EQ and NE kernels do not depend on signedness. -/
 theorem compareWave64_eq_signed (w : Width) (p : ComparePredicate)
@@ -474,10 +482,12 @@ theorem compareWave32_halfWaveFlags (w : Width) (signed : Bool) (p : ComparePred
   · obtain ⟨z, hz, hm⟩ := halfWaveFlags_rows mode h hd
     rw [hm]
     simp only [dpp16] at hd
-    have e1 : ((mode &&& ~~~dppRowMask ||| z <<< dppRowShift) >>> 32 == 0) = (mode >>> 32 == 0) := by
+    have e1 : ((mode &&& ~~~dppRowMask ||| z <<< dppRowShift) >>> 32 == 0) =
+        (mode >>> 32 == 0) := by
       simp only [dppRowMask, dppRowShift]
       bv_decide
-    have e2 : (mode &&& ~~~dppRowMask ||| z <<< dppRowShift) &&& 0xffffffff = mode &&& 0xffffffff := by
+    have e2 : (mode &&& ~~~dppRowMask ||| z <<< dppRowShift) &&& 0xffffffff =
+        mode &&& 0xffffffff := by
       simp only [dppRowMask, dppRowShift]
       bv_decide
     have e3 : ((mode &&& ~~~dppRowMask ||| z <<< dppRowShift) &&& (dpp8 ||| dpp16) == 0) =
