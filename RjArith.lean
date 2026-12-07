@@ -10,5 +10,10 @@ import RjArith.Core.Output
 import RjArith.Core.Frame
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
+import RjArith.Int.Boolean
+import RjArith.Int.Shift
+import RjArith.Int.BitCount
+import RjArith.Int.Bitfield
 import RjArith.Api.Integer
+import RjArith.Api.IntegerBits
 import RjArith.Api.Registry
