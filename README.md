@@ -37,7 +37,7 @@ MIT (`LICENSE`). Material derived from rocjitsu keeps AMD's MIT notice (`NOTICE`
 |---|---|
 | `RjArith/` | core library: Lean `Init`/`Std` only, no `Float`, no FFI |
 | `RjArithLint/` | `rjlint`: rejects axioms, opaque/partial/unsafe/extern definitions, `Float`, `sorry` |
-| `RjArithTest/` | `rjtest [--list] [--per-entry] [FILE\|-]...`: replays format-v1 vectors against the mirror registry |
+| `RjArithTest/` | `rjtest [--list] [--per-entry] [--max-failures N] [FILE\|-]...`: replays format-v1 vectors against the mirror registry |
 | `oracle/` | C programs linking the pinned `librj_arith.a` |
 | `tools/` | inventory tools (Python stdlib); `tools/prototypes/` holds survey scripts |
 | `inventory/` | `upstream.lock.json`, the Phase 0 database (`db/`), generated views |

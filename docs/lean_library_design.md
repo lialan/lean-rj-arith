@@ -205,7 +205,7 @@ operators; hoisting per-call constants out of per-lane functions still pays (BIT
 
 ### Test runner (`lake exe rjtest`)
 
-`rjtest [--list] [--per-entry] [FILE|-]...` replays v1 records (`-` is standard input, e.g.
+`rjtest [--list] [--per-entry] [--max-failures N] [FILE|-]...` replays v1 records (`-` is standard input, e.g.
 `zcat integer.jsonl.gz | lake exe rjtest -`). Per record: format checks; the mirror from the
 registry (none: `notTranslated`); checks against the entry's declaration in
 `inventory/db/entry_points.jsonl` (`in` holds exactly its operands, status storage optional; `out`

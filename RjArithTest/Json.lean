@@ -204,6 +204,7 @@ partial def obj (b : ByteArray) (stop i : Nat) (acc : Array (String × JV)) :
   let i := skipWs b stop (e + 1)
   unless i < stop && b.get! i == 58 do throw "JSON: expected ':'"
   let (v, i) ← value b stop (i + 1)
+  if acc.any (·.1 == k) then throw s!"JSON: duplicate key '{k}'"
   let acc := acc.push (k, v)
   let i := skipWs b stop i
   if i < stop && b.get! i == 44 then obj b stop (i + 1) acc

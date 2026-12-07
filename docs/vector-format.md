@@ -3,12 +3,14 @@
 Format v1 is the canonical format of every oracle and test vector in this repository: the
 generated oracle vectors (`oracle/gen_bitop3.c` → `vectors/bitop3.jsonl`), the recorded
 upstream test calls (`tools/record_tests/` → `vectors/upstream/<family>.jsonl.gz`), and the
-vectors of later tasks. `lake exe rjtest [--list] [--per-entry] [FILE|-]...` replays files, or
+vectors of later tasks. `lake exe rjtest [--list] [--per-entry] [--max-failures N] [FILE|-]...`
+replays files, or
 standard input for `-` (`zcat vectors/upstream/integer.jsonl.gz | lake exe rjtest -`), against the
 mirror registry (`RjArithTest/Vectors.lean`; `docs/lean_library_design.md`, "Mirror calling
 convention"). `--list` prints the registered entry points; `--per-entry` prints
 `{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary
-`pass N, fail N, notTranslated N`.
+`pass N, fail N, notTranslated N`; `--max-failures N` (default 5) bounds the failures printed. The
+exit code is 0 only when there were records and none failed or was untranslated.
 
 ## Line
 
@@ -39,8 +41,8 @@ The reference is `R(e, m)` of [SPEC §3](SPEC.md): the pinned upstream library c
 level 0 in the default host FP environment, with every operand in its own storage (no aliasing
 between operands).
 
-`lake exe rjtest` rejects, as a failure, any line outside this format: an unknown or missing
-key (top level, `in`, `out`, judged against the entry's parameters in
+`lake exe rjtest` rejects, as a failure, any line outside this format: a duplicate key, an
+unknown or missing key (top level, `in`, `out`, judged against the entry's parameters in
 `inventory/db/entry_points.jsonl`; status storage may be absent), a missing `src`, a nonzero CPU
 level in `flags`, an output in `out` when `rc` is not 0, an output whose extent in `out` differs
 from `in`, an operand whose extent in `in` differs from `src.extents` (an operand the reference

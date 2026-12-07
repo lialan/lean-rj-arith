@@ -21,6 +21,7 @@ EXPECT = {
     'mal_exec_33bit': "exec: '0x155555555' exceeds 32 bits",
     'mal_extra_in_key': "in: unexpected key 'zzz'",
     'mal_extra_out_key': "out: unexpected key 'zzz'",
+    'mal_duplicate_key': "JSON: duplicate key 'flags'",
     'mal_flags_65bit': 'exceeds 64 bits',
     'mal_flags_cpu_level': 'flags: CPU level 1',
     'mal_lane_word_33bit': "'0x1ffffffff' exceeds 32 bits",

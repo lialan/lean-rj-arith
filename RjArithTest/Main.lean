@@ -2,12 +2,12 @@
 import RjArithTest.NanFreedom
 
 /-!
-`rjtest [--list] [--per-entry] [FILE|-]...`
+`rjtest [--list] [--per-entry] [--max-failures N] [FILE|-]...`
 
 Replays vector format v1 records (`docs/vector-format.md`) from each FILE, or from standard input
 for `-`, against the mirror registry (`RjArithTest/Vectors.lean`) and prints
-`pass N, fail N, notTranslated N`; the exit code is 0 only when nothing failed and nothing was
-untranslated. `--list` prints the registered entry names (`RjArith.Api.registry`, without the
+`pass N, fail N, notTranslated N`; the exit code is 0 only when there were records and none
+failed or was untranslated. The first `N` failures (default 5) are printed with their record. `--list` prints the registered entry names (`RjArith.Api.registry`, without the
 test-only entries), one per line, and exits 0. `--per-entry` first prints one JSON line per entry,
 `{"entry":"...","pass":n,"fail":n,"notTranslated":n}`, sorted by name.
 
@@ -39,17 +39,36 @@ def jsonString (s : String) : String :=
 def lineText (buf : ByteArray) (s e : Nat) : String :=
   toString (((String.fromUTF8? (buf.extract s (min e (s + 600)))).getD "<binary>").take 300)
 
+/-- Command-line options. -/
+structure Options where
+  list : Bool := false
+  perEntry : Bool := false
+  maxFailures : Nat := 5
+  files : Array String := #[]
+
+def parseArgs : List String → Options → Except String Options
+  | [], o => .ok o
+  | "--list" :: rest, o => parseArgs rest { o with list := true }
+  | "--per-entry" :: rest, o => parseArgs rest { o with perEntry := true }
+  | "--max-failures" :: n :: rest, o => match n.toNat? with
+    | some k => parseArgs rest { o with maxFailures := k }
+    | none => .error s!"--max-failures: '{n}' is not a number"
+  | ["--max-failures"], _ => .error "--max-failures needs a number"
+  | a :: rest, o =>
+    if a.startsWith "--" then .error s!"unknown option {a}"
+    else parseArgs rest { o with files := o.files.push a }
+
 def main (args : List String) : IO UInt32 := do
-  let flags := args.filter (·.startsWith "--")
-  for f in flags do
-    unless f == "--list" || f == "--per-entry" do
-      IO.eprintln s!"rjtest: unknown option {f}"
+  let opts ← match parseArgs args {} with
+    | .ok o => pure o
+    | .error e =>
+      IO.eprintln s!"rjtest: {e}"
       return 2
-  if flags.contains "--list" then
+  if opts.list then
     for (name, _) in RjArith.Api.registry do IO.println name
     return 0
-  let perEntry := flags.contains "--per-entry"
-  let files := args.filter (!·.startsWith "--")
+  let perEntry := opts.perEntry
+  let files := opts.files.toList
   let sigs ← if files.isEmpty then pure {} else loadSigs (← findInventory)
   let ctx : Ctx := { registry := Std.HashMap.ofList testRegistry, sigs, testOnly }
   let total ← IO.mkRef ({} : Counts)
@@ -75,15 +94,18 @@ def main (args : List String) : IO UInt32 := do
       | .ok (.fail why) =>
         record entry fun c => { c with fail := c.fail + 1 }
         shown.modify (· + 1)
-        if (← shown.get) ≤ 5 then IO.eprintln s!"FAIL {why}\n  {lineText buf s e}"
+        if (← shown.get) ≤ opts.maxFailures then IO.eprintln s!"FAIL {why}\n  {lineText buf s e}"
       | .error err =>
         record entry fun c => { c with fail := c.fail + 1 }
         shown.modify (· + 1)
-        if (← shown.get) ≤ 5 then IO.eprintln s!"ERROR {err}\n  {lineText buf s e}"
+        if (← shown.get) ≤ opts.maxFailures then IO.eprintln s!"ERROR {err}\n  {lineText buf s e}"
   if perEntry then
     let rows := (← byEntry.get).toArray.qsort (fun a b => a.1 < b.1)
     for (entry, c) in rows do
       IO.println s!"\{\"entry\":{jsonString entry},\"pass\":{c.pass},\"fail\":{c.fail},\"notTranslated\":{c.notTranslated}}"
   let c ← total.get
   IO.println s!"pass {c.pass}, fail {c.fail}, notTranslated {c.notTranslated}"
+  if c.pass + c.fail + c.notTranslated == 0 then
+    IO.eprintln "rjtest: no records"
+    return 1
   return if c.fail == 0 && c.notTranslated == 0 then 0 else 1
