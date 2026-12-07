@@ -183,6 +183,44 @@ def text (f : Frame) (name : String) : Except RjError String :=
   | some (.text s) => .ok s
   | _ => bad s!"operand {name}: not text"
 
+/-! ### Complete frames, for proofs -/
+
+/-- A frame whose operands are complete one-VGPR operands: what a proof about a VALU mirror
+starts from (`fill` is never consulted). -/
+def ofVgprs {n : Nat} (flags inst : BitVec 64) (exec : BitVec n) (ops : List (String × Vgpr n)) :
+    Frame :=
+  { flags, instructionFlags := inst, execMask := exec.toNat,
+    operands := ops.map fun (k, v) => (k, .vgprs #[v.toArray]) }
+
+@[simp] theorem ofVgprs_flags {n : Nat} (flags inst : BitVec 64) (exec : BitVec n)
+    (ops : List (String × Vgpr n)) : (ofVgprs flags inst exec ops).flags = flags := rfl
+
+@[simp] theorem ofVgprs_instructionFlags {n : Nat} (flags inst : BitVec 64) (exec : BitVec n)
+    (ops : List (String × Vgpr n)) : (ofVgprs flags inst exec ops).instructionFlags = inst := rfl
+
+/-- A complete one-VGPR operand reads as itself. -/
+theorem vgpr_of_find {f : Frame} {name : String} {n : Nat} {v : Vgpr n}
+    (h : f.find? name = some (.vgprs #[v.toArray])) : f.vgpr name n = .ok v := by
+  simp [vgpr, vgprs, h, List.range_succ, bind, Except.bind, pure, Except.pure]
+
+theorem exec_ofVgprs {n : Nat} (flags inst : BitVec 64) (exec : BitVec n)
+    (ops : List (String × Vgpr n)) : (ofVgprs flags inst exec ops).exec n = .ok exec := by
+  simp [ofVgprs, Frame.exec, exec.isLt]
+
+theorem vgpr_ofVgprs {n : Nat} (flags inst : BitVec 64) (exec : BitVec n)
+    (ops : List (String × Vgpr n)) (name : String) (v : Vgpr n) (h : ops.lookup name = some v) :
+    (ofVgprs flags inst exec ops).vgpr name n = .ok v := by
+  apply vgpr_of_find
+  simp only [ofVgprs, find?]
+  induction ops with
+  | nil => simp at h
+  | cons p ps ih =>
+    obtain ⟨k, w⟩ := p
+    simp only [List.map, List.lookup] at h ⊢
+    cases hnk : name == k
+    · simp only [hnk] at h ⊢; exact ih h
+    · simp only [hnk, Option.some.injEq] at h ⊢; rw [h]
+
 end Frame
 
 /-! ## Registries -/
