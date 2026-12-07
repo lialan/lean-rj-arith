@@ -23,7 +23,8 @@ Mismatch categories (recorder.cpp), decided per call:
                      differs by construction
   aliased_unverified the overlap layout could not be re-run
   simd_loose_fallback  a Best-effort or Compatibility call whose level-0 result equals Loose at
-                     level 0 and whose test result equals Loose at the test's level
+                     level 0 and whose test result equals Loose at the test's level; for
+                     Best-effort, strict must also reject the call
   invalid_cpu_level  the test passed a CPU level above Zen 4
   level0, simd       anything else, by the test's CPU level (compared with the overlap-layout
                      re-run when operands overlap)

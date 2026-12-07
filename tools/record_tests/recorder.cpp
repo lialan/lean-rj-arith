@@ -28,8 +28,10 @@
 //      by CPU level (level0, simd, invalid_cpu_level) against that aliased re-run. A simd
 //      mismatch in Best-effort or Compatibility mode is a per-call Loose fallback
 //      (simd_loose_fallback) when the level-0 result equals Loose at level 0 and the test's
-//      result equals Loose at the test's level; the nature of a difference (rc, status, NaN
-//      sign or payload per format, value) is recorded with the first differing word;
+//      result equals Loose at the test's level, and, for Best-effort, strict rejects the call
+//      (Best-effort is exact wherever strict supports the controls); the nature of a difference
+//      (rc, status, NaN sign or payload per format, value) is recorded with the first
+//      differing word;
 //   6. deduplicate on what is recorded (entry, flags, instruction_flags, exec, in) and keep at
 //      most CAP_KEY records per (entry, mode, control word) and CAP_ENTRY per entry.
 // The baseline runs before the test's call, so extensions read pre-call memory even when the
@@ -1251,7 +1253,8 @@ int record(int id, Args &a) {
     kind = nature(e, t_test, *ref, &first);
     // Best-effort and Compatibility calls resolve per call: the call took the Loose fallback
     // when its level-0 result equals Loose at level 0 and the test's result equals Loose at
-    // the test's CPU level (same layout).
+    // the test's CPU level (same layout). Best-effort is exact wherever strict supports the
+    // controls, so for it strict must also reject the call.
     if (category == "simd" && (mode == 1 || mode == 7)) {
       const uint64_t loose = a.flags & ~(CPU_MASK | 0x70000ull);
       const int rc_s = run_layout(e, a, loose | 2ull << 16, aliased_layout, t_y);
@@ -1259,7 +1262,10 @@ int record(int id, Args &a) {
       const bool base_loose = same_outs(e, t_y, *ref, false);
       run_layout(e, a, loose | (uint64_t)level, aliased_layout, t_z);
       const bool test_loose = readable && same_outs(e, t_z, t_test, false);
-      if (base_loose && test_loose) category = "simd_loose_fallback";
+      const bool strict_rejects = rc_s != 0 && rc_s != FAULTED && rc_s != NOFIT;
+      if (base_loose && test_loose && (mode == 7 || strict_rejects)) {
+        category = "simd_loose_fallback";
+      }
       diagnosis = "{\"rc_strict\":" + std::to_string(rc_s) +
                   ",\"baseline_equals_loose\":" + (base_loose ? "true" : "false") +
                   ",\"test_equals_loose_at_test_level\":" + (test_loose ? "true" : "false") + "}";
