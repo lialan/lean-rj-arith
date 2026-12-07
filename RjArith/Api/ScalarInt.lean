@@ -2302,6 +2302,603 @@ theorem rj_arith_s_denorm_mode_eq (flags inst : BitVec 64) (immediate : BitVec 1
         Except.ok (Scalar.out [.mask "mode" (Scalar.denormMode immediate mode)])) := by
   frame_simp [rj_arith_s_denorm_mode, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
 
+/-! ## Exactness
+
+Every output of a scalar integer entry point is an integer word or register file, so every
+successful result allows only its representative (`MirrorOut.allowed_exact`). -/
+
+theorem rj_arith_s_add_co_u32_exact :
+    ∀ f out, rj_arith_s_add_co_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_add_co_u32
+
+theorem rj_arith_s_sub_co_u32_exact :
+    ∀ f out, rj_arith_s_sub_co_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_sub_co_u32
+
+theorem rj_arith_s_add_co_i32_exact :
+    ∀ f out, rj_arith_s_add_co_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_add_co_i32
+
+theorem rj_arith_s_sub_co_i32_exact :
+    ∀ f out, rj_arith_s_sub_co_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_sub_co_i32
+
+theorem rj_arith_s_add_co_ci_u32_exact :
+    ∀ f out, rj_arith_s_add_co_ci_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_add_co_ci_u32
+
+theorem rj_arith_s_sub_co_ci_u32_exact :
+    ∀ f out, rj_arith_s_sub_co_ci_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_sub_co_ci_u32
+
+theorem rj_arith_s_abs_i32_exact :
+    ∀ f out, rj_arith_s_abs_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_abs_i32
+
+theorem rj_arith_s_absdiff_i32_exact :
+    ∀ f out, rj_arith_s_absdiff_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_absdiff_i32
+
+theorem rj_arith_s_min_i32_exact :
+    ∀ f out, rj_arith_s_min_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_min_i32
+
+theorem rj_arith_s_min_u32_exact :
+    ∀ f out, rj_arith_s_min_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_min_u32
+
+theorem rj_arith_s_max_i32_exact :
+    ∀ f out, rj_arith_s_max_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_max_i32
+
+theorem rj_arith_s_max_u32_exact :
+    ∀ f out, rj_arith_s_max_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_max_u32
+
+theorem rj_arith_s_mul_i32_exact :
+    ∀ f out, rj_arith_s_mul_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_mul_i32
+
+theorem rj_arith_s_mul_hi_u32_exact :
+    ∀ f out, rj_arith_s_mul_hi_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_mul_hi_u32
+
+theorem rj_arith_s_mul_hi_i32_exact :
+    ∀ f out, rj_arith_s_mul_hi_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_mul_hi_i32
+
+theorem rj_arith_s_add_nc_u64_exact :
+    ∀ f out, rj_arith_s_add_nc_u64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_add_nc_u64
+
+theorem rj_arith_s_sub_nc_u64_exact :
+    ∀ f out, rj_arith_s_sub_nc_u64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_sub_nc_u64
+
+theorem rj_arith_s_mul_u64_exact :
+    ∀ f out, rj_arith_s_mul_u64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_mul_u64
+
+theorem rj_arith_s_addk_co_i32_exact :
+    ∀ f out, rj_arith_s_addk_co_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_addk_co_i32
+
+theorem rj_arith_s_mulk_i32_exact :
+    ∀ f out, rj_arith_s_mulk_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_mulk_i32
+
+theorem rj_arith_s_sext_i32_i8_exact :
+    ∀ f out, rj_arith_s_sext_i32_i8 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_sext_i32_i8
+
+theorem rj_arith_s_sext_i32_i16_exact :
+    ∀ f out, rj_arith_s_sext_i32_i16 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_sext_i32_i16
+
+theorem rj_arith_s_add_u32_exact :
+    ∀ f out, rj_arith_s_add_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_add_u32
+
+theorem rj_arith_s_sub_u32_exact :
+    ∀ f out, rj_arith_s_sub_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_sub_u32
+
+theorem rj_arith_s_add_i32_exact :
+    ∀ f out, rj_arith_s_add_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_add_i32
+
+theorem rj_arith_s_sub_i32_exact :
+    ∀ f out, rj_arith_s_sub_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_sub_i32
+
+theorem rj_arith_s_addc_u32_exact :
+    ∀ f out, rj_arith_s_addc_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_addc_u32
+
+theorem rj_arith_s_subb_u32_exact :
+    ∀ f out, rj_arith_s_subb_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_subb_u32
+
+theorem rj_arith_s_addk_i32_exact :
+    ∀ f out, rj_arith_s_addk_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_addk_i32
+
+theorem rj_arith_s_and_b32_exact :
+    ∀ f out, rj_arith_s_and_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_b32
+
+theorem rj_arith_s_and_b64_exact :
+    ∀ f out, rj_arith_s_and_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_b64
+
+theorem rj_arith_s_or_b32_exact :
+    ∀ f out, rj_arith_s_or_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_b32
+
+theorem rj_arith_s_or_b64_exact :
+    ∀ f out, rj_arith_s_or_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_b64
+
+theorem rj_arith_s_xor_b32_exact :
+    ∀ f out, rj_arith_s_xor_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_xor_b32
+
+theorem rj_arith_s_xor_b64_exact :
+    ∀ f out, rj_arith_s_xor_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_xor_b64
+
+theorem rj_arith_s_nand_b32_exact :
+    ∀ f out, rj_arith_s_nand_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_nand_b32
+
+theorem rj_arith_s_nand_b64_exact :
+    ∀ f out, rj_arith_s_nand_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_nand_b64
+
+theorem rj_arith_s_nor_b32_exact :
+    ∀ f out, rj_arith_s_nor_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_nor_b32
+
+theorem rj_arith_s_nor_b64_exact :
+    ∀ f out, rj_arith_s_nor_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_nor_b64
+
+theorem rj_arith_s_xnor_b32_exact :
+    ∀ f out, rj_arith_s_xnor_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_xnor_b32
+
+theorem rj_arith_s_xnor_b64_exact :
+    ∀ f out, rj_arith_s_xnor_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_xnor_b64
+
+theorem rj_arith_s_and_not1_b32_exact :
+    ∀ f out, rj_arith_s_and_not1_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not1_b32
+
+theorem rj_arith_s_and_not1_b64_exact :
+    ∀ f out, rj_arith_s_and_not1_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not1_b64
+
+theorem rj_arith_s_or_not1_b32_exact :
+    ∀ f out, rj_arith_s_or_not1_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_not1_b32
+
+theorem rj_arith_s_or_not1_b64_exact :
+    ∀ f out, rj_arith_s_or_not1_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_not1_b64
+
+theorem rj_arith_s_not_b32_exact :
+    ∀ f out, rj_arith_s_not_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_not_b32
+
+theorem rj_arith_s_not_b64_exact :
+    ∀ f out, rj_arith_s_not_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_not_b64
+
+theorem rj_arith_s_brev_b32_exact :
+    ∀ f out, rj_arith_s_brev_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_brev_b32
+
+theorem rj_arith_s_brev_b64_exact :
+    ∀ f out, rj_arith_s_brev_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_brev_b64
+
+theorem rj_arith_s_andn2_b32_exact :
+    ∀ f out, rj_arith_s_andn2_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_andn2_b32
+
+theorem rj_arith_s_orn2_b32_exact :
+    ∀ f out, rj_arith_s_orn2_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_orn2_b32
+
+theorem rj_arith_s_andn2_b64_exact :
+    ∀ f out, rj_arith_s_andn2_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_andn2_b64
+
+theorem rj_arith_s_orn2_b64_exact :
+    ∀ f out, rj_arith_s_orn2_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_orn2_b64
+
+theorem rj_arith_s_bcnt0_i32_b32_exact :
+    ∀ f out, rj_arith_s_bcnt0_i32_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bcnt0_i32_b32
+
+theorem rj_arith_s_bcnt0_i32_b64_exact :
+    ∀ f out, rj_arith_s_bcnt0_i32_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bcnt0_i32_b64
+
+theorem rj_arith_s_bcnt1_i32_b32_exact :
+    ∀ f out, rj_arith_s_bcnt1_i32_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bcnt1_i32_b32
+
+theorem rj_arith_s_bcnt1_i32_b64_exact :
+    ∀ f out, rj_arith_s_bcnt1_i32_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bcnt1_i32_b64
+
+theorem rj_arith_s_ctz_i32_b32_exact :
+    ∀ f out, rj_arith_s_ctz_i32_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_ctz_i32_b32
+
+theorem rj_arith_s_ctz_i32_b64_exact :
+    ∀ f out, rj_arith_s_ctz_i32_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_ctz_i32_b64
+
+theorem rj_arith_s_clz_i32_u32_exact :
+    ∀ f out, rj_arith_s_clz_i32_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_clz_i32_u32
+
+theorem rj_arith_s_clz_i32_u64_exact :
+    ∀ f out, rj_arith_s_clz_i32_u64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_clz_i32_u64
+
+theorem rj_arith_s_cls_i32_exact :
+    ∀ f out, rj_arith_s_cls_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_cls_i32
+
+theorem rj_arith_s_cls_i32_i64_exact :
+    ∀ f out, rj_arith_s_cls_i32_i64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_cls_i32_i64
+
+theorem rj_arith_s_ff0_i32_b32_exact :
+    ∀ f out, rj_arith_s_ff0_i32_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_ff0_i32_b32
+
+theorem rj_arith_s_ff0_i32_b64_exact :
+    ∀ f out, rj_arith_s_ff0_i32_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_ff0_i32_b64
+
+theorem rj_arith_s_ff1_i32_b32_exact :
+    ∀ f out, rj_arith_s_ff1_i32_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_ff1_i32_b32
+
+theorem rj_arith_s_ff1_i32_b64_exact :
+    ∀ f out, rj_arith_s_ff1_i32_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_ff1_i32_b64
+
+theorem rj_arith_s_flbit_i32_b32_exact :
+    ∀ f out, rj_arith_s_flbit_i32_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_flbit_i32_b32
+
+theorem rj_arith_s_flbit_i32_b64_exact :
+    ∀ f out, rj_arith_s_flbit_i32_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_flbit_i32_b64
+
+theorem rj_arith_s_flbit_i32_exact :
+    ∀ f out, rj_arith_s_flbit_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_flbit_i32
+
+theorem rj_arith_s_flbit_i32_i64_exact :
+    ∀ f out, rj_arith_s_flbit_i32_i64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_flbit_i32_i64
+
+theorem rj_arith_s_bfe_u32_exact :
+    ∀ f out, rj_arith_s_bfe_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bfe_u32
+
+theorem rj_arith_s_bfe_i32_exact :
+    ∀ f out, rj_arith_s_bfe_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bfe_i32
+
+theorem rj_arith_s_bfe_u64_exact :
+    ∀ f out, rj_arith_s_bfe_u64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bfe_u64
+
+theorem rj_arith_s_bfe_i64_exact :
+    ∀ f out, rj_arith_s_bfe_i64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bfe_i64
+
+theorem rj_arith_s_bfm_b32_exact :
+    ∀ f out, rj_arith_s_bfm_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bfm_b32
+
+theorem rj_arith_s_bfm_b64_exact :
+    ∀ f out, rj_arith_s_bfm_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bfm_b64
+
+theorem rj_arith_s_bitset0_b32_exact :
+    ∀ f out, rj_arith_s_bitset0_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bitset0_b32
+
+theorem rj_arith_s_bitset0_b64_exact :
+    ∀ f out, rj_arith_s_bitset0_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bitset0_b64
+
+theorem rj_arith_s_bitset1_b32_exact :
+    ∀ f out, rj_arith_s_bitset1_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bitset1_b32
+
+theorem rj_arith_s_bitset1_b64_exact :
+    ∀ f out, rj_arith_s_bitset1_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bitset1_b64
+
+theorem rj_arith_s_lshl_b32_exact :
+    ∀ f out, rj_arith_s_lshl_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_lshl_b32
+
+theorem rj_arith_s_lshl_b64_exact :
+    ∀ f out, rj_arith_s_lshl_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_lshl_b64
+
+theorem rj_arith_s_lshr_b32_exact :
+    ∀ f out, rj_arith_s_lshr_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_lshr_b32
+
+theorem rj_arith_s_lshr_b64_exact :
+    ∀ f out, rj_arith_s_lshr_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_lshr_b64
+
+theorem rj_arith_s_ashr_i32_exact :
+    ∀ f out, rj_arith_s_ashr_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_ashr_i32
+
+theorem rj_arith_s_ashr_i64_exact :
+    ∀ f out, rj_arith_s_ashr_i64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_ashr_i64
+
+theorem rj_arith_s_lshl1_add_u32_exact :
+    ∀ f out, rj_arith_s_lshl1_add_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_lshl1_add_u32
+
+theorem rj_arith_s_lshl2_add_u32_exact :
+    ∀ f out, rj_arith_s_lshl2_add_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_lshl2_add_u32
+
+theorem rj_arith_s_lshl3_add_u32_exact :
+    ∀ f out, rj_arith_s_lshl3_add_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_lshl3_add_u32
+
+theorem rj_arith_s_lshl4_add_u32_exact :
+    ∀ f out, rj_arith_s_lshl4_add_u32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_lshl4_add_u32
+
+theorem rj_arith_s_mov_b32_exact :
+    ∀ f out, rj_arith_s_mov_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_mov_b32
+
+theorem rj_arith_s_mov_b64_exact :
+    ∀ f out, rj_arith_s_mov_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_mov_b64
+
+theorem rj_arith_s_cmov_b32_exact :
+    ∀ f out, rj_arith_s_cmov_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_cmov_b32
+
+theorem rj_arith_s_cmov_b64_exact :
+    ∀ f out, rj_arith_s_cmov_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_cmov_b64
+
+theorem rj_arith_s_movk_i32_exact :
+    ∀ f out, rj_arith_s_movk_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_movk_i32
+
+theorem rj_arith_s_cmovk_i32_exact :
+    ∀ f out, rj_arith_s_cmovk_i32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_cmovk_i32
+
+theorem rj_arith_s_getpc_b64_exact :
+    ∀ f out, rj_arith_s_getpc_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_getpc_b64
+
+theorem rj_arith_s_getpc_b64_gfx12_exact :
+    ∀ f out, rj_arith_s_getpc_b64_gfx12 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_getpc_b64_gfx12
+
+theorem rj_arith_s_get_pc_i64_exact :
+    ∀ f out, rj_arith_s_get_pc_i64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_get_pc_i64
+
+theorem rj_arith_s_movrels_b32_exact :
+    ∀ f out, rj_arith_s_movrels_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_movrels_b32
+
+theorem rj_arith_s_movrels_b64_exact :
+    ∀ f out, rj_arith_s_movrels_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_movrels_b64
+
+theorem rj_arith_s_movreld_b32_exact :
+    ∀ f out, rj_arith_s_movreld_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_movreld_b32
+
+theorem rj_arith_s_movreld_b64_exact :
+    ∀ f out, rj_arith_s_movreld_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_movreld_b64
+
+theorem rj_arith_s_movrelsd_2_b32_exact :
+    ∀ f out, rj_arith_s_movrelsd_2_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_movrelsd_2_b32
+
+theorem rj_arith_s_and_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_and_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_saveexec_b32
+
+theorem rj_arith_s_and_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_and_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_saveexec_b64
+
+theorem rj_arith_s_or_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_or_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_saveexec_b32
+
+theorem rj_arith_s_or_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_or_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_saveexec_b64
+
+theorem rj_arith_s_xor_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_xor_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_xor_saveexec_b32
+
+theorem rj_arith_s_xor_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_xor_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_xor_saveexec_b64
+
+theorem rj_arith_s_nand_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_nand_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_nand_saveexec_b32
+
+theorem rj_arith_s_nand_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_nand_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_nand_saveexec_b64
+
+theorem rj_arith_s_nor_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_nor_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_nor_saveexec_b32
+
+theorem rj_arith_s_nor_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_nor_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_nor_saveexec_b64
+
+theorem rj_arith_s_xnor_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_xnor_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_xnor_saveexec_b32
+
+theorem rj_arith_s_xnor_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_xnor_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_xnor_saveexec_b64
+
+theorem rj_arith_s_and_not0_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_and_not0_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not0_saveexec_b32
+
+theorem rj_arith_s_and_not0_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_and_not0_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not0_saveexec_b64
+
+theorem rj_arith_s_or_not0_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_or_not0_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_not0_saveexec_b32
+
+theorem rj_arith_s_or_not0_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_or_not0_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_not0_saveexec_b64
+
+theorem rj_arith_s_and_not1_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_and_not1_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not1_saveexec_b32
+
+theorem rj_arith_s_and_not1_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_and_not1_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not1_saveexec_b64
+
+theorem rj_arith_s_or_not1_saveexec_b32_exact :
+    ∀ f out, rj_arith_s_or_not1_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_not1_saveexec_b32
+
+theorem rj_arith_s_or_not1_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_or_not1_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_or_not1_saveexec_b64
+
+theorem rj_arith_s_and_not0_wrexec_b32_exact :
+    ∀ f out, rj_arith_s_and_not0_wrexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not0_wrexec_b32
+
+theorem rj_arith_s_and_not0_wrexec_b64_exact :
+    ∀ f out, rj_arith_s_and_not0_wrexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not0_wrexec_b64
+
+theorem rj_arith_s_and_not1_wrexec_b32_exact :
+    ∀ f out, rj_arith_s_and_not1_wrexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not1_wrexec_b32
+
+theorem rj_arith_s_and_not1_wrexec_b64_exact :
+    ∀ f out, rj_arith_s_and_not1_wrexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_and_not1_wrexec_b64
+
+theorem rj_arith_s_andn1_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_andn1_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_andn1_saveexec_b64
+
+theorem rj_arith_s_andn2_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_andn2_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_andn2_saveexec_b64
+
+theorem rj_arith_s_orn1_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_orn1_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_orn1_saveexec_b64
+
+theorem rj_arith_s_orn2_saveexec_b64_exact :
+    ∀ f out, rj_arith_s_orn2_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_orn2_saveexec_b64
+
+theorem rj_arith_s_andn1_wrexec_b64_exact :
+    ∀ f out, rj_arith_s_andn1_wrexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_andn1_wrexec_b64
+
+theorem rj_arith_s_andn2_wrexec_b64_exact :
+    ∀ f out, rj_arith_s_andn2_wrexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_andn2_wrexec_b64
+
+theorem rj_arith_s_pack_ll_b32_b16_exact :
+    ∀ f out, rj_arith_s_pack_ll_b32_b16 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_pack_ll_b32_b16
+
+theorem rj_arith_s_pack_lh_b32_b16_exact :
+    ∀ f out, rj_arith_s_pack_lh_b32_b16 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_pack_lh_b32_b16
+
+theorem rj_arith_s_pack_hl_b32_b16_exact :
+    ∀ f out, rj_arith_s_pack_hl_b32_b16 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_pack_hl_b32_b16
+
+theorem rj_arith_s_pack_hh_b32_b16_exact :
+    ∀ f out, rj_arith_s_pack_hh_b32_b16 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_pack_hh_b32_b16
+
+theorem rj_arith_s_bitreplicate_b64_b32_exact :
+    ∀ f out, rj_arith_s_bitreplicate_b64_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_bitreplicate_b64_b32
+
+theorem rj_arith_s_cselect_b32_exact :
+    ∀ f out, rj_arith_s_cselect_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_cselect_b32
+
+theorem rj_arith_s_cselect_b64_exact :
+    ∀ f out, rj_arith_s_cselect_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_cselect_b64
+
+theorem rj_arith_s_quadmask_b32_exact :
+    ∀ f out, rj_arith_s_quadmask_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_quadmask_b32
+
+theorem rj_arith_s_quadmask_b64_exact :
+    ∀ f out, rj_arith_s_quadmask_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_quadmask_b64
+
+theorem rj_arith_s_wqm_b32_exact :
+    ∀ f out, rj_arith_s_wqm_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_wqm_b32
+
+theorem rj_arith_s_wqm_b64_exact :
+    ∀ f out, rj_arith_s_wqm_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_wqm_b64
+
+theorem rj_arith_s_round_mode_exact :
+    ∀ f out, rj_arith_s_round_mode f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_round_mode
+
+theorem rj_arith_s_denorm_mode_exact :
+    ∀ f out, rj_arith_s_denorm_mode f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  scalar_exact rj_arith_s_denorm_mode
+
 namespace ScalarInt
 
 /-- The scalar integer registry: every translated entry point of `src/scalar/scalar_integer.cpp`,
@@ -2352,6 +2949,69 @@ def registry : List (String × Mirror) :=
     rj_arith_s_pack_hh_b32_b16, rj_arith_s_bitreplicate_b64_b32, rj_arith_s_cselect_b32,
     rj_arith_s_cselect_b64, rj_arith_s_quadmask_b32, rj_arith_s_quadmask_b64, rj_arith_s_wqm_b32,
     rj_arith_s_wqm_b64, rj_arith_s_round_mode, rj_arith_s_denorm_mode]
+
+/-- Every mirror of the registry returns exact outputs only (no NaN freedom): the allowed set
+of every successful result is its representative. -/
+theorem registry_exact :
+    ∀ p ∈ registry, ∀ f out, p.2 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
+  simp only [registry, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true,
+    and_true]
+  exact ⟨rj_arith_s_add_co_u32_exact, rj_arith_s_sub_co_u32_exact, rj_arith_s_add_co_i32_exact,
+    rj_arith_s_sub_co_i32_exact, rj_arith_s_add_co_ci_u32_exact, rj_arith_s_sub_co_ci_u32_exact,
+    rj_arith_s_abs_i32_exact, rj_arith_s_absdiff_i32_exact, rj_arith_s_min_i32_exact,
+    rj_arith_s_min_u32_exact, rj_arith_s_max_i32_exact, rj_arith_s_max_u32_exact,
+    rj_arith_s_mul_i32_exact, rj_arith_s_mul_hi_u32_exact, rj_arith_s_mul_hi_i32_exact,
+    rj_arith_s_add_nc_u64_exact, rj_arith_s_sub_nc_u64_exact, rj_arith_s_mul_u64_exact,
+    rj_arith_s_addk_co_i32_exact, rj_arith_s_mulk_i32_exact, rj_arith_s_sext_i32_i8_exact,
+    rj_arith_s_sext_i32_i16_exact, rj_arith_s_add_u32_exact, rj_arith_s_sub_u32_exact,
+    rj_arith_s_add_i32_exact, rj_arith_s_sub_i32_exact, rj_arith_s_addc_u32_exact,
+    rj_arith_s_subb_u32_exact, rj_arith_s_addk_i32_exact, rj_arith_s_and_b32_exact,
+    rj_arith_s_and_b64_exact, rj_arith_s_or_b32_exact, rj_arith_s_or_b64_exact,
+    rj_arith_s_xor_b32_exact, rj_arith_s_xor_b64_exact, rj_arith_s_nand_b32_exact,
+    rj_arith_s_nand_b64_exact, rj_arith_s_nor_b32_exact, rj_arith_s_nor_b64_exact,
+    rj_arith_s_xnor_b32_exact, rj_arith_s_xnor_b64_exact, rj_arith_s_and_not1_b32_exact,
+    rj_arith_s_and_not1_b64_exact, rj_arith_s_or_not1_b32_exact, rj_arith_s_or_not1_b64_exact,
+    rj_arith_s_not_b32_exact, rj_arith_s_not_b64_exact, rj_arith_s_brev_b32_exact,
+    rj_arith_s_brev_b64_exact, rj_arith_s_andn2_b32_exact, rj_arith_s_orn2_b32_exact,
+    rj_arith_s_andn2_b64_exact, rj_arith_s_orn2_b64_exact, rj_arith_s_bcnt0_i32_b32_exact,
+    rj_arith_s_bcnt0_i32_b64_exact, rj_arith_s_bcnt1_i32_b32_exact, rj_arith_s_bcnt1_i32_b64_exact,
+    rj_arith_s_ctz_i32_b32_exact, rj_arith_s_ctz_i32_b64_exact, rj_arith_s_clz_i32_u32_exact,
+    rj_arith_s_clz_i32_u64_exact, rj_arith_s_cls_i32_exact, rj_arith_s_cls_i32_i64_exact,
+    rj_arith_s_ff0_i32_b32_exact, rj_arith_s_ff0_i32_b64_exact, rj_arith_s_ff1_i32_b32_exact,
+    rj_arith_s_ff1_i32_b64_exact, rj_arith_s_flbit_i32_b32_exact, rj_arith_s_flbit_i32_b64_exact,
+    rj_arith_s_flbit_i32_exact, rj_arith_s_flbit_i32_i64_exact, rj_arith_s_bfe_u32_exact,
+    rj_arith_s_bfe_i32_exact, rj_arith_s_bfe_u64_exact, rj_arith_s_bfe_i64_exact,
+    rj_arith_s_bfm_b32_exact, rj_arith_s_bfm_b64_exact, rj_arith_s_bitset0_b32_exact,
+    rj_arith_s_bitset0_b64_exact, rj_arith_s_bitset1_b32_exact, rj_arith_s_bitset1_b64_exact,
+    rj_arith_s_lshl_b32_exact, rj_arith_s_lshl_b64_exact, rj_arith_s_lshr_b32_exact,
+    rj_arith_s_lshr_b64_exact, rj_arith_s_ashr_i32_exact, rj_arith_s_ashr_i64_exact,
+    rj_arith_s_lshl1_add_u32_exact, rj_arith_s_lshl2_add_u32_exact, rj_arith_s_lshl3_add_u32_exact,
+    rj_arith_s_lshl4_add_u32_exact, rj_arith_s_mov_b32_exact, rj_arith_s_mov_b64_exact,
+    rj_arith_s_cmov_b32_exact, rj_arith_s_cmov_b64_exact, rj_arith_s_movk_i32_exact,
+    rj_arith_s_cmovk_i32_exact, rj_arith_s_getpc_b64_exact, rj_arith_s_getpc_b64_gfx12_exact,
+    rj_arith_s_get_pc_i64_exact, rj_arith_s_movrels_b32_exact, rj_arith_s_movrels_b64_exact,
+    rj_arith_s_movreld_b32_exact, rj_arith_s_movreld_b64_exact, rj_arith_s_movrelsd_2_b32_exact,
+    rj_arith_s_and_saveexec_b32_exact, rj_arith_s_and_saveexec_b64_exact,
+    rj_arith_s_or_saveexec_b32_exact, rj_arith_s_or_saveexec_b64_exact,
+    rj_arith_s_xor_saveexec_b32_exact, rj_arith_s_xor_saveexec_b64_exact,
+    rj_arith_s_nand_saveexec_b32_exact, rj_arith_s_nand_saveexec_b64_exact,
+    rj_arith_s_nor_saveexec_b32_exact, rj_arith_s_nor_saveexec_b64_exact,
+    rj_arith_s_xnor_saveexec_b32_exact, rj_arith_s_xnor_saveexec_b64_exact,
+    rj_arith_s_and_not0_saveexec_b32_exact, rj_arith_s_and_not0_saveexec_b64_exact,
+    rj_arith_s_or_not0_saveexec_b32_exact, rj_arith_s_or_not0_saveexec_b64_exact,
+    rj_arith_s_and_not1_saveexec_b32_exact, rj_arith_s_and_not1_saveexec_b64_exact,
+    rj_arith_s_or_not1_saveexec_b32_exact, rj_arith_s_or_not1_saveexec_b64_exact,
+    rj_arith_s_and_not0_wrexec_b32_exact, rj_arith_s_and_not0_wrexec_b64_exact,
+    rj_arith_s_and_not1_wrexec_b32_exact, rj_arith_s_and_not1_wrexec_b64_exact,
+    rj_arith_s_andn1_saveexec_b64_exact, rj_arith_s_andn2_saveexec_b64_exact,
+    rj_arith_s_orn1_saveexec_b64_exact, rj_arith_s_orn2_saveexec_b64_exact,
+    rj_arith_s_andn1_wrexec_b64_exact, rj_arith_s_andn2_wrexec_b64_exact,
+    rj_arith_s_pack_ll_b32_b16_exact, rj_arith_s_pack_lh_b32_b16_exact,
+    rj_arith_s_pack_hl_b32_b16_exact, rj_arith_s_pack_hh_b32_b16_exact,
+    rj_arith_s_bitreplicate_b64_b32_exact, rj_arith_s_cselect_b32_exact,
+    rj_arith_s_cselect_b64_exact, rj_arith_s_quadmask_b32_exact, rj_arith_s_quadmask_b64_exact,
+    rj_arith_s_wqm_b32_exact, rj_arith_s_wqm_b64_exact, rj_arith_s_round_mode_exact,
+    rj_arith_s_denorm_mode_exact⟩
 
 end ScalarInt
 

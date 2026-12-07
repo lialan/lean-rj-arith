@@ -81,6 +81,34 @@ theorem wordsOut_exact {n : Nat} (name : String) (v : Vector (BitVec 32) n) :
     (wordsOut name v).Exact :=
   fun _ _ => rfl
 
+/-- A scalar result built from exact outputs is exact (stated through an equation, so that the
+lane count stays the literal 0 of `out`). -/
+theorem out_exact_of_eq {outs : List (Output 0)} {m : MirrorOut} (h : out outs = m)
+    (hx : ∀ o ∈ outs, o.Exact) : ∀ o ∈ m.outs, o.Exact := by
+  subst h
+  exact hx
+
+/-- Inversion of a successful `Except` bind. -/
+theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {y : β}
+    (h : (x >>= f) = .ok y) : ∃ a, x = .ok a ∧ f a = .ok y := by
+  cases x with
+  | error e => cases h
+  | ok a => exact ⟨a, rfl, h⟩
+
+/-- `scalar_exact m` proves `∀ f out, m f = .ok out → ∀ o ∈ out.outs, o.Exact` for a scalar
+mirror `m` whose results are `Scalar.out` of `Output.mask` and `Scalar.wordsOut` outputs: it
+peels every successful bind and branch of the mirror and checks each output list. -/
+macro "scalar_exact" m:ident : tactic => `(tactic| (
+  intro f out h
+  unfold $m:ident at h
+  repeat (first
+    | (obtain ⟨_, _, h⟩ := RjArith.Scalar.bind_eq_ok h)
+    | (split at h))
+  all_goals
+    refine RjArith.Scalar.out_exact_of_eq (Except.ok.inj h) ?_
+    simp only [List.forall_mem_cons, List.not_mem_nil, RjArith.Scalar.mask_exact,
+      RjArith.Scalar.wordsOut_exact, true_and, false_implies, implies_true]))
+
 /-! ## Lemmas -/
 
 /-- `Frame.readWord_ofWord` with `Operand.ofWord` unfolded: `frame_simp` calls that unfold
