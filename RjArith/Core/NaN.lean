@@ -4,7 +4,9 @@ import RjArith.Core.Wave
 
 /-!
 NaN freedom (SPEC decision 6): element formats, element layouts of VGPR operands,
-per-element freedom maps, and the allowed-output relation of mirror results.
+per-element freedom maps, and the allowed-output relation of VGPR output operands
+(`OutOperand`). Whole mirror results, with scalar, element-array and status outputs, are
+`MirrorOut` in `RjArith.Core.Output`.
 
 A mirror returns a representative result and, per output operand, a freedom map. The
 allowed outputs are those that equal the representative in every element except free
