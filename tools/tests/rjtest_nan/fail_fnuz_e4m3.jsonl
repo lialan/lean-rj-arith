@@ -1,0 +1,1 @@
+{"v": 1, "entry": "__test_nan_freedom", "flags": "0x0", "exec": "0x1", "in": {"format": "fp8_e4m3_fnuz", "written": "0xf", "rep": [["0x80"]]}, "out": {"rc": 0, "d": [["0xff"]]}, "src": {"test": "nan_freedom"}}
