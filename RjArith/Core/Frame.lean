@@ -120,8 +120,9 @@ def vgprs (f : Frame) (name : String) (n regs : Nat) : Except RjError (Vector (V
       if hv : v.size = n then pure (⟨v, hv⟩ : Vgpr n)
       else bad s!"operand {name}: expected {n} lanes, got {v.size}"
     else
-      let ws := (← (List.range n).mapM fun i => f.standIn name (r * n + i)).toArray
-      pure (Vector.ofFn fun i : Fin n => BitVec.ofNat 32 (ws.getD i.val 0))
+      match f.fill with
+      | some g => pure (Vector.ofFn fun i : Fin n => BitVec.ofNat 32 (g name (r * n + i.val)))
+      | none => bad s!"operand {name}: VGPR {r} is outside the record"
   if h : regsOut.length = regs then pure ⟨regsOut.toArray, by simpa using h⟩
   else bad s!"operand {name}: internal VGPR count"
 

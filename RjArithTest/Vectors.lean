@@ -384,8 +384,7 @@ def recordedView (r : Except RjError MirrorOut) (out : JV) : List (String × Arr
 
 /-- Stand-in storage: a 64-bit pattern that depends on the operand name and word index. -/
 def pattern (name : String) (i : Nat) : Nat :=
-  (name.foldl (fun h c => (h * 1099511628211 + c.toNat) % limit64) 14695981039346656037 +
-    (i + 1) * 0x9e3779b97f4a7c15) % limit64
+  (name.hash.toNat * 0x100000001b3 + (i + 1) * 0x9e3779b97f4a7c15) % limit64
 
 /-- `pattern` for operand `k` (and its fields), zeros elsewhere. -/
 def patternOnly (k : String) (name : String) (i : Nat) : Nat :=

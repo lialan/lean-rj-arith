@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MIT
+import RjArith.Core.BitVecRuntime
 /-!
 Core vocabulary shared by every rj-arith translation.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:17-85 @ e74d2436

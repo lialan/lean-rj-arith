@@ -62,8 +62,7 @@ def main (args : List String) : IO UInt32 := do
     let stream ← if path == "-" then IO.getStdin
       else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
     forEachLine stream fun buf s e => do
-      let line := buf.extract s e
-      if line.data.all Parse.isWs then return
+      if Parse.skipWs buf e s == e then return
       let j? := parseJV buf s e
       let entry := match j? with
         | .ok j => match j.get? "entry" with
