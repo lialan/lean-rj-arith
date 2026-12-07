@@ -1,6 +1,422 @@
 {
-  "M4:conditional-resolution": "The resolve_compatibility mode argument quoted in the issue is a conditional on the instruction flags (the CVT SDWA bit, or any instruction flag for cvt_pkaccum_u8_f32): mode 7 resolves to LOOSE when it holds and to BIT_EXACT_STRICT otherwise, so the resolution is per call, not one static value. compat_source stays resolve_compatibility.",
-  "M4:no-resolution-in-body": "M4 reads only the entry body and the public entries it references. This body calls neither resolve_compatibility nor loose_only and names no public entry, so its mode-7 handling lives in the internal helper named in the issue (for an inline body, in the helpers listed in the row's callees), which M4 deliberately does not follow: helpers are templates whose resolution can depend on the instantiation (scalar/scalar_fma.cpp:148 run_gfx1250 resolves `Half ? LOOSE : STRICT`). Spot checks: wmma/wmma_gfx1250_half.cpp evaluate resolves LOOSE (line 26); compare/float_compare.cpp compare_wave32/compare_wave64 resolve STRICT (lines 186, 206). A helper that never resolves leaves mode 7 to validate()/validate_semantics(), which reject it. The effective resolution is left to the binary probes (M8).",
-  "M4:unresolved-chain": "The entry resolves nothing itself and passes flags on to the public entries listed in the issue (directly or as a callback argument); at least one of them has no single static resolution under M4's rule (its own row is a no-resolution-in-body or conditional-resolution discrepancy), or they disagree, so M4 records null. 168 rows are the gfx950 relational FP compares in compare/float_compare_gfx950.cpp: their internal helper compare_relational_gfx950 resolves mode 7 itself before calling the gfx12 entry (resolve_gfx950_flags, line 25: STRICT_WITH_FP_STATUS when DX10_CLAMP_OFF is set, else STRICT via without_fp_status), a step M4 cannot see because it does not read internal helpers. The mad_mix gfx950 rows reach one STRICT and one unresolved entry.",
-  "M4:survey:distinct_internal_callees": "The survey prototype's callee regex also matched the preprocessor operator `defined(` in `#if defined(RJ_ARITH_HAVE_...)` lines inside entry bodies (e.g. rj_arith_v_mov_b32_w32, register/move.cpp:21). M4 drops preprocessor lines before collecting callees, so `defined` is not a callee; the remaining 187 names agree exactly with the prototype's set."
+  "M4:conditional-resolution:expr=(instruction_flags & RJ_ARITH_CVT_SDWA) ? RJ_ARITH_SEMANTICS_LOOSE : RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT": {
+    "text": "The entry resolves Compatibility to LOOSE when the RJ_ARITH_CVT_SDWA instruction flag is set and to BIT_EXACT_STRICT otherwise, so the resolution is per call, not one static value; compat_source stays resolve_compatibility.",
+    "expected_rows": 8
+  },
+  "M4:conditional-resolution:expr=(mode & RJ_ARITH_CVT_SDWA) ? RJ_ARITH_SEMANTICS_LOOSE : RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT": {
+    "text": "The entry resolves Compatibility to LOOSE when the RJ_ARITH_CVT_SDWA bit of its instruction-flags parameter (named `mode`) is set and to BIT_EXACT_STRICT otherwise, so the resolution is per call, not one static value; compat_source stays resolve_compatibility.",
+    "expected_rows": 2
+  },
+  "M4:conditional-resolution:expr=instruction_flags ? RJ_ARITH_SEMANTICS_LOOSE : RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT": {
+    "text": "The entry resolves Compatibility to LOOSE when any instruction flag is set and to BIT_EXACT_STRICT otherwise, so the resolution is per call, not one static value; compat_source stays resolve_compatibility.",
+    "expected_rows": 2
+  },
+  "M4:helper-resolution:helper=src/compare/float_compare_gfx950.cpp:compare_constant_gfx950;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS;chain=BIT_EXACT_STRICT": {
+    "text": "compare_constant_gfx950 first calls resolve_gfx950_flags, which resolves Compatibility to STRICT_WITH_FP_STATUS and, unless DX10_CLAMP_OFF is set, drops FP status to STRICT (without_fp_status); only then does it call the public comparator, so the comparator's own STRICT resolution never sees mode 7. The effective result depends on DX10_CLAMP_OFF, so M4 records null instead of the chain's STRICT.",
+    "expected_rows": 24
+  },
+  "M4:helper-resolution:helper=src/compare/float_compare_gfx950.cpp:compare_relational_gfx950;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS;chain=null": {
+    "text": "compare_relational_gfx950 passes resolve_gfx950_flags(flags) to the gfx12 comparator: Compatibility becomes STRICT_WITH_FP_STATUS, reduced to STRICT unless DX10_CLAMP_OFF is set, before the comparator runs. That depends on DX10_CLAMP_OFF, and the gfx12 comparator has no static resolution of its own, so M4 records null.",
+    "expected_rows": 168
+  },
+  "M4:no-resolution-in-body:helper=src/compare/class.cpp:classify_wave32;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 6
+  },
+  "M4:no-resolution-in-body:helper=src/compare/class.cpp:classify_wave64;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 6
+  },
+  "M4:no-resolution-in-body:helper=src/compare/float_compare.cpp:compare_wave32;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 84
+  },
+  "M4:no-resolution-in-body:helper=src/compare/float_compare.cpp:compare_wave64;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 84
+  },
+  "M4:no-resolution-in-body:helper=src/conversion/float16_conversion.cpp:execute;resolves=conditional": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), pass resolve_compatibility a mode that depends on a template parameter or a runtime condition (e.g. `Gfx1250 ? LOOSE : STRICT`), so even the helper gives no single static value.",
+    "expected_rows": 24
+  },
+  "M4:no-resolution-in-body:helper=src/conversion/nibble_pack.cpp:run;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/conversion/scaled_narrow.cpp:convert;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 36
+  },
+  "M4:no-resolution-in-body:helper=src/conversion/scaled_widen.cpp:convert;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 26
+  },
+  "M4:no-resolution-in-body:helper=src/conversion/wide_scaled_narrow.cpp:convert;resolves=conditional": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), pass resolve_compatibility a mode that depends on a template parameter or a runtime condition (e.g. `Gfx1250 ? LOOSE : STRICT`), so even the helper gives no single static value.",
+    "expected_rows": 54
+  },
+  "M4:no-resolution-in-body:helper=src/conversion/wide_scaled_widen.cpp:convert;resolves=conditional": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), pass resolve_compatibility a mode that depends on a template parameter or a runtime condition (e.g. `Gfx1250 ? LOOSE : STRICT`), so even the helper gives no single static value.",
+    "expected_rows": 27
+  },
+  "M4:no-resolution-in-body:helper=src/dot/cdna_dot.cpp:dot;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/dot/cdna_dot.cpp:dot_f16_gfx950;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/dot/integer_dot.cpp:run;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 26
+  },
+  "M4:no-resolution-in-body:helper=src/fp/binary.cpp:binary_policy;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 13
+  },
+  "M4:no-resolution-in-body:helper=src/fp/binary.cpp:binary_policy_wave64;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 13
+  },
+  "M4:no-resolution-in-body:helper=src/fp/div_fixup.cpp:run_cdna;resolves=conditional": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), pass resolve_compatibility a mode that depends on a template parameter or a runtime condition (e.g. `Gfx1250 ? LOOSE : STRICT`), so even the helper gives no single static value.",
+    "expected_rows": 6
+  },
+  "M4:no-resolution-in-body:helper=src/fp/div_fixup.cpp:run_gfx950_wide;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT_WITH_FP_STATUS, so the entry most likely resolves to BIT_EXACT_STRICT_WITH_FP_STATUS inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/fp/div_fixup.cpp:run_gfx950_wide_wave64;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT_WITH_FP_STATUS, so the entry most likely resolves to BIT_EXACT_STRICT_WITH_FP_STATUS inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/fp/div_fixup.cpp:run_wave64;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT_WITH_FP_STATUS, so the entry most likely resolves to BIT_EXACT_STRICT_WITH_FP_STATUS inside it.",
+    "expected_rows": 6
+  },
+  "M4:no-resolution-in-body:helper=src/fp/div_fmas.cpp:run_gfx950;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/fp/div_scale.cpp:run_cdna;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/fp/div_scale.cpp:run_gfx950;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/fp/fp64.cpp:cdna_unary;resolves=conditional": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), pass resolve_compatibility a mode that depends on a template parameter or a runtime condition (e.g. `Gfx1250 ? LOOSE : STRICT`), so even the helper gives no single static value.",
+    "expected_rows": 12
+  },
+  "M4:no-resolution-in-body:helper=src/fp/fp64.cpp:literal_fma64;resolves=none": {
+    "text": "literal_fma64 resolves nothing itself; it calls the public entry rj_arith_v_fma_f64_w32_gfx1250 with the caller's flags. M4 follows only public entries named in the entry body, so the chain through the helper is not taken; the entry is null until the binary is probed.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/fp/gfx1150_fp32.cpp:run64;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 5
+  },
+  "M4:no-resolution-in-body:helper=src/fp/gfx908_fp32.cpp:run64;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/fp/half_binary.cpp:cdna_binary;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 24
+  },
+  "M4:no-resolution-in-body:helper=src/fp/half_binary.cpp:gfx10_binary_policy;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/fp/half_binary.cpp:gfx10_binary_wave64;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/fp/half_binary.cpp:gfx950_binary;resolves=BIT_EXACT_STRICT+LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), contain resolution sites with different modes (BIT_EXACT_STRICT+LOOSE), one per instantiation or path, so even the helper gives no single static value.",
+    "expected_rows": 12
+  },
+  "M4:no-resolution-in-body:helper=src/fp/half_binary.cpp:loose_only_binary;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 14
+  },
+  "M4:no-resolution-in-body:helper=src/fp/half_mad.cpp:run;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/fp/half_mad.cpp:run_gfx950;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/fp/half_minmax.cpp:packed_selection;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 12
+  },
+  "M4:no-resolution-in-body:helper=src/fp/legacy_mul.cpp:run;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/fp/legacy_mul.cpp:wave64;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/fp/mixed_bf16.cpp:run;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 3
+  },
+  "M4:no-resolution-in-body:helper=src/fp/mixed_fma_gfx908.cpp:run;resolves=BIT_EXACT_BEST_EFFORT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_BEST_EFFORT, so the entry most likely resolves to BIT_EXACT_BEST_EFFORT inside it.",
+    "expected_rows": 6
+  },
+  "M4:no-resolution-in-body:helper=src/fp/mixed_mad.cpp:run;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 6
+  },
+  "M4:no-resolution-in-body:helper=src/fp/packed_bf16.cpp:run;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 5
+  },
+  "M4:no-resolution-in-body:helper=src/fp/packed_f32.cpp:packed_arithmetic;resolves=conditional": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), pass resolve_compatibility a mode that depends on a template parameter or a runtime condition (e.g. `Gfx1250 ? LOOSE : STRICT`), so even the helper gives no single static value.",
+    "expected_rows": 15
+  },
+  "M4:no-resolution-in-body:helper=src/fp/packed_f64_gfx1251.cpp:packed;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 5
+  },
+  "M4:no-resolution-in-body:helper=src/fp/separately_rounded_mad.cpp:run;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/fp/separately_rounded_mad.cpp:run_gfx1010;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/graphics/bvh.cpp:execute;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/graphics/image_lod.cpp:get_lod;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/graphics/interp_gfx10.cpp:interpolate;resolves=BIT_EXACT_STRICT+LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), contain resolution sites with different modes (BIT_EXACT_STRICT+LOOSE), one per instantiation or path, so even the helper gives no single static value.",
+    "expected_rows": 20
+  },
+  "M4:no-resolution-in-body:helper=src/integer/bitfield.cpp:perm_b32_uniform;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/integer/packed_u64.cpp:evaluate;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 3
+  },
+  "M4:no-resolution-in-body:helper=src/math/bf16_gfx1250.cpp:run;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/math/cdna_trig_preop.cpp:run;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 3
+  },
+  "M4:no-resolution-in-body:helper=src/math/half_unary.cpp:gfx950_half_unary;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 12
+  },
+  "M4:no-resolution-in-body:helper=src/math/rcp_iflag.cpp:cdna_rcp_iflag;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT_WITH_FP_STATUS, so the entry most likely resolves to BIT_EXACT_STRICT_WITH_FP_STATUS inside it.",
+    "expected_rows": 1
+  },
+  "M4:no-resolution-in-body:helper=src/math/rcp_iflag.cpp:gfx950_rcp_iflag;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT_WITH_FP_STATUS, so the entry most likely resolves to BIT_EXACT_STRICT_WITH_FP_STATUS inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/math/tanh_gfx1250.cpp:run;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/math/unary.cpp:gfx950_unary_f32;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 12
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/matrix_i8.cpp:evaluate;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT_WITH_FP_STATUS, so the entry most likely resolves to BIT_EXACT_STRICT_WITH_FP_STATUS inside it.",
+    "expected_rows": 20
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/mfma_f32.cpp:evaluate;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 19
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/mfma_f32.cpp:evaluate_gfx950;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 5
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/mfma_f64.cpp:evaluate;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/mfma_f64.cpp:evaluate_gfx950;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/mfma_fp8.cpp:evaluate;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 16
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/mfma_half.cpp:mfma;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 49
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/mfma_mixed.cpp:evaluate;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/smfmac_float.cpp:evaluate;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 36
+  },
+  "M4:no-resolution-in-body:helper=src/mfma/sparse_matrix_i8.cpp:evaluate;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT_WITH_FP_STATUS, so the entry most likely resolves to BIT_EXACT_STRICT_WITH_FP_STATUS inside it.",
+    "expected_rows": 7
+  },
+  "M4:no-resolution-in-body:helper=src/register/pair_move.cpp:move;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/register/permlane.cpp:index_generation;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/pseudo_scalar.cpp:run_gfx1250;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 10
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_compare.cpp:floating_gfx1250;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 28
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_convert.cpp:run_gfx1150;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_convert.cpp:run_gfx1250;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_convert.cpp:run_policy;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_fma.cpp:run_gfx1250;resolves=conditional": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), pass resolve_compatibility a mode that depends on a template parameter or a runtime condition (e.g. `Gfx1250 ? LOOSE : STRICT`), so even the helper gives no single static value.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_fma.cpp:run_policy;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_fp.cpp:run_gfx1250;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 14
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_fp.cpp:run_policy;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 24
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_round.cpp:run_gfx1150;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/scalar/scalar_round.cpp:run_gfx1250;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 8
+  },
+  "M4:no-resolution-in-body:helper=src/wmma/swmmac_gfx1250_float.cpp:evaluate;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 13
+  },
+  "M4:no-resolution-in-body:helper=src/wmma/wmma_gfx1250_fp8.cpp:evaluate;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 16
+  },
+  "M4:no-resolution-in-body:helper=src/wmma/wmma_gfx1250_half.cpp:evaluate;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 5
+  },
+  "M4:no-resolution-in-body:helper=src/wmma/wmma_gfx1250_mixed.cpp:evaluate;resolves=LOOSE": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The helper named in the key, with the functions it calls (same file, then headers), resolve Compatibility only to LOOSE, so the entry most likely resolves to LOOSE inside it.",
+    "expected_rows": 6
+  },
+  "M4:no-resolution-in-body:inline=src/fp/gfx1150_fp32.cpp;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The body is inline and calls neither resolve_compatibility nor loose_only; its callees (the row's callees in impl.jsonl, searched with the functions they call) resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside them.",
+    "expected_rows": 5
+  },
+  "M4:no-resolution-in-body:inline=src/fp/gfx908_fp32.cpp;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The body is inline and calls neither resolve_compatibility nor loose_only; its callees (the row's callees in impl.jsonl, searched with the functions they call) resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside them.",
+    "expected_rows": 2
+  },
+  "M4:no-resolution-in-body:inline=src/math/half_trig.cpp;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The body is inline and calls neither resolve_compatibility nor loose_only; its callees (the row's callees in impl.jsonl, searched with the functions they call) resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside them.",
+    "expected_rows": 4
+  },
+  "M4:no-resolution-in-body:inline=src/math/half_unary.cpp;resolves=BIT_EXACT_STRICT": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The body is inline and calls neither resolve_compatibility nor loose_only; its callees (the row's callees in impl.jsonl, searched with the functions they call) resolve Compatibility only to BIT_EXACT_STRICT, so the entry most likely resolves to BIT_EXACT_STRICT inside them.",
+    "expected_rows": 10
+  },
+  "M4:no-resolution-in-body:inline=src/math/rcp_iflag.cpp;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS": {
+    "text": "M4 takes no resolution from internal helpers, so this entry stays null until the binary is probed. The body is inline and calls neither resolve_compatibility nor loose_only; its callees (the row's callees in impl.jsonl, searched with the functions they call) resolve Compatibility only to BIT_EXACT_STRICT_WITH_FP_STATUS, so the entry most likely resolves to BIT_EXACT_STRICT_WITH_FP_STATUS inside them.",
+    "expected_rows": 2
+  },
+  "M4:survey-statistic:distinct_internal_callees;survey=188;m4=187": {
+    "text": "The survey prototype's callee regex also matched the preprocessor operator `defined(` in `#if defined(RJ_ARITH_HAVE_...)` lines inside entry bodies (e.g. rj_arith_v_mov_b32_w32, defined at register/move.cpp:18, with `#if defined(` at lines 38 and 44). M4 drops preprocessor lines before collecting callees, so `defined` is not a callee; every other name agrees with the prototype's set.",
+    "expected_rows": 1
+  },
+  "M4:unresolved-chain:ends=conditional-resolution:expr=(instruction_flags & RJ_ARITH_CVT_SDWA) ? RJ_ARITH_SEMANTICS_LOOSE : RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null.",
+    "expected_rows": 10
+  },
+  "M4:unresolved-chain:ends=conditional-resolution:expr=(mode & RJ_ARITH_CVT_SDWA) ? RJ_ARITH_SEMANTICS_LOOSE : RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null.",
+    "expected_rows": 4
+  },
+  "M4:unresolved-chain:ends=conditional-resolution:expr=instruction_flags ? RJ_ARITH_SEMANTICS_LOOSE : RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null.",
+    "expected_rows": 2
+  },
+  "M4:unresolved-chain:ends=no-resolution-in-body:helper=src/fp/binary.cpp:binary_policy;resolves=BIT_EXACT_STRICT": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null.",
+    "expected_rows": 6
+  },
+  "M4:unresolved-chain:ends=no-resolution-in-body:helper=src/fp/div_fixup.cpp:run_cdna;resolves=conditional": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null.",
+    "expected_rows": 1
+  },
+  "M4:unresolved-chain:ends=no-resolution-in-body:helper=src/fp/div_fixup.cpp:run_cdna;resolves=conditional|resolved=BIT_EXACT_STRICT": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null. The div_fixup f16 gfx950 entries reach one STRICT entry and one entry whose helper resolution is conditional.",
+    "expected_rows": 2
+  },
+  "M4:unresolved-chain:ends=no-resolution-in-body:helper=src/fp/div_fixup.cpp:run_wave64;resolves=BIT_EXACT_STRICT_WITH_FP_STATUS": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null.",
+    "expected_rows": 3
+  },
+  "M4:unresolved-chain:ends=no-resolution-in-body:helper=src/fp/fp64.cpp:cdna_unary;resolves=conditional": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null.",
+    "expected_rows": 12
+  },
+  "M4:unresolved-chain:ends=no-resolution-in-body:helper=src/fp/legacy_mul.cpp:run;resolves=LOOSE": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null.",
+    "expected_rows": 1
+  },
+  "M4:unresolved-chain:ends=no-resolution-in-body:helper=src/fp/mixed_mad.cpp:run;resolves=LOOSE|resolved=BIT_EXACT_STRICT": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null. The mad_mix gfx950 entries reach both the MAD entry (null; its helper resolves LOOSE) and the FMA entry (STRICT).",
+    "expected_rows": 6
+  },
+  "M4:unresolved-chain:ends=no-resolution-in-body:inline=src/fp/gfx1150_fp32.cpp;resolves=BIT_EXACT_STRICT": {
+    "text": "The entry resolves nothing itself and passes flags, directly or through further forwarding entries, to public entries whose own rows end in the cause(s) listed after `ends=` (an end that resolves appears as resolved=<mode>). At least one end has no single static value, or the ends disagree, so M4 records null.",
+    "expected_rows": 7
+  }
 }
