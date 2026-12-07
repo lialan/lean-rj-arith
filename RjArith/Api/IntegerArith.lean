@@ -19,10 +19,10 @@ The mirrors are therefore instances of two frame adapters, `IntegerArith.vop2` (
 and `IntegerArith.vop3` (sources A, B, C), applied to a typed kernel; `vop2_eq`/`vop3_eq` state
 that an adapter is that prologue followed by the kernel, so each mirror `vop2 n ctl p k`
 unfolds (by `rfl`) to an instance of them; `vop2_ofVgprs`, `vop3_ofVgprs`, `vop2_complete_mode`
-and `vop3_complete_mode` are the `_eq` theorems on complete frames. The destination `d` is one integer VGPR; outputs are
-exact in every mode (integer results have no NaN freedom). The controls are the
-`instruction_flags` argument (`Frame.instructionFlags`) or, where the header names it so, a value
-parameter `mode` (`IntegerArith.modeWord`).
+and `vop3_complete_mode` are the `_eq` theorems on complete frames. The destination `d` is one
+integer VGPR; outputs are exact in every mode (integer results have no NaN freedom). The
+controls are the `instruction_flags` argument (`Frame.instructionFlags`) or, where the header
+names it so, a value parameter `mode` (`IntegerArith.modeWord`).
 
 `rj_arith_v_add_lshl_u32_s_v_2_w32` (scalar addend, element arrays, no controls) has its own
 mirror.
