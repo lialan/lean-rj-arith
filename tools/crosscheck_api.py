@@ -3,7 +3,7 @@
 """M2 (clang AST) and M3 (archive symbols) against M1.
 
 Writes inventory/db/discrepancies/M2M3.jsonl. Explanations for known
-differences live in inventory/db/discrepancies/explanations.json, keyed
+differences live in inventory/db/discrepancies/M2M3.explanations.json, keyed
 "<method>:<entry>", so that regeneration keeps them.
 
 Usage: crosscheck_api.py RJ_DIR BUILD_DIR CLANG ENTRY_POINTS_JSONL DISCREPANCY_DIR
@@ -53,7 +53,7 @@ def main():
     for name in sorted(m3 - m1):
         rows.append({'method': 'M3', 'entry': name, 'issue': 'defined in archive but not declared publicly'})
     os.makedirs(disc_dir, exist_ok=True)
-    exp_path = os.path.join(disc_dir, 'explanations.json')
+    exp_path = os.path.join(disc_dir, "M2M3.explanations.json")
     explanations = json.load(open(exp_path)) if os.path.exists(exp_path) else {}
     with open(os.path.join(disc_dir, 'M2M3.jsonl'), 'w') as f:
         for r in rows:
