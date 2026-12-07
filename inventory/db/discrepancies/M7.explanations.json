@@ -1,5 +1,22 @@
 {
-  "M7:count:alu_empty_bodies": "The survey called the five ALU handlers without rj-arith, PC, hwreg or timer access 'empty bodies'. Only V_NOP, V_PIPEFLUSH and S_ALLOC_VGPR are empty (generated/shared/execute_shared.h:59,813,816,819,822). S_CODE_END only reports IllegalInstruction (execute_shared.h:307) and S_SLEEP_VAR only requests a sleep of 64 * (ssrc0 & 0x7f) clocks (execute_shared.h:725). None of the five writes a register, the PC or wave state, so all five are non-arith and the class counts are unchanged.",
-  "M7:count:vmem_atomics_vm_arith": "196 is the MR-ISA ATOMIC subgroup count (BUFFER+ATOMIC 36, ATOMIC+DATA_SHARE 88, ATOMIC+FLAT 36, ATOMIC+FLAT+LOAD 36). DS_SWIZZLE_B32 is in ATOMIC+DATA_SHARE but its handler calls rj-arith through execute_ds_swizzle (generated/cdna5/vds_exec.cpp:1255), so it is rj-arith. The other 195 set an AtomicOp in their handler (87 VDS, 36 each VFLAT, VGLOBAL, VBUFFER) and are vm-arith.",
-  "M7:count:wave32_with_helper_overapprox": "The survey's 863 (586 unsuffixed, 231 _gfx1250, 44 _gfx12, 2 _gfx942) already includes entries reached through shared helpers for the 1,325 base instructions; call sites alone give 848 (574/228/44/2). 873 is the union over all 1,335 records: the nine gfx1251 delta instructions and the parser-injected V_PERMLANE64_B32 each add one unsuffixed entry. Both numbers are reproduced; the labels 'at call sites' and 'including helper over-approximation' (SPEC section 2, survey section 5) are wrong."
+  "M7:count:alu_empty_bodies": {
+    "issue": "expected [\"S_ALLOC_VGPR\", \"S_CODE_END\", \"S_SLEEP_VAR\", \"V_NOP\", \"V_PIPEFLUSH\"], reproduced [\"S_ALLOC_VGPR\", \"V_NOP\", \"V_PIPEFLUSH\"]",
+    "explanation": "The survey called all five ALU handlers without rj-arith, PC, hwreg or timer access 'empty bodies'. Only V_NOP, V_PIPEFLUSH and S_ALLOC_VGPR are empty (generated/shared/execute_shared.h:58,812,815,818,821); the MR-ISA entry of S_ALLOC_VGPR lists an implicit SCC output (OPR_SSRC_SPECIAL_SCC) that the empty stub does not model. S_CODE_END only reports IllegalInstruction (execute_shared.h:306). S_SLEEP_VAR only changes scheduling state: it requests a sleep of 64 * (ssrc0 & 0x7f) clocks and yields (execute_shared.h:724). None of the five produces an architectural register or memory result in the VM, so all five are non-arith with the shape proof in class_reason, and the class counts are unchanged."
+  },
+  "M7:count:vmem_atomics_vm_arith": {
+    "issue": "expected 196, reproduced 195",
+    "explanation": "196 is the MR-ISA ATOMIC subgroup count (BUFFER+ATOMIC 36, ATOMIC+DATA_SHARE 88, ATOMIC+FLAT 36, ATOMIC+FLAT+LOAD 36). DS_SWIZZLE_B32 is in ATOMIC+DATA_SHARE but its handler calls rj-arith through execute_ds_swizzle (generated/cdna5/vds_exec.cpp:1255), so it is rj-arith. The other 195 set an AtomicOp in their handler (87 VDS, 36 each VFLAT, VGLOBAL, VBUFFER) and are vm-arith."
+  },
+  "M7:count:wave32_base_call_sites": {
+    "issue": "expected [863, {\"(none)\": 586, \"gfx1250\": 231, \"gfx12\": 44, \"gfx942\": 2}], reproduced [848, {\"(none)\": 574, \"gfx1250\": 228, \"gfx12\": 44, \"gfx942\": 2}]",
+    "explanation": "The survey's '863 at call sites (586/231/44/2)' already includes entries reached through shared helpers: wave32_base_with_helpers reproduces 863 with exactly that split. rj_arith references in the handler bodies alone give 848 (574/228/44/2); the 15 others are reached only through helpers (DS swizzle, lane read/write/swap/permlane, V_FMAC/FMAAK/FMAMK_F64, V_MOV_B64, V_ADD_LSHL_U32, V_CNDMASK_B32). The label in SPEC section 2 and survey section 5 is wrong; the number is reproduced."
+  },
+  "M7:count:wave32_base_with_helpers": {
+    "issue": "expected 873, reproduced 863",
+    "explanation": "The survey's '873 including helper over-approximation' is the union over all 1,335 records (wave32_all_records = 873): the nine gfx1251 delta instructions and the parser-injected V_PERMLANE64_B32 each add one unsuffixed entry. Helper reach for the 1,325 base instructions gives 863. The label in SPEC section 2 is wrong; the number is reproduced."
+  },
+  "M7:dpp-routing-missing:V_CVT_PK_F16_F32": {
+    "issue": "MR-ISA encodings VOP3_VOP_DPP16, VOP3_VOP_DPP8 but no handler applies DPP routing: VCvtPkF16F32Vop3 emulation/rocjitsu/lib/rocjitsu/src/rocjitsu/isa/arch/amdgpu/generated/cdna5/vop3_exec_cvt.cpp:4132",
+    "explanation": "Upstream VM gap, not a join error: the MR-ISA lists VOP3_VOP_DPP16 and VOP3_VOP_DPP8 for V_CVT_PK_F16_F32, but its only handler, VCvtPkF16F32Vop3::execute_impl (generated/cdna5/vop3_exec_cvt.cpp:4132), has no DPP path (no SRC_DPP check, no execute_modifier_impl, no apply_dpp) and passes src0 straight to execute_binary32. Every other instruction with DPP encodings applies DPP routing."
+  }
 }

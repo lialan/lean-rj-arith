@@ -8,11 +8,14 @@ injects, each flagged. A record lists the rocjitsu handler classes, the
 rj_arith_* entry points they reach directly or through shared helpers, a static
 class, and the parts of the semantics the VM performs itself.
 
-Usage: gfx1250_join.py RS_DIR ENTRY_POINTS_JSONL OUT_JSONL
+Usage: gfx1250_join.py [--lock PATH] [--discrepancy-dir DIR]
+                       RS_DIR ENTRY_POINTS_JSONL OUT_JSONL
   RS_DIR is the pinned rocm-systems checkout. Needs the amdisa generator
   environment: ~/venv-amdisa-gen/bin/python -I tools/gfx1250_join.py ...
-  Also writes discrepancies/M7.jsonl next to OUT_JSONL; explanations are read
-  from discrepancies/M7.explanations.json, keyed "M7:<subject>".
+  --lock defaults to inventory/upstream.lock.json and --discrepancy-dir to
+  inventory/db/discrepancies of this repository. Writes M7.jsonl there; an
+  explanation in M7.explanations.json ({"M7:<subject>": {"issue", "explanation"}})
+  is attached only while its issue text matches the row exactly.
 
 Method (static, regex based; promoted from tools/prototypes/gfx1250_rjarith_map.py):
   * Inventory: <Instructions> of amdgpu_isa_cdna5.xml and the gfx1251 delta.
@@ -32,14 +35,18 @@ Method (static, regex based; promoted from tools/prototypes/gfx1250_rjarith_map.
     rj_wave32_reachable drops _w64 entries.
   * class_static: rj-arith if anything is reached. Otherwise vm-arith for
     SALU/VALU handlers that write the PC, access hwreg or read a timer, and for
-    VMEM handlers that set an AtomicOp; non-arith for SALU/VALU handlers that
-    write no register, PC or state, and for every other memory, wave-control,
-    branch, message and trap handler; unclassified for the rest.
+    VMEM handlers that set an AtomicOp. A SALU/VALU handler is non-arith only if
+    every method body (or the execute_shared.h helper it solely delegates to)
+    has a proven no-result shape (NO_RESULT_SHAPES: empty, report-only,
+    scheduling-only), cited in class_reason; otherwise it is unclassified.
+    Every other memory, wave-control, branch, message and trap handler is
+    non-arith.
   * vm_partial_aspects: code patterns in the class bodies and in the
     execute_shared.h helpers they delegate to, cited in notes. operand-decoding
     comes from the MR-ISA operand types that admit inline constants or literals
     (VGPR MSB indexing applies to every VGPR operand and is not recorded).
 """
+import argparse
 import collections
 import json
 import os
@@ -51,13 +58,14 @@ import xml.etree.ElementTree as ET
 ALU_GROUPS = ('SALU', 'VALU')
 NON_ARITH_GROUPS = ('VMEM', 'SMEM', 'WAVE_CONTROL', 'BRANCH', 'MESSAGE', 'TRAP')
 ASPECTS = ('operand-decoding', 'dpp-routing', 'dpp-abs-neg', 'write-masking', 'scc-vcc-write',
-           'vopd-commit', 'wmma-gather', 'hwreg', 'pc', 'atomic-arith', 'timer')
+           'exec-write', 'vopd-commit', 'wmma-gather', 'hwreg', 'pc', 'atomic-arith', 'timer')
 ATOMIC_OP = re.compile(r'\bAtomicOp::(?!NONE\b)([A-Z0-9_]+)')
 BODY_ASPECTS = [
     ('dpp-routing', re.compile(r'\bamdgpu::dpp::(?:make_dpp_plan|apply_dpp8?)\s*\(')),
     ('dpp-abs-neg', re.compile(r'\bamdgpu::dpp::apply_source_modifiers\s*\(')),
     ('write-masking', re.compile(r'\b(?:ScopedVgprWriteMask|dpp_compare_result)\b')),
     ('scc-vcc-write', re.compile(r'\b(?:write_scc|set_vcc_mask|write_wave_mask_scalar)\s*\(')),
+    ('exec-write', re.compile(r'\b(?:set_exec|write_exec\w*)\s*\(')),
     ('vopd-commit', re.compile(r'\bamdgpu::arith::execute_dual_(?:pair|zero_moves)\b')),
     ('wmma-gather', re.compile(r'\bamdgpu::arith::exec_(?:dense_fp|sparse)_matrix\b')),
     ('hwreg', re.compile(r'\b(?:read|write)_hwreg_field\s*\(')),
@@ -95,12 +103,24 @@ ATOMIC_SITE = {'FADD': 'atomic:fp', 'FMIN': 'atomic:fp', 'FMAX': 'atomic:fp',
                'FCMPSWAP': 'atomic:fp', 'PK_ADD_F16': 'atomic:packed',
                'PK_ADD_BF16': 'atomic:packed', 'APPEND': 'atomic:counter',
                'CONSUME': 'atomic:counter', 'BARRIER_ARRIVE': 'atomic:barrier'}
-# Any register, PC or wave-state update in a handler without rj-arith.
+# Statement shapes that prove a handler without rj-arith has no architectural result. A
+# body (or the execute_shared.h helper it solely delegates to) matches a shape when every
+# top-level statement fully matches one of its patterns and none calls write_*/set_*.
+NO_RESULT_SHAPES = {
+    'empty_body': ('empty body', []),
+    'report_only': ('only reports an instruction execution error',
+                    [r'wf\.report_instruction_execution_error\(.*\)']),
+    'scheduling_only': ('scheduling only (sleep request and yield), no architectural register '
+                        'or memory result',
+                        [r'constexpr \w+ \w+ = \w+', r'wf\.issue_sleep_with_credit\(.*\)',
+                         r'wf\.cu\(\)\.request_functional_yield\(\)']),
+}
 WRITES = re.compile(r'\b(?:write_\w+|set_\w+)\s*\(|\bwf\.pc\s*[+-]?=(?!=)')
 DELEGATE = re.compile(r'\bamdgpu::(execute_\w+)\s*\(')
-ONLY_DELEGATE = re.compile(r'\{\s*amdgpu::execute_\w+\s*\(\s*\*this\s*,\s*wf\s*\)\s*;\s*\}')
+SOLE_DELEGATION = re.compile(r'amdgpu::execute_\w+\(\*this, wf\)')
 INTERNAL_BRIDGE = {'mul_f32_compatibility_staged': 'rocjitsu::arith::mul_f32_compatibility_staged'}
 OTHER_ARCH = re.compile(r'_gfx(9\d*|90a|10\d*|11\d*)$')
+WMMA_SCALE_CLASS = 'VWmmaScaleF32Vop3px2'
 WMMA_SCALE = {
     'V_WMMA_SCALE_F32_16X16X128_F8F6F4': 'rj_arith_v_wmma_scale_f32_16x16x128_f8f6f4_w32',
     'V_WMMA_SCALE16_F32_16X16X128_F8F6F4': 'rj_arith_v_wmma_scale16_f32_16x16x128_f8f6f4_w32',
@@ -121,8 +141,9 @@ EXPECTED = {
     'non_alu_rj_arith': ['DS_BPERMUTE_B32', 'DS_BPERMUTE_FI_B32', 'DS_PERMUTE_B32',
                          'DS_SWIZZLE_B32'],
     'vmem_atomics_vm_arith': 196, 'refuses_strict': 52,
-    'wave32_call_sites': [863, {'(none)': 586, 'gfx1250': 231, 'gfx12': 44, 'gfx942': 2}],
-    'wave32_with_helper_overapprox': 873,
+    # Survey wording: "863 at call sites (586/231/44/2), 873 including helper over-approximation".
+    'wave32_base_call_sites': [863, {'(none)': 586, 'gfx1250': 231, 'gfx12': 44, 'gfx942': 2}],
+    'wave32_base_with_helpers': 873,
 }
 
 
@@ -384,9 +405,6 @@ class Def:
     def line_of(self, pos):
         return self.body_line + self.body.count('\n', 0, pos)
 
-    def is_empty(self):
-        return re.fullmatch(r'\{\s*(\(void\)\s*wf;)?\s*\}', self.body.strip()) is not None
-
 
 def scan_defs(path, text):
     """Index namespace/class-scope function definitions; also return rj_arith
@@ -590,12 +608,19 @@ def join(up, ix):
 
     vopd_tu = os.path.join(up.gen, 'vopd_exec.cpp')
     vs = up.load(vopd_tu)[1]
-    vopd_ops = {}
+    vopd_ops, problems = {}, []
     for m in re.finditer(r'case\s+kVopd(\w+)\s*:\s*\{', vs):
         snake = re.sub(r'(?<=[a-z0-9])(?=[A-Z])', '_', m.group(1)).upper()
         body = vs[m.end() - 1:match_brace(vs, m.end() - 1) + 1]
         vopd_ops['V_DUAL_' + snake] = dict(rj=sorted(set(RJ_RE.findall(body)) & ix.pub),
                                           line=vs.count('\n', 0, m.start()) + 1)
+
+    for name in sorted(set(vopd_ops) - set(inv) - set(dinv)):
+        problems.append((f'vopd-case:{name}', f'case kVopd block at {up.rel(vopd_tu)}:'
+                         f'{vopd_ops[name]["line"]} has no MR-ISA instruction named {name}'))
+    for name in sorted(set(WMMA_SCALE) - set(inv) - set(dinv)):
+        problems.append((f'wmma-scale-name:{name}',
+                         'hard-coded WMMA_SCALE instruction is not in the MR-ISA XML'))
 
     records = {}
     for name in sorted(set(inv) | set(dinv) | set(classes)):
@@ -623,16 +648,26 @@ def join(up, ix):
             rec['notes'].append('VOPD slot op dispatched in Vopd::execute_impl switch; '
                                 'zero-move fast path execute_dual_zero_moves for MOV+MOV')
         elif name in WMMA_SCALE:
-            cls = 'VWmmaScaleF32Vop3px2'
+            cls = WMMA_SCALE_CLASS
             ds = ix.class_defs.get(cls, [])
-            d, v, _, hc = ix.closure(ds, ix.tu_of_class[cls])
-            rec['handlers'] = [dict(encoding='VOP3PX2/VOP3PX3', cpp_class=cls,
-                                    file=up.rel(ds[0].file), line=ds[0].line)]
-            rec['rj_direct'] = [WMMA_SCALE[name]]
-            rec['notes'].append('one class for all 4 WMMA_SCALE forms; entry chosen by '
-                                'wide/scale16 ternary; class references: ' + ', '.join(sorted(d)))
-            rec['rj_via_helpers'] = {k: sorted(s) for k, s in sorted(v.items())}
-            rec['helpers'] = sorted(hc)
+            if not ds:
+                rec['handlers'] = [dict(encoding='VOP3PX2/VOP3PX3', cpp_class=cls, file=None,
+                                        line=None)]
+                problems.append((f'wmma-scale-class:{name}', f'class {cls} has no execute body'))
+            else:
+                d, v, _, hc = ix.closure(ds, ix.tu_of_class[cls])
+                rec['handlers'] = [dict(encoding='VOP3PX2/VOP3PX3', cpp_class=cls,
+                                        file=up.rel(ds[0].file), line=ds[0].line)]
+                if WMMA_SCALE[name] in d:
+                    rec['rj_direct'] = [WMMA_SCALE[name]]
+                else:
+                    problems.append((f'wmma-scale-entry:{name}', f'class {cls} does not reference '
+                                     f'{WMMA_SCALE[name]}; it references {sorted(d)}'))
+                rec['notes'].append('one class for all 4 WMMA_SCALE forms; entry chosen by '
+                                    'wide/scale16 ternary; class references: ' +
+                                    ', '.join(sorted(d)))
+                rec['rj_via_helpers'] = {k: sorted(s) for k, s in sorted(v.items())}
+                rec['helpers'] = sorted(hc)
         else:
             alld, allv, allb, allh = set(), {}, set(), set()
             for enc, cls in classes.get(name, []):
@@ -677,30 +712,58 @@ def join(up, ix):
             rec['status'] = 'rj_direct' if rec['rj_direct'] else 'rj_via_helpers_only'
         else:
             rec['status'] = 'no_rj'
-        shapes = set()
+        shapes, proof = set(), []
         if rec['status'] == 'no_rj':
             for d in ds:
-                if effectively_empty(ix, d):
-                    shapes.add('empty_body')
+                shape, helpers = body_shape(ix, d)
+                proof.append((d, shape, helpers))
+                if shape:
+                    shapes.add(shape)
                 if re.search(r'\b(acquire_data|set_data)\b', d.body):
                     shapes.add('memory_request_to_vm')
                 if re.search(r'\bwf\.pc\b|\bset_pc\b', d.body):
                     shapes.add('writes_pc')
         rec['no_rj_body_shapes'] = sorted(shapes)
-    return records, vopd_ops, variants
+        rec['_proof'] = proof if proof and all(shape for _, shape, _ in proof) else None
+    return records, vopd_ops, variants, problems
 
 
 def handler_defs(ix, rec):
     return [d for h in rec['handlers'] for d in ix.class_defs.get(h['cpp_class'], [])]
 
 
-def effectively_empty(ix, d):
-    """Empty body, or a body that only delegates to empty execute_shared.h helpers."""
-    if d.is_empty():
-        return True
-    helpers = ix.delegates(d)
-    return (ONLY_DELEGATE.fullmatch(d.body.strip()) is not None and bool(helpers) and
-            all(h.is_empty() for h in helpers))
+def statements(body):
+    """Top-level statements of a function body, whitespace-normalized; None unless the body is
+    a straight-line list of `;`-terminated statements."""
+    inner = body.strip()[1:-1]
+    out, depth, start = [], 0, 0
+    for k, ch in enumerate(inner):
+        if ch in '({[':
+            depth += 1
+        elif ch in ')}]':
+            depth -= 1
+        elif ch == ';' and depth == 0:
+            out.append(' '.join(inner[start:k].split()))
+            start = k + 1
+    if inner[start:].strip():
+        return None
+    return [st for st in out if st and st != '(void)wf']
+
+
+def body_shape(ix, d):
+    """(NO_RESULT_SHAPES key or None, execute_shared.h helpers followed) for a handler method."""
+    stmts, helpers = statements(d.body), []
+    if stmts is not None and len(stmts) == 1 and SOLE_DELEGATION.fullmatch(stmts[0]):
+        helpers = ix.delegates(d)
+        hs = [statements(h.body) for h in helpers]
+        stmts = None if not helpers or None in hs else [st for h in hs for st in h]
+    if stmts is None or any(WRITES.search(st) for st in stmts):
+        return None, helpers
+    for shape, (_, patterns) in NO_RESULT_SHAPES.items():
+        if (not stmts) == (not patterns) and all(
+                any(re.fullmatch(p, st) for p in patterns) for st in stmts):
+            return shape, helpers
+    return None, helpers
 
 
 # ---------------------------------------------------------------- aspects and class
@@ -748,10 +811,9 @@ def attribute(up, ix, records, decoded_types, sites):
                 note += f'; shared code {shared}'
             notes.append(note)
         rec['vm_partial_aspects'] = aspects
-        rec['class_static'], reason = classify(rec, set(aspects), bodies)
         rec['notes'] += notes
-        if rec['class_static'] != 'rj-arith':
-            rec['notes'].append(f'class_static {rec["class_static"]}: {reason}')
+        rec['class_static'], rec['class_reason'] = classify(up, rec, set(aspects), bodies,
+                                                            rec.pop('_proof'))
 
 
 def site_key(aspect, hit):
@@ -762,20 +824,23 @@ def site_key(aspect, hit):
     return aspect
 
 
-def classify(rec, aspects, bodies):
+def classify(up, rec, aspects, bodies, proof):
     if rec['status'] != 'no_rj':
         return 'rj-arith', rec['status']
     if not bodies:
         return 'unclassified', 'no handler body found'
     group = rec['functional_group']
     if group in ALU_GROUPS:
-        if aspects & {'pc', 'hwreg', 'timer'}:
-            return 'vm-arith', 'ALU handler computes ' + '/'.join(
-                sorted(aspects & {'pc', 'hwreg', 'timer'})) + ' in VM code'
-        if not any(WRITES.search(d.body) for d, _ in bodies):
-            return 'non-arith', ('empty body' if 'empty_body' in rec['no_rj_body_shapes'] else
-                                 'writes no register, PC or wave state')
-        return 'unclassified', 'ALU handler without rj-arith writes registers'
+        vm = sorted(aspects & {'pc', 'hwreg', 'timer'})
+        if vm:
+            return 'vm-arith', f'ALU handler computes {"/".join(vm)} in VM code'
+        if proof:
+            labels = sorted({NO_RESULT_SHAPES[shape][0] for _, shape, _ in proof})
+            cites = [f'{d.qname} {up.rel(d.file)}:{d.line}' +
+                     ''.join(f' -> {h.qname} {up.rel(h.file)}:{h.line}' for h in helpers)
+                     for d, _, helpers in proof]
+            return 'non-arith', '; '.join(labels) + ': ' + '; '.join(cites)
+        return 'unclassified', 'ALU handler without rj-arith and without a proven no-result shape'
     if group == 'VMEM' and 'atomic-arith' in aspects:
         return 'vm-arith', 'memory atomic computed in VM code'
     if group in NON_ARITH_GROUPS:
@@ -794,16 +859,20 @@ def suffix_hist(names):
     return dict(collections.Counter(suffix_of(x) for x in names).most_common())
 
 
+def is_w32(entry):
+    return not re.search(r'_w64(_|$)', entry)
+
+
 def measure(records):
     base = [r for r in records.values() if r['in_base_xml']]
     alu = [r for r in base if r['functional_group'] in ALU_GROUPS]
     non_alu = [r for r in base if r['functional_group'] not in ALU_GROUPS]
-    w32_direct, w32_base, w32_all = set(), set(), set()
+    call_sites, with_helpers, all_records = set(), set(), set()
     for r in records.values():
-        w32_all |= set(r['rj_wave32_reachable'])
+        all_records |= set(r['rj_wave32_reachable'])
         if r['in_base_xml']:
-            w32_base |= set(r['rj_wave32_reachable'])
-            w32_direct |= {x for x in r['rj_direct'] if not re.search(r'_w64(_|$)', x)}
+            with_helpers |= set(r['rj_wave32_reachable'])
+            call_sites |= {x for x in r['rj_direct'] if is_w32(x)}
 
     def names(rs, pred):
         return sorted(r['instruction'] for r in rs if pred(r))
@@ -828,16 +897,17 @@ def measure(records):
         'vmem_atomics_vm_arith': sum(r['functional_group'] == 'VMEM' and
                                      r['class_static'] == 'vm-arith' for r in base),
         'refuses_strict': sum(r['refuses_bit_exact_strict'] for r in base),
-        'wave32_call_sites': [len(w32_base), suffix_hist(w32_base)],
-        'wave32_with_helper_overapprox': len(w32_base),
-        '_wave32': dict(direct=(len(w32_direct), suffix_hist(w32_direct)),
-                        base=(len(w32_base), suffix_hist(w32_base)),
-                        all=(len(w32_all), suffix_hist(w32_all))),
+        'wave32_base_call_sites': [len(call_sites), suffix_hist(call_sites)],
+        'wave32_base_with_helpers': len(with_helpers),
+        'wave32_all_records': len(all_records),
+        '_wave32': dict(base_call_sites=(len(call_sites), suffix_hist(call_sites)),
+                        base_with_helpers=(len(with_helpers), suffix_hist(with_helpers)),
+                        all_records=(len(all_records), suffix_hist(all_records))),
         '_alu_no_result': names(alu, lambda r: r['class_static'] == 'non-arith'),
     }
 
 
-def discrepancies(up, ix, records, vopd_ops, m1, measured, sites, commit):
+def discrepancies(up, ix, records, vopd_ops, problems, m1, measured, sites, commit):
     rows = []
     produced = set()
     for r in records.values():
@@ -858,7 +928,15 @@ def discrepancies(up, ix, records, vopd_ops, m1, measured, sites, commit):
                          f'expected {json.dumps(want)}, reproduced {json.dumps(got)}'))
     for r in records.values():
         if r['class_static'] == 'unclassified':
-            rows.append((r['instruction'], 'unclassified: ' + r['notes'][-1].split(': ', 1)[1]))
+            rows.append((r['instruction'], f'unclassified: {r["class_reason"]}'))
+    for r in records.values():
+        dpp = [e for e in r['xml_encodings'] if 'DPP' in e]
+        if dpp and 'dpp-routing' not in r['vm_partial_aspects']:
+            where = ', '.join(f'{h["cpp_class"]} {h["file"]}:{h["line"]}' for h in r['handlers'])
+            rows.append((f'dpp-routing-missing:{r["instruction"]}',
+                         f'MR-ISA encodings {", ".join(dpp)} but no handler applies DPP routing: '
+                         f'{where}'))
+    rows += problems
     for key, site in sorted(sites.items()):
         if site is None:
             rows.append((f'site:{key}',
@@ -875,42 +953,61 @@ def discrepancies(up, ix, records, vopd_ops, m1, measured, sites, commit):
     head = up.head_commit()
     if head != commit:
         rows.append(('upstream_commit',
-                     f'RS_DIR HEAD {head} differs from upstream.lock.json {commit}'))
+                     f'RS_DIR HEAD {head} differs from the lock file commit {commit}'))
     return [{'method': 'M7', 'subject': s, 'issue': i} for s, i in rows]
+
+
+def explain(rows, exp_path):
+    """Attach explanations whose recorded issue text matches the row exactly."""
+    explanations = {}
+    if os.path.exists(exp_path):
+        with open(exp_path) as f:
+            explanations = json.load(f)
+    stale = []
+    for r in rows:
+        e = explanations.get(f"M7:{r['subject']}")
+        matches = isinstance(e, dict) and e.get('issue') == r['issue']
+        r['explanation'] = e['explanation'] if matches else None
+        if e is not None and not matches:
+            stale.append(r['subject'])
+    unused = sorted(set(explanations) - {f"M7:{r['subject']}" for r in rows})
+    return stale, unused
 
 
 # ---------------------------------------------------------------- main
 def main():
-    if len(sys.argv) != 4:
-        sys.exit(__doc__)
-    up = Upstream(sys.argv[1])
-    entries_path, out = sys.argv[2], sys.argv[3]
-    db_dir = os.path.dirname(os.path.abspath(out))
-    with open(os.path.join(os.path.dirname(db_dir), 'upstream.lock.json')) as f:
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('rs_dir')
+    ap.add_argument('entry_points_jsonl')
+    ap.add_argument('out_jsonl')
+    ap.add_argument('--lock', default=os.path.join(repo, 'inventory/upstream.lock.json'))
+    ap.add_argument('--discrepancy-dir', default=os.path.join(repo, 'inventory/db/discrepancies'))
+    args = ap.parse_args()
+    up = Upstream(args.rs_dir)
+    with open(args.lock) as f:
         commit = json.load(f)['rocm_systems']['commit']
-    with open(entries_path) as f:
+    with open(args.entry_points_jsonl) as f:
         m1 = {json.loads(line)['entry'] for line in f}
 
     ix = Index(up)
-    records, vopd_ops, variants = join(up, ix)
+    records, vopd_ops, variants, problems = join(up, ix)
     sites = {k: up.locate(*v) for k, v in SITES.items()}
     decoded_types = decoded_operand_types(os.path.join(up.mr, 'amdgpu_isa_cdna5.xml'))
     attribute(up, ix, records, decoded_types, sites)
     for r in records.values():
         r['upstream_commit'] = commit
-    with open(out, 'w') as f:
+    with open(args.out_jsonl, 'w') as f:
         for name in sorted(records):
             f.write(json.dumps(records[name]) + '\n')
 
     measured = measure(records)
-    rows = discrepancies(up, ix, records, vopd_ops, m1, measured, sites, commit)
-    disc_dir = os.path.join(db_dir, 'discrepancies')
-    os.makedirs(disc_dir, exist_ok=True)
-    exp_path = os.path.join(disc_dir, 'M7.explanations.json')
-    explanations = json.load(open(exp_path)) if os.path.exists(exp_path) else {}
-    with open(os.path.join(disc_dir, 'M7.jsonl'), 'w') as f:
+    rows = discrepancies(up, ix, records, vopd_ops, problems, m1, measured, sites, commit)
+    os.makedirs(args.discrepancy_dir, exist_ok=True)
+    stale, unused = explain(rows, os.path.join(args.discrepancy_dir, 'M7.explanations.json'))
+    with open(os.path.join(args.discrepancy_dir, 'M7.jsonl'), 'w') as f:
         for r in rows:
-            r['explanation'] = explanations.get(f"M7:{r['subject']}")
             f.write(json.dumps(r) + '\n')
 
     rs = list(records.values())
@@ -939,8 +1036,8 @@ def main():
           f'non-arith {" ".join(measured["_alu_no_result"])}')
     print(f'base non-ALU {measured["non_alu"]}: rj-arith {" ".join(measured["non_alu_rj_arith"])}; '
           f'vm-arith atomics {measured["vmem_atomics_vm_arith"]}')
-    print(f'wave32-reachable entries: base {w["base"][0]} {w["base"][1]}; base direct only '
-          f'{w["direct"][0]} {w["direct"][1]}; all records {w["all"][0]} {w["all"][1]}')
+    print('wave32-reachable entries: ' + '; '.join(f'{k.replace("_", " ")} {n} {h}'
+                                                     for k, (n, h) in w.items()))
     print(f'refuses bit-exact strict: base {measured["refuses_strict"]}, '
           f'all {sum(r["refuses_bit_exact_strict"] for r in rs)}')
     print(f'vm_partial_aspects (records): {hist(a for r in rs for a in r["vm_partial_aspects"])}')
@@ -948,6 +1045,10 @@ def main():
     unexplained = [r['subject'] for r in rows if not r['explanation']]
     print(f'discrepancies {len(rows)}, unexplained {len(unexplained)}'
           + (f': {", ".join(unexplained)}' if unexplained else ''))
+    if stale:
+        print(f'stale explanations (issue text changed): {", ".join(stale)}')
+    if unused:
+        print(f'unused explanations: {", ".join(unused)}')
 
 
 if __name__ == '__main__':
