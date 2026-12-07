@@ -102,6 +102,19 @@ theorem extendInteger_signExtend_32 (x : BitVec 32) :
 theorem extendInteger_zeroExtend (bits : Nat) (x : BitVec 32) :
     extendInteger bits false x = (x &&& (BitVec.allOnes 32 >>> (32 - bits))).setWidth 64 := rfl
 
+theorem and_zero {w : Nat} (x : BitVec w) : x &&& 0 = 0 := by simp
+
+/-- With an empty EXEC nothing changes. -/
+theorem mapExecRegs_zero {n k : Nat} (old : Vector (Vgpr n) k) (f : Fin n → Vector (BitVec 32) k) :
+    mapExecRegs 0 old f = old := by
+  apply Vector.ext
+  intro r hr
+  simp only [mapExecRegs, Vector.getElem_ofFn]
+  exact Vgpr.mapExec_zero _ _
+
+theorem mapExec64_zero {n : Nat} (old : Vector (Vgpr n) 2) (f : Fin n → BitVec 64) :
+    mapExec64 0 old f = old := mapExecRegs_zero old _
+
 theorem lane64_words64 (x : BitVec 64) : (words64 x)[1] ++ (words64 x)[0] = x := by
   simp only [words64, Vector.getElem_mk, List.getElem_toArray, List.getElem_cons_succ,
     List.getElem_cons_zero]

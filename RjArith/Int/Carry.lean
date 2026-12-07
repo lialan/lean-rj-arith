@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import Std.Tactic.BVDecide
 import RjArith.Core.Dpp
+import RjArith.Int.Wide
 
 /-!
 # Carry and borrow
@@ -142,5 +143,29 @@ theorem carryLane_sub64 (a0 a1 b0 b1 : BitVec 32) :
       hi.2 = BitVec.usubOverflow (a1 ++ a0) (b1 ++ b0) := by
   simp only [carryLane]
   bv_decide
+
+/-! ## Structural lemmas -/
+
+/-- Without DPP and with valid controls, `carry` is the EXEC lifting of `carryLane`: active lanes
+get the lane result, the carry mask holds the active lanes' carry-outs (for every EXEC, empty
+included). -/
+theorem carry_lift (op : CarryOp) (withCarry : Bool) (flags mode : BitVec 64) (exec : BitVec 32)
+    (d a b : Vgpr 32) (ci : BitVec 32) (hdpp : mode >>> 32 = 0)
+    (hv : validate flags ((mode &&& 0xffffffff) &&& ~~~aluClamp) = .ok ()) :
+    carry op withCarry flags mode exec d a b ci =
+      .ok (Vgpr.mapExec exec d (fun i =>
+            (carryLane op (mode &&& aluClamp != 0) a[i] b[i] (withCarry && ci[i.val])).1),
+          laneMask (fun i => (carryLane op (mode &&& aluClamp != 0) a[i] b[i]
+            (withCarry && ci[i.val])).2) &&& exec) := by
+  unfold carry
+  simp only [hdpp, hv, bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    Fin.getElem_fin, Vector.getElem_ofFn]
+  by_cases he : exec = 0
+  · subst he
+    simp only [beq_self_eq_true, ↓reduceIte, Vgpr.mapExec_zero, Wide.and_zero]
+    rfl
+  · have h : (exec == 0) = false := by simpa using he
+    simp only [h, Bool.false_eq_true, ↓reduceIte]
+    rfl
 
 end RjArith.Int

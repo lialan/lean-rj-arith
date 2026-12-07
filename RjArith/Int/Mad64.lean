@@ -82,6 +82,19 @@ theorem mad64_signed_carry (p c : BitVec 64) :
       (p.signExtend 65 + c.signExtend 65).msb := by
   bv_decide
 
+/-- The carry mask bit of a lane, for any CLAMP: bit 64 of the 65-bit unsigned sum, or the sign
+of the 65-bit signed sum (the product is an atom, so no multiplier is bit-blasted). -/
+theorem mad64Lane_carry (clamp : Bool) (a b : BitVec 32) (c : BitVec 64) :
+    (mad64Lane false clamp a b c).2 =
+        ((a.setWidth 64 * b.setWidth 64).setWidth 65 + c.setWidth 65).getLsbD 64 ∧
+      (mad64Lane true clamp a b c).2 =
+        ((a.signExtend 64 * b.signExtend 64).signExtend 65 + c.signExtend 65).msb := by
+  simp only [mad64Lane]
+  generalize a.setWidth 64 * b.setWidth 64 = p
+  generalize a.signExtend 64 * b.signExtend 64 = q
+  cases clamp <;> simp only [Bool.false_eq_true, Bool.true_and, Bool.false_and, ↓reduceIte] <;>
+    bv_decide
+
 /-- Unsigned MAD64 with a zero accumulator is the full 64-bit product (no carry), whose words are
 `V_MUL_LO_U32` and `V_MUL_HI_U32` (`integerMulLane_hi_lo`). -/
 theorem mad64Lane_zero (clamp : Bool) (a b : BitVec 32) :
@@ -94,5 +107,27 @@ theorem mad64Lane_noclamp (signed : Bool) (a b : BitVec 32) (c : BitVec 64) :
       (if signed then a.signExtend 64 * b.signExtend 64 else a.setWidth 64 * b.setWidth 64) +
         c := by
   cases signed <;> simp [mad64Lane]
+
+/-! ## Structural lemmas -/
+
+/-- With valid controls, `mad64` is the EXEC lifting of `mad64Lane` into the D0/D1 pair, and the
+carry mask holds the active lanes' carry bits (for every EXEC, empty included). -/
+theorem mad64_lift (signed : Bool) (flags : BitVec 64) (mode exec : BitVec 32)
+    (d : Vector (Vgpr 32) 2) (a b : Vgpr 32) (c : Vector (Vgpr 32) 2)
+    (hv : validate flags (mode.setWidth 64 &&& ~~~aluClamp) = .ok ()) :
+    mad64 signed flags mode exec d a b c =
+      .ok (Wide.mapExec64 exec d (fun i =>
+            (mad64Lane signed (mode.setWidth 64 &&& aluClamp != 0) a[i] b[i] (Wide.lane64 c i)).1),
+          laneMask (fun i => (mad64Lane signed (mode.setWidth 64 &&& aluClamp != 0) a[i] b[i]
+            (Wide.lane64 c i)).2) &&& exec) := by
+  unfold mad64
+  simp only [hv, Fin.getElem_fin, Vector.getElem_ofFn]
+  by_cases he : exec = 0
+  · subst he
+    simp only [beq_self_eq_true, ↓reduceIte, Wide.and_zero, Wide.mapExec64_zero]
+    rfl
+  · have h : (exec == 0) = false := by simpa using he
+    simp only [h, Bool.false_eq_true, ↓reduceIte]
+    rfl
 
 end RjArith.Int
