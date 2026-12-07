@@ -18,7 +18,8 @@ then run the Wave32 or Wave64 template of its family with the entry's operation 
 The mirrors are therefore instances of two frame adapters, `IntegerArith.vop2` (sources A, B)
 and `IntegerArith.vop3` (sources A, B, C), applied to a typed kernel; `vop2_eq`/`vop3_eq` state
 that an adapter is that prologue followed by the kernel, so each mirror `vop2 n ctl p k`
-unfolds (by `rfl`) to an instance of them. The destination `d` is one integer VGPR; outputs are
+unfolds (by `rfl`) to an instance of them; `vop2_ofVgprs`, `vop3_ofVgprs`, `vop2_complete_mode`
+and `vop3_complete_mode` are the `_eq` theorems on complete frames. The destination `d` is one integer VGPR; outputs are
 exact in every mode (integer results have no NaN freedom). The controls are the
 `instruction_flags` argument (`Frame.instructionFlags`) or, where the header names it so, a value
 parameter `mode` (`IntegerArith.modeWord`).
@@ -109,6 +110,27 @@ theorem vop2_ofVgprs {n : Nat} (packed : Bool) (k : Kernel2 n) (flags inst : Bit
         k flags inst exec d a b) :=
   vop2_eq _ _ _ _ _ _ _ _ _ (by frame_simp) (by frame_simp) (by frame_simp)
     (by frame_simp) (by frame_simp)
+
+/-- Complete frames (controls in the value parameter `mode`) satisfy the hypotheses of
+`vop2_eq`. -/
+theorem vop2_complete_mode {n : Nat} (packed : Bool) (k : Kernel2 n) (flags inst : BitVec 64)
+    (exec : BitVec n) (d a b : Vgpr n) :
+    vop2 n modeWord packed k (.complete flags none (some exec.toNat)
+        [("mode", .ofWord inst), ("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b)]) =
+      MirrorOut.vgpr "d" .int <$> (prologue flags inst packed >>= fun flags =>
+        k flags inst exec d a b) :=
+  vop2_eq _ _ _ _ _ _ _ _ _ (by frame_simp [modeWord]) (by frame_simp) (by frame_simp)
+    (by frame_simp) (by frame_simp)
+
+/-- Complete frames (`instruction_flags` controls) satisfy the hypotheses of `vop3_eq`. -/
+theorem vop3_ofVgprs {n : Nat} (packed : Bool) (k : Kernel3 n) (flags inst : BitVec 64)
+    (exec : BitVec n) (d a b c : Vgpr n) :
+    vop3 n Frame.instructionFlags packed k
+        (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
+      MirrorOut.vgpr "d" .int <$> (prologue flags inst packed >>= fun flags =>
+        k flags inst exec d a b c) :=
+  vop3_eq _ _ _ _ _ _ _ _ _ _ (by frame_simp) (by frame_simp) (by frame_simp)
+    (by frame_simp) (by frame_simp) (by frame_simp)
 
 /-- Complete frames (controls in the value parameter `mode`) satisfy the hypotheses of
 `vop3_eq`. -/

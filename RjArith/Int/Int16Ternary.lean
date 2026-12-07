@@ -88,6 +88,14 @@ def lane (op : Op) (signed packed : Bool) (am : BitVec 64) (a b c : BitVec 32) :
     hi ++ lo
   else lo.setWidth 32
 
+/-- The accepted low controls (`known`): the packed half selectors of A, B and C and
+`PK_CLAMP`, or `ALU_HIGH_A/B/C/D` and `ALU_CLAMP` for True16 forms.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16_ternary.cpp:45-50 @ e74d2436 -/
+def accepted (packed : Bool) : BitVec 64 :=
+  if packed then
+    pkLoAHigh ||| pkLoBHigh ||| pkLoCHigh ||| pkHiALow ||| pkHiBLow ||| pkHiCLow ||| pkClamp
+  else aluHighA ||| aluHighB ||| aluHighC ||| aluHighD ||| aluClamp
+
 /-- `ternary<Signed, Op, Packed>` on one Wave32: controls above bit 31 are DPP for True16 forms
 (`Dpp.dispatch` routes A) and `INVALID_FLAGS` for packed forms; the low 32 bits are validated
 against the form's selectors and CLAMP; an empty EXEC changes nothing; active lanes get `lane`,
@@ -96,11 +104,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16_ternary.cpp:27-138 
 def ternary (op : Op) (signed packed : Bool) (flags mode : BitVec 64) (exec : BitVec 32)
     (d a b c : Vgpr 32) : Except RjError (Vgpr 32) :=
   let run (mode : BitVec 64) (exec : BitVec 32) (a : Vgpr 32) : Except RjError (Vgpr 32) := do
-    let known : BitVec 64 :=
-      if packed then
-        pkLoAHigh ||| pkLoBHigh ||| pkLoCHigh ||| pkHiALow ||| pkHiBLow ||| pkHiCLow ||| pkClamp
-      else aluHighA ||| aluHighB ||| aluHighC ||| aluHighD ||| aluClamp
-    validate flags (mode &&& ~~~known)
+    validate flags (mode &&& ~~~accepted packed)
     if exec == 0 then return d
     let am := selectorMode packed mode
     let shift : Nat := if mode &&& aluHighD != 0 then 16 else 0
@@ -175,5 +179,40 @@ theorem element_pk_min3_s_clamp (a b c : BitVec 16) :
       Int16.element .max true false (element .min true true false a b c) 0 := by
   simp only [element, value, Op.isMinOrMax, Int16.element, widen, sminimum, smaximum]
   bv_decide
+
+/-! ## Lane lemmas -/
+
+/-- With no half selector set, the packed lane works on the low halves for the low element and
+on the high halves for the high element, with or without `PK_CLAMP`. -/
+theorem lane_packed_default (op : Op) (s k : Bool) (a b c : BitVec 32) :
+    lane op s true (if k then pkClamp else 0) a b c =
+      element op s true k (a.extractLsb' 16 16) (b.extractLsb' 16 16) (c.extractLsb' 16 16) ++
+        element op s true k (a.extractLsb' 0 16) (b.extractLsb' 0 16) (c.extractLsb' 0 16) := by
+  cases k <;>
+    simp only [lane, halfOf, pkClamp, pkLoAHigh, pkLoBHigh, pkLoCHigh, pkHiALow, pkHiBLow,
+      pkHiCLow] <;>
+    congr 2 <;> bv_decide
+
+/-! ## Structural lemmas -/
+
+/-- Without DPP and with valid controls, the Wave32 template is the EXEC lifting of `lane`,
+written whole (packed) or into the `ALU_HIGH_D` half (True16). -/
+theorem ternary_lift (op : Op) (s p : Bool) (flags mode : BitVec 64) (exec : BitVec 32)
+    (d a b c : Vgpr 32) (hdpp : mode >>> 32 = 0)
+    (hv : validate flags (mode &&& ~~~accepted p) = .ok ()) :
+    ternary op s p flags mode exec d a b c =
+      .ok (Vgpr.mapExec exec d fun i =>
+        if p then lane op s p (selectorMode p mode) a[i] b[i] c[i]
+        else writeHalf d[i] (lane op s p (selectorMode p mode) a[i] b[i] c[i])
+          (if mode &&& aluHighD != 0 then 16 else 0)) := by
+  unfold ternary
+  rw [ite_eq_right (by simp [hdpp]), Dpp.dispatch_noDpp _ _ _ _ hdpp]
+  simp only [hv]
+  by_cases he : exec = 0
+  · subst he
+    rw [Vgpr.mapExec_zero]
+    rfl
+  · simp only [he, beq_iff_eq]
+    rfl
 
 end RjArith.Int.Int16Ternary

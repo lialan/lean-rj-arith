@@ -102,6 +102,13 @@ Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:115-116 @ e74d2
 def writeHalf (old r : BitVec 32) (shift : Nat) : BitVec 32 :=
   (old &&& ~~~((0xffff : BitVec 32) <<< shift)) ||| (r <<< shift)
 
+/-- The accepted low controls (`known`): the packed half selectors of A and B and `PK_CLAMP`, or
+`ALU_HIGH_A/B/D` and `ALU_CLAMP` for True16 forms.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:33-36 @ e74d2436 -/
+def accepted (packed : Bool) : BitVec 64 :=
+  if packed then pkLoAHigh ||| pkLoBHigh ||| pkHiALow ||| pkHiBLow ||| pkClamp
+  else aluHighA ||| aluHighB ||| aluHighD ||| aluClamp
+
 /-- `arithmetic<Op, Signed, Packed>` on one Wave32. Controls above bit 31 are DPP for True16
 forms (`Dpp.dispatch` routes A) and `INVALID_FLAGS` for packed forms; the low 32 bits are
 validated against the form's accepted selectors and CLAMP; an empty EXEC changes nothing; active
@@ -110,10 +117,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:17-121 @ e74d24
 def arithmetic (op : Op) (signed packed : Bool) (flags mode : BitVec 64) (exec : BitVec 32)
     (d a b : Vgpr 32) : Except RjError (Vgpr 32) :=
   let run (mode : BitVec 64) (exec : BitVec 32) (a : Vgpr 32) : Except RjError (Vgpr 32) := do
-    let known : BitVec 64 :=
-      if packed then pkLoAHigh ||| pkLoBHigh ||| pkHiALow ||| pkHiBLow ||| pkClamp
-      else aluHighA ||| aluHighB ||| aluHighD ||| aluClamp
-    validate flags (mode &&& ~~~known)
+    validate flags (mode &&& ~~~accepted packed)
     if exec == 0 then return d
     let am := selectorMode packed mode
     let shift : Nat := if mode &&& aluHighD != 0 then 16 else 0
@@ -186,14 +190,15 @@ theorem element_minmax (k : Bool) (a b : BitVec 16) :
 
 /-! ## Lane lemmas -/
 
-/-- With no selector set, the packed lane works on the low halves for the low element and on the
-high halves for the high element. -/
-theorem lane_packed_default (op : Op) (s : Bool) (a b : BitVec 32) :
-    lane op s true 0 a b =
-      element op s false (a.extractLsb' 16 16) (b.extractLsb' 16 16) ++
-        element op s false (a.extractLsb' 0 16) (b.extractLsb' 0 16) := by
-  simp only [lane, halfOf]
-  congr 2 <;> bv_decide
+/-- With no half selector set, the packed lane works on the low halves for the low element and
+on the high halves for the high element, with or without `PK_CLAMP` (so `V_PK_ADD_U16` with
+CLAMP is the per-element `uaddsat` of `element_usat`). -/
+theorem lane_packed_default (op : Op) (s k : Bool) (a b : BitVec 32) :
+    lane op s true (if k then pkClamp else 0) a b =
+      element op s k (a.extractLsb' 16 16) (b.extractLsb' 16 16) ++
+        element op s k (a.extractLsb' 0 16) (b.extractLsb' 0 16) := by
+  cases k <;> simp only [lane, halfOf, pkClamp, pkLoAHigh, pkLoBHigh, pkHiALow, pkHiBLow] <;>
+    congr 2 <;> bv_decide
 
 /-- The True16 write keeps the half of the old word that `ALU_HIGH_D` does not select, and
 writes the low 16 bits of the result to the other. -/
@@ -212,5 +217,27 @@ theorem lane_true16_low (op : Op) (s : Bool) (am : BitVec 64) (a b : BitVec 32) 
   simp only [lane, Bool.false_eq_true, ↓reduceIte]
   generalize element _ _ _ _ _ = e
   bv_decide
+
+/-! ## Structural lemmas -/
+
+/-- Without DPP and with valid controls, the Wave32 template is the EXEC lifting of `lane`,
+written whole (packed) or into the `ALU_HIGH_D` half (True16). -/
+theorem arithmetic_lift (op : Op) (s p : Bool) (flags mode : BitVec 64) (exec : BitVec 32)
+    (d a b : Vgpr 32) (hdpp : mode >>> 32 = 0)
+    (hv : validate flags (mode &&& ~~~accepted p) = .ok ()) :
+    arithmetic op s p flags mode exec d a b =
+      .ok (Vgpr.mapExec exec d fun i =>
+        if p then lane op s p (selectorMode p mode) a[i] b[i]
+        else writeHalf d[i] (lane op s p (selectorMode p mode) a[i] b[i])
+          (if mode &&& aluHighD != 0 then 16 else 0)) := by
+  unfold arithmetic
+  rw [ite_eq_right (by simp [hdpp]), Dpp.dispatch_noDpp _ _ _ _ hdpp]
+  simp only [hv]
+  by_cases he : exec = 0
+  · subst he
+    rw [Vgpr.mapExec_zero]
+    rfl
+  · simp only [he, beq_iff_eq]
+    rfl
 
 end RjArith.Int.Int16
