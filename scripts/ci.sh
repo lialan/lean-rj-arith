@@ -35,7 +35,9 @@ gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/inclu
 build/oracle/gen_bitop3 20000 > vectors/bitop3.jsonl
 lake exe rjtest vectors/bitop3.jsonl
 
-# Oracle vectors of every entry, reproduced when missing or stale.
+# Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
+# of the full set (the default manifest must have selection null; --check enforces it).
+git diff --exit-code -- inventory/oracle_vectors.manifest.json
 python3 -I tools/gen_vectors.py --check
 python3 -I tools/tests/test_gen_vectors.py
 

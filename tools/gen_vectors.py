@@ -56,7 +56,9 @@ fills (oracle/probe/probe_inputs.h).
 
 --entries (re.search over entry names) and --family select entries; the output directory's
 *.jsonl.gz files are replaced by the selection's and the manifest describes exactly them. An
-entry's records do not depend on the selection.
+entry's records do not depend on the selection. vectors/oracle and
+inventory/oracle_vectors.manifest.json hold the full set (selection null): a selection needs
+another --out and --manifest, and --check rejects the default manifest when it is partial.
 
 --check verifies DIR against the manifest instead: it hashes the uncompressed records of every
 file the manifest lists; when one is missing or differs, or the generator sources changed since
@@ -131,8 +133,16 @@ PIN_FILL = {'S_NODES': 'pin:NODES', 'S_RAYS': 'pin:RAYS', 'S_BVHCTL': 'pin:BVHCT
             'S_GRAD': 'pin:GRAD', 'S_LODCTL': 'pin:LODCTL'}
 
 
+def same_path(a, b):
+    return os.path.realpath(a) == os.path.realpath(b)
+
+
 def path(*parts):
     return os.path.join(ROOT, *parts)
+
+
+DEFAULT_OUT = path('vectors', 'oracle')
+DEFAULT_MANIFEST = path('inventory', 'oracle_vectors.manifest.json')
 
 
 class Minstd:
@@ -666,6 +676,10 @@ def check(args):
               f'{MANIFEST_FORMAT}: regenerate it', file=sys.stderr)
         return 1
     g = committed['generator']
+    if same_path(args.manifest, DEFAULT_MANIFEST) and g['selection'] is not None:
+        print(f'gen_vectors: {args.manifest} describes a partial set ({g["selection"]}); it must '
+              f'describe every entry', file=sys.stderr)
+        return 1
     names = sorted(committed['files'])
     items = [(os.path.join(args.out, n), committed['files'][n]['content_sha256']) for n in names]
     with multiprocessing.Pool(max(1, min(len(items), args.jobs))) as pool:
@@ -708,8 +722,8 @@ def main():
     ap.add_argument('--budget', type=int, default=400, help='planned calls per entry')
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--jobs', type=int, default=os.cpu_count() or 1)
-    ap.add_argument('--out', default=path('vectors', 'oracle'))
-    ap.add_argument('--manifest', default=path('inventory', 'oracle_vectors.manifest.json'))
+    ap.add_argument('--out', default=DEFAULT_OUT)
+    ap.add_argument('--manifest', default=DEFAULT_MANIFEST)
     ap.add_argument('--work', default=path('build', 'oracle', 'gen'),
                     help='harness build directory (raw outputs go to a temporary directory in it)')
     ap.add_argument('--check', action='store_true',
@@ -719,6 +733,10 @@ def main():
         if args.entries or args.family:
             ap.error('--check takes the selection from the manifest')
         return check(args)
+    if (args.entries or args.family) and (same_path(args.out, DEFAULT_OUT) or
+                                          same_path(args.manifest, DEFAULT_MANIFEST)):
+        ap.error('--entries/--family generate a partial set: pass --out and --manifest outside '
+                 'vectors/oracle and inventory/oracle_vectors.manifest.json (the full set)')
     return generate(args, args.entries, args.family, args.seed, args.budget, args.manifest)[1]
 
 

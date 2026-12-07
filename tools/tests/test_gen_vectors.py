@@ -8,6 +8,7 @@
    the uncompressed records); another seed gives other records. --check accepts the output,
    accepts a manifest whose sources hash and gzip sizes differ (it regenerates, the records are
    identical), restores a corrupt file, and rejects a manifest whose records_by_entry differs.
+   A selection without both --out and --manifest is refused.
 2. Every sample record parses as format v1 with its entry's operand shapes
    (test_record_tests.check_value): key order, canonical hex within the parameter widths, CPU
    level 0, out operands with the extents of their in values, src {"generator", "seed",
@@ -105,6 +106,10 @@ def check_cli(out, man):
     p = check(out, mpath)
     assert p.returncode == 0 and 'regenerating: 1 missing or differing' in p.stdout, p
     assert gen_vectors.content_sha256(victim) == man['files'][os.path.basename(victim)]['content_sha256']
+    # A selection never goes to the default output directory or manifest (the full set).
+    for extra in (['--entries', SADD, '--out', out], ['--family', 'scalar', '--manifest', mpath]):
+        p = subprocess.run([sys.executable, '-I', GEN, *extra], capture_output=True, text=True)
+        assert p.returncode == 2 and 'partial set' in p.stderr, (extra, p)
 
 
 def records(out):
