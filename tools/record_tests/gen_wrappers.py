@@ -32,6 +32,9 @@ mode masks nan_loose (modes whose nan_freedom is loose, except mode 1) and nan_p
 modes, and mode 1 when loose: SPEC 3 frees a mode-1 call only when strict rejects it, which the
 recorder checks per call). Run tools/build_mapping.py first.
 
+tools/gen_vectors.py reuses the descriptor table through entry_table(direct=True): adapters that
+call each entry directly, for the oracle vector generator.
+
 Usage: gen_wrappers.py DB_DIR OUT_DIR
 """
 import json

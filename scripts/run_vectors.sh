@@ -16,7 +16,7 @@
 #
 # Usage: run_vectors.sh [--entries REGEX] [--family NAME] [--registered]
 #                       [--upstream-only | --oracle-only] [--strict] [--jobs N]
-#   --entries REGEX  POSIX extended regular expression matched against the whole entry name
+#   --entries REGEX  regular expression (Python re) matched against the whole entry name
 #   --family NAME    only that family's files
 #   --registered     only the entries `rjtest --list` names
 #   --strict         also exit 1 when a record is notTranslated outside the decided gaps
@@ -61,7 +61,11 @@ trap 'rm -rf "$WORK"' EXIT
 REGISTERED_LIST=/dev/null
 if [ "$REGISTERED" = 1 ]; then
   REGISTERED_LIST=$WORK/registered.txt
-  $RJTEST --list > "$REGISTERED_LIST"
+  if ! $RJTEST --list > "$REGISTERED_LIST" 2> "$WORK/list.log"; then
+    cat "$WORK/list.log" >&2
+    echo "run_vectors: '$RJTEST --list' failed (the runner must implement --list and --per-entry)" >&2
+    exit 2
+  fi
 fi
 python3 -I - "$ENTRIES" "$FAMILY" "$REGISTERED" "$REGISTERED_LIST" "$WORK" <<'PY'
 import json, re, sys
@@ -78,6 +82,8 @@ for line in open('inventory/db/entry_points.jsonl'):
 names = {e for e, _ in entries}
 with open(f'{work}/entries.tsv', 'w') as f:
     f.writelines(f'{e}\t{fam}\n' for e, fam in entries)
+with open(f'{work}/families.txt', 'w') as f:
+    f.writelines(f'{fam}\n' for fam in sorted({fam for _, fam in entries}))
 with open(f'{work}/patterns.txt', 'w') as f:
     f.writelines(f'{{"v":1,"entry":"{e}",\n' for e, _ in entries)
 # flags: semantics mode in bits 18..16, i.e. the low 3 bits of the fifth hex digit from the right.
@@ -108,7 +114,7 @@ for src in $SOURCES; do
   for f in "$dir"/*.jsonl.gz; do
     fam=$(basename "$f" .jsonl.gz)
     [ -n "$FAMILY" ] && [ "$fam" != "$FAMILY" ] && continue
-    cut -f2 "$WORK/entries.tsv" | grep -qx "$fam" || continue
+    grep -qx "$fam" "$WORK/families.txt" || continue
     echo "$src all $f" >> "$WORK/jobs.txt"
     if grep -qx "$fam" "$WORK/gap_families.txt"; then echo "$src gap $f" >> "$WORK/jobs.txt"; fi
   done

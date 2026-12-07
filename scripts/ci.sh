@@ -4,8 +4,9 @@
 # vectors; then replay the upstream (V1) and oracle vectors of every entry rjtest registers.
 #
 # Oracle vectors (vectors/oracle) are regenerated with the seed and budget of
-# inventory/oracle_vectors.manifest.json when a file is missing or differs from its hash, and the
-# regenerated manifest must equal the committed one (generation is deterministic). Upstream
+# inventory/oracle_vectors.manifest.json when a file is missing or differs from its hash, or the
+# generator sources changed since the manifest was written; the regenerated manifest must then
+# equal the committed one (generation is deterministic). Upstream
 # vectors come from tools/record_tests/relink.sh && tools/record_tests/run.sh (vectors/upstream,
 # or UPSTREAM_VECTORS for another checkout's copy).
 set -euo pipefail
@@ -37,7 +38,11 @@ lake exe rjtest vectors/bitop3.jsonl
 # Oracle vectors of every entry, reproduced when missing or stale.
 if ! python3 -I - <<'PY'
 import hashlib, json, os, sys
+sys.path.insert(0, 'tools')
+import gen_vectors
 m = json.load(open('inventory/oracle_vectors.manifest.json'))
+if m['generator']['sources_sha256'] != gen_vectors.sources_sha256():
+    sys.exit(1)
 for name, f in m['files'].items():
     p = os.path.join('vectors', 'oracle', name)
     if not os.path.exists(p) or os.path.getsize(p) != f['bytes']:

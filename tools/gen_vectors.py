@@ -46,12 +46,16 @@ random calls up to --budget. EXEC (entries with exec_mask): all ones, random, ze
 alternating, single lane; Wave64 adds low half, high half, random low half, random high half.
 Inputs: per call a fresh seed; every input word random, then each element of the operand's
 format replaced by a special value with probability 0, 1/4, 3/4 or 1 (density); or, for the
-constant sets, every word of every operand that constant. The format of
-an operand comes from the mnemonic's type tokens (a: first source type, b: second, c: the
-destination type of multi-type mnemonics such as MAD/DOT/MFMA accumulators; FP8/BF8 are FNUZ on
-gfx942), outputs read before written (reads_output) use their nan_layout, other outputs get
-random pre-call contents, scalar value parameters keep the probe's domain shapes and struct
-inputs the probe's fills (oracle/probe/probe_inputs.h).
+constant sets, every word of every operand that constant. The format of an operand comes from
+the mnemonic's type tokens (a: first source type, b: second, c: the destination type of
+multi-type mnemonics such as MAD/DOT/MFMA accumulators; FP8/BF8 are FNUZ on gfx942), outputs
+read before written (reads_output) use their nan_layout, other outputs get random pre-call
+contents, scalar value parameters keep the probe's domain shapes and struct inputs the probe's
+fills (oracle/probe/probe_inputs.h).
+
+--entries (re.search over entry names) and --family select entries; the output directory's
+*.jsonl.gz files are replaced by the selection's and the manifest describes exactly them. An
+entry's records do not depend on the selection.
 
 Usage: gen_vectors.py [--entries REGEX] [--family NAME] [--budget N] [--seed N] [--jobs N]
                       [--out DIR] [--manifest FILE] [--work DIR]

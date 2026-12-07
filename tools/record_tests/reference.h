@@ -2,7 +2,7 @@
 // Reference execution of one rj_arith call and its format v1 serialization
 // (docs/vector-format.md), shared by the V1 recorder (recorder.cpp: upstream test calls) and the
 // oracle vector generator (oracle/gen/gen_vectors.cpp: generated calls). Include it once per
-// program, after the generated ENTRIES table's declaration (recorder.h).
+// program; the generated descriptor table (recorder.h ENTRIES) describes the operands.
 //
 // The caller passes an Args whose pointer operands address its own memory ("caller memory": a
 // test's buffers, or the generator's). reference() then
