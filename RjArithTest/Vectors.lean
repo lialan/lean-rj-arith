@@ -49,6 +49,14 @@ def parseHex (bits : Nat) (what s : String) : Except String Nat := do
 def limit32 : Nat := 2 ^ 32
 def limit64 : Nat := 2 ^ 64
 
+/-- A 32-bit hex lane word, built without reducing modulo `2 ^ 32` (it is checked smaller). -/
+def word32 (what : String) (j : JV) : Except String (BitVec 32) :=
+  match j with
+  | .hex n => if h : n < limit32 then .ok (BitVec.ofNatLT n h)
+      else .error s!"{what}: '{hexNat n}' exceeds 32 bits"
+  | .str s => (BitVec.ofNat 32 ·) <$> parseHex 32 what s
+  | _ => .error s!"{what}: expected a hex string"
+
 /-- A hex value of at most `bits` bits. -/
 def hexOf (bits : Nat) (what : String) : JV → Except String Nat
   | .hex n => if n < (if bits == 32 then limit32 else if bits == 64 then limit64 else 2 ^ bits)
@@ -135,13 +143,18 @@ def loadSigs (path : System.FilePath) : IO (Std.HashMap String Sig) := do
 
 /-! ## Frames -/
 
+/-- The lane words of one VGPR. -/
+def vgprWords (k : String) (x : JV) : Except String (Array (BitVec 32)) :=
+  let what := s!"operand {k} lane word"
+  match x with
+  | .hexArr ws => ws.mapM (word32 what <| .hex ·)
+  | .arr ws => ws.mapM (word32 what)
+  | _ => .error s!"operand {k}: expected a list of VGPRs"
+
 /-- Lane words of a VGPR operand: a list of VGPRs, each a list of 32-bit hex lane words. -/
 def vgprsOf (lanes? : Option Nat) (k : String) (xs : Array JV) :
     Except String (Array (Array (BitVec 32))) := do
-  let what := s!"operand {k} lane word"
-  let regs ← xs.mapM fun x => do
-    let .arr ws := x | throw s!"operand {k}: expected a list of VGPRs"
-    ws.mapM fun w => return BitVec.ofNat 32 (← hexOf 32 what w)
+  let regs ← xs.mapM (vgprWords k)
   let lanes := lanes?.getD ((regs[0]?.map (·.size)).getD 0)
   for r in regs do
     unless r.size == lanes do throw s!"operand {k}: expected {lanes} lanes, got {r.size}"
@@ -156,10 +169,13 @@ partial def operandOf (lanes? : Option Nat) (declared : Bool) (k : String) (j : 
   | .null => return .null
   | .hex n => return .word n
   | .str s => if declared then return .word (← parseHex 64 s!"operand {k}" s) else return .text s
+  | .hexArr xs =>
+    return .elems (← xs.mapM fun n =>
+      if n < limit64 then pure n else throw s!"operand {k} element: '{hexNat n}' exceeds 64 bits")
   | .arr xs =>
     match xs[0]? with
     | none => return .empty
-    | some (.arr _) => return .vgprs (← vgprsOf lanes? k xs)
+    | some (.arr _) | some (.hexArr _) => return .vgprs (← vgprsOf lanes? k xs)
     | some (.obj _) =>
       return .structs (← xs.mapM fun x => match x with
         | .obj kvs => fieldsOf lanes? declared k kvs
@@ -230,13 +246,15 @@ def observedVgprs (n : Nat) (k : String) (j : JV) : Except String (Array (Vgpr n
   | .arr xs =>
     let regs ← vgprsOf (some n) k xs
     return regs.filterMap fun r => if h : r.size = n then some ⟨r, h⟩ else none
+  | .hexArr _ => throw s!"out.{k}: expected a list of VGPRs"
   | _ => throw s!"out.{k}: expected a VGPR list"
 
 /-- The words of an observed element array (`null` and `[]` hold none). -/
 def observedElems (k : String) (j : JV) : Except String (Array (BitVec 32)) := do
   match j with
   | .null => return #[]
-  | .arr xs => xs.mapM fun x => return BitVec.ofNat 32 (← hexOf 32 s!"out.{k} element" x)
+  | .arr xs => xs.mapM fun x => word32 s!"out.{k} element" x
+  | .hexArr xs => xs.mapM fun x => word32 s!"out.{k} element" (.hex x)
   | _ => throw s!"out.{k}: expected an element list"
 
 /-- Compare one output with its observed value `x`; `none` when allowed. The record holds a
@@ -355,9 +373,8 @@ def recordedView (r : Except RjError MirrorOut) (out : JV) : List (String × Arr
   | .error e => [(s!"error {repr e}", #[])]
   | .ok m => m.outs.map fun o =>
     let held := match out.get? o.name with
-      | some (.arr xs) => xs.size
       | some (.null) | none => 0
-      | some _ => 1
+      | some j => j.size?.getD 1
     let words : Array Nat := match o with
       | .vgprs op => ((op.rep.toArray.extract 0 held).map fun v => v.toArray.map (·.toNat)).flatten
       | .word ow => if held == 0 then #[] else #[ow.rep.toNat]
@@ -442,9 +459,8 @@ def checkExtents (inp out : JV) : Except String Unit := do
     let some a := inp.get? k | continue
     let some b := out.get? k | continue
     let size : JV → Option Nat := fun
-      | .arr xs => some xs.size
       | .null => some 0
-      | _ => none
+      | j => j.size?
     if let (some x, some y) := (size a, size b) then
       unless x == y || (a.isNull != b.isNull && false) do
         throw s!"out.{k}: extent {y} differs from in.{k} extent {x}"

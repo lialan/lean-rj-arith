@@ -17,15 +17,30 @@ namespace RjArith.Int
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_integer.h:1236-1240 @ e74d2436 -/
 def bitop3TableMask : BitVec 64 := 0xff
 
+/-- The eight table bits of `truth_table`, each widened to all zeros or all ones
+(`bit(i) = 0U - ((table >> i) & 1U)`). `bitop3` computes them once per call.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:385 @ e74d2436 -/
+def tableWords (table : BitVec 8) : Vector (BitVec 32) 8 :=
+  Vector.ofFn fun i => 0 - ((table.setWidth 32 >>> i.val) &&& 1)
+
+/-- `truth_table` on precomputed table words: a tree of bitwise selections
+`choose(mask, yes, no) = (mask & yes) | (~mask & no)` on A, then B, then C. Each source is
+complemented once (`na`, `nb`, `nc`), not once per selection.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:380-388 @ e74d2436 -/
+def truthTableWords (t : Vector (BitVec 32) 8) (a b c : BitVec 32) : BitVec 32 :=
+  let na := ~~~a
+  let nb := ~~~b
+  let nc := ~~~c
+  let choose (mask notMask yes no : BitVec 32) : BitVec 32 := (mask &&& yes) ||| (notMask &&& no)
+  choose a na (choose b nb (choose c nc t[7] t[6]) (choose c nc t[5] t[4]))
+    (choose b nb (choose c nc t[3] t[2]) (choose c nc t[1] t[0]))
+
 /-- `truth_table`: bit `i` of the result is `table[(a_i << 2) | (b_i << 1) | c_i]`, computed as
 upstream does, by a tree of bitwise selections on the eight table bits (each widened to all
-zeros or all ones). Bit-blastable for symbolic tables.
+zeros or all ones). Bit-blastable for symbolic tables (`truthTable_minterms`).
 Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:380-388 @ e74d2436 -/
 def truthTable (a b c : BitVec 32) (table : BitVec 8) : BitVec 32 :=
-  let choose (mask yes no : BitVec 32) : BitVec 32 := (mask &&& yes) ||| (~~~mask &&& no)
-  let bit (i : Nat) : BitVec 32 := 0 - ((table.setWidth 32 >>> i) &&& 1)
-  choose a (choose b (choose c (bit 7) (bit 6)) (choose c (bit 5) (bit 4)))
-    (choose b (choose c (bit 3) (bit 2)) (choose c (bit 1) (bit 0)))
+  truthTableWords (tableWords table) a b c
 
 /-- `bitop3<Half>` on one Wave32: DPP routes A (`Dpp.dispatch`); the low 32 bits of `mode` are
 validated against the table, CLAMP (ignored) and, for B16, the HIGH_A/B/C/D half selectors; an
@@ -44,9 +59,11 @@ def bitop3 (half : Bool) (flags mode : BitVec 64) (exec : BitVec 32) (d a b c : 
     let sb := shift aluHighB
     let sc := shift aluHighC
     let sd := shift aluHighD
+    let t := tableWords (mode.setWidth 8)
+    let keep := ~~~((0xffff : BitVec 32) <<< sd)
     return Vgpr.mapExec exec d fun i =>
-      let r := truthTable (a[i] >>> sa) (b[i] >>> sb) (c[i] >>> sc) (mode.setWidth 8)
-      if half then (d[i] &&& ~~~((0xffff : BitVec 32) <<< sd)) ||| ((r &&& 0xffff) <<< sd) else r
+      let r := truthTableWords t (a[i] >>> sa) (b[i] >>> sb) (c[i] >>> sc)
+      if half then (d[i] &&& keep) ||| ((r &&& 0xffff) <<< sd) else r
 
 /-! ## Truth-table lemmas (all inputs, by `bv_decide`) -/
 
@@ -62,18 +79,18 @@ theorem truthTable_minterms (a b c : BitVec 32) (t : BitVec 8) :
       (if t.getLsbD 5 then a &&& ~~~b &&& c else 0) |||
       (if t.getLsbD 6 then a &&& b &&& ~~~c else 0) |||
       (if t.getLsbD 7 then a &&& b &&& c else 0) := by
-  simp only [truthTable]
+  simp only [truthTable, truthTableWords, tableWords, Vector.getElem_ofFn]
   bv_decide
 
 /-- The usual source-selector tables. -/
 theorem truthTable_selects (a b c : BitVec 32) :
     truthTable a b c 0xf0 = a ∧ truthTable a b c 0xcc = b ∧ truthTable a b c 0xaa = c := by
-  simp only [truthTable]
+  simp only [truthTable, truthTableWords, tableWords, Vector.getElem_ofFn]
   bv_decide
 
 /-- A combine-style identity, proved for all 2^96 inputs. -/
 theorem truthTable_xor3 (a b c : BitVec 32) : truthTable a b c 0x96 = a ^^^ b ^^^ c := by
-  simp only [truthTable]
+  simp only [truthTable, truthTableWords, tableWords, Vector.getElem_ofFn]
   bv_decide
 
 /-- Swapping `b` and `c` swaps table bits 1<->2 and 5<->6, for every table
@@ -81,7 +98,7 @@ theorem truthTable_xor3 (a b c : BitVec 32) : truthTable a b c 0x96 = a ^^^ b ^^
 theorem truthTable_swap_bc (t : BitVec 8) (a b c : BitVec 32) :
     truthTable a b c t =
       truthTable a c b ((t &&& 0x99) ||| ((t &&& 0x22) <<< 1) ||| ((t &&& 0x44) >>> 1)) := by
-  simp only [truthTable]
+  simp only [truthTable, truthTableWords, tableWords, Vector.getElem_ofFn]
   bv_decide
 
 /-- B16 keeps the unselected destination half: with HIGH_D clear the high half of every written
@@ -102,7 +119,7 @@ theorem bitop3_b32_lift (flags mode : BitVec 64) (exec : BitVec 32) (d a b c : V
       .ok (Vgpr.mapExec exec d fun i => truthTable a[i] b[i] c[i] (mode.setWidth 8)) := by
   unfold bitop3
   rw [Dpp.dispatch_noDpp _ _ _ _ hdpp]
-  simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_and, BitVec.ushiftRight_zero]
+  simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_and, BitVec.ushiftRight_zero, truthTable]
   rw [hv]
   by_cases he : exec = 0
   · subst he

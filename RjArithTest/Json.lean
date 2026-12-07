@@ -15,6 +15,9 @@ inductive JV where
   | hex (n : Nat)
   | str (s : String)
   | arr (xs : Array JV)
+  /-- A non-empty array whose elements are all canonical hex strings (lane words, element
+  arrays): read without a `JV` per element. -/
+  | hexArr (xs : Array Nat)
   | obj (kvs : Array (String × JV))
   deriving Inhabited
 
@@ -35,6 +38,18 @@ def keys (j : JV) : Array String :=
 def isNull : JV → Bool
   | .null => true
   | _ => false
+
+/-- Number of elements of an array. -/
+def size? : JV → Option Nat
+  | .arr xs => some xs.size
+  | .hexArr xs => some xs.size
+  | _ => none
+
+/-- Elements of an array (hex elements as `JV.hex`). -/
+def elems? : JV → Option (Array JV)
+  | .arr xs => some xs
+  | .hexArr xs => some (xs.map .hex)
+  | _ => none
 
 end JV
 
@@ -107,13 +122,40 @@ partial def unescape (s : String) : Except String String := do
     else return acc
   go 0 ""
 
+/-- Digits of a canonical hex string after its `0x`: the end of the digits and their value. -/
+partial def hexDigits (b : ByteArray) (stop j v : Nat) : Nat × Nat :=
+  if j < stop then
+    let c := b.get! j
+    if 48 ≤ c && c ≤ 57 then hexDigits b stop (j + 1) (v * 16 + (c.toNat - 48))
+    else if 97 ≤ c && c ≤ 102 then hexDigits b stop (j + 1) (v * 16 + (c.toNat - 87))
+    else (j, v)
+  else (j, v)
+
+/-- Fast path for an array body (after `[`) whose elements are all canonical hex strings;
+`none` as soon as one is not, and the caller reparses the array generically. -/
+partial def hexArray (b : ByteArray) (stop i : Nat) (acc : Array Nat) : Option (Array Nat × Nat) :=
+  let i := skipWs b stop i
+  if i + 3 ≥ stop || b.get! i != 34 || b.get! (i + 1) != 48 || b.get! (i + 2) != 120 then none
+  else
+    let (e, v) := hexDigits b stop (i + 3) 0
+    if e == i + 3 || (e > i + 4 && b.get! (i + 3) == 48) || e ≥ stop || b.get! e != 34 then none
+    else
+      let j := skipWs b stop (e + 1)
+      if j < stop && b.get! j == 44 then hexArray b stop (j + 1) (acc.push v)
+      else if j < stop && b.get! j == 93 then some (acc.push v, j + 1)
+      else none
+
 mutual
 partial def value (b : ByteArray) (stop i : Nat) : Except String (JV × Nat) := do
   let i := skipWs b stop i
   if i ≥ stop then throw "JSON: unexpected end of input"
   let c := b.get! i
   if c == 123 then obj b stop (i + 1) #[]
-  else if c == 91 then arr b stop (i + 1) #[]
+  else if c == 91 then
+    let j := skipWs b stop (i + 1)
+    if j < stop && b.get! j == 34 then
+      if let some (xs, e) := hexArray b stop j #[] then return (.hexArr xs, e)
+    arr b stop (i + 1) #[]
   else if c == 34 then
     let (e, esc) ← scanString b stop (i + 1) false
     if !esc then
