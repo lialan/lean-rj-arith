@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Build and lint; run the runner and vector-script tests; validate the inventory
-# (scripts/check_inventory.sh); replay the BITOP3 smoke vectors; check the oracle vectors and run
+# Build and lint; run the runner, registry and citation tests; replay the BITOP3 smoke vectors
+# (default and DPP); check the oracle vectors and run
 # the generator tests; then replay the upstream (V1) and oracle vectors of every entry rjtest
 # registers.
 #
@@ -27,8 +27,11 @@ lake exe rjlint
 lake build rjtest
 python3 -I tools/tests/test_rjtest_malformed.py
 python3 -I tools/tests/test_rjtest_nan.py
+python3 -I tools/tests/test_rjtest_outputs.py
+python3 -I tools/tests/test_registry.py
+python3 -I tools/tests/test_check_lean_citations.py
+python3 -I tools/check_lean_citations.py "$RJ"
 python3 -I tools/tests/test_run_vectors.py
-scripts/check_inventory.sh
 
 # BITOP3 smoke vectors.
 mkdir -p vectors build/oracle
@@ -37,6 +40,8 @@ gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/inclu
   -o build/oracle/gen_bitop3
 build/oracle/gen_bitop3 20000 > vectors/bitop3.jsonl
 lake exe rjtest vectors/bitop3.jsonl
+build/oracle/gen_bitop3 20000 dpp > vectors/bitop3_dpp.jsonl
+lake exe rjtest vectors/bitop3_dpp.jsonl
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).
@@ -44,5 +49,10 @@ git diff --exit-code -- inventory/oracle_vectors.manifest.json
 python3 -I tools/gen_vectors.py --check
 python3 -I tools/tests/test_gen_vectors.py
 
-# Every vector of the entries with a registered Lean mirror.
+# Every vector of the entries with a registered Lean mirror; the translation status derived from
+# the results must equal the committed inventory/lean_status.json, and the inventory (which reads
+# it) must regenerate identically.
 scripts/run_vectors.sh --registered
+python3 -I tools/lean_status.py
+git diff --exit-code -- inventory/lean_status.json
+scripts/check_inventory.sh

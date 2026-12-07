@@ -2,11 +2,11 @@
 
 # Translation progress
 
-Lean status of every arithmetic entry: `lean.status` of `semantic_mapping.jsonl`, copied from `inventory/lean_status.json` (`tools/lean_status.py`). An entry is *passing* when its mirror is registered in `rjtest` and every replayed upstream (V1) and oracle vector passes, *partial* when its only notTranslated vectors lie in decided gaps (SPEC section 11, decision 3: G1/G3 entry-mode pairs) and the reference accepted them (out.rc 0), *failing* when a vector fails or is notTranslated otherwise, or no vector was replayed, and *not-started* without a registered mirror. Vectors are replayed by `scripts/run_vectors.sh`. `inventory/lean_status.json` is absent: every entry is not-started.
+Lean status of every arithmetic entry: `lean.status` of `semantic_mapping.jsonl`, copied from `inventory/lean_status.json` (`tools/lean_status.py`). An entry is *passing* when its mirror is registered in `rjtest` and every replayed upstream (V1) and oracle vector passes, *partial* when its only notTranslated vectors lie in decided gaps (SPEC section 11, decision 3: G1/G3 entry-mode pairs) and the reference accepted them (out.rc 0), *failing* when a vector fails or is notTranslated otherwise, or no vector was replayed, and *not-started* without a registered mirror. Vectors are replayed by `scripts/run_vectors.sh`.
 
 | Set | Entries | passing | partial | failing | not-started |
 |---|---|---|---|---|---|
-| All arithmetic entries | 4,064 | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 4,064 / 4,064 (100.0%) |
+| All arithmetic entries | 4,064 | 4 / 4,064 (0.1%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 4,060 / 4,064 (99.9%) |
 
 ## By family
 
@@ -18,7 +18,7 @@ Lean status of every arithmetic entry: `lean.status` of `semantic_mapping.jsonl`
 | dual | 58 | 0 / 58 (0.0%) | 0 / 58 (0.0%) | 0 / 58 (0.0%) | 58 / 58 (100.0%) |
 | fp | 681 | 0 / 681 (0.0%) | 0 / 681 (0.0%) | 0 / 681 (0.0%) | 681 / 681 (100.0%) |
 | graphics | 64 | 0 / 64 (0.0%) | 0 / 64 (0.0%) | 0 / 64 (0.0%) | 64 / 64 (100.0%) |
-| integer | 306 | 0 / 306 (0.0%) | 0 / 306 (0.0%) | 0 / 306 (0.0%) | 306 / 306 (100.0%) |
+| integer | 306 | 4 / 306 (1.3%) | 0 / 306 (0.0%) | 0 / 306 (0.0%) | 302 / 306 (98.7%) |
 | math | 292 | 0 / 292 (0.0%) | 0 / 292 (0.0%) | 0 / 292 (0.0%) | 292 / 292 (100.0%) |
 | mfma | 158 | 0 / 158 (0.0%) | 0 / 158 (0.0%) | 0 / 158 (0.0%) | 158 / 158 (100.0%) |
 | register | 74 | 0 / 74 (0.0%) | 0 / 74 (0.0%) | 0 / 74 (0.0%) | 74 / 74 (100.0%) |
@@ -31,8 +31,17 @@ Batches as defined in `reports/batch_candidates.md` (gfx1250-reachable wave32 en
 
 | Batch | Entries | passing | partial | failing | not-started |
 |---|---|---|---|---|---|
-| Batch 1 | 409 | 0 / 409 (0.0%) | 0 / 409 (0.0%) | 0 / 409 (0.0%) | 409 / 409 (100.0%) |
+| Batch 1 | 409 | 2 / 409 (0.5%) | 0 / 409 (0.0%) | 0 / 409 (0.0%) | 407 / 409 (99.5%) |
 | Batch 1b | 175 | 0 / 175 (0.0%) | 0 / 175 (0.0%) | 0 / 175 (0.0%) | 175 / 175 (100.0%) |
 | Batch 2 selection candidates | 46 | 0 / 46 (0.0%) | 0 / 46 (0.0%) | 0 / 46 (0.0%) | 46 / 46 (100.0%) |
 | Other fcmp-only | 15 | 0 / 15 (0.0%) | 0 / 15 (0.0%) | 0 / 15 (0.0%) | 15 / 15 (100.0%) |
-| All gfx1250-reachable | 873 | 0 / 873 (0.0%) | 0 / 873 (0.0%) | 0 / 873 (0.0%) | 873 / 873 (100.0%) |
+| All gfx1250-reachable | 873 | 2 / 873 (0.2%) | 0 / 873 (0.0%) | 0 / 873 (0.0%) | 871 / 873 (99.8%) |
+
+## Vectors of registered entries
+
+Registered mirrors: 4 / 4,064 (0.1%).
+
+| Source | Vectors | Pass | Fail | notTranslated | notTranslated in decided gaps |
+|---|---|---|---|---|---|
+| upstream | 3,482 | 3,482 / 3,482 (100.0%) | 0 / 3,482 (0.0%) | 0 / 3,482 (0.0%) | 0 / 3,482 (0.0%) |
+| oracle | 1,551 | 1,551 / 1,551 (100.0%) | 0 / 1,551 (0.0%) | 0 / 1,551 (0.0%) | 0 / 1,551 (0.0%) |
