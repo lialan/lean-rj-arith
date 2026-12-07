@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 import sys
 syms = [s.strip() for s in open(sys.argv[1]) if s.strip()]
 with open(sys.argv[2], "w") as s:

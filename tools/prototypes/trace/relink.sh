@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: MIT
 T=$HOME/rj-arith-upstream/scratch/tests/trace
 B=$HOME/rj-arith-upstream/build-e74d2436
 cd $B

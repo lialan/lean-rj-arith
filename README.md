@@ -19,6 +19,10 @@ entry point (`rj_arith_v_bitop3_b32_w32`: 20,000 oracle vectors match).
 - [docs/plans/2026-12-07-phase0-batch0.md](docs/plans/2026-12-07-phase0-batch0.md): step-by-step plan
 - [docs/findings/2026-12-07-upstream-survey.md](docs/findings/2026-12-07-upstream-survey.md): evidence with citations
 
+## License
+
+MIT (`LICENSE`). Material derived from rocjitsu keeps AMD's MIT notice (`NOTICE`).
+
 ## Layout
 
 | Path | Content |

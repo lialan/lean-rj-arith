@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 import Lean.Data.Json
 import RjArith
 

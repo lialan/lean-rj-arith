@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 import RjArithTest.Vectors
 
 open Lean RjArithTest

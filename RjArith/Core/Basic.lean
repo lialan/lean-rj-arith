@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-!
 Core vocabulary shared by every rj-arith translation.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:20-85 @ e74d2436

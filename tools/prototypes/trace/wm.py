@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 exec(open("agg.py").read().split("print(\"=== extra\")")[0].replace("print(", "(lambda *a, **k: None)("))
 import collections
 bins = [b for b in {r[0] for r in top} if "gfx1250" in b and ("wmma" in b or "swmmac" in b)]

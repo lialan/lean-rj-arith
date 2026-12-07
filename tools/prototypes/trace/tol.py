@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 import re, os, collections
 root = os.path.expanduser("~/rj-arith-upstream/rocm-systems/emulation/rocjitsu/lib/arith/tests")
 tol = re.compile(r"EXPECT_NEAR|ASSERT_NEAR|\batol\b|\brtol\b|expect_f32\(|max_error|tolerance|EXPECT_LE\(|EXPECT_LT\(|ASSERT_LE\(|ASSERT_LT\(")

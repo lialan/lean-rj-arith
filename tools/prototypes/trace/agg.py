@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 import glob, collections, os
 rows = []
 for f in glob.glob("out/*/*.tsv"):

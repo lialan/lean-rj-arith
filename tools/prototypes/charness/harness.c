@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #include "rj_arith/rj_arith.h"
 #include <stdio.h>
 #include <string.h>

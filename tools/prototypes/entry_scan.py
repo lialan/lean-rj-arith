@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 import re, sys, os, collections
 root = sys.argv[1]
 defre = re.compile(r"^(?:int|uint64_t|void|uint32_t)\s+(rj_arith_[a-z0-9_]+)\s*\(", re.M)

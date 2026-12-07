@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 import RjArith.Core.Basic
 import RjArith.Core.Validation
 import RjArith.Core.Wave

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 # Verify the 51x24-bit TRIG_PREOP chunks equal floor(2/pi * 2^1224).
 import re, sys
 src = open(sys.argv[1]).read()

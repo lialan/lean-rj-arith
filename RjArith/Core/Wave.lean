@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 /-!
 Wave-level operand vocabulary and EXEC lifting.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:93-104 @ e74d2436

@@ -468,9 +468,9 @@ the IR audit; nothing here is resolved by invention.
 
 | Id | Gap | Where | Affects | Resolution path |
 |---|---|---|---|---|
-| G1 | glibc `tanhf` is the semantics | `src/math/tanh_gfx1250.cpp:25,33,49,55`; `src/math/bf16_gfx1250.cpp:44,122` | gfx1250 `V_TANH_{F32,F16,BF16}` in loose **and compatibility** (rocjitsu default); strict is rejected, no hardware model exists | F16/BF16: test whether correctly-rounded tanh matches all 65,536 oracle outputs; if so define it mathematically. F32: decision 3 in §11 (translate pinned glibc `tanhf`/`expm1f`, or `notTranslated`) |
+| G1 | glibc `tanhf` is the semantics | `src/math/tanh_gfx1250.cpp:25,33,49,55`; `src/math/bf16_gfx1250.cpp:44,122` | gfx1250 `V_TANH_{F32,F16,BF16}` in loose **and compatibility** (rocjitsu default); strict is rejected, no hardware model exists | F16/BF16: test whether correctly-rounded tanh matches all 65,536 oracle outputs; if so define it mathematically. F32: `notTranslated` (decision 3 in §11) |
 | G2 | double `exp2`/`log2` narrowed to FP16 | `src/math/half_unary_exact.h:66,72`; `src/math/half_unary.cpp:345-350`; `src/scalar/pseudo_scalar.cpp:170,202` | FP16 `EXP`/`LOG` and `V_S_EXP/LOG_F16` in exact **and** compatibility modes | upstream pins hardware results by FNV hashes over all 65,536 inputs (`tests/math/log_exp_test.cpp:188`). Define correctly-rounded exp2/log2 to FP16 in Lean with exact rational interval arithmetic; validate exhaustively against the oracle and the upstream hash; any mismatching inputs become explicit, provenance-backed exceptions |
-| G3 | glibc `exp2f`/`log2f` | `src/math/unary_impl.h:71-87`; `src/scalar/pseudo_scalar.cpp:99-113,184` | loose `V_EXP/LOG_F32`; gfx1250 pseudo-scalar `S_EXP/S_LOG_F32` in compatibility | same options as G1 (glibc 2.35 is not correctly rounded for these) |
+| G3 | glibc `exp2f`/`log2f` | `src/math/unary_impl.h:71-87`; `src/scalar/pseudo_scalar.cpp:99-113,184` | loose `V_EXP/LOG_F32`; gfx1250 pseudo-scalar `S_EXP/S_LOG_F32` in compatibility | `notTranslated` (decision 3 in §11; glibc 2.35 is not correctly rounded for these) |
 | G4 | host NaN selection without repair | e.g. `src/fp/separately_rounded_mad.cpp:44-51,86-98`; gfx1250 `s_add_f32` compatibility (`src/scalar/scalar_fp.cpp:182`); matrix compatibility FMA chains (`src/mfma/mfma_mixed.cpp:26-34`, partial repair in `src/mfma/nan_fma.h:11-25`) | NaN payload/sign when two NaNs meet in host `float`/`double` ops | the payload depends on SSE rules and the compiler's operand order in the pinned binary. Oracle probes determine the observed rule per site; Lean encodes it as a named rule marked "binary-observed"; re-probed on every re-pin |
 | G5 | oracle depends on runtime glibc | `src/CMakeLists.txt:168-170` links libm dynamically | G1, G3 results | `upstream.lock.json` records the glibc version (nod: 2.35); vectors are tagged with it |
 | G6 | latent UB guarded by callers | `src/math/trig_model.h:30` (`round_even(shift)` is UB at shift 0; callers keep shift at least 21) | none if the invariant holds | the Lean definition is total; add a lemma that the reachable shift is at least 21 |
@@ -484,18 +484,20 @@ copying it. The empirical correction tables in `src/math/{rcp,rsq,sqrt}_model.h`
 (about 2.8K and 2.5K entries) are part of the reference model and are copied
 verbatim with hashes.
 
-## 11. Decisions for the project owner
+## 11. Decisions (made 2026-12-07)
 
-1. Repository hosting and name (default: `lean-rj-arith`, private until decided).
-2. License header text (default: MIT with AMD and contributor notices).
-3. Host-libm-dependent loose/compatibility entries (§10): (a) leave as
-   `notTranslated` and offer only exact-mode semantics where upstream has an
-   integer model; or (b) translate the pinned glibc algorithms into Lean and make
-   the glibc version part of the reference. Default: (a).
-4. Whether the ISA prover's default variant table may select loose variants for
-   gfx1250 instructions that have no exact mode (default: yes, recorded per proof).
-5. Whether test and proof packages may depend on Mathlib or fp-lean
-   (default: core never; tests may use fp-lean).
+1. Hosting: GitHub `lialan/lean-rj-arith` (private for now), pushed from nod
+   with the `lialan` account.
+2. License: MIT (`LICENSE`), with AMD's upstream MIT notice in `NOTICE` and
+   SPDX headers in every source file.
+3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected
+   (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are
+   provided where upstream has an integer model. Translating glibc algorithms
+   is not planned.
+4. The ISA prover's default variant table may select loose variants for
+   instructions without an exact mode; the selection is recorded per proof.
+5. Test and proof packages may depend on `fp-lean`; the core `RjArith` library
+   stays `Init`/`Std`-only.
 
 ## 12. Working environment
 

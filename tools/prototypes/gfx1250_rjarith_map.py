@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Map gfx1250 (CDNA5 MR-ISA) instructions to the rj_arith_* functions their
 rocjitsu execute handlers reference, directly or through shared helpers.
 

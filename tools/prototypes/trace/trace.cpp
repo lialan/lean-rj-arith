@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Records outermost rj_arith calls per GoogleTest case: entry, CPU level, semantics, rc.
 #include <gtest/gtest.h>
 #include <cstdint>

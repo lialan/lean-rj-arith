@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 import Lean
 import RjArith
 
