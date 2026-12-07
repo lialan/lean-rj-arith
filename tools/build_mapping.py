@@ -1703,8 +1703,7 @@ def build_gaps(db, nan, nan_line, spec_path, freedom):
 
 # ---------------------------------------------------------------- lean naming
 def lean_existing():
-    """entry -> (declared name, partial detail or None) for mirrors in RjArith/Api/*.lean (only the
-    name is used: lean.status comes from inventory/lean_status.json)."""
+    """entry -> declared name of its mirror in RjArith/Api/*.lean."""
     out, api = {}, path('RjArith', 'Api')
     if not os.path.isdir(api):
         return out
@@ -1713,12 +1712,8 @@ def lean_existing():
             continue
         text = read_text(os.path.join(api, name))
         ns = re.search(r'^namespace\s+(\S+)', text, re.M)
-        defs = list(re.finditer(r'^def\s+(rj_arith_\w+)', text, re.M))
-        for i, d in enumerate(defs):
-            body = text[d.end():defs[i + 1].start() if i + 1 < len(defs) else len(text)]
-            pending = re.search(r'notTranslated\s+"([^"]*)"', body)
-            out[d.group(1)] = ((ns.group(1) + '.' if ns else '') + d.group(1),
-                               pending.group(1).split()[0] if pending else None)
+        for d in re.finditer(r'^def\s+(rj_arith_\w+)', text, re.M):
+            out[d.group(1)] = (ns.group(1) + '.' if ns else '') + d.group(1)
     return out
 
 
@@ -1773,8 +1768,8 @@ def lean_plan(db, prim_of_file, existing):
             rec['kernel_source'] = cur
         if e in db.lean_status:
             rec['status'] = db.lean_status[e]['status']
-        if e in existing and existing[e][0] != rec['mirror']:
-            rec['mirror_existing'] = existing[e][0]
+        if e in existing and existing[e] != rec['mirror']:
+            rec['mirror_existing'] = existing[e]
         out[e] = rec
     return out
 
