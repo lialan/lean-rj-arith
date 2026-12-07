@@ -24,7 +24,8 @@ def integerMadLane (bits : Nat) (signed clamp : Bool) (sa sb : Nat) (a b c : Bit
   let value := extendInteger bits signed (a >>> sa) * extendInteger bits signed (b >>> sb) +
     extendInteger 32 signed c
   let value :=
-    if clamp then sclamp value (if signed then int32Min else 0) (if signed then int32Max else uint32Max)
+    if clamp then
+      sclamp value (if signed then int32Min else 0) (if signed then int32Max else uint32Max)
     else value
   value.extractLsb' 0 32
 

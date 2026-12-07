@@ -53,7 +53,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/integer/integer_mul.cpp:89-116 @ e74d
 def integerMulWave64 (bits : Nat) (signed high : Bool) (flags mode exec : BitVec 64)
     (d a b : Vgpr 64) : Except RjError (Vgpr 64) :=
   Dpp.wave64Halves exec mode d
-    (fun h mode exec => integerMul bits signed high flags mode exec (d.half h) (a.half h) (b.half h))
+    (fun h mode exec =>
+      integerMul bits signed high flags mode exec (d.half h) (a.half h) (b.half h))
     Vgpr.ofHalves
 
 /-! ## Lane facts -/

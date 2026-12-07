@@ -91,7 +91,8 @@ theorem mad64Lane_zero (clamp : Bool) (a b : BitVec 32) :
 /-- Without CLAMP the result is the wrapping `product + c`. -/
 theorem mad64Lane_noclamp (signed : Bool) (a b : BitVec 32) (c : BitVec 64) :
     (mad64Lane signed false a b c).1 =
-      (if signed then a.signExtend 64 * b.signExtend 64 else a.setWidth 64 * b.setWidth 64) + c := by
+      (if signed then a.signExtend 64 * b.signExtend 64 else a.setWidth 64 * b.setWidth 64) +
+        c := by
   cases signed <;> simp [mad64Lane]
 
 end RjArith.Int

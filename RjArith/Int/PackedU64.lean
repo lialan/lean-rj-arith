@@ -25,13 +25,13 @@ inductive PackedU64Op where
   deriving DecidableEq, Repr
 
 /-- VGPRs of `b`: two U32 counts for SHIFT_ADD, else two U64 elements.
-Upstream: emulation/rocjitsu/lib/arith/src/integer/packed_u64_impl.h:173-181 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/integer/packed_u64_impl.h:114-121 @ e74d2436 -/
 def PackedU64Op.bRegs : PackedU64Op → Nat
   | .shiftAdd => 2
   | _ => 4
 
 /-- VGPRs of `c`: the SHIFT_ADD addends; ADD and SUB have no `c` (a null pointer upstream).
-Upstream: emulation/rocjitsu/lib/arith/src/integer/packed_u64_impl.h:173-181 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/integer/packed_u64_impl.h:114-121 @ e74d2436 -/
 def PackedU64Op.cRegs : PackedU64Op → Nat
   | .shiftAdd => 4
   | _ => 0
@@ -46,7 +46,7 @@ def PackedU64Op.supported : PackedU64Op → BitVec 64
 /-- One ADD/SUB element of `packed_u64_kernel<Op>`: element `e`'s NEG_A and NEG_B (SUB flips
 NEG_B) select `x + y`, `x - y`, `y - x` or `-(x + y)`; with CLAMP the mathematical result
 saturates to `[0, UINT64_MAX]` (a negated sum is 0), otherwise it wraps.
-Upstream: emulation/rocjitsu/lib/arith/src/integer/packed_u64_impl.h:146-152,181-195 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/integer/packed_u64_impl.h:86-92,121-135 @ e74d2436 -/
 def packedU64Element (op : PackedU64Op) (mode : BitVec 64) (e : Nat) (x y : BitVec 64) :
     BitVec 64 :=
   let negativeA := mode &&& (pkNegLoA <<< (e * 3)) != 0
