@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: MIT
+"""Runner test of scripts/run_vectors.sh and tools/lean_status.py against the rjtest contract.
+
+A stub runner stands in for `lake exe rjtest` (the contract: `--list` prints the registered
+entries; `--per-entry -` reads format v1 records from stdin and prints one
+{"entry", "pass", "fail", "notTranslated"} line per entry, then "pass N, fail N, notTranslated
+N", exiting nonzero on any fail or notTranslated). Its verdicts follow fixed rules per entry, and
+synthetic upstream and oracle files hold records of six entries whose flags cover every
+semantic mode, FP bits around the mode field (FP16_OVFL bit 19, rounding bits 24..25) and the
+reserved mode. The test checks the per-entry counts in the results file against the rules, the
+decided-gap counts (G1/G3 (entry, mode) pairs of inventory/db/gaps.jsonl), --registered,
+--entries, --family, --oracle-only, the exit status, and lean_status.py's statuses:
+passing, failing (a failure; a notTranslated outside decided gaps; no replayed record), partial
+(only decided-gap notTranslated) and not-started (not registered).
+
+Usage: test_run_vectors.py   (from the repository root)
+"""
+import gzip
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PASS = 'rj_arith_v_bitop3_b16_w32'        # integer: every record passes
+FAIL = 'rj_arith_v_bitop3_b32_w32'        # integer: CLAMP (bit 8) records fail
+NT = 'rj_arith_v_and_b32_w32'             # integer: DPP records notTranslated (no gap)
+GAP = 'rj_arith_v_tanh_f32_w32_gfx1250'   # math: G1 in modes 0, 1, 7; notTranslated there
+GAP_PART = 'rj_arith_v_exp_f32_w32'       # math: G3 in mode 0 only; notTranslated in 0 and 1
+UNREG = 'rj_arith_v_or_b32_w32'           # integer: not registered
+NONE = 'rj_arith_v_xor_b32_w32'           # registered, no records
+REGISTERED = [PASS, FAIL, NT, GAP, GAP_PART, NONE]
+DECIDED = {GAP: {0, 1, 7}, GAP_PART: {0}}
+FLAGS = [0x0, 0x80000, 0x1000000, 0x3080000, 0x10000, 0x1090000, 0x20000, 0x30000, 0x40000,
+         0x70000, 0xf0000, 0x3f70000]
+IFLAGS = [0x0, 0x100, 1 << 32 | 0xff, 0x1ff]
+FAMILY = {PASS: 'integer', FAIL: 'integer', NT: 'integer', UNREG: 'integer', GAP: 'math',
+          GAP_PART: 'math'}
+
+STUB = r'''
+import json, sys
+REGISTERED = %r
+def verdict(r):
+    e, mode = r['entry'], int(r['flags'], 16) >> 16 & 7
+    inst = int(r.get('instruction_flags', '0x0'), 16)
+    if e not in REGISTERED:
+        return 'notTranslated'
+    if e == %r and inst >> 8 & 1:
+        return 'fail'
+    if e == %r and inst >> 32:
+        return 'notTranslated'
+    if e == %r and mode in (0, 1, 7):
+        return 'notTranslated'
+    if e == %r and mode in (0, 1):
+        return 'notTranslated'
+    return 'pass'
+if sys.argv[1:] == ['--list']:
+    print('\n'.join(REGISTERED))
+    sys.exit(0)
+assert sys.argv[1:] == ['--per-entry', '-'], sys.argv
+counts = {}
+for line in sys.stdin:
+    if line.strip():
+        r = json.loads(line)
+        c = counts.setdefault(r['entry'], {'pass': 0, 'fail': 0, 'notTranslated': 0})
+        c[verdict(r)] += 1
+for e, c in counts.items():
+    print(json.dumps({'entry': e, **c}))
+t = [sum(c[k] for c in counts.values()) for k in ('pass', 'fail', 'notTranslated')]
+print(f'pass {t[0]}, fail {t[1]}, notTranslated {t[2]}')
+sys.exit(1 if t[1] or t[2] else 0)
+''' % (REGISTERED, FAIL, NT, GAP, GAP_PART)
+
+
+def record(entry, flags, iflags, src):
+    return {'v': 1, 'entry': entry, 'flags': hex(flags), 'instruction_flags': hex(iflags),
+            'exec': '0xffffffff', 'in': {}, 'out': {'rc': 0}, 'src': src}
+
+
+def write_sources(tmp):
+    """Write upstream/ and oracle/ family files; return {(source, entry): [records]}."""
+    recs = {}
+    for src in ('upstream', 'oracle'):
+        os.makedirs(os.path.join(tmp, src))
+        for fam in ('integer', 'math'):
+            with gzip.open(os.path.join(tmp, src, f'{fam}.jsonl.gz'), 'wt') as f:
+                for e in [e for e, x in FAMILY.items() if x == fam]:
+                    for k, (fl, ins) in enumerate((fl, ins) for fl in FLAGS for ins in IFLAGS):
+                        if src == 'upstream' and k % 3 == 0:
+                            continue  # the sources differ in content
+                        r = record(e, fl, ins, {'generator': 'test', 'seed': 0, 'index': k})
+                        recs.setdefault((src, e), []).append(r)
+                        f.write(json.dumps(r, separators=(',', ':')) + '\n')
+    return recs
+
+
+def expected(recs, src, e):
+    c = {'pass': 0, 'fail': 0, 'notTranslated': 0, 'notTranslatedDecided': 0}
+    ns = {}
+    exec(STUB.split('if sys.argv')[0].replace('import json, sys', ''), ns)
+    for r in recs.get((src, e), []):
+        v = ns['verdict'](r)
+        c[v] += 1
+        if v == 'notTranslated' and int(r['flags'], 16) >> 16 & 7 in DECIDED.get(e, ()):
+            c['notTranslatedDecided'] += 1
+    return c
+
+
+def run(tmp, *args):
+    env = dict(os.environ, RJTEST=f'{sys.executable} {tmp}/stub.py',
+               UPSTREAM_VECTORS=f'{tmp}/upstream', ORACLE_VECTORS=f'{tmp}/oracle',
+               RESULTS=f'{tmp}/results.jsonl')
+    p = subprocess.run([os.path.join(ROOT, 'scripts', 'run_vectors.sh'), *args], cwd=ROOT,
+                       env=env, capture_output=True, text=True)
+    res = {}
+    if os.path.exists(f'{tmp}/results.jsonl'):
+        res = {json.loads(l)['entry']: json.loads(l) for l in open(f'{tmp}/results.jsonl')}
+        os.remove(f'{tmp}/results.jsonl')
+    return p, res
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(f'{tmp}/stub.py', 'w') as f:
+            f.write(STUB)
+        recs = write_sources(tmp)
+
+        p, res = run(tmp, '--registered')
+        assert p.returncode == 1, (p.returncode, p.stdout, p.stderr)  # FAIL has failures
+        assert set(res) == set(REGISTERED), sorted(res)
+        for e in REGISTERED:
+            for src in ('upstream', 'oracle'):
+                assert res[e][src] == expected(recs, src, e), (e, src, res[e][src],
+                                                               expected(recs, src, e))
+        assert res[NONE]['oracle'] == dict.fromkeys(expected(recs, 'oracle', NONE), 0)
+        assert res[GAP]['oracle']['notTranslated'] == res[GAP]['oracle']['notTranslatedDecided'] > 0
+        assert 0 < res[GAP_PART]['oracle']['notTranslatedDecided'] < res[GAP_PART]['oracle']['notTranslated']
+        keep = dict(res)
+
+        p, res = run(tmp, '--entries', 'rj_arith_v_bitop3_b16_w32|rj_arith_v_or_b32_w(32)')
+        assert p.returncode == 0 and set(res) == {PASS, UNREG}, (p.returncode, sorted(res), p.stderr)
+        assert res[UNREG]['upstream']['notTranslated'] == len(recs[('upstream', UNREG)])
+        p, res = run(tmp, '--entries', 'rj_arith_v_bitop3_b16_w32|rj_arith_v_or_b32_w(32)', '--strict')
+        assert p.returncode == 1, p.returncode  # UNREG is notTranslated
+        p, res = run(tmp, '--family', 'math', '--oracle-only', '--registered')
+        assert p.returncode == 0 and set(res) == {e for e, f in FAMILY.items() if f == 'math'}
+        assert all(list(r) == ['entry', 'oracle'] for r in res.values()), res
+        p, res = run(tmp, '--family', 'math', '--oracle-only', '--registered', '--strict')
+        assert p.returncode == 1  # GAP_PART has a notTranslated record outside its decided gap
+        p, res = run(tmp, '--entries', 'no_such_entry')
+        assert p.returncode == 2, p.returncode
+
+        with open(f'{tmp}/results.jsonl', 'w') as f:
+            for e in REGISTERED:
+                f.write(json.dumps(keep[e]) + '\n')
+        env = dict(os.environ, RJTEST=f'{sys.executable} {tmp}/stub.py')
+        subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'lean_status.py'),
+                        '--results', f'{tmp}/results.jsonl', '--out', f'{tmp}/status.json'],
+                       cwd=ROOT, env=env, check=True, capture_output=True)
+        st = json.load(open(f'{tmp}/status.json'))
+        got = {e: st['entries'][e]['status'] for e in REGISTERED + [UNREG]}
+        assert got == {PASS: 'passing', FAIL: 'failing', NT: 'failing', GAP: 'partial',
+                       GAP_PART: 'failing', NONE: 'failing', UNREG: 'not-started'}, got
+        assert st['entries'][PASS]['oracle'] == keep[PASS]['oracle']
+        assert not st['entries'][UNREG]['registered'] and 'oracle' not in st['entries'][UNREG]
+        s = st['summary']
+        assert s['registered'] == len(REGISTERED) and s['entries'] == len(st['entries']) == 4064, s
+        assert s['by_status'] == {'not-started': 4064 - 6, 'failing': 4, 'partial': 1, 'passing': 1}, s
+    print('test_run_vectors: ok')
+
+
+if __name__ == '__main__':
+    main()

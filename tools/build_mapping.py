@@ -5,7 +5,8 @@
 Reads only committed data: the per-method tables in inventory/db (M1 entry_points, M4 impl, M5
 functions/closure, M5b dynamic_closure and m5b_nan_only, M7 gfx1250_instructions, M8
 entry_modes/entry_probe, discrepancies/*), the optional V1 manifest
-(inventory/upstream_vectors.manifest.json), docs/SPEC.md, RjArith/Api/*.lean and upstream text
+(inventory/upstream_vectors.manifest.json), the optional translation status
+(inventory/lean_status.json, tools/lean_status.py), docs/SPEC.md, RjArith/Api/*.lean and upstream text
 (header contracts and COVERAGE.md under $RJ/lib/arith), and writes
   inventory/db/semantic_mapping.jsonl  one record per M1 declaration (SPEC 7.2 schema)
   inventory/db/primitives.jsonl        semantic primitive groups -> M5 functions -> entries
@@ -72,11 +73,11 @@ together with a rule):
                   RjArith.Int.bitop3 in RjArith.Int.Bitop3); when the same identifier comes from
                   several defining files in one namespace (e.g. many files define `run`), the file
                   stem is inserted: <ns>.<FileStem>.<id> in module <ns>.<FileStem>. strategy names
-                  the forwarding shape (kind and target). status: "translated" when
-                  RjArith/Api/*.lean defines a def of that entry name (mirror_existing records its
-                  declared name only when it differs from mirror), with " (<first word of a
-                  notTranslated detail> pending)" when its body throws notTranslated; else
-                  "not-started".
+                  the forwarding shape (kind and target). mirror_existing records the declared
+                  name of a def of that entry name in RjArith/Api/*.lean when it differs from
+                  mirror. status: the entry's status in inventory/lean_status.json (not-started,
+                  failing, partial or passing; tools/lean_status.py: registered rjtest mirror and
+                  vector results), "not-started" when that file is absent.
   verification    upstream_vectors: per-entry record count from the V1 manifest (a
                   records_by_entry map at top level or under "entries"; entries missing from the
                   map count 0); without such a map, 0 for entries the manifest lists as not
@@ -607,6 +608,9 @@ class Db:
         self.manifest = None
         if manifest_path and os.path.exists(manifest_path):
             self.manifest = load_json(manifest_path)
+        status_path = os.path.join(os.path.dirname(db), 'lean_status.json')
+        self.lean_status = (load_json(status_path)['entries'] if os.path.exists(status_path)
+                            else {})
 
 
 # ---------------------------------------------------------------- primitives
@@ -1699,7 +1703,8 @@ def build_gaps(db, nan, nan_line, spec_path, freedom):
 
 # ---------------------------------------------------------------- lean naming
 def lean_existing():
-    """entry -> (declared name, partial detail or None) for mirrors in RjArith/Api/*.lean."""
+    """entry -> (declared name, partial detail or None) for mirrors in RjArith/Api/*.lean (only the
+    name is used: lean.status comes from inventory/lean_status.json)."""
     out, api = {}, path('RjArith', 'Api')
     if not os.path.isdir(api):
         return out
@@ -1766,11 +1771,10 @@ def lean_plan(db, prim_of_file, existing):
                'strategy': strategy, 'status': 'not-started'}
         if cur != e:
             rec['kernel_source'] = cur
-        if e in existing:
-            name, pending = existing[e]
-            rec['status'] = 'translated' + (f' ({pending} pending)' if pending else '')
-            if name != rec['mirror']:
-                rec['mirror_existing'] = name
+        if e in db.lean_status:
+            rec['status'] = db.lean_status[e]['status']
+        if e in existing and existing[e][0] != rec['mirror']:
+            rec['mirror_existing'] = existing[e][0]
         out[e] = rec
     return out
 

@@ -187,5 +187,4 @@ Distinct kernels (rule in `tools/build_mapping.py`): 912 / 4,067 (22.4%) of the 
 
 | Lean status | Entries |
 |---|---|
-| not-started | 4,066 / 4,067 (100.0%) |
-| translated (DPP pending) | 1 / 4,067 (0.0%) |
+| not-started | 4,067 / 4,067 (100.0%) |
