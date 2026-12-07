@@ -33,7 +33,7 @@ wrong or underspecified, which this specification corrects:
    explicit with a separate *qualification* axis (§4) that the downstream prover
    must surface in every proof. Phase 0 measured it: of the 886 gfx1250
    instructions computed through rj-arith, 584 have a strict-capable path that
-   the VM does not refuse, 275 are compatibility-only, and 27 are
+   the VM does not refuse, 293 are compatibility-only, and 9 are
    host-dependent (`reports/gfx1250_coverage_report.md`).
 3. **Some default-mode gfx1250 paths call host libm** (`tanhf`, `exp2f`,
    `log2f`) or rely on host `float` NaN selection. These are semantic gaps by
@@ -125,8 +125,8 @@ transparent, kernel-reducible definitions and no external execution engine.
 | gfx1250 ISA | 1,325 instructions in `amdgpu_isa_cdna5.xml` (VALU 673, SALU 212, VMEM 362, SMEM 28, wave control 21, branch 16, message 11, trap 2); gfx1251 delta adds 9 VOP3P (packed F64/U64, F64 WMMA) |
 | gfx1250 wave | wave32 only (`isa/arch/amdgpu/cdna5/isa.h:74`); the 59 `_w64_gfx1250` entry points are unreachable from gfx1250 |
 | gfx1250 to rj-arith | 872 of 885 base SALU+VALU instructions call rj-arith (even moves and bit ops); base instructions reach 848 wave32 entry points at call sites and 863 including shared helpers (586 unsuffixed, 231 `_gfx1250`, 44 `_gfx12`, 2 `_gfx942`); 873 over all records including the gfx1251 delta |
-| gfx1250 classes (Phase 0) | 1,335 records: rj-arith/exact 584, rj-arith/compat-only 275, rj-arith/host-dependent 27, vm-arith 203 (incl. 195 atomics), non-arith 246; arithmetic coverage 886 / 1,089, total ISA coverage 886 / 1,335 |
-| Upstream test vectors (V1) | 14,703,284 upstream test calls recorded through `ld --wrap`, re-executed at CPU level 0: 1,231,686 deduplicated reference vectors for 4,032 of 4,064 entries; no strict-mode SIMD/baseline disagreement; 2 compatibility-mode inconsistencies (V1 rows) |
+| gfx1250 classes (Phase 0) | 1,335 records: rj-arith/exact 584, rj-arith/compat-only 293, rj-arith/host-dependent 9, vm-arith 203 (incl. 195 atomics), non-arith 246; arithmetic coverage 886 / 1,089, total ISA coverage 886 / 1,335 |
+| Upstream test vectors (V1) | 14,703,284 upstream test calls recorded through `ld --wrap`, re-executed at CPU level 0: 1,231,686 deduplicated reference vectors for 4,032 of 4,064 entries; no strict-mode SIMD/baseline disagreement; no V1 rows: the only exact-mode differences (two BF8 WMMA entries in compatibility mode) are NaN-only on loose-model calls and permitted by NaN freedom (§3) |
 | ISA XML semantics | none: the MR-ISA XML has descriptions, encodings and operand formats but no pseudocode; it cannot serve as an independent semantics source |
 | Upstream tests | 3,897 `TEST` cases in 224 executables (3,902 ctest entries); on nod 3,901 pass, 1 fails (`rj_arith.baseline_linkage`: binutils 2.38 `nm -C` cannot demangle a GCC 13 symbol; passes with `llvm-nm`) |
 | Golden forms | inline hex tables (7 capture struct types in 11 files), FNV-1a digests over complete input domains (`tests/common/capture_hash.h`), and mostly computed references; no data files in the tree |
@@ -213,6 +213,21 @@ that contract.
   stays open for host-IEEE arithmetic on bit-exact paths, which needs
   NaN-input verification against the oracle. Upstream finding U1 runs the
   loose model in mode 7 and is therefore permitted.
+- **Refinements applied by the inventory (each frees fewer calls).** A loose
+  resolution counts only if the executed functions (M5b) equal mode 0's, so a
+  compatibility-specific policy handed to a loose kernel stays exact. A mode-7
+  closure whose `resolve_compatibility` sites resolve only to exact modes is not
+  NaN-free (`helper-strict`). Where the upstream header or source promises
+  deterministic NaN priority in Compatibility (e.g. `rj_arith_wmma.h:43,61`,
+  `src/fp/fp64.cpp:79`), mode 7 is not NaN-free for that entry
+  (`upstream-nan-priority`, 109 entries); contradicting data is upstream
+  finding U4. When the format width does not divide the lane bits, the bits
+  above the last whole element compare exactly.
+- **Measured at the pin** (`reports/semantic_gap_report.md`): NaN-free calls are
+  loose for all 4,064 entries in mode 0; in mode 1 675 loose and 111 per-call;
+  in mode 7 495 loose; modes 2 and 3 none. G4: every observed row except two in
+  mode 7 is covered; open candidate rows remain 718 (mode 1), 674 (mode 2), 248
+  (mode 3) and 888 (mode 7).
 
 ## 4. Semantic variants and qualification
 
@@ -432,7 +447,7 @@ Each gfx1250 instruction (from `amdgpu_isa_cdna5.xml` plus the gfx1251 delta
 and the parser-injected `V_PERMLANE64_B32`) gets one `class_final`
 (`inventory/db/gfx1250_coverage.jsonl`):
 
-1. `rj-arith/host-dependent` – a reachable entry has a mode-7 gap row of G1, G2, G3 or G4-observed
+1. `rj-arith/host-dependent` – a reachable entry has a mode-7 gap row of G1, G2, G3, or G4-observed that NaN freedom does not cover
 2. `rj-arith/exact` – otherwise, a reachable entry supports strict mode for default controls and the VM does not refuse strict
 3. `rj-arith/compat-only` – the remaining instructions computed through rj-arith
 4. `vm-arith` – arithmetic executed by VM code (PC arithmetic, hwreg, timer, memory atomics)
@@ -444,7 +459,7 @@ Orthogonal flags: `shared` (reaches an entry without the `_gfx1250` suffix),
 reachable entry performs host FP arithmetic in mode 7: IEEE-modelable value,
 binary-dependent NaN payload).
 
-Measured: exact 584, compat-only 275, host-dependent 27, vm-arith 203, non-arith
+Measured: exact 584, compat-only 293, host-dependent 9, vm-arith 203, non-arith
 246, unclassified 0.
 
 Static join at the pin (prototype `tools/prototypes/gfx1250_rjarith_map.py`;
@@ -554,7 +569,8 @@ Upstream findings (reported, not gaps of this library):
 
 | Id | Finding | Evidence |
 |---|---|---|
-| U1 | `rj_arith_v_wmma_f16_16x16x{64,128}_bf8_bf8_w32` in compatibility mode return different NaN signs at CPU level 0 (SSE `addss` keeps the first operand's NaN) and at levels 1-3 (`vfmadd231ps` prefers the multiplicand's NaN). Compatibility runs the loose model for these entries, so this is permitted under NaN freedom (§3); it remains a wording question for the header, which mentions only Loose | `inventory/db/discrepancies/V1.jsonl`; `src/wmma/wmma_gfx1250_fp8.cpp:23,35-38` |
+| U1 | `rj_arith_v_wmma_f16_16x16x{64,128}_bf8_bf8_w32` in compatibility mode return different NaN signs at CPU level 0 (SSE `addss` keeps the first operand's NaN) and at levels 1-3 (`vfmadd231ps` prefers the multiplicand's NaN). Compatibility runs the loose model for these entries, so this is permitted under NaN freedom (§3); it remains a wording question for the header, which mentions only Loose | V1 `nan_freedom` calls in `inventory/upstream_vectors.manifest.json` (formerly `V1.jsonl` rows); `src/wmma/wmma_gfx1250_fp8.cpp:23,35-38` |
+| U4 | the headers promise deterministic NaN priority in Compatibility for `V_WMMA_F32_16X16X32_F16` (`rj_arith_wmma.h:43`) and packed `V_WMMA_F16_16X16X32_F16` (`rj_arith_wmma.h:61`), but in 3 of 8 M5b input sets their mode-7 outputs differ only in NaN bits between two builds of the same source | `reports/semantic_gap_report.md` (U4 list); `inventory/db/m5b_nan_only.jsonl` |
 | U2 | `V_CVT_PK_F16_F32` has DPP16/DPP8 encodings in the MR-ISA XML but its rocjitsu handler has no DPP path | `inventory/db/discrepancies/M7.jsonl`; `generated/cdna5/vop3_exec_cvt.cpp:4132` |
 | U3 | upstream tests intentionally alias output operands (202,428 recorded calls); the recorded results match a CPU-level-0 re-execution with the same aliasing layout | `inventory/upstream_vectors.manifest.json` |
 

@@ -78,7 +78,9 @@ conversions, packing.
 
 gfx1250 matrix layouts and the baseline accumulation order; compatibility runs
 the loose sequential host-float accumulation for gfx1250 WMMA, which is
-host-dependent (G4 observed in 20 WMMA instructions; upstream finding U1).
+permitted by NaN freedom for most entries; `V_WMMA_F32_16X16X32_F16` and
+`V_WMMA_F16_16X16X32_F16` stay host-dependent because upstream promises NaN
+priority in Compatibility (upstream finding U4).
 
 ## Batch 5: transcendentals and division helpers
 
