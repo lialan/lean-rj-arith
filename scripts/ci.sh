@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Build and lint; run the runner, generator and vector-script tests; replay the BITOP3 smoke
-# vectors; then replay the upstream (V1) and oracle vectors of every entry rjtest registers.
+# Build and lint; run the runner and vector-script tests; validate the inventory
+# (scripts/check_inventory.sh); replay the BITOP3 smoke vectors; check the oracle vectors and run
+# the generator tests; then replay the upstream (V1) and oracle vectors of every entry rjtest
+# registers.
 #
 # Oracle vectors (vectors/oracle): `tools/gen_vectors.py --check` regenerates them when a file is
 # missing or its records differ from inventory/oracle_vectors.manifest.json, or the generator
@@ -26,6 +28,7 @@ lake build rjtest
 python3 -I tools/tests/test_rjtest_malformed.py
 python3 -I tools/tests/test_rjtest_nan.py
 python3 -I tools/tests/test_run_vectors.py
+scripts/check_inventory.sh
 
 # BITOP3 smoke vectors.
 mkdir -p vectors build/oracle
