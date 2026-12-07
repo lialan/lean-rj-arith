@@ -4,25 +4,35 @@
 
 Compiles every portable rj-arith translation unit (lib/arith/src, excluding
 x86_64/) to LLVM IR with clang, using the flags recorded in the upstream
-compile_commands.json, then builds a whole-library call graph and, for each
-public rj_arith_* function, the transitive closure of defined functions plus
-the external symbols and floating-point IR operations reachable from it.
+compile_commands.json plus -gline-tables-only, then builds a whole-library
+call graph and, for each public rj_arith_* function, the transitive closure of
+defined functions plus the external symbols and floating-point IR operations
+reachable from it.
 
 A function is identified by its mangled name, except that internal-linkage
 functions are identified per TU (two TUs can define different bodies under
 one anonymous-namespace name). A function whose address is taken (stored or
 passed, then called indirectly) is reachable like a direct callee.
 
+libm lists the libm functions the IR calls. libm_shipped lists the libm
+functions the shipped GCC library calls: IR libm calls plus FP intrinsics
+mapped to their libm names (llvm.fma.f32 -> fmaf), each kept only when the GCC
+object of a TU defining the function imports that symbol.
+
 Writes into the db directory next to the lock file (inventory/db/):
   functions.jsonl          one record per defined function; id is the index in
-                           (name, tu) order; calls/refs are ids of defined
-                           functions called directly / only address-taken,
-                           external_calls/external_refs the same for externals
+                           (name, tu) order; tu is the (first) TU defining it,
+                           defined_file/defined_line its DISubprogram location;
+                           calls/refs are ids of defined functions called
+                           directly / only address-taken, external_calls/
+                           external_refs the same for externals
   closure.jsonl            one record per public rj_arith_* function
-  discrepancies/M5.jsonl   unresolved externals, failed TUs, and IR libm calls
-                           that differ from the GCC objects' libm imports
+  discrepancies/M5.jsonl   unresolved externals, failed TUs, IR libm calls that
+                           differ from the GCC objects' libm imports, and a
+                           build that differs from the lock file
 Explanations live in discrepancies/M5.explanations.json, keyed "M5:<subject>",
-so that regeneration keeps them.
+so that regeneration keeps them. Exits 1 if a TU fails, an external is
+unresolved, or an M5 row has no explanation.
 
 Usage: ir_callgraph.py BUILD_DIR CLANGXX OUT_DIR [--dot PATH] [--lock PATH]
   OUT_DIR receives the IR (*.ll); --dot writes the call graph in Graphviz
@@ -30,24 +40,32 @@ Usage: ir_callgraph.py BUILD_DIR CLANGXX OUT_DIR [--dot PATH] [--lock PATH]
 """
 import argparse
 import collections
+import hashlib
 import json
 import os
 import re
 import shlex
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFINE = re.compile(r'^define\s([^@]*)@("?[^"(\s]+"?)\(')
-DECLARE = re.compile(r'^declare\s[^@]*@("?[^"(\s]+"?)\(')
-GLOBAL = re.compile(r'^@("?[^"\s]+"?)\s*=\s*(\w+)?(.*)$')
-CALLEE = re.compile(r'\b(?:call|invoke)\b[^@]*?@("?[^"(\s]+"?)\(')
-FNREF = re.compile(r'@("?[A-Za-z_.$][^"(\s,)]*"?)')
+IDENT = r'("(?:[^"\\]|\\.)*"|[-\w$.]+)'
+DEFINE = re.compile(r'^define\s([^@]*)@' + IDENT + r'\(')
+DECLARE = re.compile(r'^declare\s[^@]*@' + IDENT + r'\(')
+GLOBAL = re.compile(r'^@' + IDENT + r'\s*=\s*(\w+)?(.*)$')
+CALLEE = re.compile(r'\b(?:call|invoke)\b[^@]*?@' + IDENT + r'\(')
+FNREF = re.compile(r'@' + IDENT)
+DBG = re.compile(r'!dbg (!\d+)')
+SUBPROGRAM = re.compile(r'^(!\d+) = distinct !DISubprogram\(.*\bfile: (!\d+)(?:.*\bline: (\d+))?')
+DIFILE = re.compile(r'^(!\d+) = !DIFile\(filename: "((?:[^"\\]|\\.)*)", directory: "((?:[^"\\]|\\.)*)"')
 FP_OPS = re.compile(r'=\s+(fadd|fsub|fmul|fdiv|frem|fneg|fcmp|fptrunc|fpext|fptoui|fptosi|uitofp|sitofp)\b')
 INTRINSIC = re.compile(r'@(llvm\.[\w.]+)\(')
 TYPE_SUFFIX = re.compile(r'^(?:v\d+|nxv\d+)?(?:[ifp]\d+|bf16|ppcf128)$')
 FP_SUFFIX = re.compile(r'^(?:v\d+|nxv\d+)?(?:f16|bf16|f32|f64|f80|f128|ppcf128)$')
 FP_TYPE = re.compile(r'\b(?:half|bfloat|float|double|x86_fp80|fp128|ppc_fp128)\b')
+LIBM_SUFFIX = {'f32': 'f', 'f64': '', 'f80': 'l'}
+LIBM_BASE = {'minnum': 'fmin', 'maxnum': 'fmax'}
 LINKAGES = {'private', 'internal', 'available_externally', 'linkonce', 'weak', 'common', 'appending',
             'extern_weak', 'linkonce_odr', 'weak_odr', 'external'}
 LOCAL = {'private', 'internal'}
@@ -56,7 +74,7 @@ SYMBOLS = {'simd': {}, 'libm': set(), 'libc': set(), 'rj_cpu': set()}
 
 
 def rel(path):
-    return path.split('/emulation/rocjitsu/')[1]
+    return path.split('/emulation/rocjitsu/', 1)[1] if '/emulation/rocjitsu/' in path else path
 
 
 def arith_tus(build_dir):
@@ -133,34 +151,52 @@ def to_ir(entry, clangxx, out_dir):
         if a in ('-c',) or a.startswith('-fdiagnostics-color'):
             continue
         new.append(a)
-    new += ['-S', '-emit-llvm', '-O0', '-fno-discard-value-names', '-Wno-unknown-warning-option',
-            '-Wno-unused-command-line-argument', '-o', out]
+    new += ['-S', '-emit-llvm', '-O0', '-gline-tables-only', '-fno-discard-value-names',
+            '-Wno-unknown-warning-option', '-Wno-unused-command-line-argument', '-o', out]
     r = subprocess.run(new, cwd=entry['directory'], capture_output=True, text=True)
     return entry, out, r.returncode, r.stderr
+
+
+def split_intrinsic(name):
+    """'llvm.fma.f32' -> ('fma', ['f32']): base name and overload types, in order."""
+    parts = name.split('.')[1:]
+    types = []
+    while len(parts) > 1 and TYPE_SUFFIX.match(parts[-1]):
+        types.insert(0, parts.pop())
+    return '.'.join(parts), types
 
 
 def intrinsic_key(name, line):
     """'llvm.<base>' for an FP intrinsic call, else None. Overloaded intrinsics
     are FP when an overload type is FP; others when the call has an FP type."""
-    parts = name.split('.')[1:]
-    types = []
-    while len(parts) > 1 and TYPE_SUFFIX.match(parts[-1]):
-        types.append(parts.pop())
+    base, types = split_intrinsic(name)
     fp = any(FP_SUFFIX.match(t) for t in types) if types else bool(FP_TYPE.search(line))
-    return 'llvm.' + '.'.join(parts) if fp else None
+    return 'llvm.' + base if fp else None
+
+
+def intrinsic_libm(name):
+    """The libm function a scalar FP intrinsic stands for (llvm.fma.f32 -> fmaf), or None."""
+    base, types = split_intrinsic(name)
+    fp = [t for t in types if FP_SUFFIX.match(t)]
+    if not fp or fp[0] not in LIBM_SUFFIX:
+        return None
+    libm = LIBM_BASE.get(base, base) + LIBM_SUFFIX[fp[0]]
+    return libm if libm in SYMBOLS['libm'] else None
 
 
 def parse_ir(path):
-    """Functions (name -> linkage, calls, refs, fp), declarations, and global
-    variables (name -> linkage, referenced symbols) of one .ll file."""
-    defs, decls, gvars = {}, set(), {}
+    """Functions (name -> linkage, calls, refs, fp, file, line), declarations,
+    and global variables (name -> linkage, referenced symbols) of one .ll file."""
+    defs, decls, gvars, subprograms, files = {}, set(), {}, {}, {}
     cur = None
     for line in open(path, errors='replace'):
         m = DEFINE.match(line)
         if m:
             words = m.group(1).split()
             linkage = words[0] if words and words[0] in LINKAGES else 'external'
-            cur = {'linkage': linkage, 'calls': set(), 'refs': set(), 'fp': collections.Counter()}
+            dbg = DBG.search(line)
+            cur = {'linkage': linkage, 'calls': set(), 'refs': set(), 'fp': collections.Counter(),
+                   'dbg': dbg.group(1) if dbg else None}
             defs[m.group(2).strip('"')] = cur
             continue
         m = DECLARE.match(line)
@@ -172,6 +208,12 @@ def parse_ir(path):
             if m:
                 linkage = m.group(2) if m.group(2) in LINKAGES else 'external'
                 gvars[m.group(1).strip('"')] = (linkage, {r.strip('"') for r in FNREF.findall(m.group(3))})
+            m = SUBPROGRAM.match(line)
+            if m:
+                subprograms[m.group(1)] = (m.group(2), int(m.group(3) or 0) or None)
+            m = DIFILE.match(line)
+            if m:
+                files[m.group(1)] = rel(os.path.normpath(os.path.join(m.group(3), m.group(2))))
             continue
         if line.startswith('}'):
             cur = None
@@ -185,6 +227,9 @@ def parse_ir(path):
             key = intrinsic_key(i, line)
             if key:
                 cur['fp'][key] += 1
+    for d in defs.values():
+        file, line = subprograms.get(d.pop('dbg'), (None, None))
+        d['file'], d['line'] = files.get(file), line
     return defs, decls, gvars
 
 
@@ -211,8 +256,9 @@ def build_graph(units):
     gid = {name: ids[(name, min(tus))] for name, tus in gdefs.items()}
     declared = set().union(*(u[2] for u in units))
     external = declared - set(gdefs)
-    funcs = [{'name': n, 'tu': t, 'linkage': None, 'calls': set(), 'refs': set(), 'ext_calls': set(),
-              'ext_refs': set(), 'fp': collections.Counter()} for n, t in order]
+    funcs = [{'name': n, 'tu': t, 'tus': sorted(gdefs.get(n, [t])), 'linkage': None, 'file': None, 'line': None,
+              'calls': set(), 'refs': set(), 'ext_calls': set(), 'ext_refs': set(), 'fp': collections.Counter()}
+             for n, t in order]
     gvar_targets = 0
     for tu, defs, _, gvars in units:
         def resolve(sym, seen):
@@ -227,10 +273,12 @@ def build_graph(units):
                 return set().union(*(resolve(r, seen) for r in gvars[sym][1])) if gvars[sym][1] else set()
             return set()
         for name, d in defs.items():
-            f = funcs[ids[(name, tu)] if d['linkage'] in LOCAL else gid[name]]
-            canonical = d['linkage'] in LOCAL or tu == f['tu']
-            if canonical:
-                f['linkage'], f['fp'] = d['linkage'], d['fp']
+            local = d['linkage'] in LOCAL
+            f = funcs[ids[(name, tu)] if local else gid[name]]
+            if local:
+                f['tus'] = [tu]
+            if local or tu == f['tu']:
+                f['linkage'], f['fp'], f['file'], f['line'] = d['linkage'], d['fp'], d['file'], d['line']
             called = set().union(*(resolve(c, set()) for c in d['calls'])) if d['calls'] else set()
             taken = set()
             for r in d['refs'] - d['calls']:
@@ -246,6 +294,13 @@ def build_graph(units):
         f['refs'] -= f['calls']
         f['ext_refs'] -= f['ext_calls']
     return funcs, sorted(external), gvar_targets
+
+
+def shipped_libm(f, classes, imports):
+    """libm functions the GCC build of f calls (see the module docstring)."""
+    names = {x for x in f['ext_calls'] | f['ext_refs'] if classes[x] == 'libm'}
+    names |= {intrinsic_libm(x) for x in f['ext_calls'] if classes[x] == 'llvm-intrinsic'} - {None}
+    return {n for n in names if any(n in imports[t] for t in f['tus'])}
 
 
 def closure(funcs, root):
@@ -276,7 +331,7 @@ def write_dot(path, funcs, classes):
     lines = ['digraph semantic_callgraph {', '  rankdir=LR;', '  node [shape=box, fontsize=8];']
     for i, f in enumerate(funcs):
         label = dot_escape(short(f['demangled'])) + '\\n' + dot_escape(f['tu'].replace('lib/arith/src/', ''))
-        lines.append(f'  f{i} [label="{label}"];')
+        lines.append(f'  f{i} [label="{label}", tooltip={dot_quote(f["demangled"] + f" (id {i})")}];')
     used = sorted({e for f in funcs for e in f['ext_calls'] | f['ext_refs']})
     namespaces = sorted({SYMBOLS['simd'][e] for e in used if classes[e] == 'simd-alternative'})
     for ns in namespaces:
@@ -299,18 +354,15 @@ def write_dot(path, funcs, classes):
         fo.write('\n'.join(lines) + '\n')
 
 
-def libm_rows(build_dir, tus, units, classes):
+def libm_rows(archive, imports, units, classes):
     """IR libm calls per portable TU against the GCC objects' undefined libm symbols."""
     ir = {tu: {d for d in decls if classes.get(d) == 'libm'} for tu, _, decls, _ in units}
-    gcc, simd = {}, collections.defaultdict(list)
-    for e in tus:
-        imports = nm('-u', object_path(e)) & SYMBOLS['libm']
-        if '/x86_64/' in e['file']:
-            for s in imports:
-                simd[s].append(rel(e['file']))
-        else:
-            gcc[rel(e['file'])] = imports
-    archive = nm('-u', os.path.join(build_dir, 'lib/arith/src/librj_arith.a')) & SYMBOLS['libm']
+    gcc = {t: s for t, s in imports.items() if '/x86_64/' not in t}
+    simd = collections.defaultdict(list)
+    for t, s in imports.items():
+        if '/x86_64/' in t:
+            for x in s:
+                simd[x].append(t)
     ir_set = set().union(*ir.values())
     rows = []
     for s in sorted(ir_set | archive | set(simd)):
@@ -327,7 +379,20 @@ def libm_rows(build_dir, tus, units, classes):
         if simd[s]:
             issue.append(f"also imported by SIMD objects outside the IR: {', '.join(sorted(simd[s]))}")
         rows.append({'method': 'M5', 'subject': f'libm:{s}', 'issue': '; '.join(issue)})
-    return rows, ir_set, archive
+    return rows, ir_set
+
+
+def lock_rows(lock, build_dir, archive_path):
+    """Rows for a build directory or librj_arith.a that differs from the lock file."""
+    build, rows = lock.get('build', {}), []
+    if os.path.realpath(build.get('dir', '')) != os.path.realpath(build_dir):
+        rows.append({'method': 'M5', 'subject': 'build:dir',
+                     'issue': f"BUILD_DIR {os.path.realpath(build_dir)} differs from lock build.dir {build.get('dir')}"})
+    sha = hashlib.sha256(open(archive_path, 'rb').read()).hexdigest()
+    if sha != build.get('librj_arith_sha256'):
+        rows.append({'method': 'M5', 'subject': 'build:librj_arith_sha256',
+                     'issue': f"librj_arith.a sha256 {sha} differs from lock {build.get('librj_arith_sha256')}"})
+    return rows
 
 
 def main():
@@ -341,13 +406,17 @@ def main():
     out_dir = os.path.abspath(a.out_dir)
     db = os.path.join(os.path.dirname(os.path.abspath(a.lock)), 'db')
     disc = os.path.join(db, 'discrepancies')
-    commit = json.load(open(a.lock))['rocm_systems']['commit']
+    lock = json.load(open(a.lock))
+    commit = lock['rocm_systems']['commit']
     os.makedirs(out_dir, exist_ok=True)
     os.makedirs(disc, exist_ok=True)
 
     tus = arith_tus(a.build_dir)
     portable = [e for e in tus if '/x86_64/' not in e['file']]
     load_symbols(a.build_dir, tus)
+    archive_path = os.path.join(a.build_dir, 'lib/arith/src/librj_arith.a')
+    archive = nm('-u', archive_path) & SYMBOLS['libm']
+    imports = {rel(e['file']): nm('-u', object_path(e)) & SYMBOLS['libm'] for e in tus}
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as ex:
         results = list(ex.map(lambda e: to_ir(e, a.clangxx, out_dir), portable))
     failed = [r for r in results if r[2] != 0]
@@ -358,23 +427,27 @@ def main():
     classes = {e: classify_external(e, dm[e]) for e in external}
     for f in funcs:
         f['demangled'] = dm[f['name']]
+        f['libm_shipped'] = shipped_libm(f, classes, imports)
 
     with open(os.path.join(db, 'functions.jsonl'), 'w') as fo:
         for i, f in enumerate(funcs):
             fo.write(json.dumps({'id': i, 'name': f['name'], 'demangled': f['demangled'], 'tu': f['tu'],
-                                 'linkage': f['linkage'], 'calls': sorted(f['calls']),
-                                 'refs': sorted(f['refs']), 'external_calls': sorted(f['ext_calls']),
-                                 'external_refs': sorted(f['ext_refs']), 'fp_ops': dict(sorted(f['fp'].items()))},
+                                 'defined_file': f['file'], 'defined_line': f['line'], 'linkage': f['linkage'],
+                                 'calls': sorted(f['calls']), 'refs': sorted(f['refs']),
+                                 'external_calls': sorted(f['ext_calls']), 'external_refs': sorted(f['ext_refs']),
+                                 'libm_shipped': sorted(f['libm_shipped']),
+                                 'fp_ops': dict(sorted(f['fp'].items()))},
                                 separators=(',', ':')) + '\n')
 
     entries = [i for i, f in enumerate(funcs) if f['name'].startswith('rj_arith_') and f['linkage'] not in LOCAL]
-    host_fp, libm_entries = 0, collections.Counter()
+    host_fp, libm_entries, shipped_entries = 0, collections.Counter(), collections.Counter()
     with open(os.path.join(db, 'closure.jsonl'), 'w') as fo:
         for e in entries:
             fns, ext = closure(funcs, e)
-            fp = collections.Counter()
+            fp, shipped = collections.Counter(), set()
             for i in fns:
                 fp.update(funcs[i]['fp'])
+                shipped |= funcs[i]['libm_shipped']
             grouped = collections.defaultdict(list)
             for x in sorted(ext):
                 grouped[classes[x]].append(x)
@@ -382,15 +455,18 @@ def main():
             hfp = any(k != 'fcmp' for k in fp) or bool(libm)
             host_fp += hfp
             libm_entries.update(libm)
+            shipped_entries.update(shipped)
             fo.write(json.dumps({'entry': funcs[e]['name'], 'upstream_commit': commit, 'defined_in': funcs[e]['tu'],
                                  'closure_size': len(fns), 'functions': fns,
                                  'external': {c: grouped[c] for c in CLASSES if c in grouped}, 'libm': libm,
-                                 'fp_ops': dict(sorted(fp.items())), 'host_fp': hfp},
+                                 'libm_shipped': sorted(shipped), 'fp_ops': dict(sorted(fp.items())),
+                                 'host_fp': hfp},
                                 separators=(',', ':')) + '\n')
 
-    rows = [{'method': 'M5', 'subject': rel(e['file']),
-             'issue': f'clang failed to emit IR (exit {rc}): {err.strip().splitlines()[-1] if err.strip() else ""}'}
-            for e, _, rc, err in failed]
+    rows = lock_rows(lock, a.build_dir, archive_path)
+    rows += [{'method': 'M5', 'subject': rel(e['file']),
+              'issue': f'clang failed to emit IR (exit {rc}): {err.strip().splitlines()[-1] if err.strip() else ""}'}
+             for e, _, rc, err in failed]
     rows += [{'method': 'M5', 'subject': x, 'issue': f'unresolved external symbol: {dm[x]}'}
              for x in external if classes[x] == 'unresolved']
     m1_path = os.path.join(db, 'entry_points.jsonl')
@@ -401,7 +477,7 @@ def main():
                  for n in sorted(m1 - m5)]
         rows += [{'method': 'M5', 'subject': n, 'issue': 'rj_arith_ function defined in the IR but not in M1'}
                  for n in sorted(m5 - m1)]
-    lrows, ir_libm, gcc_libm = libm_rows(a.build_dir, tus, units, classes)
+    lrows, ir_libm = libm_rows(archive, imports, units, classes)
     rows += lrows
     exp_path = os.path.join(disc, 'M5.explanations.json')
     explanations = json.load(open(exp_path)) if os.path.exists(exp_path) else {}
@@ -413,18 +489,22 @@ def main():
         write_dot(a.dot, funcs, classes)
 
     counts = collections.Counter(classes.values())
+    unexplained = sum(1 for r in rows if not r['explanation'])
     print(f'TUs: {len(portable)} compiled, {len(failed)} failed')
     for e, _, _, err in failed[:5]:
         print('FAILED', e['file'], err[-600:])
     print(f'defined functions: {len(funcs)} ({len({f["name"] for f in funcs})} distinct names); '
           f'public entries defined: {len(entries)}; external symbols: {len(external)}; '
-          f'function references through globals: {gvar_targets}')
+          f'function references through globals: {gvar_targets}; '
+          f'without a definition site: {sum(1 for f in funcs if not f["file"])}')
     print('external classes: ' + ', '.join(f'{c} {counts[c]}' for c in CLASSES))
     print(f'host-FP entries: {host_fp} of {len(entries)}')
     print('libm entries per symbol: ' + ', '.join(f'{s} {libm_entries[s]}' for s in sorted(ir_libm)))
-    print(f'libm: IR {len(ir_libm)} {sorted(ir_libm)}; GCC archive {len(gcc_libm)} {sorted(gcc_libm)}')
-    print(f'M5 discrepancies: {len(rows)}, unexplained {sum(1 for r in rows if not r["explanation"])}')
+    print('libm_shipped entries per symbol: ' + ', '.join(f'{s} {n}' for s, n in sorted(shipped_entries.items())))
+    print(f'libm: IR {len(ir_libm)} {sorted(ir_libm)}; GCC archive {len(archive)} {sorted(archive)}')
+    print(f'M5 discrepancies: {len(rows)}, unexplained {unexplained}')
+    return 1 if failed or counts['unresolved'] or unexplained else 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())
