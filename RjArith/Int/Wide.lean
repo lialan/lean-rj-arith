@@ -36,9 +36,16 @@ def sclamp (value low high : BitVec 64) : BitVec 64 :=
 Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:34-35 @ e74d2436 -/
 def umin {w : Nat} (a b : BitVec w) : BitVec w := if b < a then b else a
 
-/-- `INT32_MIN`, `INT32_MAX` and `UINT32_MAX` as `int64_t`. -/
+/-- `int64_t(INT32_MIN)`, the signed saturation bound of MUL and MAD.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/integer_mad.cpp:62-63 @ e74d2436 -/
 def int32Min : BitVec 64 := 0xffffffff80000000
+
+/-- `int64_t(INT32_MAX)`.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/integer_mad.cpp:62-63 @ e74d2436 -/
 def int32Max : BitVec 64 := 0x7fffffff
+
+/-- `UINT32_MAX` as a 64-bit value, the unsigned saturation bound of MUL, MAD and SAD.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/integer_mad.cpp:62-63 @ e74d2436 -/
 def uint32Max : BitVec 64 := 0xffffffff
 
 /-- Lane `i` of a low/high VGPR pair as one 64-bit value: `v[0][i] | uint64_t(v[1][i]) << 32`.
@@ -69,7 +76,8 @@ def mapExecRegs {n k : Nat} (exec : BitVec n) (old : Vector (Vgpr n) k)
   let staged : Vector (Vector (BitVec 32) k) n := Vector.ofFn f
   Vector.ofFn fun r => Vgpr.mapExec exec old[r] fun i => staged[i][r]
 
-/-- `mapExecRegs` of a 64-bit lane result in a low/high VGPR pair. -/
+/-- `mapExecRegs` of a 64-bit lane result in a low/high VGPR pair.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/integer64.cpp:73-79 @ e74d2436 -/
 def mapExec64 {n : Nat} (exec : BitVec n) (old : Vector (Vgpr n) 2) (f : Fin n → BitVec 64) :
     Vector (Vgpr n) 2 :=
   mapExecRegs exec old fun i => words64 (f i)
@@ -78,7 +86,9 @@ def mapExec64 {n : Nat} (exec : BitVec n) (old : Vector (Vgpr n) 2) (f : Fin n �
 Upstream: emulation/rocjitsu/lib/arith/src/integer/integer64.cpp:93-103 @ e74d2436 -/
 def halves {k : Nat} (v : Vector (Vgpr 64) k) (h : Nat) : Vector (Vgpr 32) k := v.map (·.half h)
 
-/-- A Wave64 operand of `k` VGPRs from its low and high Wave32 halves. -/
+/-- A Wave64 operand of `k` VGPRs from its low and high Wave32 halves (each half writes
+`p[reg] + half * 32`).
+Upstream: emulation/rocjitsu/lib/arith/src/integer/integer64.cpp:93-106 @ e74d2436 -/
 def ofHalves {k : Nat} (lo hi : Vector (Vgpr 32) k) : Vector (Vgpr 64) k :=
   Vector.zipWith Vgpr.ofHalves lo hi
 
