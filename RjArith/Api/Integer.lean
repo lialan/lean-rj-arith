@@ -14,14 +14,14 @@ open RjArith
 Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:470-479 @ e74d2436 -/
 def rj_arith_v_bitop3_b32_w32 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
   let flags ← resolveAndValidate f.flags semStrict
-  Int.bitop3 false flags f.instructionFlags (← f.exec 32)
+  Int.bitop3 false flags (← f.instructionFlags) (← f.exec 32)
     (← f.vgpr "d" 32) (← f.vgpr "a" 32) (← f.vgpr "b" 32) (← f.vgpr "c" 32)
 
 /-- `V_BITOP3_B32`, Wave64: two Wave32 halves after validating all controls.
 Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:481-490 @ e74d2436 -/
 def rj_arith_v_bitop3_b32_w64 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
   let flags ← resolveAndValidate f.flags semStrict
-  Int.bitop3Wave64 false flags f.instructionFlags (← f.exec 64)
+  Int.bitop3Wave64 false flags (← f.instructionFlags) (← f.exec 64)
     (← f.vgpr "d" 64) (← f.vgpr "a" 64) (← f.vgpr "b" 64) (← f.vgpr "c" 64)
 
 /-- `V_BITOP3_B16`, Wave32: HIGH_A/B/C select source halves, HIGH_D the destination half; the
@@ -29,14 +29,14 @@ other destination half is kept.
 Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:492-501 @ e74d2436 -/
 def rj_arith_v_bitop3_b16_w32 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
   let flags ← resolveAndValidate f.flags semStrict
-  Int.bitop3 true flags f.instructionFlags (← f.exec 32)
+  Int.bitop3 true flags (← f.instructionFlags) (← f.exec 32)
     (← f.vgpr "d" 32) (← f.vgpr "a" 32) (← f.vgpr "b" 32) (← f.vgpr "c" 32)
 
 /-- `V_BITOP3_B16`, Wave64.
 Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:503-512 @ e74d2436 -/
 def rj_arith_v_bitop3_b16_w64 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
   let flags ← resolveAndValidate f.flags semStrict
-  Int.bitop3Wave64 true flags f.instructionFlags (← f.exec 64)
+  Int.bitop3Wave64 true flags (← f.instructionFlags) (← f.exec 64)
     (← f.vgpr "d" 64) (← f.vgpr "a" 64) (← f.vgpr "b" 64) (← f.vgpr "c" 64)
 
 /-- Every successful BITOP3 result is the single exact integer VGPR `d`, so its allowed set is
@@ -56,7 +56,7 @@ theorem rj_arith_v_bitop3_b32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32)
     rj_arith_v_bitop3_b32_w32 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
       MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Int.bitop3 false flags inst exec d a b c) := by
-  simp [rj_arith_v_bitop3_b32_w32, Frame.exec_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
+  simp [rj_arith_v_bitop3_b32_w32, Frame.exec_ofVgprs, Frame.instructionFlags_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
   rfl
 
 theorem rj_arith_v_bitop3_b32_w64_eq (flags inst : BitVec 64) (exec : BitVec 64)
@@ -64,7 +64,7 @@ theorem rj_arith_v_bitop3_b32_w64_eq (flags inst : BitVec 64) (exec : BitVec 64)
     rj_arith_v_bitop3_b32_w64 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
       MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Int.bitop3Wave64 false flags inst exec d a b c) := by
-  simp [rj_arith_v_bitop3_b32_w64, Frame.exec_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
+  simp [rj_arith_v_bitop3_b32_w64, Frame.exec_ofVgprs, Frame.instructionFlags_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
   rfl
 
 theorem rj_arith_v_bitop3_b16_w32_eq (flags inst : BitVec 64) (exec : BitVec 32)
@@ -72,7 +72,7 @@ theorem rj_arith_v_bitop3_b16_w32_eq (flags inst : BitVec 64) (exec : BitVec 32)
     rj_arith_v_bitop3_b16_w32 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
       MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Int.bitop3 true flags inst exec d a b c) := by
-  simp [rj_arith_v_bitop3_b16_w32, Frame.exec_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
+  simp [rj_arith_v_bitop3_b16_w32, Frame.exec_ofVgprs, Frame.instructionFlags_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
   rfl
 
 theorem rj_arith_v_bitop3_b16_w64_eq (flags inst : BitVec 64) (exec : BitVec 64)
@@ -80,7 +80,7 @@ theorem rj_arith_v_bitop3_b16_w64_eq (flags inst : BitVec 64) (exec : BitVec 64)
     rj_arith_v_bitop3_b16_w64 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
       MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Int.bitop3Wave64 true flags inst exec d a b c) := by
-  simp [rj_arith_v_bitop3_b16_w64, Frame.exec_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
+  simp [rj_arith_v_bitop3_b16_w64, Frame.exec_ofVgprs, Frame.instructionFlags_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
   rfl
 
 namespace Integer

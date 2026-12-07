@@ -413,7 +413,7 @@ def runMirror (mirror : Mirror) (frame : Frame) (rc : Nat) (out : JV) : Except S
           let ext := extentOf (some op)
           let why := "the Lean result depends on it"
           if ext == 0 then
-            if frame.execMask != 0 then
+            if frame.exec?.getD 0 != 0 then
               return .fail s!"operand {k}: absent although lanes are active ({why})"
             return .fail s!"operand {k}: absent although {why}"
           return .fail s!"operand {k}: only {ext} recorded although the Lean result depends on more"
@@ -530,8 +530,8 @@ def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do
   let operands ← inp.keys.toList.mapM fun k => do
     return (k, ← operandOf lanes? sig?.isSome k ((inp.get? k).getD .null))
   let some mirror := ctx.registry[entry]? | return .notTranslated s!"no mirror for {entry}"
-  let frame : Frame := { flags := BitVec.ofNat 64 flags, instructionFlags := BitVec.ofNat 64 (inst.getD 0),
-                         execMask := exec.getD 0, operands }
+  let frame : Frame := { flags := BitVec.ofNat 64 flags,
+                         instructionFlags? := inst.map (BitVec.ofNat 64), exec? := exec, operands }
   let outcome ← runMirror mirror frame rc out
   if let .pass := outcome then checkExtents inp out
   return outcome

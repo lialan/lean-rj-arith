@@ -19,7 +19,8 @@ def nanFreedomMirror : Mirror := fun f => do
     unless ["format", "written", "rep"].contains k do bad s!"in: unexpected key '{k}'"
   for k in ["format", "written", "rep"] do
     unless f.has k do bad s!"in: missing key '{k}'"
-  if f.flags != 0 || f.instructionFlags != 0 then bad "__test_nan_freedom: flags must be 0"
+  if f.flags != 0 || f.instructionFlags?.isSome then
+    bad "__test_nan_freedom: flags must be 0 and instruction_flags absent"
   let name ← f.text "format"
   let some fmt := formatNames.lookup name | bad s!"__test_nan_freedom: unknown format '{name}'"
   let regs := match f.find? "rep" with

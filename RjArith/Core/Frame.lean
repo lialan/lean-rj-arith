@@ -62,13 +62,17 @@ inductive Operand where
   | null
   deriving Inhabited
 
-/-- One call of an entry point: control words, EXEC (0 for entry points without EXEC) and named
-operands. `fill` gives storage outside the record (module docstring). -/
+/-- One call of an entry point: `flags`, the `instruction_flags` and EXEC arguments when the
+entry point has them, and named operands. `fill` gives storage outside the record (module
+docstring). Mirrors read the optional control words with `Frame.instructionFlags` and
+`Frame.exec`, which fail with `badFrame` when the record lacks them. -/
 structure Frame where
   flags : BitVec 64 := 0
-  instructionFlags : BitVec 64 := 0
-  /-- The EXEC argument as recorded; `Frame.exec n` reads it at the entry's wave width. -/
-  execMask : Nat := 0
+  /-- The `instruction_flags` argument, `none` for entry points without one. -/
+  instructionFlags? : Option (BitVec 64) := none
+  /-- The EXEC argument as recorded, `none` for entry points without one; `Frame.exec n` reads it
+  at the entry's wave width. -/
+  exec? : Option Nat := none
   operands : List (String × Operand) := []
   fill : Option (String → Nat → Nat) := none
 
@@ -102,8 +106,15 @@ def has (f : Frame) (name : String) : Bool := (f.find? name).isSome
 
 /-- The EXEC argument as an `n`-bit mask (`exec_mask` of a Wave32 or Wave64 entry point). -/
 def exec (f : Frame) (n : Nat) : Except RjError (BitVec n) :=
-  if f.execMask < 2 ^ n then .ok (BitVec.ofNat n f.execMask)
-  else bad s!"exec: '{hexNat f.execMask}' exceeds {n} bits"
+  match f.exec? with
+  | some x => if x < 2 ^ n then .ok (BitVec.ofNat n x) else bad s!"exec: '{hexNat x}' exceeds {n} bits"
+  | none => bad "exec: the record has no EXEC argument"
+
+/-- The `instruction_flags` argument. -/
+def instructionFlags (f : Frame) : Except RjError (BitVec 64) :=
+  match f.instructionFlags? with
+  | some x => .ok x
+  | none => bad "instruction_flags: the record has no instruction_flags argument"
 
 /-- VGPR operand `name` as `regs` VGPRs of `n` lanes. The record may hold fewer VGPRs (exact
 extents); the rest is storage outside the record. -/
@@ -191,14 +202,15 @@ def text (f : Frame) (name : String) : Except RjError String :=
 starts from (`fill` is never consulted). -/
 def ofVgprs {n : Nat} (flags inst : BitVec 64) (exec : BitVec n) (ops : List (String × Vgpr n)) :
     Frame :=
-  { flags, instructionFlags := inst, execMask := exec.toNat,
+  { flags, instructionFlags? := some inst, exec? := some exec.toNat,
     operands := ops.map fun (k, v) => (k, .vgprs #[v.toArray]) }
 
 @[simp] theorem ofVgprs_flags {n : Nat} (flags inst : BitVec 64) (exec : BitVec n)
     (ops : List (String × Vgpr n)) : (ofVgprs flags inst exec ops).flags = flags := rfl
 
-@[simp] theorem ofVgprs_instructionFlags {n : Nat} (flags inst : BitVec 64) (exec : BitVec n)
-    (ops : List (String × Vgpr n)) : (ofVgprs flags inst exec ops).instructionFlags = inst := rfl
+theorem instructionFlags_ofVgprs {n : Nat} (flags inst : BitVec 64) (exec : BitVec n)
+    (ops : List (String × Vgpr n)) : (ofVgprs flags inst exec ops).instructionFlags = .ok inst :=
+  rfl
 
 /-- A complete one-VGPR operand reads as itself. -/
 theorem vgpr_of_find {f : Frame} {name : String} {n : Nat} {v : Vgpr n}

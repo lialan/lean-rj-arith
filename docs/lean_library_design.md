@@ -49,7 +49,7 @@ a complete frame (`Frame.ofVgprs`). The BITOP3 Wave32 mirror is the pattern:
 Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:470-479 @ e74d2436 -/
 def rj_arith_v_bitop3_b32_w32 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
   let flags ← resolveAndValidate f.flags semStrict
-  Int.bitop3 false flags f.instructionFlags (← f.exec 32)
+  Int.bitop3 false flags (← f.instructionFlags) (← f.exec 32)
     (← f.vgpr "d" 32) (← f.vgpr "a" 32) (← f.vgpr "b" 32) (← f.vgpr "c" 32)
 
 theorem rj_arith_v_bitop3_b32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
@@ -60,8 +60,9 @@ theorem rj_arith_v_bitop3_b32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32)
 
 ### Frames (`RjArith/Core/Frame.lean`)
 
-`Frame` mirrors one vector-format-v1 record: `flags`, `instructionFlags : BitVec 64`,
-`execMask : Nat` (the recorded EXEC argument, 0 for entries without one), and
+`Frame` mirrors one vector-format-v1 record: `flags`, `instructionFlags? : Option (BitVec 64)`
+and `exec? : Option Nat` (`none` for entry points without them; the accessors
+`f.instructionFlags` and `f.exec n` fail with `badFrame` then), and
 `operands : List (String × Operand)` by C parameter name, inputs and the pre-call contents of
 outputs alike. `Operand` has one constructor per v1 value kind: `vgprs` (VGPR-major lane words),
 `word` (value parameters such as `controls`/`mode`/`literal`, and pointees of scalar pointers),
@@ -72,14 +73,13 @@ Accessors state the shape the entry declares and return `Except RjError`:
 
 | Accessor | Result |
 |---|---|
-| `f.exec n` | `BitVec n`; `badFrame` when the recorded EXEC is wider |
+| `f.exec n`, `f.instructionFlags` | `BitVec n`, `BitVec 64`; `badFrame` when the record lacks them or EXEC is wider |
 | `f.vgprs name n regs`, `f.vgpr name n` | `Vector (Vgpr n) regs`, `Vgpr n` |
 | `f.word name w` | `BitVec w` |
 | `f.elems name w count` | `Vector (BitVec w) count` |
 | `f.struct name`, `f.structs name count` | the fields as a `Frame`, one `Frame` per element |
 | `f.isNull name`, `f.has name`, `f.text name` | null pointers, status storage present (modes 3 and 7), test-only text |
 
-The field is called `execMask` because the accessor that mirrors use is `Frame.exec`.
 `RjError.badFrame msg` (Lean-only, `code? = none`, never equal to an upstream rc, counted as a
 failure) reports a missing or mis-shaped operand: more VGPRs or elements than declared, a lane
 count other than the wave size, a word wider than its parameter, the wrong operand kind.
