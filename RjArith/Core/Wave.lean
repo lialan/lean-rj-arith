@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 /-!
 Wave-level operand vocabulary and EXEC lifting.
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:93-104 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:87-101 @ e74d2436
 -/
 namespace RjArith
 
@@ -20,5 +20,43 @@ theorem Vgpr.mapExec_inactive {n : Nat} (exec : BitVec n) (old : Vgpr n)
     (f : Fin n → BitVec 32) (i : Fin n) (h : exec[i.val] = false) :
     (Vgpr.mapExec exec old f)[i] = old[i] := by
   simp [Vgpr.mapExec, h]
+
+theorem Vgpr.mapExec_active {n : Nat} (exec : BitVec n) (old : Vgpr n)
+    (f : Fin n → BitVec 32) (i : Fin n) (h : exec[i.val] = true) :
+    (Vgpr.mapExec exec old f)[i] = f i := by
+  simp [Vgpr.mapExec, h]
+
+/-- With an empty EXEC nothing changes. -/
+theorem Vgpr.mapExec_zero {n : Nat} (old : Vgpr n) (f : Fin n → BitVec 32) :
+    Vgpr.mapExec 0 old f = old := by
+  apply Vector.ext
+  intro i hi
+  simp [Vgpr.mapExec]
+
+/-- Lane `i` of a VGPR, zero past the last lane. Total, so routing code can index a VGPR with a
+computed lane number without a bounds proof. -/
+def Vgpr.lane {n : Nat} (a : Vgpr n) (i : Nat) : BitVec 32 :=
+  if h : i < n then a[i] else 0
+
+/-- Lanes `32h .. 32h + 31` of a Wave64 VGPR as a Wave32 VGPR (`d[0] + half * 32` upstream). -/
+def Vgpr.half (a : Vgpr 64) (h : Nat) : Vgpr 32 :=
+  Vector.ofFn fun i => a.lane (32 * h + i.val)
+
+/-- A Wave64 VGPR from its low and high Wave32 halves. -/
+def Vgpr.ofHalves (lo hi : Vgpr 32) : Vgpr 64 :=
+  Vector.ofFn fun i => if i.val < 32 then lo.lane i.val else hi.lane (i.val - 32)
+
+/-- The low (`h = 0`) or high (`h = 1`) 32 bits of a Wave64 EXEC mask. -/
+def execHalf (exec : BitVec 64) (h : Nat) : BitVec 32 := exec.extractLsb' (32 * h) 32
+
+theorem Vgpr.ofHalves_half (a : Vgpr 64) : Vgpr.ofHalves (a.half 0) (a.half 1) = a := by
+  apply Vector.ext
+  intro i hi
+  simp only [Vgpr.ofHalves, Vgpr.half, Vgpr.lane, Vector.getElem_ofFn]
+  by_cases h : i < 32
+  · simp [h, hi]
+  · have h1 : i - 32 < 32 := by omega
+    have h2 : 32 * 1 + (i - 32) = i := by omega
+    simp [h, h1, h2, hi]
 
 end RjArith

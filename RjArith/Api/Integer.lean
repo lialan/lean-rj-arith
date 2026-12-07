@@ -1,45 +1,62 @@
 -- SPDX-License-Identifier: MIT
-import RjArith.Core.NaN
-import RjArith.Core.Validation
-import RjArith.Core.Wave
+import RjArith.Core.Frame
 import RjArith.Int.Bitop3
+import RjArith.Int.Bitop3Wave64
 
+/-!
+Entry-point mirrors of the integer family (`rj_arith_integer.h`).
+-/
 namespace RjArith.Api
 open RjArith
 
-/-- `V_BITOP3_B32`, Wave32: truth table in `instruction_flags[7:0]`, `CLAMP` ignored.
-DPP routing of A (`instruction_flags[63:32] ≠ 0`) is not translated yet.
-The result is the output operand `d` (one VGPR); it is an integer result, so it has no
-NaN freedom.
-Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:381-441,471-479 @ e74d2436 -/
-def rj_arith_v_bitop3_b32_w32 (flags instructionFlags : BitVec 64) (exec : BitVec 32)
-    (d a b c : Vgpr 32) : Except RjError (MirrorOut 32) := do
-  let flags := resolveCompatibility flags semStrict
-  validateSemantics flags
-  if instructionFlags >>> 32 != 0 then
-    throw (.notTranslated "DPP routing (execute_dpp)")
-  validate flags (instructionFlags &&& ~~~0x1ff)
-  let d := if exec == 0 then d
-    else Vgpr.mapExec exec d fun i => Int.bitop3 (instructionFlags.setWidth 8) a[i] b[i] c[i]
-  return { vgprs := [.exact "d" .int #v[d]] }
+/-- `V_BITOP3_B32`, Wave32: truth table in `instruction_flags[7:0]`, CLAMP ignored, DPP routes A.
+`d` is one integer VGPR (no NaN freedom); all semantics are exact.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:470-479 @ e74d2436 -/
+def rj_arith_v_bitop3_b32_w32 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
+  let flags ← resolveAndValidate f.flags semStrict
+  Int.bitop3 false flags f.instructionFlags (← f.exec 32)
+    (← f.vgpr "d" 32) (← f.vgpr "a" 32) (← f.vgpr "b" 32) (← f.vgpr "c" 32)
 
-/-- A successful BITOP3 result is the single integer operand `d` (one VGPR). -/
-theorem rj_arith_v_bitop3_b32_w32_shape (flags instructionFlags : BitVec 64) (exec : BitVec 32)
-    (d a b c : Vgpr 32) (m : MirrorOut 32)
-    (h : rj_arith_v_bitop3_b32_w32 flags instructionFlags exec d a b c = .ok m) :
-    ∃ d' : Vgpr 32, m.vgprs = [.exact "d" .int #v[d']] := by
-  simp only [rj_arith_v_bitop3_b32_w32, validateSemantics, validate] at h
-  repeat' split at h
-  all_goals cases h
-  all_goals exact ⟨_, rfl⟩
+/-- `V_BITOP3_B32`, Wave64: two Wave32 halves after validating all controls.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:481-490 @ e74d2436 -/
+def rj_arith_v_bitop3_b32_w64 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
+  let flags ← resolveAndValidate f.flags semStrict
+  Int.bitop3Wave64 false flags f.instructionFlags (← f.exec 64)
+    (← f.vgpr "d" 64) (← f.vgpr "a" 64) (← f.vgpr "b" 64) (← f.vgpr "c" 64)
 
-/-- BITOP3 results have no NaN freedom, so their allowed set is the representative alone
-(`OutOperand.allowed_exact`). -/
-theorem rj_arith_v_bitop3_b32_w32_exact (flags instructionFlags : BitVec 64) (exec : BitVec 32)
-    (d a b c : Vgpr 32) (m : MirrorOut 32)
-    (h : rj_arith_v_bitop3_b32_w32 flags instructionFlags exec d a b c = .ok m) :
-    ∀ o ∈ m.vgprs, ∀ i e, o.free i e = false := by
-  obtain ⟨d', hd⟩ := rj_arith_v_bitop3_b32_w32_shape flags instructionFlags exec d a b c m h
-  simp [hd, OutOperand.exact, Freedom.exact]
+/-- `V_BITOP3_B16`, Wave32: HIGH_A/B/C select source halves, HIGH_D the destination half; the
+other destination half is kept.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:492-501 @ e74d2436 -/
+def rj_arith_v_bitop3_b16_w32 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
+  let flags ← resolveAndValidate f.flags semStrict
+  Int.bitop3 true flags f.instructionFlags (← f.exec 32)
+    (← f.vgpr "d" 32) (← f.vgpr "a" 32) (← f.vgpr "b" 32) (← f.vgpr "c" 32)
+
+/-- `V_BITOP3_B16`, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:503-512 @ e74d2436 -/
+def rj_arith_v_bitop3_b16_w64 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> do
+  let flags ← resolveAndValidate f.flags semStrict
+  Int.bitop3Wave64 true flags f.instructionFlags (← f.exec 64)
+    (← f.vgpr "d" 64) (← f.vgpr "a" 64) (← f.vgpr "b" 64) (← f.vgpr "c" 64)
+
+/-- Every successful BITOP3 result is the single exact integer VGPR `d`, so its allowed set is
+the representative alone (`MirrorOut.allowed_exact`). -/
+theorem bitop3_results_exact (f : Frame) (m : MirrorOut)
+    (h : rj_arith_v_bitop3_b32_w32 f = .ok m ∨ rj_arith_v_bitop3_b32_w64 f = .ok m ∨
+      rj_arith_v_bitop3_b16_w32 f = .ok m ∨ rj_arith_v_bitop3_b16_w64 f = .ok m) :
+    ∀ o ∈ m.outs, o.Exact := by
+  rcases h with h | h | h | h <;>
+  · obtain ⟨_, rfl⟩ := MirrorOut.vgpr_of_map_ok h
+    exact MirrorOut.vgpr_exact _ _ _
+
+namespace Integer
+
+/-- The integer-family registry: every translated `rj_arith_integer.h` entry point.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_integer.h:1236-1256 @ e74d2436 -/
+def registry : List (String × Mirror) :=
+  mirrors% [rj_arith_v_bitop3_b32_w32, rj_arith_v_bitop3_b32_w64, rj_arith_v_bitop3_b16_w32,
+    rj_arith_v_bitop3_b16_w64]
+
+end Integer
 
 end RjArith.Api
