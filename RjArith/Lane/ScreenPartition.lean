@@ -13,7 +13,7 @@ Compatibility resolves to Loose; Loose and best-effort use the table, the strict
 `UNSUPPORTED_SEMANTICS` (the model is not qualified for them). The output is an integer, so no
 element is NaN-free in any mode.
 
-The table is checked against the pinned source by `tools/tests/test_screen_partition_table.py`.
+The table is checked against the pinned source by `tools/check_lean_tables.py`.
 Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_register.h:387-393 @ e74d2436
 -/
 namespace RjArith.Lane
