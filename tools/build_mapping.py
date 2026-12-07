@@ -107,7 +107,7 @@ tier has no evidence field.
   3. text tier      the entry's header contract and COVERAGE.md are split into sentences
                     (contract blocks are found by matching M1's contract text in the header;
                     COVERAGE.md headings and tables are skipped; a sentence may start with a
-                    lower-case gfx name) and the sentences into clauses at ";" and at ", while"/
+                    lower-case gfx name or identifier such as bit_exact_strict_with_fp_status) and the sentences into clauses at ";" and at ", while"/
                     ", plus"/", whereas". A clause's tier:
                     isa-identity ("ISA identity", "share(s) RDNA 3's", "equivalence (is) assumed",
                     "assume(s/d) X match/equal", "assumed (to be) equal", "assume(s) gfx...");
@@ -125,7 +125,15 @@ tier has no evidence field.
                     negated by not/no/without/pending/until/never/nor/n't within the six words
                     before it or by "is/are/does not" within the four words after it. An
                     adjectival claim ("MI350X-calibrated packed FP16 X") covers only the names
-                    after it when there are any.
+                    after it when there are any. A capture clause whose subject is a modifier or
+                    feature (FEATURE_SUBJECT: OMOD, CLAMP, SDWA, DPP, NaN priority, modifiers,
+                    RJ_ARITH_ flags) or that qualifies results "with active/effective
+                    [<arch>] <feature>" is feature-scoped: recorded in
+                    qualification_text.feature_scope_at, never a tier. A capture clause that names
+                    capture devices (DEVICE: MI300X, MI350X, W7900, RX 7900, RX 5700, RX 6800, or
+                    gfx ids naming captures) none of which belongs to the entry's architecture
+                    (gfx10 covers gfx1010/gfx1030, gfx9 covers gfx908/gfx90a) is dropped and
+                    recorded in device_mismatch_at.
                     Within a clause isa-identity or inherited-model take precedence over
                     hw-captured (they qualify the capture claim); isa-identity together with
                     inherited-model makes the clause ambiguous.
@@ -148,7 +156,7 @@ tier has no evidence field.
                     gfx942: MI300X, CDNA3; gfx1250: CDNA5; gfx12: RDNA4, gfx1200, gfx1201; gfx1150:
                     gfx1151, RDNA3.5; gfx1010: RDNA1, RX 5700; gfx1030: RDNA2, RX 6800; gfx10:
                     RDNA1/2; gfx908: CDNA1; gfx90a: CDNA2; gfx9: CDNA1/2; unsuffixed: "unsuffixed",
-                    "without _gfx12", RDNA3, gfx1100, gfx11). A mention is a reference, not a
+                    "without _gfx12", RDNA3, gfx1100, gfx11, W7900, RX 7900). A mention is a reference, not a
                     subject, when followed by "'s", when it sits in "the ... <arch> ... model", or
                     when one of with/against/than/from/to/of/as/like/match*/follow*/inherit*/
                     share*/reus*/retain* precedes it within two words (after an optional "the").
@@ -158,8 +166,11 @@ tier has no evidence field.
                     All remaining applicable clauses must agree; otherwise (or with an ambiguous
                     clause) the tier is "unknown" and the candidates are listed in
                     qualification_text.ambiguous. The text tier applies to modes 1, 2 and 7 when
-                    rules 1-2 leave them open; mode 3 uses only the clauses whose sentence is
-                    about FP status (STATUS) and is "unknown" without one. No applicable clause:
+                    rules 1-2 leave them open; mode 3 uses only the clauses that themselves state
+                    FP-status behaviour positively (a STATUS mention and no STATUS_NEG word:
+                    unsupported, rejected, no, not, without, keeping, unused, ...), and is
+                    "unknown" without one; mode 3 is hw-captured only when the entry-level tier is
+                    hw-captured too. No applicable clause:
                     "unknown". The match kind (contract:arch, contract:block, coverage:entry,
                     coverage:mnemonic+arch, coverage:family+arch) records how each clause was
                     attached.
@@ -187,8 +198,8 @@ gfx1250 classification (gfx1250_coverage.jsonl): class_final carries non-arith, 
 unclassified from M7 class_static. For rj-arith instructions, entries = rj_wave32_reachable:
 rj-arith/host-dependent if one of them has a mode-7 row of G1, G2, G3 or G4 observed, else
 rj-arith/exact if one of them has mode_support[2] == "ok" and the VM does not refuse strict
-(refuses_bit_exact_strict false), else rj-arith/compat-only; reason names the decisive cause
-(gap rows; the VM refusal; a data-dependent mode 2; the mode-2 support of every entry). Flags:
+(refuses_bit_exact_strict false), else rj-arith/compat-only; reason names every cause (gap rows;
+the VM refusal; a data-dependent mode 2; entries rejecting mode 2; entries accepting it). Flags:
 shared (an entry without the _gfx1250 suffix), vm_partial (a vm_partial_aspect other than
 operand-decoding), host_ieee_mode7 (an entry has a G4 candidate row in mode 7).
 
@@ -355,7 +366,8 @@ ARCH_ALIASES = {
     'gfx908': [r'gfx908', r'CDNA1(?!/)'],
     'gfx90a': [r'gfx90a', r'CDNA2'],
     'gfx9': [r'gfx9(?![0-9a-z])', r'CDNA1/2'],
-    None: [r'[Uu]nsuffixed', r'without _gfx12', r'RDNA ?3(?![.0-9])', r'gfx1100', r'gfx11(?![0-9])'],
+    None: [r'[Uu]nsuffixed', r'without _gfx12', r'RDNA ?3(?![.0-9])', r'gfx1100', r'gfx11(?![0-9])',
+           r'W7900', r'RX 7900'],
 }
 ARCH_RE = {k: re.compile(r'(?<![A-Za-z0-9])(?:' + '|'.join(v) + r')', re.I if k is None else 0)
            for k, v in ARCH_ALIASES.items()}
@@ -424,7 +436,7 @@ FAMILY_RE = {k: re.compile(v, re.I if k not in ('fp',) else 0) for k, v in FAMIL
 ENTRY_TOKEN = re.compile(r'`((?:rj_arith_)?[vs]_[a-z0-9_{},]+)`')
 UPPER_MNEMONIC = re.compile(r'(?<![A-Za-z0-9_])((?:[VS]_)?[A-Z][A-Z0-9{},]*(?:_[A-Z0-9{},]+)+'
                             r'(?:/[A-Z0-9_{},]+)*)')
-SENTENCE_END = re.compile(r'(?<=[.!?])\s+(?=[A-Z`(_\-]|gfx\d)')
+SENTENCE_END = re.compile(r'(?<=[.!?])\s+(?=[A-Z`(_\-]|gfx\d|[a-z][a-z0-9]*_[a-z0-9_]+)')
 NO_SPLIT_BEFORE = re.compile(r'(?:\be\.g|\bi\.e|\bvs|\bcf)\.$')
 CLAUSE_SPLIT = re.compile(r';\s*|,\s+(?=(?:while|plus|whereas)\b)')
 TYPE_WIDTH = {'bf16': 16, 'fp8': 8, 'bf8': 8, 'fp6': 6, 'bf6': 6, 'fp4': 4, 'e8m0': 8,
@@ -630,33 +642,83 @@ def arch_mentions(text, suffix):
     return False, any_arch
 
 
+# Architectures a capture device may stand for, per entry suffix (shared gfx10 stages are captured
+# on gfx1010 and gfx1030; _gfx9 serves gfx908/gfx90a).
+ARCH_COVERS = {'gfx10': {'gfx10', 'gfx1010', 'gfx1030'}, 'gfx9': {'gfx9', 'gfx908', 'gfx90a'}}
+# A capture statement whose subject is a modifier or feature, or that qualifies results "with
+# active/effective <feature>", documents that feature rather than the operation.
+FEATURE_SUBJECT = re.compile(
+    r"^\W*(?:(?:active|effective|the|its|guest|ordinary|legacy)\s+)*"
+    r"(?:(?:RDNA ?\d(?:\.\d)?|CDNA\d|gfx\w+|MI\d+X|_gfx\w+|`[^`]*`)\s+)?"
+    r"(?:OMOD|CLAMP|SDWA|DPP\w*|NaN (?:priority|selection|quieting)|output modifiers?|"
+    r"source modifiers?|modifiers?|RJ_ARITH_\w+)\b", re.I)
+FEATURE_WITH = re.compile(r"\bwith (?:an? )?(?:active|effective) (?:[\w.]+ )?(?:OMOD|CLAMP|SDWA|DPP\w*)\b",
+                          re.I)
+# Capture devices: product names anywhere in a clause, and gfx ids that name captures
+# ("the gfx1100 and gfx1201 captures").
+DEVICE = re.compile(r"MI300X|MI350X|W7900|RX 7900|RX 5700|RX 6800|"
+                    r"gfx\d{3,4}[a-z]?(?=(?:`?\s*(?:and|/|,)\s*`?gfx\d{3,4}[a-z]?)*`?\s+captures?\b)")
+STATUS_NEG = re.compile(r"unsupported|UNSUPPORTED|reject\w*|\bno\b|\bnot\b|without|refus\w*|pending|"
+                        r"\bkeeping\b|unused|untouched|unchanged|\bleaves?\b|\bomit\w*", re.I)
+
+
+def hw_claims(text):
+    """The non-negated capture/calibration phrases of a clause (a negation word within the six
+    words before a phrase, or "is/are/does not" within the four words after it, negates it)."""
+    return [m for m in HW.finditer(text)
+            if not (NEG_BEFORE.search(text[:m.start()]) or NEG_AFTER.search(text[m.end():]))]
+
+
+def hw_devices(text):
+    """Architectures of the capture devices a clause names (DEVICE); empty when it names none."""
+    return frozenset(k for d in DEVICE.findall(text) for k, rx in ARCH_RE.items() if rx.search(d))
+
+
 def hw_claim(text):
-    """A capture/calibration statement whose own phrase is not negated (a negation word within the
-    six words before it, or "is/are/does not" within the four words after it)."""
-    for m in HW.finditer(text):
-        if NEG_BEFORE.search(text[:m.start()]) or NEG_AFTER.search(text[m.end():]):
-            continue
-        return True
-    return False
+    return bool(hw_claims(text))
+
+
+def feature_scoped(text):
+    return bool(FEATURE_SUBJECT.search(text) or FEATURE_WITH.search(text))
+
+
+def status_positive(text):
+    """The clause states FP-status behaviour positively (a STATUS mention and no negation)."""
+    return bool(STATUS.search(text)) and not STATUS_NEG.search(text)
+
+
+def device_allows(clause, suffix):
+    """The clause names no capture device, or one of the entry's architecture."""
+    devs = hw_devices(clause)
+    return not devs or bool(devs & ARCH_COVERS.get(suffix, {suffix}))
 
 
 SDWA = re.compile(r'\bSDWA\b|_SDWA\b')
 
 
-def clause_tier(text):
-    tiers = set()
+def clause_info(text):
+    """{'tier', 'feature'}: the clause tier (rules in the module docstring) and whether a capture
+    claim in it was feature-scoped (and so dropped)."""
+    tiers, feature = set(), False
     if ISA.search(text):
         tiers.add('isa-identity')
     if not SDWA.search(text) and any(not INH_NEG.search(text[:m.start()]) for m in INH.finditer(text)):
         tiers.add('inherited-model')
     if hw_claim(text):
-        tiers.add('hw-captured')
+        if feature_scoped(text):
+            feature = True
+        else:
+            tiers.add('hw-captured')
     if {'isa-identity', 'inherited-model'} <= tiers:
-        return 'ambiguous'
+        return {'tier': 'ambiguous', 'feature': feature}
     for t in ('isa-identity', 'inherited-model', 'hw-captured'):
         if t in tiers:
-            return t
-    return None
+            return {'tier': t, 'feature': feature}
+    return {'tier': None, 'feature': feature}
+
+
+def clause_tier(text):
+    return clause_info(text)['tier']
 
 
 TYPED_OPS = re.compile(r'\b(BF16|FP16|FP32|FP64|F16|F32|F64)\s+([A-Z][A-Z0-9_]*(?:/[A-Z][A-Z0-9_]*)*)'
@@ -779,8 +841,9 @@ class TextIndex:
         for p in coverage_passages(rj):
             for at, sentence in p.sentences():
                 for clause in split_clauses(sentence):
-                    tier = clause_tier(clause)
-                    if tier:
+                    info = clause_info(clause)
+                    tier = info['tier']
+                    if tier or info['feature']:
                         self.coverage.append((at, sentence, clause, tier, mnemonic_names(clause),
                                               hw_scope(clause) if tier == 'hw-captured' else None))
         self.common_lines = {}
@@ -837,12 +900,12 @@ class TextIndex:
                 if WRITE_ORDER.search(sentence) and self.contract_applies(rec, stem, sentence)[0]:
                     order.append({'at': at, 'quote': sentence})
                 for clause in split_clauses(sentence):
-                    tier = clause_tier(clause)
-                    if not tier:
+                    info = clause_info(clause)
+                    if not (info['tier'] or info['feature']):
                         continue
                     ok, kind = self.contract_applies(rec, stem, clause)
                     if ok:
-                        hits.append((tier, at, sentence, kind))
+                        hits.append((info['tier'], at, sentence, kind, clause, info['feature']))
 
         def named(x, ns):
             return any(n == x or (n.endswith('*') and x.startswith(n[:-1])) for n in ns)
@@ -863,16 +926,28 @@ class TextIndex:
                     kind = 'coverage:family+arch'
                 else:
                     continue
-            hits.append((tier, at, sentence, kind))
+            hits.append((tier, at, sentence, kind, clause, clause_info(clause)['feature']))
+        # A feature-scoped capture statement is recorded, never a tier; a capture statement whose
+        # devices are all of another architecture is dropped.
+        feature_at = sorted({h[1] for h in hits if h[5]})
+        blocked_at = sorted({h[1] for h in hits if h[0] == 'hw-captured'
+                             and not device_allows(h[4], suffix)})
+        hits = [h for h in hits if h[0] and not (h[0] == 'hw-captured'
+                                                 and not device_allows(h[4], suffix))]
         # ISA-identity statements describe instructions of one architecture reusing another's
         # entries; a tier is per entry, so they are recorded but never assigned.
-        isa_at = sorted({at for tier, at, _, _ in hits if tier == 'isa-identity'})
+        isa_at = sorted({h[1] for h in hits if h[0] == 'isa-identity'})
         hits = [h for h in hits if h[0] != 'isa-identity']
-        seen, evidence = set(), []
-        for tier, at, sentence, kind in hits:
-            if (tier, at, sentence) not in seen:
-                seen.add((tier, at, sentence))
+        seen, evidence, status = {}, [], {}
+        for tier, at, sentence, kind, clause, _ in hits:
+            key = (tier, at, sentence)
+            if key not in seen:
+                seen[key] = len(evidence)
                 evidence.append({'tier': tier, 'at': at, 'quote': sentence, 'match': kind})
+            # mode 3: the FP-status statement must be positive and in the clause of the claim
+            if status_positive(clause):
+                status[key] = evidence[seen[key]]
+        status = list(status.values())
 
         def resolve(ev):
             tiers = {h['tier'] for h in ev}
@@ -882,8 +957,9 @@ class TextIndex:
                 return next(iter(tiers)), False
             return 'unknown', True
         tier, amb = resolve(evidence)
-        status = [x for x in evidence if STATUS.search(x['quote'])]
         stier, _ = resolve(status)
+        if stier == 'hw-captured' and tier != 'hw-captured':
+            stier = 'unknown'
         out = {'tier': tier, 'evidence': [], 'status_tier': stier}
         if amb:
             out['ambiguous'] = [{k: v for k, v in x.items() if k != 'quote'} for x in evidence]
@@ -891,6 +967,10 @@ class TextIndex:
             out['evidence'] = [{k: v for k, v in x.items() if k != 'tier'} for x in evidence]
         if isa_at:
             out['isa_identity_at'] = isa_at
+        if feature_at:
+            out['feature_scope_at'] = feature_at
+        if blocked_at:
+            out['device_mismatch_at'] = blocked_at
         if stier != 'unknown':
             out['status_evidence_at'] = sorted({x['at'] for x in status})
             if amb:
@@ -1542,16 +1622,20 @@ def gfx1250_coverage(db, mapping, gaps_rows):
                                  + ', '.join(strict))
             else:
                 rec['class_final'] = 'rj-arith/compat-only'
+                causes = []
+                if g['refuses_bit_exact_strict']:
+                    causes.append('VM refuses bit_exact_strict before rj-arith '
+                                  '(M7 refuses_bit_exact_strict)')
+                if dd:
+                    causes.append('mode 2 data-dependent (some M8 input sets rejected) for '
+                                  + ', '.join(dd))
+                others = [e for e in entries if support[e] != 'ok' and e not in dd]
+                if others:
+                    causes.append('mode 2 rejected: ' + ', '.join(f'{e} {support[e]}' for e in others))
                 if strict:
-                    rec['reason'] = ('VM refuses bit_exact_strict before rj-arith '
-                                     '(M7 refuses_bit_exact_strict) although ' + ', '.join(strict)
-                                     + (' accepts' if len(strict) == 1 else ' accept') + ' mode 2')
-                elif dd:
-                    rec['reason'] = ('mode 2 data-dependent (some M8 input sets rejected) for '
-                                     + ', '.join(dd))
-                else:
-                    rec['reason'] = 'no reachable entry accepts mode 2: ' + ', '.join(
-                        f'{e} {support[e]}' for e in entries)
+                    causes.append(', '.join(strict) + (' accepts' if len(strict) == 1 else ' accept')
+                                  + ' mode 2')
+                rec['reason'] = '; '.join(causes)
         rec['flags'] = {
             'shared': any(not e.endswith('_gfx1250') for e in entries),
             'vm_partial': any(a != 'operand-decoding' for a in g['vm_partial_aspects']),

@@ -89,6 +89,7 @@ assert a['modes']['2']['support'] == 'unsupported_semantics'
 assert a['modes']['3']['support'] == 'unsupported_fp_status'
 assert cov['V_ADD_F32']['class_final'] == 'rj-arith/compat-only'
 assert cov['V_FMA_F32']['reason'].startswith('VM refuses bit_exact_strict'), cov['V_FMA_F32']['reason']
+assert 'VM refuses' in cov['V_ADD_F32']['reason'] and 'mode 2 rejected' in cov['V_ADD_F32']['reason']
 assert 'data-dependent' in cov['V_PK_MINIMUM_F16']['reason']
 
 # wmma/wmma_gfx1250_half.cpp:26-35: Compatibility is loose, strict unsupported; the loose host-float
@@ -124,6 +125,23 @@ for e in ('rj_arith_v_mov_b16_w32', 'rj_arith_v_mov_b16_w64', 'rj_arith_v_trig_p
 # COVERAGE.md:567 shape lists name the gfx950 FP32/FP64 MFMA forms.
 assert any(x['at'].endswith('COVERAGE.md:567') for x in
            mapping['rj_arith_v_mfma_f64_16x16x4_f64_w64_gfx950']['qualification_text']['evidence'])
+# rj_arith_fp.h:169 "Both accept strict exact with active OMOD (W7900 captures)": W7900 is RDNA3,
+# so not a capture of the _gfx12 forms, and the statement is about OMOD (feature-scoped).
+for e in ('rj_arith_v_div_fmas_f32_w32_gfx12', 'rj_arith_v_div_fmas_f64_w64_gfx12',
+          'rj_arith_v_div_fmas_f32_w32'):
+    assert all(tier(e, m) != 'hw-captured' for m in (1, 2, 3, 7)), e
+# rj_arith_fp.h:247 "Active RDNA3 OMOD follows ... (W7900 captures)" qualifies OMOD, not DIV_SCALE.
+d = mapping['rj_arith_v_div_scale_f32_w32']
+assert all(tier('rj_arith_v_div_scale_f32_w32', m) != 'hw-captured' for m in (1, 2, 3, 7))
+assert any(a.endswith('rj_arith_fp.h:247') for a in d['qualification_text']['feature_scope_at'])
+# COVERAGE.md:98 "... while keeping bit_exact_strict_with_fp_status ... rejected": no mode-3 claim.
+assert tier('rj_arith_v_cvt_f32_fp8_w32_gfx950', 2) == 'hw-captured'
+assert tier('rj_arith_v_cvt_f32_fp8_w32_gfx950', 3) != 'hw-captured'
+assert tier('rj_arith_v_cvt_pk_fp8_f32_w32_gfx950', 3) != 'hw-captured'
+# COVERAGE.md:645 names RX 5700 XT (gfx1010) and RX 6800 XT (gfx1030) captures.
+assert tier('rj_arith_v_interp_p1_f32_w32_gfx1010', 2) == 'hw-captured'
+assert build_mapping.hw_devices('Both accept strict exact with active OMOD (W7900 captures).') == {None}
+assert build_mapping.hw_devices('the gfx1100 and gfx1201 captures match it') == {None, 'gfx12'}
 # isa-identity is never a per-entry tier; gfx1150 statements are recorded only.
 assert not any(m['qualification']['tier'] == 'isa-identity'
                for r in mapping.values() if not r['utility'] for m in r['modes'].values())
@@ -182,6 +200,6 @@ assert build_mapping.arch_mentions('gfx1250 inherits the gfx12 numeric model', '
 
 # The whole database, the citations and the reports validate.
 rc = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'validate_inventory.py'),
-                     os.path.dirname(db)], capture_output=True, text=True)
+                     os.path.dirname(db), '--no-regenerate'], capture_output=True, text=True)
 assert rc.returncode == 0, rc.stdout[-2000:]
 print('test_inventory_mapping: ok')

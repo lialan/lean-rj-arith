@@ -13,8 +13,8 @@ Candidates among the gfx1250-reachable wave32 entries (M7 `rj_wave32_reachable`)
 |---|---|---|---|
 | Batch 1 | 409 / 873 (46.8%) | 409 / 409 (100.0%) | 7 / 409 (1.7%) |
 | Batch 1b | 175 / 873 (20.0%) | 116 / 175 (66.3%) | 14 / 175 (8.0%) |
-| Batch 2 selection candidates | 42 / 873 (4.8%) | 28 / 42 (66.7%) | 0 / 42 (0.0%) |
-| Other fcmp-only | 19 / 873 (2.2%) | 5 / 19 (26.3%) | 0 / 19 (0.0%) |
+| Batch 2 selection candidates | 46 / 873 (5.3%) | 32 / 46 (69.6%) | 0 / 46 (0.0%) |
+| Other fcmp-only | 15 / 873 (1.7%) | 1 / 15 (6.7%) | 0 / 15 (0.0%) |
 
 ## Batch 1
 
@@ -136,52 +136,52 @@ Candidates among the gfx1250-reachable wave32 entries (M7 `rj_wave32_reachable`)
 
 | Mode 7 resolution (probe) | Entries |
 |---|---|
-| strict | 28 / 42 (66.7%) |
-| loose | 12 / 42 (28.6%) |
-| dedicated | 2 / 42 (4.8%) |
+| strict | 32 / 46 (69.6%) |
+| loose | 12 / 46 (26.1%) |
+| dedicated | 2 / 46 (4.3%) |
 
 | Mode 2 support | Entries |
 |---|---|
-| ok | 28 / 42 (66.7%) |
-| unsupported_semantics | 10 / 42 (23.8%) |
-| data-dependent | 4 / 42 (9.5%) |
+| ok | 32 / 46 (69.6%) |
+| unsupported_semantics | 10 / 46 (21.7%) |
+| data-dependent | 4 / 46 (8.7%) |
 
 | Family | Entries |
 |---|---|
-| fp | 32 / 42 (76.2%) |
-| scalar | 8 / 42 (19.0%) |
-| dual | 2 / 42 (4.8%) |
+| fp | 36 / 46 (78.3%) |
+| scalar | 8 / 46 (17.4%) |
+| dual | 2 / 46 (4.3%) |
 
 | Family | Forward kind | Target | Entries | Mode 2 supported | Entry points |
 |---|---|---|---|---|---|
-| dual | explicit-template | `execute` | 2 / 42 (4.8%) | 2 / 2 (100.0%) | `rj_arith_v_dual_max_num_f64_w32_gfx1250` `rj_arith_v_dual_min_num_f64_w32_gfx1250` |
-| fp | explicit-template | `packed` | 2 / 42 (4.8%) | 0 / 2 (0.0%) | `rj_arith_v_pk_max_num_f64_w32` `rj_arith_v_pk_min_num_f64_w32` |
-| fp | explicit-template | `packed_selection` | 4 / 42 (9.5%) | 2 / 4 (50.0%) | `rj_arith_v_pk_max3_num_f16_w32` `rj_arith_v_pk_maximum3_f16_w32` `rj_arith_v_pk_min3_num_f16_w32` `rj_arith_v_pk_minimum3_f16_w32` |
-| fp | inline | `(inline)` | 24 / 42 (57.1%) | 24 / 24 (100.0%) | `rj_arith_v_max3_num_f16_w32` `rj_arith_v_max3_num_f32_w32` `rj_arith_v_max_num_f16_w32` `rj_arith_v_max_num_f64_w32` `rj_arith_v_maximum3_f16_w32` `rj_arith_v_maximum3_f32_w32` `rj_arith_v_maximum_f16_w32` `rj_arith_v_maximum_f64_w32` `rj_arith_v_maxmin_num_f16_w32` `rj_arith_v_maxmin_num_f32_w32` `rj_arith_v_med3_num_f16_w32` `rj_arith_v_med3_num_f32_w32` `rj_arith_v_min3_num_f16_w32` `rj_arith_v_min3_num_f32_w32` `rj_arith_v_min_num_f16_w32` `rj_arith_v_min_num_f64_w32` `rj_arith_v_minimum3_f16_w32` `rj_arith_v_minimum3_f32_w32` `rj_arith_v_minimum_f16_w32` `rj_arith_v_minimum_f64_w32` `rj_arith_v_minmax_num_f16_w32` `rj_arith_v_minmax_num_f32_w32` `rj_arith_v_pk_max_num_f16_w32` `rj_arith_v_pk_min_num_f16_w32` |
-| fp | internal | `cdna_packed_selection` | 2 / 42 (4.8%) | 0 / 2 (0.0%) | `rj_arith_v_pk_maximum_f16_w32_gfx1250` `rj_arith_v_pk_minimum_f16_w32_gfx1250` |
-| scalar | explicit-template | `run_gfx1250` | 8 / 42 (19.0%) | 0 / 8 (0.0%) | `rj_arith_s_max_num_f16_gfx1250` `rj_arith_s_max_num_f32_gfx1250` `rj_arith_s_maximum_f16_gfx1250` `rj_arith_s_maximum_f32_gfx1250` `rj_arith_s_min_num_f16_gfx1250` `rj_arith_s_min_num_f32_gfx1250` `rj_arith_s_minimum_f16_gfx1250` `rj_arith_s_minimum_f32_gfx1250` |
+| dual | explicit-template | `execute` | 2 / 46 (4.3%) | 2 / 2 (100.0%) | `rj_arith_v_dual_max_num_f64_w32_gfx1250` `rj_arith_v_dual_min_num_f64_w32_gfx1250` |
+| fp | explicit-template | `packed` | 2 / 46 (4.3%) | 0 / 2 (0.0%) | `rj_arith_v_pk_max_num_f64_w32` `rj_arith_v_pk_min_num_f64_w32` |
+| fp | explicit-template | `packed_selection` | 4 / 46 (8.7%) | 2 / 4 (50.0%) | `rj_arith_v_pk_max3_num_f16_w32` `rj_arith_v_pk_maximum3_f16_w32` `rj_arith_v_pk_min3_num_f16_w32` `rj_arith_v_pk_minimum3_f16_w32` |
+| fp | inline | `(inline)` | 28 / 46 (60.9%) | 28 / 28 (100.0%) | `rj_arith_v_max3_num_f16_w32` `rj_arith_v_max3_num_f32_w32` `rj_arith_v_max_num_f16_w32` `rj_arith_v_max_num_f64_w32` `rj_arith_v_maximum3_f16_w32` `rj_arith_v_maximum3_f32_w32` `rj_arith_v_maximum_f16_w32` `rj_arith_v_maximum_f64_w32` `rj_arith_v_maximumminimum_f16_w32` `rj_arith_v_maximumminimum_f32_w32` `rj_arith_v_maxmin_num_f16_w32` `rj_arith_v_maxmin_num_f32_w32` `rj_arith_v_med3_num_f16_w32` `rj_arith_v_med3_num_f32_w32` `rj_arith_v_min3_num_f16_w32` `rj_arith_v_min3_num_f32_w32` `rj_arith_v_min_num_f16_w32` `rj_arith_v_min_num_f64_w32` `rj_arith_v_minimum3_f16_w32` `rj_arith_v_minimum3_f32_w32` `rj_arith_v_minimum_f16_w32` `rj_arith_v_minimum_f64_w32` `rj_arith_v_minimummaximum_f16_w32` `rj_arith_v_minimummaximum_f32_w32` `rj_arith_v_minmax_num_f16_w32` `rj_arith_v_minmax_num_f32_w32` `rj_arith_v_pk_max_num_f16_w32` `rj_arith_v_pk_min_num_f16_w32` |
+| fp | internal | `cdna_packed_selection` | 2 / 46 (4.3%) | 0 / 2 (0.0%) | `rj_arith_v_pk_maximum_f16_w32_gfx1250` `rj_arith_v_pk_minimum_f16_w32_gfx1250` |
+| scalar | explicit-template | `run_gfx1250` | 8 / 46 (17.4%) | 0 / 8 (0.0%) | `rj_arith_s_max_num_f16_gfx1250` `rj_arith_s_max_num_f32_gfx1250` `rj_arith_s_maximum_f16_gfx1250` `rj_arith_s_maximum_f32_gfx1250` `rj_arith_s_min_num_f16_gfx1250` `rj_arith_s_min_num_f32_gfx1250` `rj_arith_s_minimum_f16_gfx1250` `rj_arith_s_minimum_f32_gfx1250` |
 
 ## Other fcmp-only
 
 | Mode 7 resolution (probe) | Entries |
 |---|---|
-| loose | 14 / 19 (73.7%) |
-| strict | 5 / 19 (26.3%) |
+| loose | 14 / 15 (93.3%) |
+| strict | 1 / 15 (6.7%) |
 
 | Mode 2 support | Entries |
 |---|---|
-| unsupported_semantics | 14 / 19 (73.7%) |
-| ok | 5 / 19 (26.3%) |
+| unsupported_semantics | 14 / 15 (93.3%) |
+| ok | 1 / 15 (6.7%) |
 
 | Family | Entries |
 |---|---|
-| scalar | 14 / 19 (73.7%) |
-| fp | 5 / 19 (26.3%) |
+| scalar | 14 / 15 (93.3%) |
+| fp | 1 / 15 (6.7%) |
 
 | Family | Forward kind | Target | Entries | Mode 2 supported | Entry points |
 |---|---|---|---|---|---|
-| fp | inline | `(inline)` | 5 / 19 (26.3%) | 5 / 5 (100.0%) | `rj_arith_v_maximumminimum_f16_w32` `rj_arith_v_maximumminimum_f32_w32` `rj_arith_v_minimummaximum_f16_w32` `rj_arith_v_minimummaximum_f32_w32` `rj_arith_v_rndne_f64_w32_gfx12` |
-| scalar | explicit-template | `floating_gfx1250` | 14 / 19 (73.7%) | 0 / 14 (0.0%) | `rj_arith_s_cmp_eq_f32_gfx1250` `rj_arith_s_cmp_ge_f32_gfx1250` `rj_arith_s_cmp_gt_f32_gfx1250` `rj_arith_s_cmp_le_f32_gfx1250` `rj_arith_s_cmp_lg_f32_gfx1250` `rj_arith_s_cmp_lt_f32_gfx1250` `rj_arith_s_cmp_neq_f32_gfx1250` `rj_arith_s_cmp_nge_f32_gfx1250` `rj_arith_s_cmp_ngt_f32_gfx1250` `rj_arith_s_cmp_nle_f32_gfx1250` `rj_arith_s_cmp_nlg_f32_gfx1250` `rj_arith_s_cmp_nlt_f32_gfx1250` `rj_arith_s_cmp_o_f32_gfx1250` `rj_arith_s_cmp_u_f32_gfx1250` |
+| fp | inline | `(inline)` | 1 / 15 (6.7%) | 1 / 1 (100.0%) | `rj_arith_v_rndne_f64_w32_gfx12` |
+| scalar | explicit-template | `floating_gfx1250` | 14 / 15 (93.3%) | 0 / 14 (0.0%) | `rj_arith_s_cmp_eq_f32_gfx1250` `rj_arith_s_cmp_ge_f32_gfx1250` `rj_arith_s_cmp_gt_f32_gfx1250` `rj_arith_s_cmp_le_f32_gfx1250` `rj_arith_s_cmp_lg_f32_gfx1250` `rj_arith_s_cmp_lt_f32_gfx1250` `rj_arith_s_cmp_neq_f32_gfx1250` `rj_arith_s_cmp_nge_f32_gfx1250` `rj_arith_s_cmp_ngt_f32_gfx1250` `rj_arith_s_cmp_nle_f32_gfx1250` `rj_arith_s_cmp_nlg_f32_gfx1250` `rj_arith_s_cmp_nlt_f32_gfx1250` `rj_arith_s_cmp_o_f32_gfx1250` `rj_arith_s_cmp_u_f32_gfx1250` |
 
 ## Exhaustive candidates (all entries)
 

@@ -18,4 +18,4 @@ python3 -I tools/tests/test_dynamic_closure.py "$DB"
 "$AMDISA_PY" -I tools/tests/test_gfx1250_join.py "$DB/gfx1250_instructions.jsonl" \
   "$DB/discrepancies/M7.jsonl"
 python3 -I tools/tests/test_inventory_mapping.py "$DB"
-python3 -I tools/validate_inventory.py inventory --regenerate
+python3 -I tools/validate_inventory.py inventory

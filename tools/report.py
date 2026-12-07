@@ -75,7 +75,8 @@ LOWER = ('lower bound: dynamic closures cover default controls and the eight M8 
 FP_TYPES = {'f16', 'f32', 'f64', 'bf16', 'fp8', 'bf8', 'fp6', 'bf6', 'fp4', 'e8m0', 'xf32', 'tf32',
             'f8f6f4'}
 SELECTION = re.compile(r'(?:^|_)(?:min|max|min3|max3|med3|minimum|maximum|minimum3|maximum3|'
-                       r'minmax|maxmin|min_num|max_num|minimumnum|maximumnum)(?:_|$)')
+                       r'minmax|maxmin|minimummaximum|maximumminimum|min_num|max_num|minimumnum|'
+                       r'maximumnum)(?:_|$)')
 
 
 def table(header, rows):
@@ -113,6 +114,32 @@ class Inv:
         self.manifest = load_json(mpath) if os.path.exists(mpath) else None
         self.reach = sorted({e for g in self.gfx for e in g['rj_wave32_reachable']})
         self.text = build_mapping.TextIndex(os.environ['RJ'], self.entry_points)
+        self._sentences = {}
+
+    def text_sentences(self, rel):
+        """[(file:line, sentence)] of an upstream header or COVERAGE.md, as the text search splits
+        them."""
+        if rel not in self._sentences:
+            rj = os.environ['RJ']
+            full = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(rj))), rel)
+            lines = build_mapping.read_lines(full)
+            if rel.endswith('COVERAGE.md'):
+                passages = build_mapping.coverage_passages(rj)
+            else:
+                passages = []
+                i = 0
+                while i < len(lines):
+                    if lines[i].strip().startswith('//'):
+                        j = i
+                        while j < len(lines) and lines[j].strip().startswith('//'):
+                            j += 1
+                        passages.append(build_mapping.Passage(
+                            rel, i + 1, [x.strip()[2:].strip() for x in lines[i:j]]))
+                        i = j
+                    else:
+                        i += 1
+            self._sentences[rel] = [x for p in passages for x in p.sentences()]
+        return self._sentences[rel]
 
     def tables(self):
         names = ['entry_points', 'impl', 'functions', 'closure', 'entry_modes', 'entry_probe',
@@ -732,6 +759,24 @@ def qualification_report(inv, S):
             rows.append([code(at.split('/')[-1]), sentence.replace('|', '/'),
                          S.pct(f'isa.{at}', matched[at], n)])
     out.append(table(['Source', 'Sentence', 'Entries matched'], rows))
+    out.append('\n## Feature-scoped and device-mismatched capture statements\n')
+    out.append('A capture statement whose subject is a modifier or feature (OMOD, CLAMP, SDWA, DPP, '
+               'NaN priority, ...) or that qualifies results "with active/effective <feature>" '
+               'documents that feature, not the operation: it is recorded in '
+               '`qualification_text.feature_scope_at` and never sets the tier. A capture statement '
+               'whose devices are all of another architecture (e.g. W7900, an RDNA3 card, for a '
+               '`_gfx12` entry) is dropped and recorded in `device_mismatch_at`.\n')
+    for key, title in (('feature_scope_at', 'Feature-scoped'), ('device_mismatch_at', 'Device mismatch')):
+        cnt = collections.Counter(a for r in ar for a in r['qualification_text'].get(key, []))
+        quotes = {}
+        for at in cnt:
+            path_, line = at.rsplit(':', 1)
+            quotes[at] = next((sent for a, sent in inv.text_sentences(path_) if a == at), 'unknown')
+        out.append(f'{title}:\n')
+        out.append(table(['Source', 'Entries', 'Sentence'],
+                         [[code(a.split('/')[-1]), S.pct(f'{key}.{a}', c, n), quotes[a].replace('|', '/')]
+                          for a, c in sorted(cnt.items())]) if cnt else 'none')
+        out.append('')
     out.append('\n## hw-captured evidence\n')
     out.append('Every distinct sentence that gives an entry the `hw-captured` text tier, with the '
                'match kind and the number of entries:\n')

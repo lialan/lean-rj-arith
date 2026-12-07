@@ -34,12 +34,12 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     inventory/db/*.jsonl:line citations name a record of the same entry (and mode)
                     whose content the generated quote states; docs/SPEC.md citations name the
                     gap's table row or the decision line
-  regenerate        (--regenerate, needs RJ) copies inventory/ to a temporary directory, reruns
-                    tools/build_mapping.py and tools/report.py there and fails on any byte
-                    difference from the committed semantic_mapping, primitives, gaps,
+  regenerate        (default; --no-regenerate skips it; needs RJ) copies inventory/ to a temporary
+                    directory, reruns tools/build_mapping.py and tools/report.py there and fails
+                    on any byte difference from the committed semantic_mapping, primitives, gaps,
                     gfx1250_coverage, views and reports
 
-Usage: validate_inventory.py [INVENTORY_DIR] [--reports DIR] [--regenerate]
+Usage: validate_inventory.py [INVENTORY_DIR] [--reports DIR] [--no-regenerate]
   INVENTORY_DIR defaults to inventory/ of this repository. RJ is emulation/rocjitsu of the pinned
   checkout; without it the upstream, citation and regeneration checks fail.
 """
@@ -171,7 +171,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('inventory', nargs='?', default=os.path.join(ROOT, 'inventory'))
     ap.add_argument('--reports', default=os.path.join(ROOT, 'reports'))
-    ap.add_argument('--regenerate', action='store_true')
+    ap.add_argument('--no-regenerate', dest='regenerate', action='store_false')
     args = ap.parse_args()
     inv, db = args.inventory, os.path.join(args.inventory, 'db')
     C = Checker()
