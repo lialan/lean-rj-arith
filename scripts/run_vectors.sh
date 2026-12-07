@@ -19,7 +19,8 @@
 #
 # Usage: run_vectors.sh [--entries REGEX] [--family NAME] [--registered]
 #                       [--upstream-only | --oracle-only] [--strict] [--jobs N]
-#   --entries REGEX  regular expression (Python re) matched against the whole entry name
+#   --entries REGEX  Python regular expression searched in each entry name (re.search, as
+#                    tools/gen_vectors.py --entries; anchor with ^...$ for exact names)
 #   --family NAME    only that family's files
 #   --registered     only the entries `rjtest --list` names
 #   --strict         also exit 1 when a record is notTranslated outside the decided gaps
@@ -73,7 +74,7 @@ reg = {l.strip() for l in open(reg_list) if l.strip()} if registered == '1' else
 entries = []
 for line in open('inventory/db/entry_points.jsonl'):
     r = json.loads(line)
-    if r['category'] != 'arithmetic' or not re.fullmatch(regex, r['entry']):
+    if r['category'] != 'arithmetic' or not re.search(regex, r['entry']):
         continue
     if (family and r['family'] != family) or (reg is not None and r['entry'] not in reg):
         continue

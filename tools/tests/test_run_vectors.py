@@ -156,6 +156,11 @@ def main():
         assert p.returncode == 1  # GAP_PART has a notTranslated record outside its decided gap
         p, res = run(tmp, '--entries', 'no_such_entry')
         assert p.returncode == 2, p.returncode
+        # --entries searches (re.search, as gen_vectors.py): a substring selects; ^...$ anchors.
+        p, res = run(tmp, '--entries', 'bitop3_b16', '--registered')
+        assert p.returncode == 0 and set(res) == {PASS}, (p.returncode, sorted(res))
+        p, res = run(tmp, '--entries', '^bitop3_b16$')
+        assert p.returncode == 2, p.returncode
 
         # A file that does not decompress: exit 2, and an earlier results file is removed.
         shutil.copytree(f'{tmp}/oracle', f'{tmp}/oracle_bad')

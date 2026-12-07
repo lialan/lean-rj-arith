@@ -54,11 +54,12 @@ read before written (reads_output) use their nan_layout, other outputs get rando
 contents, scalar value parameters keep the probe's domain shapes and struct inputs the probe's
 fills (oracle/probe/probe_inputs.h).
 
---entries (re.search over entry names) and --family select entries; the selection's family
-files are written to --out (replacing files of the same names) and the manifest describes exactly
-them. Family files that the previous manifest (the --manifest file before it is rewritten; the
-committed one under --check) lists and this run does not write are deleted; no other file is
-touched. --out must not be the upstream vector directory (vectors/upstream, $UPSTREAM_VECTORS).
+--entries (a Python regular expression searched in each entry name, re.search, as
+scripts/run_vectors.sh --entries; anchor with ^...$ for exact names) and --family select
+entries; the selection's family files are written to --out (replacing files of the same names)
+and the manifest describes exactly them. Family files that the previous manifest (the
+--manifest file before it is rewritten; the committed one under --check) lists and this run does
+not write are deleted; no other file is touched. --out must not be the upstream vector directory (vectors/upstream, $UPSTREAM_VECTORS).
 An entry's records do not depend on the selection. vectors/oracle and
 inventory/oracle_vectors.manifest.json hold the full set (selection null): a selection needs
 another --out and --manifest, and --check rejects the default manifest when it is partial.
@@ -724,7 +725,7 @@ def check(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--entries', help='regular expression (re.search) selecting entry names')
+    ap.add_argument('--entries', help='Python regular expression searched in entry names (re.search)')
     ap.add_argument('--family', help='only entries of this family')
     ap.add_argument('--budget', type=int, default=400, help='planned calls per entry')
     ap.add_argument('--seed', type=int, default=1)
