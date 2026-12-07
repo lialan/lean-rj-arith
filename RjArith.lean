@@ -10,5 +10,17 @@ import RjArith.Core.Output
 import RjArith.Core.Frame
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
+import RjArith.Lane.Common
+import RjArith.Lane.Move
+import RjArith.Lane.Cndmask
+import RjArith.Lane.Swap
+import RjArith.Lane.LaneTransfer
+import RjArith.Lane.Permlane
+import RjArith.Lane.DsPermute
+import RjArith.Lane.DsSwizzle
+import RjArith.Lane.RelativeMove
+import RjArith.Lane.PackedPermute
+import RjArith.Lane.PairMove
+import RjArith.Lane.ScreenPartition
 import RjArith.Api.Integer
 import RjArith.Api.Registry
