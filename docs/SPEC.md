@@ -1,6 +1,7 @@
 # Lean-RJ-Arith: Project Specification (refined)
 
-Status: draft 1, 2026-12-07. Supersedes the original project prompt. Every
+Status: draft 2, 2026-12-07, updated with the Phase 0 results (generated reports in
+`reports/`, database in `inventory/db/`). Supersedes the original project prompt. Every
 factual claim about upstream is pinned to rocm-systems `e74d2436` and is backed
 by [the upstream survey](findings/2026-12-07-upstream-survey.md).
 The executable plan for the first phase is
@@ -30,7 +31,10 @@ wrong or underspecified, which this specification corrects:
    "bit-exact with respect to rocjitsu's compatibility or loose software model",
    which is not a hardware-qualified model. This specification makes that
    explicit with a separate *qualification* axis (§4) that the downstream prover
-   must surface in every proof.
+   must surface in every proof. Phase 0 measured it: of the 886 gfx1250
+   instructions computed through rj-arith, 584 have a strict-capable path that
+   the VM does not refuse, 275 are compatibility-only, and 27 are
+   host-dependent (`reports/gfx1250_coverage_report.md`).
 3. **Some default-mode gfx1250 paths call host libm** (`tanhf`, `exp2f`,
    `log2f`) or rely on host `float` NaN selection. These are semantic gaps by
    the original prompt's own rule ("if the source does not uniquely define a
@@ -109,18 +113,20 @@ transparent, kernel-reducible definitions and no external execution engine.
 | Portable code | 149 `.cpp` + 192 `.h`, about 83.2k lines; x86-64 SIMD adds about 45.8k lines |
 | Public API | 4,067 hand-written C declarations in 13 family headers (no macro generation); 4,064 take `uint64_t flags` first |
 | Collapsed | 2,442 names without wave suffix; 1,192 mnemonics without wave and arch suffix |
-| Structure | 1,955 entries forward to 217 templates; 1,407 call another public entry; 188 distinct internal callees |
+| Structure | 1,955 entries forward to 217 targets; 1,407 call another public entry; 187 distinct internal callees; 9,480 C++ functions in the portable IR (1,724 SIMD alternatives, 27 LLVM intrinsics, 11 libm symbols external; none unexplained) |
 | Arch suffixes | gfx950 589, gfx12 445, gfx1250 290, gfx10 272, gfx1150 242, gfx942 236, gfx908 190, gfx9 54, gfx90a 29, gfx1010 16, gfx1030 12, unsuffixed 1,693 |
 | Errors | `SUCCESS`=0, `UNSUPPORTED_SEMANTICS`=1, `INVALID_FLAGS`=2, `UNSUPPORTED_FP_STATUS`=3; reserved modes 4..6 give `INVALID_FLAGS` |
-| Mode 7 resolution (static scans) | two independent scans disagree: strict 1,777/1,778, strict+status 58/2, best-effort 30/30, loose 82/86, plus 186/187 `loose_only` sites; settled by the oracle probe (M8) in Phase 0 |
+| Mode support (M8 probe, default controls, CPU level 0) | modes 0, 1, 7 succeed for all 4,064 arithmetic entries; strict (2) for 3,294 plus 8 data-dependent (gfx1250 packed FP16 min/max reject NaN inputs); strict+status (3) for 1,684; reserved 4..6 always `INVALID_FLAGS` |
+| Mode 7 resolution (M8) | compatibility equals an explicit mode for 3,886 entries and has dedicated behaviour for 178 (78 numerically, the rest only add compatibility FP-status causes); the static M4 scan (strict 2,454, loose 232, strict+status 55, best-effort 31, 1,295 resolved inside helpers) agrees where it is decidable |
 | Build semantics | C++20, `-ffp-contract=off`, baseline `-march=x86-64`, `-fno-math-errno` on `pseudo_scalar.cpp` only; links `rj_cpu` and libm (imports `fmaf`, `fma`, `exp2f`, `log2f`, `exp2`, `log2`, `tanhf`, `sqrt`, `nextafter`, `ldexp`, `ldexpf`, `frexp`, `fmod`) |
 | Hidden state | none: no mutable globals, `thread_local`, RNG, `fenv`, `long double`, `__int128`, allocation; tables are `constexpr` |
 | ISA spec | `shared/machine-readable-isa/isa/amdgpu_isa_cdna5.xml` (GPUOpen `AMD_GPU_MR_ISA_XML_2026_08_06`), plus gfx1251 delta |
 | Test corpus | `ROCm/rocjitsu-test-corpus` @ `bd34554d56fcc708ab291fcaa5e8a8b0a7f22dfa` |
 | gfx1250 ISA | 1,325 instructions in `amdgpu_isa_cdna5.xml` (VALU 673, SALU 212, VMEM 362, SMEM 28, wave control 21, branch 16, message 11, trap 2); gfx1251 delta adds 9 VOP3P (packed F64/U64, F64 WMMA) |
 | gfx1250 wave | wave32 only (`isa/arch/amdgpu/cdna5/isa.h:74`); the 59 `_w64_gfx1250` entry points are unreachable from gfx1250 |
-| gfx1250 to rj-arith | 872 of 885 SALU+VALU instructions call rj-arith (even moves and bit ops); they reach 863 wave32 entry points at call sites (586 unsuffixed, 231 `_gfx1250`, 44 `_gfx12`, 2 `_gfx942`), 873 including helper over-approximation |
-| gfx1250 host FP | 645 of 873 reachable entries have no host FP operation or libm call in their static closure (all integer 150, register 30, integer DOT 4, compare 162 except `fcmp`-only); host FP concentrates in conversion (68/107), FP (54/101), WMMA (42/44), math (27/38) |
+| gfx1250 to rj-arith | 872 of 885 base SALU+VALU instructions call rj-arith (even moves and bit ops); base instructions reach 848 wave32 entry points at call sites and 863 including shared helpers (586 unsuffixed, 231 `_gfx1250`, 44 `_gfx12`, 2 `_gfx942`); 873 over all records including the gfx1251 delta |
+| gfx1250 classes (Phase 0) | 1,335 records: rj-arith/exact 584, rj-arith/compat-only 275, rj-arith/host-dependent 27, vm-arith 203 (incl. 195 atomics), non-arith 246; arithmetic coverage 886 / 1,089, total ISA coverage 886 / 1,335 |
+| Upstream test vectors (V1) | 14,703,284 upstream test calls recorded through `ld --wrap`, re-executed at CPU level 0: 1,231,686 deduplicated reference vectors for 4,032 of 4,064 entries; no strict-mode SIMD/baseline disagreement; 2 compatibility-mode inconsistencies (V1 rows) |
 | ISA XML semantics | none: the MR-ISA XML has descriptions, encodings and operand formats but no pseudocode; it cannot serve as an independent semantics source |
 | Upstream tests | 3,897 `TEST` cases in 224 executables (3,902 ctest entries); on nod 3,901 pass, 1 fails (`rj_arith.baseline_linkage`: binutils 2.38 `nm -C` cannot demangle a GCC 13 symbol; passes with `llvm-nm`) |
 | Golden forms | inline hex tables (7 capture struct types in 11 files), FNV-1a digests over complete input domains (`tests/common/capture_hash.h`), and mostly computed references; no data files in the tree |
@@ -183,6 +189,14 @@ tests, capture files), never inferred:
 | `isa-identity` | assumed equal to another target by ISA identity (e.g. gfx1150 to gfx1100) |
 | `loose` | approximate by contract; reproducible only at the baseline CPU level |
 | `rejected` | the mode returns an error for these controls |
+
+Phase 0 result (`reports/qualification_report.md`): in mode 2, 478 entries are
+`hw-captured` (70 audited sentences), 117 `inherited-model`, 762 `rejected`,
+2,707 `unknown`. `isa-identity` is never assigned per entry, because the
+identity statements concern gfx1150 reusing unsuffixed entries; such sentences
+are recorded as `isa_identity_at`. Capture statements about a modifier or
+feature (OMOD, CLAMP, NaN priority) are recorded as `feature_scope_at` and do
+not set an entry's tier.
 
 The downstream prover must be able to state which tiers a proof depends on.
 For that reason the Lean kernels are parameterized by an explicit `Variant`
@@ -298,8 +312,9 @@ hand.
 | M2 compiler AST | `clang -Xclang -ast-dump=json` of the umbrella header, C++17 and C23 | authoritative signatures |
 | M3 symbols | `nm` of the built `librj_arith.a` | defined `rj_arith_*` symbols |
 | M4 definitions | regex + brace matching over `src/**/*.cpp` | definition site, forward target, template and template arguments |
-| M5 IR call graph | clang 22 `-O0 -emit-llvm` of the 149 portable TUs with upstream flags (prototype: 10 s, 9,383 functions, all 4,067 entries; externals = 1,722 SIMD alternatives + 27 LLVM intrinsics + 11 libm symbols, none unexplained) | static per-entry closure (union over modes), external calls, host FP instructions |
-| M5b dynamic closure | gcov/llvm-cov of the baseline build while the M8 probes and recorded test vectors run, per (entry, mode) | executed functions per mode; the gap between static union and dynamic per-mode closure is reviewed |
+| M5 IR call graph | clang 22 `-O0 -emit-llvm -gline-tables-only` of the 149 portable TUs with upstream flags (9,480 function records, all 4,067 entries; externals = 1,724 SIMD alternatives + 27 LLVM intrinsics + 11 libm symbols, none unexplained; `libm_shipped` maps intrinsics to the GCC build's libm imports) | static per-entry closure (union over modes), external calls, host FP instructions |
+| M5b dynamic closure | a `-finstrument-functions` GCC build of the library linked with the M8 harness; libm calls counted on the reference build via `--wrap` | executed functions and libm calls per (entry, mode) in `dynamic_closure.jsonl` (a lower bound: default controls, eight input sets); every executed function lies in the static closure |
+| V1 recorded tests | typed `ld --wrap` wrappers around every entry in the relinked upstream test binaries; each call re-executed at CPU level 0 on guard-paged copies | reference vectors (`docs/vector-format.md`), SIMD-vs-baseline consistency of upstream test inputs |
 | M6 tests | `lib/arith/tests/**` | entry points with named tests, golden provenance |
 | M7 VM bindings | `lib/rocjitsu/src/rocjitsu/isa/arch/amdgpu/{generated,cdna5,shared}` | instruction to entry-point edges per architecture |
 | M8 oracle probes | generated harness calling every entry point | mode/control support matrix, data-dependent rejections |
@@ -312,18 +327,24 @@ remains.
 
 ```
 inventory/
-  upstream.lock.json          pins: repos, SHAs, MR-ISA URL + sha256, compilers, CMake cache subset, host
-  db/entry_points.jsonl       one record per public symbol (M1)
-  db/discrepancies.jsonl      method disagreements and their explanations
-  db/impl.jsonl               definition site, body hash, compatibility resolution, forwarding/template (M4)
-  db/functions.jsonl          one record per C++ function in the portable IR: TU, callees, host FP ops (M5)
-  db/closure.jsonl            per-entry static closure, external symbols and their classes (M5)
-  db/entry_modes.jsonl        one record per (entry, mode): probe result, operand extents, dynamic closure, qualification (M8, M5b)
-  db/semantic_mapping.jsonl   the joined per-entry record below
-  db/primitives.jsonl         deduplicated semantic primitives -> functions -> entries
-  db/gfx1250_instructions.jsonl  one record per gfx1250 instruction/encoding with its classification
-  db/gaps.jsonl               semantic gaps (host libm, NaN choice, unresolved, UB)
-  views/                      generated CSV, semantic_callgraph.dot, primitive_graph.dot
+  upstream.lock.json             pins: repos, SHAs, MR-ISA URL + sha256, compilers, flag sets, glibc, host
+  upstream_vectors.manifest.json V1 vector files, counts, sha256, records_by_entry
+  db/entry_points.jsonl          M1: one record per public declaration
+  db/impl.jsonl                  M4: definition site, body hash, compatibility resolution, forwarding
+  db/functions.jsonl             M5: one record per C++ function (callees, FP ops, definition site)
+  db/closure.jsonl               M5: per-entry static closure, externals by class, libm
+  db/dynamic_closure.jsonl       M5b: per (entry, mode) executed functions and libm calls
+  db/m5b_nan_only.jsonl          M5b: (entry, mode, input) triples whose outputs differ only in NaN words between builds
+  db/entry_modes.jsonl           M8: per (entry, mode) rc, output hashes, extents
+  db/entry_probe.jsonl           M8: per entry mode support, mode-7 matches, accepted controls, in/out operands
+  db/gfx1250_instructions.jsonl  M7: per gfx1250 instruction handler join
+  db/gfx1250_coverage.jsonl      per gfx1250 instruction final class and flags
+  db/semantic_mapping.jsonl      the joined per-entry record below
+  db/primitives.jsonl            27 semantic primitive groups -> functions -> entries
+  db/gaps.jsonl                  G1-G6 plus generated (entry, mode) gap rows
+  db/discrepancies/<M>.jsonl     per-method disagreements, explanations in <M>.explanations.json
+  views/                         generated CSVs, semantic_callgraph.dot, primitive_graph.dot
+reports/                         generated by tools/report.py (do not edit) + stats.json
 ```
 
 Per-entry record (superset of the original prompt's schema; unknowns are the
@@ -368,17 +389,24 @@ arithmetic coverage and total ISA coverage reported separately.
 
 ### 7.4 gfx1250 instruction classification
 
-Each gfx1250 instruction (from `amdgpu_isa_cdna5.xml` plus the gfx1251 delta,
-with variants recorded) gets exactly one primary class:
+Each gfx1250 instruction (from `amdgpu_isa_cdna5.xml` plus the gfx1251 delta
+and the parser-injected `V_PERMLANE64_B32`) gets one `class_final`
+(`inventory/db/gfx1250_coverage.jsonl`):
 
-1. `rj-arith/exact` – reaches rj-arith; strict mode supported for default controls
-2. `rj-arith/compat-only` – reaches rj-arith; strict rejected, compatibility resolves to loose or dedicated code
-3. `rj-arith/shared` – reaches an unsuffixed or other-architecture entry point (records which)
-4. `rj-arith/host-dependent` – closure contains libm or host-NaN choice in the modes rocjitsu uses
-5. `vm-arith` – arithmetic executed by generated or hand-written VM code, not rj-arith (out of scope here, needed by the ISA prover)
-6. `vm-partial` – the VM performs part of the semantics (operand staging, byte placement, SGPR/EXEC commits) around an rj-arith call
-7. `non-arith` – memory, synchronization, control flow, messages, export
-8. `unclassified` – static extraction could not decide; must be resolved by hand
+1. `rj-arith/host-dependent` – a reachable entry has a mode-7 gap row of G1, G2, G3 or G4-observed
+2. `rj-arith/exact` – otherwise, a reachable entry supports strict mode for default controls and the VM does not refuse strict
+3. `rj-arith/compat-only` – the remaining instructions computed through rj-arith
+4. `vm-arith` – arithmetic executed by VM code (PC arithmetic, hwreg, timer, memory atomics)
+5. `non-arith` – memory without arithmetic, control flow, messages, provably state-free stubs
+6. `unclassified` – static extraction could not decide (none at the pin)
+
+Orthogonal flags: `shared` (reaches an entry without the `_gfx1250` suffix),
+`vm_partial` (a VM aspect other than operand decoding), `host_ieee_mode7` (a
+reachable entry performs host FP arithmetic in mode 7: IEEE-modelable value,
+binary-dependent NaN payload).
+
+Measured: exact 584, compat-only 275, host-dependent 27, vm-arith 203, non-arith
+246, unclassified 0.
 
 Static join at the pin (prototype `tools/prototypes/gfx1250_rjarith_map.py`;
 Phase 0 replaces the static join with the reconciled one):
@@ -415,10 +443,9 @@ They are inventoried with class `vm-partial`.
    zeros, smallest/largest subnormal and normal, infinities, quiet and
    signaling NaNs with payloads), EXEC patterns (full, empty, alternating,
    single lane, wave64 halves), each accepted control bit, and aliasing
-   configurations. Vectors are JSONL, one call per line:
-   `{"entry", "flags", "instruction_flags", "exec", "in": {operand: [hex lane words], ...},
-   "out": {"rc": n, operand: [hex lane words], ...}}`, where `in` also carries the
-   old value of every destination (inactive lanes and partial writes are checked).
+   configurations. Vectors use format v1 (`docs/vector-format.md`): one call per
+   JSONL line with all inputs and the pre-call contents of every output in `in`,
+   rc and outputs in `out`, provenance in `src`; `rjtest` rejects malformed records.
 3. **Exhaustive testing** of per-lane kernels whose per-lane input space is at
    most 2^24 bits of state (FP8 and FP8xFP8, FP16/BF16 unary, conversions from
    formats of 16 bits or less, packed 8-bit integer ops), in every supported
@@ -448,17 +475,17 @@ for them.
 | Batch | Scope | Why this order |
 |---|---|---|
 | 0 | Infrastructure: core types, flag decoding, EXEC/DPP lifting, status, registry, vector runner, oracle harness, `rjlint`, CI | everything else depends on it |
-| 1 | gfx1250-reachable integer (150 entries), register/lane (30), integer DOT (4), SALU integer and integer compares: carry, bitwise, BITOP3, shift/rotate/funnel, bitfield, bit-count, packed integer, cndmask, DPP moves, permlane, swizzle, readlane | none of these closures contains host FP; all modes exact and mode 7 resolves to strict; exercises the whole pipeline (EXEC, DPP, carry masks, write order); directly useful for LLVM combine verification |
-| 1b | gfx1250 FP compares and class tests (most of the 162 compare entries) | only decode/classify, flush and NaN predicates, no rounding; host FP limited to `fcmp` |
-| 2 | FP primitives + gfx1250/gfx12 FP32/FP16/BF16 add/sub/mul/fma/min/max/selection, FP compares, scalar SALU FP, modifiers and policies | shared by every later FP family |
+| 1 | 409 gfx1250-reachable entries with integer/bit/lane mnemonics and no host FP or libm in any successful mode: integer 150, scalar 134, integer compares 72, register/lane 30, dual 10, integer conversions 7, integer DOT 4, integer WMMA 2 (`reports/batch_candidates.md`) | all 409 support strict mode and resolve compatibility to strict; exercises the whole pipeline (EXEC, DPP, carry masks, write order); directly useful for LLVM combine verification |
+| 1b | 175 FP-typed entries with no host FP: FP compares and class tests 90, integer-coded conversions 32, scalar 28, math 11, fp 10, graphics 4; 116 support strict | needs FP decode/classify primitives but no host-FP model |
+| 2 | FP primitives + gfx1250/gfx12 FP32/FP16/BF16 add/sub/mul/fma, the 46 selection candidates (min/max/med3/minimum/maximum), scalar SALU FP, modifiers and policies, host-IEEE models with observed NaN rules | shared by every later FP family |
 | 3 | Conversions: FP8/BF8/FP6/FP4/E8M0, scaled, stochastic rounding, packing | needed by WMMA and by the conversion-heavy gfx1250 kernels |
 | 4 | gfx1250 DOT and WMMA/SWMMAC (layouts, baseline accumulation order, NaN repair, FP16_OVFL) | largest gfx1250-specific compute surface |
 | 5 | Transcendentals and division helpers (integer models first; libm-dependent entries per the decision in §10) | depends on Batch 2 primitives and the gap decision |
 | 6 | gfx950, then gfx942 (MFMA/SMFMAC exact models, scaled conversions, selection policies) | reuse kernels, add policies |
 | 7 | Remaining targets, dual-issue, graphics (interp, BVH, image LOD) | lowest priority for the prover |
 
-The first batch is confirmed or adjusted by the Phase 0 database before work
-starts; the plan includes that check.
+Phase 0 confirmed the batch order; `reports/implementation_roadmap.md` gives the
+dependency order inside each batch.
 
 ## 10. Known semantic gaps (to be completed by Phase 0)
 
@@ -470,10 +497,27 @@ the IR audit; nothing here is resolved by invention.
 |---|---|---|---|---|
 | G1 | glibc `tanhf` is the semantics | `src/math/tanh_gfx1250.cpp:25,33,49,55`; `src/math/bf16_gfx1250.cpp:44,122` | gfx1250 `V_TANH_{F32,F16,BF16}` in loose **and compatibility** (rocjitsu default); strict is rejected, no hardware model exists | F16/BF16: test whether correctly-rounded tanh matches all 65,536 oracle outputs; if so define it mathematically. F32: `notTranslated` (decision 3 in §11) |
 | G2 | double `exp2`/`log2` narrowed to FP16 | `src/math/half_unary_exact.h:66,72`; `src/math/half_unary.cpp:345-350`; `src/scalar/pseudo_scalar.cpp:170,202` | FP16 `EXP`/`LOG` and `V_S_EXP/LOG_F16` in exact **and** compatibility modes | upstream pins hardware results by FNV hashes over all 65,536 inputs (`tests/math/log_exp_test.cpp:188`). Define correctly-rounded exp2/log2 to FP16 in Lean with exact rational interval arithmetic; validate exhaustively against the oracle and the upstream hash; any mismatching inputs become explicit, provenance-backed exceptions |
-| G3 | glibc `exp2f`/`log2f` | `src/math/unary_impl.h:71-87`; `src/scalar/pseudo_scalar.cpp:99-113,184` | loose `V_EXP/LOG_F32`; gfx1250 pseudo-scalar `S_EXP/S_LOG_F32` in compatibility | `notTranslated` (decision 3 in §11; glibc 2.35 is not correctly rounded for these) |
+| G3 | glibc `exp2f`/`log2f` | `src/math/unary_impl.h:71-87`; `src/scalar/pseudo_scalar.cpp:99-113` | loose `V_EXP/LOG_F32` and pseudo-scalar `S_EXP/S_LOG` (modes 0 and 1 only; Phase 0 found no compatibility-mode call: gfx1250 compatibility uses `unary_exact_value`) | `notTranslated` (decision 3 in §11; glibc 2.35 is not correctly rounded for these) |
 | G4 | host NaN selection without repair | e.g. `src/fp/separately_rounded_mad.cpp:44-51,86-98`; gfx1250 `s_add_f32` compatibility (`src/scalar/scalar_fp.cpp:182`); matrix compatibility FMA chains (`src/mfma/mfma_mixed.cpp:26-34`, partial repair in `src/mfma/nan_fma.h:11-25`) | NaN payload/sign when two NaNs meet in host `float`/`double` ops | the payload depends on SSE rules and the compiler's operand order in the pinned binary. Oracle probes determine the observed rule per site; Lean encodes it as a named rule marked "binary-observed"; re-probed on every re-pin |
 | G5 | oracle depends on runtime glibc | `src/CMakeLists.txt:168-170` links libm dynamically | G1, G3 results | `upstream.lock.json` records the glibc version (nod: 2.35); vectors are tagged with it |
 | G6 | latent UB guarded by callers | `src/math/trig_model.h:30` (`round_even(shift)` is UB at shift 0; callers keep shift at least 21) | none if the invariant holds | the Lean definition is total; add a lemma that the reachable shift is at least 21 |
+
+Phase 0 measurements (`reports/semantic_gap_report.md`, lower bounds from the
+dynamic closures): G1 9 (entry, mode) rows over 3 entries (modes 0, 1, 7); G2 64
+rows over 26 entries, including strict mode 2 for 14 rows; G3 56 rows over 52
+entries; G4 241 observed rows over 107 entries (outputs that differ only in NaN
+words between two builds of the same source) and 4,566 candidate rows over 1,334
+entries (host FP arithmetic in a mode's dynamic closure). V1 adds direct
+evidence for G4: the baseline WMMA FP8 reduction sums with `addss` in an operand
+order that alternates with k mod 4 in the compiled code.
+
+Upstream findings (reported, not gaps of this library):
+
+| Id | Finding | Evidence |
+|---|---|---|
+| U1 | `rj_arith_v_wmma_f16_16x16x{64,128}_bf8_bf8_w32` in compatibility mode return different NaN signs at CPU level 0 (SSE `addss` keeps the first operand's NaN) and at levels 1-3 (`vfmadd231ps` prefers the multiplicand's NaN); the header allows differing NaN selection only in Loose | `inventory/db/discrepancies/V1.jsonl`; `src/wmma/wmma_gfx1250_fp8.cpp:23,35-38` |
+| U2 | `V_CVT_PK_F16_F32` has DPP16/DPP8 encodings in the MR-ISA XML but its rocjitsu handler has no DPP path | `inventory/db/discrepancies/M7.jsonl`; `generated/cdna5/vop3_exec_cvt.cpp:4132` |
+| U3 | upstream tests intentionally alias output operands (202,428 recorded calls); the recorded results match a CPU-level-0 re-execution with the same aliasing layout | `inventory/upstream_vectors.manifest.json` |
 
 Not gaps (modelable exactly): correctly-rounded host `+ - * /`, `fmaf`/`fma`
 (glibc, correctly rounded), `sqrt`, `nextafter`, `frexp`/`ldexp`, `fmod`,
@@ -508,5 +552,7 @@ All builds, tests, and commits happen on `nod@10.0.0.177`.
 | Upstream checkout (sparse, pinned) | `~/rj-arith-upstream/rocm-systems` |
 | Test corpus | `~/rj-arith-upstream/rocjitsu-test-corpus` |
 | Upstream build (oracle) | `~/rj-arith-upstream/build-e74d2436` (sparse checkout also needs `runtimes/api-headers`) |
+| Instrumented build (M5b) | `~/rj-arith-upstream/build-e74d2436-instr` |
+| Upstream reference vectors | `vectors/upstream/*.jsonl.gz` (168 MB, gitignored; regenerate with `tools/record_tests/relink.sh && tools/record_tests/run.sh`) |
 | Lean toolchain | `~/.elan` (Lean 4.36.0) |
 | This repository | `~/lean-rj-arith` |
