@@ -12,12 +12,14 @@ follow vector format v1 (`docs/vector-format.md`):
 - `Output.vgprs`: a VGPR output (`uint32_t *const *`) with element layout and per-(lane, element)
   freedom (`OutOperand`);
 - `Output.word`: the pointee of a scalar output pointer (`uint32_t *`, `uint64_t *`: lane masks,
-  carry, SCC, scalar results) with an element format and one freedom flag for all its elements
-  (scalar FP results such as `s_add_f32`'s `d` can be NaN-free in loose mode);
+  carry, SCC, scalar results) with an element format and per-element freedom (scalar FP results
+  such as `s_add_f32`'s `d` can be NaN-free in loose mode);
 - `Output.elems`: an element-array output (32-bit words behind a `uint32_t *`), with format and
   per-(word, element) freedom;
 - `Output.status`: an FP status register (`trapsts`, `excp_flag_user`, CDNA status words), always
-  exact.
+  exact;
+- `Output.struct`: a struct output (`rj_arith_image_footprint`) of word and word-array fields
+  (`OutField`).
 
 Observed values (`Observed`) are matched to outputs positionally; test runners match names first.
 Every relation has a `Bool` form for testing and a `Prop` form for proofs, with agreement lemmas
@@ -77,20 +79,20 @@ theorem wordAllowed_exact {fmt : ElemFormat} {w : Nat} {free : Nat → Bool} {re
 
 /-! ## Output kinds -/
 
-/-- A scalar output word of `width` bits, its element format and one freedom flag for all of its
-elements. -/
+/-- A scalar output word of `width` bits, its element format and per-element freedom (`free e`
+frees element `e`; one flag for all elements is `fun _ => b`). -/
 structure OutWord where
   name : String
   width : Nat
   fmt : ElemFormat
   rep : BitVec width
-  free : Bool
+  free : Nat → Bool
 
 def OutWord.allowed (o : OutWord) (x : BitVec o.width) : Bool :=
-  wordAllowed o.fmt (fun _ => o.free) o.rep x
+  wordAllowed o.fmt o.free o.rep x
 
 def OutWord.Allowed (o : OutWord) (x : BitVec o.width) : Prop :=
-  WordAllowed o.fmt (fun _ => o.free) o.rep x
+  WordAllowed o.fmt o.free o.rep x
 
 /-- An element-array output: 32-bit words, each split into elements of `fmt`; `free i e` frees
 element `e` of word `i`. -/
@@ -108,6 +110,124 @@ def OutElems.Allowed (o : OutElems) (a : Array (BitVec 32)) : Prop :=
   a.size = o.rep.size ∧
     ∀ i < o.rep.size, WordAllowed o.fmt (o.free i) (o.rep.getD i 0) (a.getD i 0)
 
+/-! ## Words and word arrays -/
+
+/-- A word or an array of words: what a scalar output, an element-array output and each field of
+a struct output hold. -/
+inductive OutField where
+  | word (o : OutWord)
+  | elems (o : OutElems)
+
+/-- An observed word or word array. -/
+inductive ObservedField where
+  | word (x : Nat)
+  | elems (a : Array (BitVec 32))
+  deriving BEq
+
+def OutField.name : OutField → String
+  | .word o => o.name
+  | .elems o => o.name
+
+/-- An observed word (no wider than the output) or word array (of the same size) is allowed. -/
+def OutField.allowed : OutField → ObservedField → Bool
+  | .word o, .word x => decide (x < 2 ^ o.width) && o.allowed (BitVec.ofNat o.width x)
+  | .elems o, .elems a => o.allowed a
+  | _, _ => false
+
+/-- `Prop` form of `OutField.allowed`. -/
+def OutField.Allowed : OutField → ObservedField → Prop
+  | .word o, .word x => x < 2 ^ o.width ∧ o.Allowed (BitVec.ofNat o.width x)
+  | .elems o, .elems a => o.Allowed a
+  | _, _ => False
+
+/-- The representative as an observed value. -/
+def OutField.observed : OutField → ObservedField
+  | .word o => .word o.rep.toNat
+  | .elems o => .elems o.rep
+
+/-- No element is free. -/
+def OutField.Exact : OutField → Prop
+  | .word o => ∀ e, o.free e = false
+  | .elems o => ∀ i e, o.free i e = false
+
+theorem OutField.allowed_iff (f : OutField) (x : ObservedField) :
+    f.allowed x = true ↔ f.Allowed x := by
+  cases f <;> cases x <;>
+    simp [OutField.allowed, OutField.Allowed, OutWord.allowed, OutWord.Allowed, OutElems.allowed,
+      OutElems.Allowed, wordAllowed_iff]
+
+theorem OutField.allowed_refl (f : OutField) : f.Allowed f.observed := by
+  cases f with
+  | word o =>
+    refine ⟨o.rep.isLt, ?_⟩
+    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+    exact WordAllowed.refl _ _ _
+  | elems o => exact ⟨rfl, fun _ _ => WordAllowed.refl _ _ _⟩
+
+theorem OutField.allowed_exact (f : OutField) (h : f.Exact) (x : ObservedField) :
+    f.Allowed x ↔ x = f.observed := by
+  cases f with
+  | word o =>
+    cases x with
+    | word x =>
+      simp only [OutField.Allowed, OutField.observed, ObservedField.word.injEq, OutWord.Allowed]
+      rw [wordAllowed_exact h]
+      constructor
+      · rintro ⟨hx, he⟩
+        rw [← he, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
+      · rintro rfl
+        exact ⟨o.rep.isLt, by simp⟩
+    | elems _ => simp [OutField.Allowed, OutField.observed]
+  | elems o =>
+    cases x with
+    | elems a =>
+      simp only [OutField.Allowed, OutField.observed, ObservedField.elems.injEq, OutElems.Allowed]
+      constructor
+      · rintro ⟨hs, hw⟩
+        apply Array.ext hs
+        intro i hi hi'
+        have := (wordAllowed_exact (h i)).1 (hw i hi')
+        simpa [Array.getD, hi, hi'] using this
+      · rintro rfl
+        exact ⟨rfl, fun _ _ => WordAllowed.refl _ _ _⟩
+    | word _ => simp [OutField.Allowed, OutField.observed]
+
+/-- Field-wise `OutField.allowed` over fields and observed values of equal length. -/
+def OutField.allowedAll : List OutField → List ObservedField → Bool
+  | [], [] => true
+  | f :: fs, x :: xs => f.allowed x && allowedAll fs xs
+  | _, _ => false
+
+def OutField.AllowedAll : List OutField → List ObservedField → Prop
+  | [], [] => True
+  | f :: fs, x :: xs => f.Allowed x ∧ AllowedAll fs xs
+  | _, _ => False
+
+theorem OutField.allowedAll_iff :
+    ∀ (fs : List OutField) (xs : List ObservedField), allowedAll fs xs = true ↔ AllowedAll fs xs
+  | [], [] => by simp [allowedAll, AllowedAll]
+  | f :: fs, x :: xs => by simp [allowedAll, AllowedAll, allowed_iff, allowedAll_iff fs xs]
+  | [], _ :: _ => by simp [allowedAll, AllowedAll]
+  | _ :: _, [] => by simp [allowedAll, AllowedAll]
+
+theorem OutField.allowedAll_refl : ∀ fs : List OutField, AllowedAll fs (fs.map observed)
+  | [] => trivial
+  | f :: fs => ⟨f.allowed_refl, allowedAll_refl fs⟩
+
+theorem OutField.allowedAll_exact :
+    ∀ (fs : List OutField), (∀ f ∈ fs, f.Exact) →
+      ∀ xs : List ObservedField, AllowedAll fs xs ↔ xs = fs.map observed
+  | [], _, xs => by cases xs <;> simp [AllowedAll]
+  | f :: fs, h, xs => by
+    cases xs with
+    | nil => simp [AllowedAll]
+    | cons x xs =>
+      simp only [AllowedAll, List.map_cons, List.cons.injEq]
+      rw [f.allowed_exact (h f (by simp)) x,
+        allowedAll_exact fs (fun g hg => h g (by simp [hg])) xs]
+
+/-! ## Output kinds -/
+
 /-- One output operand of a mirror result. -/
 inductive Output (n : Nat) where
   /-- A VGPR output with layout and per-(lane, element) freedom. -/
@@ -118,6 +238,8 @@ inductive Output (n : Nat) where
   | elems (o : OutElems)
   /-- An FP status register: the whole 32-bit word after OR accumulation, always exact. -/
   | status (name : String) (rep : BitVec 32)
+  /-- A struct output (`rj_arith_image_footprint`): named word and word-array fields. -/
+  | struct (name : String) (fields : List OutField)
 
 /-- The C parameter name of an output. -/
 def Output.name {n : Nat} : Output n → String
@@ -125,32 +247,36 @@ def Output.name {n : Nat} : Output n → String
   | .word o => o.name
   | .elems o => o.name
   | .status name _ => name
+  | .struct name _ => name
 
 /-- An observed output value (from an oracle vector): VGPR-major lane words, a scalar word (also
-for status), or element-array words. -/
+for status), element-array words, or struct fields (in the order of the output's fields). -/
 inductive Observed (n : Nat) where
   | vgprs (a : Array (Vgpr n))
   | word (x : Nat)
   | elems (a : Array (BitVec 32))
+  | struct (fields : List ObservedField)
   deriving BEq
 
 /-- An observed value is in the allowed set of an output. A kind mismatch, a word wider than the
-output and a different VGPR or element count are not allowed.
+output and a different VGPR, element or field count are not allowed.
 Spec: docs/SPEC.md §3 NaN freedom, "Tests" -/
 def Output.allowed {n : Nat} : Output n → Observed n → Bool
   | .vgprs o, .vgprs a => o.allowedArray a
-  | .word o, .word x => decide (x < 2 ^ o.width) && o.allowed (BitVec.ofNat o.width x)
-  | .elems o, .elems a => o.allowed a
+  | .word o, .word x => (OutField.word o).allowed (.word x)
+  | .elems o, .elems a => (OutField.elems o).allowed (.elems a)
   | .status _ rep, .word x => x == rep.toNat
+  | .struct _ fs, .struct xs => OutField.allowedAll fs xs
   | _, _ => false
 
 /-- `Prop` form of `Output.allowed`.
 Spec: docs/SPEC.md §3 NaN freedom, "Prover" -/
 def Output.Allowed {n : Nat} : Output n → Observed n → Prop
   | .vgprs o, .vgprs a => o.AllowedArray a
-  | .word o, .word x => x < 2 ^ o.width ∧ o.Allowed (BitVec.ofNat o.width x)
-  | .elems o, .elems a => o.Allowed a
+  | .word o, .word x => (OutField.word o).Allowed (.word x)
+  | .elems o, .elems a => (OutField.elems o).Allowed (.elems a)
   | .status _ rep, .word x => x = rep.toNat
+  | .struct _ fs, .struct xs => OutField.AllowedAll fs xs
   | _, _ => False
 
 /-- The representative as an observed value. -/
@@ -159,13 +285,15 @@ def Output.observed {n : Nat} : Output n → Observed n
   | .word o => .word o.rep.toNat
   | .elems o => .elems o.rep
   | .status _ rep => .word rep.toNat
+  | .struct _ fs => .struct (fs.map OutField.observed)
 
 /-- No element of the output is free. -/
 def Output.Exact {n : Nat} : Output n → Prop
   | .vgprs o => ∀ i e, o.free i e = false
-  | .word o => o.free = false
-  | .elems o => ∀ i e, o.free i e = false
+  | .word o => (OutField.word o).Exact
+  | .elems o => (OutField.elems o).Exact
   | .status _ _ => True
+  | .struct _ fs => ∀ f ∈ fs, f.Exact
 
 /-- An exact VGPR output (`fmt` names its elements in diagnostics; integer data use `.int`). -/
 def Output.vgpr {n : Nat} (name : String) (fmt : ElemFormat) (v : Vgpr n) : Output n :=
@@ -173,23 +301,21 @@ def Output.vgpr {n : Nat} (name : String) (fmt : ElemFormat) (v : Vgpr n) : Outp
 
 /-- An exact scalar output word (lane masks, carry, SCC, integer scalar results). -/
 def Output.mask {n w : Nat} (name : String) (x : BitVec w) : Output n :=
-  .word { name, width := w, fmt := .int, rep := x, free := false }
+  .word { name, width := w, fmt := .int, rep := x, free := fun _ => false }
 
 theorem Output.allowed_iff {n : Nat} (o : Output n) (x : Observed n) :
     o.allowed x = true ↔ o.Allowed x := by
   cases o <;> cases x <;>
-    simp [Output.allowed, Output.Allowed, OutOperand.allowedArray_iff, OutWord.allowed,
-      OutWord.Allowed, OutElems.allowed, OutElems.Allowed, wordAllowed_iff]
+    simp [Output.allowed, Output.Allowed, OutOperand.allowedArray_iff, OutField.allowed_iff,
+      OutField.allowedAll_iff]
 
 theorem Output.allowed_refl {n : Nat} (o : Output n) : o.Allowed o.observed := by
   cases o with
   | vgprs o => exact ⟨o.rep.size_toArray, o.allowed_refl⟩
-  | word o =>
-    refine ⟨o.rep.isLt, ?_⟩
-    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    exact WordAllowed.refl _ _ _
-  | elems o => exact ⟨rfl, fun _ _ => WordAllowed.refl _ _ _⟩
+  | word o => exact (OutField.word o).allowed_refl
+  | elems o => exact (OutField.elems o).allowed_refl
   | status _ rep => rfl
+  | struct _ fs => exact OutField.allowedAll_refl fs
 
 /-- Without free elements an output allows only its representative. -/
 theorem Output.allowed_exact {n : Nat} (o : Output n) (h : o.Exact) (x : Observed n) :
@@ -205,40 +331,31 @@ theorem Output.allowed_exact {n : Nat} (o : Output n) (h : o.Exact) (x : Observe
         rw [← this]
       · rintro rfl
         exact ⟨o.rep.size_toArray, o.allowed_refl⟩
-    | word _ => simp [Output.Allowed, Output.observed]
-    | elems _ => simp [Output.Allowed, Output.observed]
+    | _ => simp [Output.Allowed, Output.observed]
   | word o =>
     cases x with
     | word x =>
-      simp only [Output.Allowed, Output.observed, Observed.word.injEq, OutWord.Allowed]
-      have hf : ∀ _ : Nat, (fun _ => o.free) 0 = false := fun _ => h
-      rw [wordAllowed_exact (fun _ => h)]
-      constructor
-      · rintro ⟨hx, he⟩
-        rw [← he, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
-      · rintro rfl
-        exact ⟨o.rep.isLt, by simp⟩
-    | vgprs _ => simp [Output.Allowed, Output.observed]
-    | elems _ => simp [Output.Allowed, Output.observed]
+      have := (OutField.word o).allowed_exact h (.word x)
+      simp only [Output.Allowed, Output.observed, Observed.word.injEq]
+      simpa [OutField.observed] using this
+    | _ => simp [Output.Allowed, Output.observed]
   | elems o =>
     cases x with
     | elems a =>
-      simp only [Output.Allowed, Output.observed, Observed.elems.injEq, OutElems.Allowed]
-      constructor
-      · rintro ⟨hs, hw⟩
-        apply Array.ext hs
-        intro i hi hi'
-        have := (wordAllowed_exact (h i)).1 (hw i hi')
-        simpa [Array.getD, hi, hi'] using this
-      · rintro rfl
-        exact ⟨rfl, fun _ _ => WordAllowed.refl _ _ _⟩
-    | vgprs _ => simp [Output.Allowed, Output.observed]
-    | word _ => simp [Output.Allowed, Output.observed]
+      have := (OutField.elems o).allowed_exact h (.elems a)
+      simp only [Output.Allowed, Output.observed, Observed.elems.injEq]
+      simpa [OutField.observed] using this
+    | _ => simp [Output.Allowed, Output.observed]
   | status _ rep =>
     cases x with
     | word x => simp [Output.Allowed, Output.observed]
-    | vgprs _ => simp [Output.Allowed, Output.observed]
-    | elems _ => simp [Output.Allowed, Output.observed]
+    | _ => simp [Output.Allowed, Output.observed]
+  | struct _ fs =>
+    cases x with
+    | struct xs =>
+      simp only [Output.Allowed, Output.observed, Observed.struct.injEq]
+      exact OutField.allowedAll_exact fs h xs
+    | _ => simp [Output.Allowed, Output.observed]
 
 /-! ## Mirror results -/
 

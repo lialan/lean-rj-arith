@@ -3,7 +3,7 @@ import RjArith
 import RjArithTest.Vectors
 
 /-!
-The test-only entry `__test_nan_freedom` (`tools/tests/test_rjtest_nan.py`), registered only in
+Test-only entries, registered only in the test package. The test-only entry `__test_nan_freedom` (`tools/tests/test_rjtest_nan.py`), registered only in
 the test package: a stand-in mirror for the NaN-freedom comparison. Its result is one operand `d`
 with representative `in.rep` (any number of VGPRs of 1 to 64 lanes) in format `in.format`, and
 freedom `Freedom.written exec written`, where bit `e` of `in.written` marks element `e` as written.
@@ -34,11 +34,27 @@ def nanFreedomMirror : Mirror := fun f => do
   return ⟨n, [.vgprs { name := "d", layout := ⟨fmt, regs.size⟩, rep,
                        free := Freedom.written exec written.toNat.testBit }]⟩
 
+/-- The test-only entry `__test_outputs` (`tools/tests/test_rjtest_outputs.py`): status and struct
+outputs. `in.causes` is ORed into the status storage `trapsts` (absent from the record in modes
+0..2, so its stand-in must come back unchanged); the struct `in.fields` (word `x`, two-word array
+`v`) comes back as the struct output `s` with `x` incremented. -/
+def outputsMirror : Mirror := fun f => do
+  let causes ← f.word "causes" 32
+  let old ← f.word "trapsts" 32
+  let fields ← f.struct "fields"
+  let x ← fields.word "x" 32
+  let v ← fields.elems "v" 32 2
+  return ⟨0, [.status "trapsts" (old ||| causes),
+    .struct "s" [.word { name := "x", width := 32, fmt := .int, rep := x + 1, free := fun _ => false },
+                 .elems { name := "v", fmt := .int, rep := v.toArray, free := fun _ _ => false }]]⟩
+
 /-- Test-only entries and the `src.test` tag each requires. -/
-def testOnly : List (String × String) := [("__test_nan_freedom", "nan_freedom")]
+def testOnly : List (String × String) :=
+  [("__test_nan_freedom", "nan_freedom"), ("__test_outputs", "outputs")]
 
 /-- The registry `rjtest` replays: every translated entry point plus the test-only entries. -/
 def testRegistry : List (String × Mirror) :=
-  RjArith.Api.registry ++ [("__test_nan_freedom", nanFreedomMirror)]
+  RjArith.Api.registry ++
+    [("__test_nan_freedom", nanFreedomMirror), ("__test_outputs", outputsMirror)]
 
 end RjArithTest

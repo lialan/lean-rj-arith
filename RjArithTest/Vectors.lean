@@ -302,13 +302,51 @@ def compareOne (frame : Frame) (n : Nat) (o : Output n) (x : JV) : Except String
       let v ← hexOf 64 s!"out.{ow.name}" x
       if (Output.word (n := n) ow).allowed (.word v) then return none
       if v < 2 ^ ow.width then
-        return some (explainWord s!"operand {ow.name}" ow.fmt (fun _ => ow.free) ow.rep
+        return some (explainWord s!"operand {ow.name}" ow.fmt ow.free ow.rep
           (BitVec.ofNat ow.width v))
       return some s!"operand {ow.name}: Lean {hexBits ow.rep}, oracle {hexNat v}"
   | .status name rep =>
     let v ← hexOf 32 s!"out.{name}" x
     return if v == rep.toNat then none
       else some s!"status {name}: Lean {hexBits rep}, oracle {hexNat v}"
+  | .struct name fs =>
+    match x with
+    | .null =>
+      -- Not accessed: every field keeps its pre-call value.
+      let unchanged : Except RjError Bool := do
+        let sub ← frame.struct name
+        fs.allM fun
+          | .word ow => return (← sub.word ow.name ow.width) == ow.rep
+          | .elems oe => return (← sub.elems oe.name 32 oe.rep.size).toArray == oe.rep
+      return match unchanged with
+        | .ok true => none
+        | _ => some s!"operand {name}: null pointer, but Lean writes it"
+    | .obj kvs =>
+      for (k, _) in kvs do
+        unless fs.any (·.name == k) do throw s!"out.{name}: unexpected field '{k}'"
+      for f in fs do
+        let some y := x.get? f.name | throw s!"out.{name}: missing field '{f.name}'"
+        match f with
+        | .word ow =>
+          let v ← hexOf 64 s!"out.{name}.{ow.name}" y
+          unless f.allowed (.word v) do
+            if v < 2 ^ ow.width then
+              return some (explainWord s!"operand {name}.{ow.name}" ow.fmt ow.free ow.rep
+                (BitVec.ofNat ow.width v))
+            return some s!"operand {name}.{ow.name}: Lean {hexBits ow.rep}, oracle {hexNat v}"
+        | .elems oe =>
+          let ws ← observedElems s!"{name}.{oe.name}" y
+          unless f.allowed (.elems ws) do
+            if ws.size != oe.rep.size then
+              return some (s!"operand {name}.{oe.name}: Lean has {countWords oe.rep.size "element"}, " ++
+                s!"the oracle {ws.size}")
+            for i in List.range ws.size do
+              let r := oe.rep.getD i 0
+              let w := ws.getD i 0
+              unless wordAllowed oe.fmt (oe.free i) r w do
+                return some (explainWord s!"operand {name}.{oe.name} index {i}" oe.fmt (oe.free i) r w)
+      return none
+    | _ => throw s!"out.{name}: expected a struct"
   | .elems oe =>
     let ws ← observedElems oe.name x
     let c := oe.rep.size
@@ -338,8 +376,16 @@ def compareOut (frame : Frame) (m : MirrorOut) (out : JV) : Except String (Optio
   for k in out.keys do
     unless k == "rc" || m.outs.any (·.name == k) do throw s!"out: unexpected operand '{k}'"
   for o in m.outs do
-    let some x := out.get? o.name | throw s!"out: missing operand '{o.name}'"
-    if let some why ← compareOne frame m.lanes o x then return some why
+    match out.get? o.name, o with
+    | some x, _ => if let some why ← compareOne frame m.lanes o x then return some why
+    | none, .status name rep =>
+      -- Status storage outside the record (modes 0..2 never access it): the mirror must leave
+      -- it unchanged.
+      match frame.word name 32 with
+      | .ok pre => unless pre == rep do
+          return some s!"status {name}: absent from the record, but Lean changes {hexBits pre} to {hexBits rep}"
+      | .error _ => return some s!"status {name}: absent from the record, but Lean writes it"
+    | none, _ => throw s!"out: missing operand '{o.name}'"
   return none
 
 /-- Outcome of one record. -/
@@ -385,6 +431,9 @@ def recordedView (r : Except RjError MirrorOut) (out : JV) : List (String × Arr
       | .word ow => if held == 0 then #[] else #[ow.rep.toNat]
       | .elems oe => (oe.rep.extract 0 held).map (·.toNat)
       | .status _ rep => if held == 0 then #[] else #[rep.toNat]
+      | .struct _ fs => if held == 0 then #[] else (fs.map fun
+          | .word ow => #[ow.rep.toNat]
+          | .elems oe => oe.rep.map (·.toNat)).toArray.flatten
     (o.name, words)
 
 /-- Stand-in storage: a 64-bit pattern that depends on the operand name and word index. -/

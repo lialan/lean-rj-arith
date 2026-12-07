@@ -109,11 +109,15 @@ lemmas plus the given terms; `_eq` theorems are `by frame_simp [mirror]` (an `ex
 `MirrorOut` holds the wave size `lanes` and the outputs in C parameter order, each an `Output`:
 
 - `.vgprs (o : OutOperand n)`: layout (format, VGPRs per lane) and per-(lane, element) freedom;
-- `.word (o : OutWord)`: a scalar output word of `width` bits with an element format and one
-  freedom flag (scalar FP results such as `s_add_f32`'s `d` can be NaN-free in loose mode);
+- `.word (o : OutWord)`: a scalar output word of `width` bits with an element format and
+  per-element freedom (scalar FP results such as `s_add_f32`'s `d` can be NaN-free in loose mode);
   `Output.mask name x` builds an exact integer word (carry, masks, SCC);
 - `.elems (o : OutElems)`: element-array words with per-(word, element) freedom;
-- `.status name rep`: the whole status register after OR accumulation, always exact.
+- `.status name rep`: the whole status register after OR accumulation, always exact. A record of
+  mode 0..2 holds no status storage; the runner then accepts the output only if it equals the
+  storage's pre-call value (the C contract: those modes leave status unchanged);
+- `.struct name fields`: a struct output (`rj_arith_image_footprint`), fields `OutField.word` and
+  `OutField.elems` matched by name (`tools/tests/test_rjtest_outputs.py`).
 
 `MirrorOut.vgpr name fmt v` is the common single-VGPR result. Errors carry no outputs (the C
 contract leaves every output unchanged). The allowed relation has `Bool` and `Prop` forms with
