@@ -18,7 +18,7 @@ level 0 (the portable loops; the AVX2/AVX-512 variants compute the same words):
   run the instruction on the routed source with the routed EXEC;
 - `Dpp.dispatch` is the call-site pattern of every family that routes A
   (`if (mode >> 32) return execute_dpp(..., uint32_t(mode) ...)`);
-- `Dpp.wave64Halves` is the Wave64 template of single-destination families: validate the whole
+- `Dpp.wave64Halves` is the Wave64 template (one VGPR destination, carry, masks, status): validate the whole
   controls with EXEC 0, stop on an empty EXEC, then run the low and the high half, each with its
   own two DPP16 rows.
 
@@ -164,20 +164,48 @@ def halfWaveFlags (inst : BitVec 64) (half : Nat) : BitVec 64 :=
     let rows := (inst &&& dppRowMask) >>> 49
     (inst &&& ~~~dppRowMask) ||| (((rows >>> (half * 2)) &&& 3) <<< 49)
 
-/-- The Wave64 template of families with one VGPR destination: validate the full controls with
-EXEC 0 (`run 0 mode 0`, whose result is discarded), keep the destination for an empty EXEC,
-then run the low and the high half (`run h (halfWaveFlags mode h) (execHalf exec h)`, `run`
-taking the half's operands). DPP stays within 16-lane rows, so the halves are independent.
+/-- The Wave64 template: validate the full controls on one Wave32 with EXEC 0 (`run 0 mode 0`,
+whose result is discarded), return `empty` for an empty EXEC, otherwise run the low and the high
+half (`run h (halfWaveFlags mode h) (execHalf exec h)`, `run` taking the half's operands, low half
+first) and `combine` the two results. DPP stays within 16-lane rows, so the halves are
+independent. Instances:
+
+| Family | `α` | `empty` | `combine lo hi` |
+|---|---|---|---|
+| one VGPR destination (BITOP3, boolean) | `Vgpr 32` | `d` | `Vgpr.ofHalves lo hi` |
+| carry/borrow (`carry.cpp` `run_wave64`) | `Vgpr 32 × BitVec 32` | `(d, 0)`: an empty EXEC writes carry 0 | `(Vgpr.ofHalves lo.1 hi.1, hi.2 ++ lo.2)` |
+| compares (lane masks) | `BitVec 32` | the family's empty-EXEC mask | `hi ++ lo` |
+| FP status (cause bits, OR-accumulated) | `… × BitVec 32` | no causes | OR of the halves' causes |
+
+Family-specific Wave32 behaviour (carry's own DPP flow without the zero-mask early return,
+SUBREV routing B) stays inside `run`.
 Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:441-467 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:105-139 @ e74d2436 -/
-def wave64Halves (exec mode : BitVec 64) (d : Vgpr 64)
-    (run : Nat → BitVec 64 → BitVec 32 → Except RjError (Vgpr 32)) :
-    Except RjError (Vgpr 64) := do
+Upstream: emulation/rocjitsu/lib/arith/src/integer/boolean.cpp:105-139 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/integer/carry.cpp:89-125 @ e74d2436 -/
+def wave64Halves {α β : Type} (exec mode : BitVec 64) (empty : β)
+    (run : Nat → BitVec 64 → BitVec 32 → Except RjError α) (combine : α → α → β) :
+    Except RjError β := do
   let _ ← run 0 mode 0
-  if exec == 0 then return d
+  if exec == 0 then return empty
   let lo ← run 0 (halfWaveFlags mode 0) (execHalf exec 0)
   let hi ← run 1 (halfWaveFlags mode 1) (execHalf exec 1)
-  return Vgpr.ofHalves lo hi
+  return combine lo hi
+
+/-- Validation failures of the EXEC-0 run are the template's failures. -/
+theorem wave64Halves_invalid {α β : Type} (exec mode : BitVec 64) (empty : β)
+    (run : Nat → BitVec 64 → BitVec 32 → Except RjError α) (combine : α → α → β) (e : RjError)
+    (h : run 0 mode 0 = .error e) : wave64Halves exec mode empty run combine = .error e := by
+  unfold wave64Halves
+  rw [h]
+  rfl
+
+/-- With valid controls an empty EXEC gives `empty`. -/
+theorem wave64Halves_empty {α β : Type} (mode : BitVec 64) (empty : β)
+    (run : Nat → BitVec 64 → BitVec 32 → Except RjError α) (combine : α → α → β) (x : α)
+    (h : run 0 mode 0 = .ok x) : wave64Halves 0 mode empty run combine = .ok empty := by
+  unfold wave64Halves
+  rw [h]
+  rfl
 
 /-! ## Routing facts -/
 

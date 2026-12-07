@@ -152,10 +152,21 @@ EXEC: row/bank masks, BOUND_CTRL, FI, `row_shl`/`row_shr` validity), `Dpp.route`
 -- `if (mode >> 32) return execute_dpp(..., uint32_t(mode) ...)` around a Wave32 body
 Dpp.dispatch (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32)
   (run : BitVec 64 → BitVec 32 → Vgpr 32 → Except RjError α) : Except RjError α
--- validate with EXEC 0, stop on empty EXEC, run the halves with their own DPP16 rows
-Dpp.wave64Halves (exec mode : BitVec 64) (d : Vgpr 64)
-  (run : Nat → BitVec 64 → BitVec 32 → Except RjError (Vgpr 32)) : Except RjError (Vgpr 64)
+-- validate with EXEC 0, `empty` on empty EXEC, run the halves with their own DPP16 rows, combine
+Dpp.wave64Halves (exec mode : BitVec 64) (empty : β)
+  (run : Nat → BitVec 64 → BitVec 32 → Except RjError α) (combine : α → α → β) : Except RjError β
 ```
+
+The Wave64 template follows `bitop3_wave64`/`boolean_wave64`/`carry.cpp run_wave64`: the
+Wave32 function runs once with EXEC 0 on the full controls (its validation; the result is
+discarded), an empty EXEC returns `empty`, and otherwise the low then the high half run with
+`halfWaveFlags` (their own two DPP16 rows) and `execHalf`, and `combine` assembles the result.
+One VGPR destination: `empty := d`, `combine := Vgpr.ofHalves` (BITOP3). Carry/borrow: the half
+returns `(d, carry)`, `empty := (d, 0)` (an empty EXEC writes carry 0), `combine lo hi :=
+(Vgpr.ofHalves lo.1 hi.1, hi.2 ++ lo.2)`. Compares: `combine lo hi := hi ++ lo` on the half masks.
+FP status: the half returns its cause bits and `combine` ORs them before the mirror ORs them into
+the old register. Family-specific Wave32 behaviour (carry's own DPP flow with no zero-mask early
+return, SUBREV routing B) stays in the Wave32 function.
 
 `Dpp.execute` keeps `execute_dpp`'s order of checks: no DPP8/DPP16 bit or an invalid descriptor
 is `INVALID_FLAGS` before anything else; then the instruction runs with EXEC 0, so it validates its
