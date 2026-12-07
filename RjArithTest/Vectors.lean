@@ -110,6 +110,12 @@ structure Sig where
 
 def outputRoles : List String := ["vgpr_out", "scalar_out", "status_out"]
 
+/-- Status storage, present in a record only when the call accessed it (modes 3 and 7): role
+`status_out`, and the CDNA status words `fp_status`/`state` (role `scalar_out` in the inventory),
+as the recorder classifies them (`tools/gen_probe.py`, `STATUS_LIKE`). -/
+def Param.isStatus (p : Param) : Bool :=
+  p.role == "status_out" || p.name == "fp_status" || p.name == "state"
+
 /-- Parse `entry_points.jsonl`. -/
 def loadSigs (path : System.FilePath) : IO (Std.HashMap String Sig) := do
   let h ← IO.FS.Handle.mk path .read
@@ -443,7 +449,7 @@ def checkSig (sig : Sig) (j inp out : JV) (rc : Nat) : Except String Unit := do
   for k in inp.keys do
     unless sig.params.any (·.name == k) do throw s!"in: unexpected key '{k}'"
   for p in sig.params do
-    unless p.role == "status_out" || (inp.get? p.name).isSome do
+    unless p.isStatus || (inp.get? p.name).isSome do
       throw s!"in: missing key '{p.name}'"
   if rc == 0 then
     for k in out.keys do
