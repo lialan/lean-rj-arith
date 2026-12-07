@@ -7,56 +7,75 @@ configured like BUILD plus
   -DCMAKE_CXX_FLAGS='-finstrument-functions -finstrument-functions-exclude-file-list=/usr/include'
 (targets lib/arith/all lib/cpu/all). GCC also instruments inlined calls, reporting the
 address of an out-of-line copy it keeps for that purpose, so inlined helpers are observed;
-functions defined under /usr/include (libstdc++) are not instrumented.
+functions defined under /usr/include (libstdc++) are not instrumented. Checked against the
+lock file (build:* rows, which always fail the run): RJ's git HEAD is rocm_systems.commit,
+BUILD is build.dir and its librj_arith.a has build.librj_arith_sha256, and the instrumented
+CMakeCache.txt has CMAKE_HOME_DIRECTORY RJ and matches BUILD's cache in every entry but
+CMAKE_CXX_FLAGS (build-directory paths normalized).
 
 Link: oracle/dyn/hooks.c, which includes the M8 probe (oracle/probe/probe.c, unchanged),
 non-PIE (-no-pie: trace addresses are nm addresses of the binary), with a linker map (object
-of every input section) and -Wl,--wrap=<name> for every libm function hooks.c counts (a
-superset of the libm symbols the instrumented archive imports). build/oracle/dyn/dyn links
-the instrumented archives, build/oracle/dyn/dyn-ref the reference ones (BUILD); the latter
-only checks the harness (its rc and output hashes must equal M8's) and supplies reference
-outputs where the instrumented build's differ from M8's.
+of every input section) and -Wl,--wrap=<name> for hooks.c's fixed list of libm functions,
+which must cover every libm symbol either archive imports. build/oracle/dyn/dyn links the
+instrumented archives and gives the function traces; build/oracle/dyn/dyn-ref links the
+reference ones (BUILD) and gives libm_called, i.e. the libm calls of the shipped archive,
+checks the harness (its rc and output hashes must equal M8's) and supplies reference outputs
+where the instrumented build's differ from M8's.
 
 Run: every arithmetic entry, modes 0..7, the eight M8 input sets, CPU level 0, default
 controls; per (entry, mode) the union of entered functions over these calls (hooks.c lists
 the runs) and libm call counts.
 
+Lower bounds. A closure covers only the default-control calls of the eight M8 input sets
+(no guard-page extent runs, no control-bit runs, no non-default modifiers such as SDWA, DPP,
+OMOD, ABS/NEG or CLAMP) and only functions GCC kept as calls or as inlined bodies; code it
+folded away is not seen. An empty libm_called does not prove a libm function unreachable in
+that mode. A record whose mode has no input set returning rc 0 (any_success false) contains
+validation code only.
+
 Fold: addresses are resolved to their symbols; GCC clone suffixes (.constprop.N, .isra.N,
 .part.N, .cold, .localalias) are stripped; names map to M5 function ids
 (inventory/db/functions.jsonl) by mangled name, with the TU of the object holding the address
 (linker map) choosing among internal-linkage definitions in several TUs. Three GCC 13 /
-clang 22 mangling differences are bridged: a static function in an extern "C" block is
-unmangled in GCC but _ZL<len><name><params> in clang; clang marks an `auto` non-type template
-argument with TnDa, GCC 13 does not; a lambda in a function with internal linkage or C
-language linkage is X::{lambda(SIG)#n} in GCC (Itanium: n-th lambda with that signature in
-X, source order) but X::$_k in clang (matched through M5's lambda call operators, ordered by
-definition line). Writes
+clang 22 mangling differences are bridged:
+  - a static function in an extern "C" block is unmangled in GCC but _ZL<len><name><params>
+    in clang;
+  - clang marks an `auto` non-type template argument with TnDa, GCC 13 does not;
+  - a lambda in a non-inline, non-template function (internal, C language or external
+    linkage, e.g. mfma_gfx942_exact) is X::{lambda(SIG)#n} in GCC (Itanium: n-th lambda with
+    that signature in X, source order) but X::$_k in clang; they are matched through M5's
+    lambda call operators, ordered by definition line.
+Lambdas in inline functions and templates are Itanium-mangled by both compilers and map by
+name. For those GCC 13 also emits an alias under its pre-ABI-18 lambda numbering at the same
+address; the resolver keeps the name M5 knows. Such aliases are 14 of the 15 traced addresses
+counted as "aliased"; the 15th is Uint128's complete/base constructor pair (C1/C2).
+Writes
   inventory/db/dynamic_closure.jsonl   one record per (entry, mode):
+      any_success   some M8 input set returns rc 0 in this mode (entry_modes.jsonl)
       functions     M5 ids executed, sorted
       unmapped      executed functions without an M5 function (mangled names, sorted)
       ambiguous     (only if non-empty) candidate M5 id lists for addresses carrying several
                     functions (identical-code folding) or several same-name definitions
-      libm_called   {libm name: most calls made by one entry call}, for the libm symbols the
-                    reference archive imports
+      libm_called   {libm name: most calls made by one entry call} in the reference build
       size          distinct functions executed (functions + unmapped + ambiguous)
-  inventory/db/discrepancies/M5b.jsonl  rows: mapped functions outside the entry's static
-      closure, libm calls outside its libm_shipped, unmapped names (one row per source
-      function, per TU for internal ones), ambiguous addresses, rc or output-hash
+  inventory/db/discrepancies/M5b.jsonl  rows: build/lock mismatches, mapped functions outside
+      the entry's static closure, libm calls outside its libm_shipped, unmapped names (one row
+      per source function, per TU for internal ones), ambiguous addresses, rc or output-hash
       disagreements with M8 (one row if every differing output word is a NaN in both
-      builds), crashes.
-      Explanations come from M5b.explanations.json ({"M5b:<subject>": {"issue",
-      "explanation"}}) and are attached only when the recorded issue text matches exactly.
-libm functions only the instrumented archive imports (floor: the reference build expands
-every __builtin_floor inline) are counted but left out of libm_called.
+      builds), crashes of either harness. Explanations come from M5b.explanations.json
+      ({"M5b:<subject>": {"issue", "explanation"}}) and are attached only when the recorded
+      issue text matches exactly.
 
 Usage: dynamic_closure.py [--jobs N] [--chunk N] [--fold-only] [--no-build]
 Environment: RJ (emulation/rocjitsu of the pinned checkout), BUILD (pinned build directory),
-BUILD_INSTR (optional); cmake and ninja on PATH. Exit status 1 if a row is unexplained.
+BUILD_INSTR (optional); cmake and ninja on PATH. Exit status 1 on a build:* row, an
+unexplained row, or a stale or unused explanation.
 """
 import argparse
 import bisect
 import collections
 import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -117,25 +136,68 @@ def imported_libm(archive, libm):
                   & libm)
 
 
+# ---------------------------------------------------------------- build checks
+def cmake_cache(build_dir):
+    """{'NAME:TYPE': value} of a CMakeCache.txt, the build directory replaced by <BUILD>."""
+    root = os.path.abspath(build_dir)
+    out = {}
+    for line in open(os.path.join(build_dir, 'CMakeCache.txt')):
+        line = line.rstrip('\n')
+        if line and not line.startswith(('#', '//')) and '=' in line:
+            key, value = line.split('=', 1)
+            out[key] = value.replace(root, '<BUILD>')
+    return out
+
+
+def build_rows(rj, build, instr, lock):
+    """build:* rows for a checkout, reference build or instrumented build that differs from
+    the lock file or from each other (mirrors ir_callgraph.py lock_rows)."""
+    rows = []
+
+    def row(subject, issue):
+        rows.append({'method': 'M5b', 'subject': f'build:{subject}', 'issue': issue})
+
+    head = subprocess.run(['git', '-C', rj, 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                          check=True).stdout.strip()
+    if head != lock['rocm_systems']['commit']:
+        row('rocm_systems_commit', f'RJ HEAD {head} differs from lock rocm_systems.commit '
+                                   f'{lock["rocm_systems"]["commit"]}')
+    locked = lock.get('build', {})
+    if os.path.realpath(locked.get('dir', '')) != os.path.realpath(build):
+        row('dir', f'BUILD {os.path.realpath(build)} differs from lock build.dir {locked.get("dir")}')
+    sha = hashlib.sha256(open(f'{build}/lib/arith/src/librj_arith.a', 'rb').read()).hexdigest()
+    if sha != locked.get('librj_arith_sha256'):
+        row('librj_arith_sha256', f'librj_arith.a sha256 {sha} differs from lock '
+                                  f'{locked.get("librj_arith_sha256")}')
+    ref, ins = cmake_cache(build), cmake_cache(instr)
+    home = ins.get('CMAKE_HOME_DIRECTORY:INTERNAL')
+    if home is None or os.path.realpath(home) != os.path.realpath(rj):
+        row('instr_home', f'instrumented CMAKE_HOME_DIRECTORY {home} is not RJ {os.path.realpath(rj)}')
+    flags = 'CMAKE_CXX_FLAGS:STRING'
+    differ = sorted(k for k in set(ref) | set(ins) if k != flags and ref.get(k) != ins.get(k))
+    if differ or ins.get(flags) != INSTR_FLAGS:
+        row('instr_cache', f'instrumented CMakeCache.txt differs from BUILD\'s in {differ}, '
+                           f'CMAKE_CXX_FLAGS {ins.get(flags)!r} (expected {INSTR_FLAGS!r})')
+    return rows
+
+
 # ---------------------------------------------------------------- build, link, run
 def build_instr(rj, instr):
-    cache = os.path.join(instr, 'CMakeCache.txt')
-    if not os.path.exists(cache):
+    if not os.path.exists(os.path.join(instr, 'CMakeCache.txt')):
         subprocess.run([tool('cmake'), '-S', rj, '-B', instr, '-G', 'Ninja',
                         f'-DCMAKE_MAKE_PROGRAM={tool("ninja")}', '-DCMAKE_BUILD_TYPE=Release',
                         '-DCMAKE_CXX_COMPILER=g++-13', '-DCMAKE_C_COMPILER=gcc-13',
                         f'-DCMAKE_CXX_FLAGS={INSTR_FLAGS}'], check=True, stdout=subprocess.DEVNULL)
-    flags = next(l.split('=', 1)[1].strip() for l in open(cache)
-                 if l.startswith('CMAKE_CXX_FLAGS:'))
-    assert flags == INSTR_FLAGS, f'{instr}: CMAKE_CXX_FLAGS is {flags!r}, expected {INSTR_FLAGS!r}'
     subprocess.run([tool('ninja'), '-C', instr, *TARGETS], check=True, stdout=subprocess.DEVNULL)
 
 
 def link(rj, instr, build):
     hooks = path('oracle', 'dyn', 'hooks.c')
     wrapped = LIBM_WRAPPED.findall(open(hooks).read())
-    missing = set(imported_libm(f'{instr}/lib/arith/src/librj_arith.a', libm_symbols())) - set(wrapped)
-    assert not missing, f'hooks.c does not count libm functions {sorted(missing)}'
+    libm = libm_symbols()
+    for lib in (instr, build):
+        missing = set(imported_libm(f'{lib}/lib/arith/src/librj_arith.a', libm)) - set(wrapped)
+        assert not missing, f'hooks.c does not count libm functions {sorted(missing)} ({lib})'
     out = path('build', 'oracle', 'dyn', 'dyn')
     os.makedirs(os.path.dirname(out), exist_ok=True)
     for lib, binary in ((instr, out), (build, out + '-ref')):
@@ -341,6 +403,8 @@ class Resolver:
             if not recs:
                 continue
             glob = [f for f in recs if f['linkage'] not in LOCAL]
+            # M5 gives a non-local name one id (its first defining TU).
+            assert len(glob) <= 1, (b, [f['id'] for f in glob])
             same = [f['id'] for f in recs if f['tu'] in tus]
             hits.append([glob[0]['id']] if glob else same if len(same) == 1 else [f['id'] for f in recs])
             self.stats[f'via {how}'] += 1
@@ -391,7 +455,7 @@ def dump(binary, idx, mode, s):
 
 def m8_mismatches(rows, m8):
     """[(entry index, entry, mode, set name, rc differs)] where a raw row disagrees with M8's
-    rc, or with its output hash where M8 records one."""
+    rc, or with its output hash where M8 records one. Crashed rows are reported separately."""
     out = []
     for idx, r in enumerate(rows):
         for mode, x in enumerate(r.get('modes', [])):
@@ -418,13 +482,15 @@ def classify_m8(mismatches, binary):
 
 
 # ---------------------------------------------------------------- fold
-def fold(binary, instr, build):
+def fold(binary, rj, instr, build):
     db = path('inventory', 'db')
-    commit = json.load(open(path('inventory', 'upstream.lock.json')))['rocm_systems']['commit']
+    lock = json.load(open(path('inventory', 'upstream.lock.json')))
+    commit = lock['rocm_systems']['commit']
     names = [json.loads(l)['entry'] for l in open(os.path.join(db, 'entry_points.jsonl'))
              if json.loads(l)['category'] == 'arithmetic']
-    rows = load_raw()
-    assert [r['entry'] for r in rows] == names, 'probe table out of step with entry_points.jsonl'
+    rows, ref_rows = load_raw(), load_raw('dyn_ref_raw')
+    for raw in (rows, ref_rows):
+        assert [r['entry'] for r in raw] == names, 'probe table out of step with entry_points.jsonl'
     functions = [json.loads(l) for l in open(os.path.join(db, 'functions.jsonl'))]
     closures = {}
     for line in open(os.path.join(db, 'closure.jsonl')):
@@ -434,13 +500,15 @@ def fold(binary, instr, build):
     for line in open(os.path.join(db, 'entry_modes.jsonl')):
         r = json.loads(line)
         m8[(r['entry'], r['mode'])] = r
-    reference_libm = set(imported_libm(f'{build}/lib/arith/src/librj_arith.a', libm_symbols()))
     addresses = {a for r in rows for x in r.get('modes', []) for a in x['f']}
     resolver = Resolver(binary, instr, functions, addresses)
 
-    records, problems, dropped = [], collections.defaultdict(list), collections.Counter()
-    for r in rows:
+    records, problems = [], collections.defaultdict(list)
+    libm_diff = collections.Counter()   # (libm name, 'instrumented only' | 'reference only')
+    for r, ref in zip(rows, ref_rows):
         e = r['entry']
+        if 'crash' in ref:
+            problems[('crash', f'reference:{e}')].append(ref['crash'])
         if 'crash' in r:
             problems[('crash', e)].append(r['crash'])
             continue
@@ -451,28 +519,34 @@ def fold(binary, instr, build):
             for addr in x['f']:
                 kind, value = resolver.resolve(addr)
                 {'id': ids, 'unmapped': unmapped, 'ambiguous': ambiguous}[kind].add(value)
-            libm_called = {n: v[0] for n, v in sorted(x['l'].items()) if n in reference_libm}
-            dropped.update(n for n in x['l'] if n not in reference_libm)
-            rec = {'entry': e, 'mode': mode, 'upstream_commit': commit, 'functions': sorted(ids),
-                   'unmapped': sorted(unmapped), 'libm_called': libm_called,
-                   'size': len(ids) + len(unmapped) + len(ambiguous)}
+            libm_called = None
+            if 'crash' not in ref:
+                ref_libm = ref['modes'][mode]['l']
+                libm_called = {n: v[0] for n, v in sorted(ref_libm.items())}
+                libm_diff.update((n, 'instrumented only') for n in set(x['l']) - set(ref_libm))
+                libm_diff.update((n, 'reference only') for n in set(ref_libm) - set(x['l']))
+            rec = {'entry': e, 'mode': mode, 'upstream_commit': commit,
+                   'any_success': 0 in m8[(e, mode)]['rc_by_input'].values(),
+                   'functions': sorted(ids), 'unmapped': sorted(unmapped),
+                   'libm_called': libm_called, 'size': len(ids) + len(unmapped) + len(ambiguous)}
             if ambiguous:
                 rec['ambiguous'] = [list(a) for a in sorted(ambiguous)]
             records.append(rec)
             for i in sorted(ids - static):
                 problems[('outside_static', i)].append((e, mode))
-            for n in sorted(set(libm_called) - shipped):
+            for n in sorted(set(libm_called or ()) - shipped):
                 problems[('libm_outside_static', n)].append((e, mode))
             for n in sorted(unmapped):
                 problems[('unmapped', n)].append((e, mode))
             for a in sorted(ambiguous):
                 problems[('ambiguous', a)].append((e, mode))
 
-    reference = m8_mismatches(load_raw('dyn_ref_raw'), m8)
+    reference = m8_mismatches(ref_rows, m8)
     for _, e, mode, s, _ in reference:
         problems[('m8_reference', e)].append(f'({mode}, {s})')
     nan, other = classify_m8(m8_mismatches(rows, m8), binary)
-    disc = discrepancy_rows(problems, functions, resolver, nan, other)
+    checks = build_rows(rj, build, instr, lock)
+    disc = checks + discrepancy_rows(problems, functions, resolver, nan, other)
     exp_path = os.path.join(db, 'discrepancies', 'M5b.explanations.json')
     stale, unused = explain(disc, exp_path)
     dump_rec = lambda rec: json.dumps(rec, separators=(',', ':')) + '\n'
@@ -480,9 +554,10 @@ def fold(binary, instr, build):
         f.writelines(map(dump_rec, records))
     with open(os.path.join(db, 'discrepancies', 'M5b.jsonl'), 'w') as f:
         f.writelines(json.dumps(d) + '\n' for d in disc)
-    summary(records, closures, m8, disc, resolver.stats, dropped, stale, unused, nan, other,
+    summary(records, closures, disc, resolver.stats, libm_diff, stale, unused, nan, other,
             reference)
-    return 1 if any(not d['explanation'] for d in disc) else 0
+    failed = checks or stale or unused or any(not d['explanation'] for d in disc)
+    return 1 if failed else 0
 
 
 def pairs_text(pairs, limit=3):
@@ -557,14 +632,14 @@ def explain(rows, exp_path):
     return stale, unused
 
 
-def summary(records, closures, m8, disc, stats, dropped, stale, unused, nan, other, reference):
+def summary(records, closures, disc, stats, libm_diff, stale, unused, nan, other, reference):
     print(f'(entry, mode) records: {len(records)}; trace addresses: '
           + ', '.join(f'{k} {v}' for k, v in sorted(stats.items())))
     print('per mode: dynamic size median/max; median mapped fraction of the static closure '
           '(all entries | entries with an rc-0 input set in that mode)')
     for mode in range(8):
         recs = [r for r in records if r['mode'] == mode]
-        ok = [r for r in recs if 0 in m8[(r['entry'], mode)]['rc_by_input'].values()]
+        ok = [r for r in recs if r['any_success']]
 
         def frac(rs):
             v = [len(r['functions']) / closures[r['entry']]['closure_size'] for r in rs]
@@ -572,15 +647,16 @@ def summary(records, closures, m8, disc, stats, dropped, stale, unused, nan, oth
         sizes = [r['size'] for r in recs]
         print(f'  mode {mode}: size {statistics.median(sizes):g}/{max(sizes)}; '
               f'fraction {frac(recs)} | {frac(ok)} ({len(ok)} entries)')
-    print('entries calling libm per mode (libm name: entries):')
+    print('entries calling libm (reference build) per mode (libm name: entries):')
     for mode in range(8):
-        hist = collections.Counter(n for r in records if r['mode'] == mode for n in r['libm_called'])
+        hist = collections.Counter(n for r in records if r['mode'] == mode
+                                   for n in r['libm_called'] or ())
         total = sum(1 for r in records if r['mode'] == mode and r['libm_called'])
         print(f'  mode {mode}: {total}; ' + ', '.join(f'{n} {c}' for n, c in sorted(hist.items())))
     for name in KEY_LIBM:
         by_entry = collections.defaultdict(list)
         for r in records:
-            if name in r['libm_called']:
+            if name in (r['libm_called'] or ()):
                 by_entry[r['entry']].append(r['mode'])
         groups = collections.defaultdict(list)
         for e, ms in by_entry.items():
@@ -588,11 +664,19 @@ def summary(records, closures, m8, disc, stats, dropped, stale, unused, nan, oth
         print(f'  {name}: {len(by_entry)} entries')
         for ms, es in sorted(groups.items()):
             print(f'    modes {list(ms)}: {", ".join(sorted(es))}')
-    if dropped:
-        print('instrumented-build-only libm calls, (entry, mode) pairs: '
-              + ', '.join(f'{n} {c}' for n, c in sorted(dropped.items())))
+    print('libm names called by one build only, (entry, mode) pairs: '
+          + (', '.join(f'{n} {side} {c}' for (n, side), c in sorted(libm_diff.items())) or 'none')
+          + ' (the reference build expands every __builtin_floor inline)')
     print(f'M8 comparison: reference-linked harness {len(reference)} differences; instrumented '
           f'{len(nan)} NaN-only output differences, {len(other)} other')
+    validation_only = collections.Counter(r['mode'] for r in records if not r['any_success'])
+    print('notes:')
+    print('  closures are lower bounds: only the default-control calls of the eight M8 input sets '
+          '(no guard-extent or control-bit runs, no non-default modifiers such as SDWA, DPP, OMOD, '
+          'ABS/NEG, CLAMP), and only code GCC did not fold away')
+    print('  an empty libm_called does not prove a libm function unreachable in that mode')
+    print(f'  any_success false (no input set returns rc 0; validation code only): '
+          f'{sum(validation_only.values())} records, by mode {dict(sorted(validation_only.items()))}')
     classes = collections.Counter(d['subject'].split(':', 1)[0] for d in disc)
     unexplained = [d['subject'] for d in disc if not d['explanation']]
     print(f'M5b rows: {len(disc)} {dict(classes)}; unexplained {len(unexplained)}')
@@ -623,7 +707,7 @@ def main():
         t1 = time.time()
         run(binary, args.jobs, args.chunk)
         print(f'probe run: {time.time() - t1:.0f} s')
-    rc = fold(binary, instr, build)
+    rc = fold(binary, rj, instr, build)
     print(f'total: {time.time() - t0:.0f} s')
     return rc
 

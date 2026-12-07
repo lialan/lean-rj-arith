@@ -21,6 +21,7 @@ assert len(dyn) == 4064 * 8, len(dyn)
 assert all(r['upstream_commit'] == 'e74d2436033fa1b00b26d3fbff0d9a7fbd70b9d3' for r in dyn.values())
 assert all(r['size'] == len(r['functions']) + len(r['unmapped']) + len(r.get('ambiguous', []))
            for r in dyn.values())
+assert all(isinstance(r['libm_called'], dict) for r in dyn.values())
 
 # Every mapped function lies in the entry's static (M5) closure, and every libm call in its
 # libm_shipped.
@@ -40,6 +41,7 @@ def names(entry, mode):
 tanh = 'rj_arith_v_tanh_f32_w32_gfx1250'
 assert dyn[(tanh, 7)]['libm_called'].get('tanhf') == 32, dyn[(tanh, 7)]['libm_called']
 assert dyn[(tanh, 2)]['libm_called'] == {}, dyn[(tanh, 2)]['libm_called']
+assert dyn[(tanh, 7)]['any_success'] and not dyn[(tanh, 2)]['any_success']
 assert '(anonymous namespace)::tanh_bits(unsigned int)' in names(tanh, 7)
 assert '(anonymous namespace)::tanh_bits(unsigned int)' not in names(tanh, 2)
 
@@ -49,14 +51,14 @@ assert '(anonymous namespace)::tanh_bits(unsigned int)' not in names(tanh, 2)
 bitop3 = 'rj_arith_v_bitop3_b32_w32'
 truth = ('(anonymous namespace)::truth_table(unsigned int, unsigned int, unsigned int, '
          'unsigned char)')
-assert dyn[(bitop3, 2)]['libm_called'] == {}
+assert dyn[(bitop3, 2)]['libm_called'] == {} and dyn[(bitop3, 2)]['any_success']
 assert truth in names(bitop3, 2), names(bitop3, 2)
 assert {truth + '::$_0::operator()(unsigned int, unsigned int, unsigned int) const',
         truth + '::$_1::operator()(int) const'} <= names(bitop3, 2)
 assert dyn[(bitop3, 2)]['unmapped'] == []
 
 # common/validation.h: reserved modes 4..6 fail validate_semantics before any arithmetic.
-assert all(not r['libm_called'] for (e, m), r in dyn.items() if m in (4, 5, 6))
+assert all(not r['libm_called'] and not r['any_success'] for (e, m), r in dyn.items() if m in (4, 5, 6))
 
 # The mfma headers' static inline rj_arith_mfma_a_source_lane (extern "C" block) is unmangled in
 # GCC; it maps to clang's per-TU _ZL27rj_arith_mfma_a_source_lanejjjj of the entry's own TU.

@@ -8,9 +8,12 @@
 //   - __cyg_profile_func_enter adds the entered function's address to the set of the
 //     current mode (GCC also reports inlined functions, with the address of their
 //     out-of-line copy);
-//   - __wrap_<name> (linked with -Wl,--wrap=<name> for every libm symbol the instrumented
-//     archive imports) counts the calls of one entry call.
-// The probe code itself is not instrumented, so only library functions are recorded.
+//   - __wrap_<name> counts the calls of one entry call, for the fixed list of libm functions
+//     LIBM below (linked with -Wl,--wrap=<name> for each; the driver checks that the list
+//     covers every libm symbol the instrumented and the reference archives import).
+// The probe code itself is not instrumented, so only library functions are recorded. The
+// driver links this file twice: against the instrumented archives (dyn: functions and libm
+// counts) and against the reference archives (dyn-ref: libm counts of the shipped code only).
 //
 // Calls per entry, mode 0..7 and M8 input set, CPU level 0, default controls: the probe's
 // three canary runs, its stream-seeded run and one run per VGPR/scalar output with that
@@ -120,6 +123,11 @@ static void fold_call(void) {
 }
 
 // The call adapter of every probed descriptor: one armed call of the real adapter.
+// A fault inside the call siglongjmps out of it (probe_runtime.h call_once), so the trailing
+// fold_call is skipped and ON and PENDING stay set. That is safe: until the next dyn_call
+// (or the fold_call ending the mode) only probe code runs, which is not instrumented and
+// calls no wrapped libm function, so nothing more is recorded; that next fold_call then adds
+// the faulted call's libm counts to the same mode.
 static int dyn_call(uint64_t flags, uint64_t ctrl) {
   fold_call();
   PENDING = 1;
