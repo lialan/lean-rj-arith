@@ -3,8 +3,12 @@
 Format v1 is the canonical format of every oracle and test vector in this repository: the
 generated oracle vectors (`oracle/gen_bitop3.c` → `vectors/bitop3.jsonl`), the recorded
 upstream test calls (`tools/record_tests/` → `vectors/upstream/<family>.jsonl.gz`), and the
-vectors of later tasks. `lake exe rjtest FILE...` replays uncompressed files
-(`RjArithTest/Vectors.lean`).
+vectors of later tasks. `lake exe rjtest [--list] [--per-entry] [FILE|-]...` replays files, or
+standard input for `-` (`zcat vectors/upstream/integer.jsonl.gz | lake exe rjtest -`), against the
+mirror registry (`RjArithTest/Vectors.lean`; `docs/lean_library_design.md`, "Mirror calling
+convention"). `--list` prints the registered entry points; `--per-entry` prints
+`{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary
+`pass N, fail N, notTranslated N`.
 
 ## Line
 
@@ -36,18 +40,31 @@ level 0 in the default host FP environment, with every operand in its own storag
 between operands).
 
 `lake exe rjtest` rejects, as a failure, any line outside this format: an unknown or missing
-key (top level, `in`, `out`), a missing `src`, a nonzero CPU level in `flags`, an output in
-`out` when `rc` is not 0, and any number that is not canonical hex or is wider than its
-parameter (`tools/tests/test_rjtest_malformed.py` checks this).
+key (top level, `in`, `out`, judged against the entry's parameters in
+`inventory/db/entry_points.jsonl`; status storage may be absent), a missing `src`, a nonzero CPU
+level in `flags`, an output in `out` when `rc` is not 0, an output whose extent in `out` differs
+from `in`, a VGPR whose lane count is not the entry's wave size, and any number that is not
+canonical hex or is wider than its parameter (`tools/tests/test_rjtest_malformed.py` checks
+this). Entries without a mirror count as `notTranslated`.
 
 ## Comparison
 
-`rjtest` calls the entry's Lean mirror with `flags`, `instruction_flags`, `exec` and `in`, and
-compares `rc` exactly. On success the mirror returns a `MirrorOut` (`RjArith/Core/NaN.lean`):
-for each VGPR output operand a representative value, an element layout (format and VGPRs per
-lane) and a freedom map per (lane, element). Operands are matched by name: `out` must hold
-exactly the mirror's output operands besides `rc`, and a missing or unexpected operand rejects
-the vector. The vector passes when every output operand in `out` is in the allowed set of the
+`rjtest` builds a `Frame` (`RjArith/Core/Frame.lean`) of `flags`, `instruction_flags`, `exec`
+and `in`, calls the entry's Lean mirror on it and compares `rc` exactly. On success the mirror
+returns a `MirrorOut` (`RjArith/Core/Output.lean`): for each output operand a representative
+value with its freedom; for a VGPR output an element layout (format and VGPRs per lane) and a
+freedom map per (lane, element), for a scalar word a format and one freedom flag, for status an
+exact word. Operands are matched by name: `out` must hold exactly the mirror's output operands
+besides `rc`, and a missing or unexpected operand rejects the vector.
+
+Mirrors read whole declared operands, while records hold exact extents. When the mirror reads
+storage the record does not hold (`[]`, `null`, a prefix, status storage absent in modes 0..2),
+`rjtest` runs it twice with different stand-ins for that storage, zeros and a pattern. The
+reference did not read that storage, so the two results must agree on everything the record
+holds (rc and the recorded output extents); otherwise the vector fails and names the operand
+(`operand a: absent although lanes are active (the Lean result depends on it)`). Output storage
+outside the record must keep its stand-in: the reference did not write it. Each result is then
+compared as below. The vector passes when every output operand in `out` is in the allowed set of the
 representative ([SPEC §3](SPEC.md), NaN freedom): each element equals the representative's,
 or it is free and both are NaN. A lane's elements are its VGPR words concatenated (VGPR 0
 lowest) and cut at the format width, so an `f64` in two VGPRs is one element and packed `f16`
