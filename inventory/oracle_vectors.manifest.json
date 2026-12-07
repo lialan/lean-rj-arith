@@ -1,11 +1,11 @@
 {
- "format": 1,
+ "format": 2,
  "upstream_commit": "e74d2436033fa1b00b26d3fbff0d9a7fbd70b9d3",
  "reference": "R(e, m): the pinned library at CPU level 0 (flags bits 3..0 = 0), default host FP environment, separate operand storage, exact extents (reference.h)",
  "generator": {
   "name": "tools/gen_vectors.py",
   "version": 1,
-  "sources_sha256": "918dc92c82f4c25a7d176f0f44bd09ad02b7690b740224fa6e2b8bebbbae543b",
+  "sources_sha256": "4b37e5b005706389600023f74474046e331e073f927118b862ce0dca6cbce6f0",
   "seed": 1,
   "budget": 400,
   "modes": [
@@ -16,71 +16,68 @@
    7,
    4
   ],
-  "selection": {
-   "entries": null,
-   "family": null
-  }
+  "selection": null
  },
  "files": {
   "compare.jsonl.gz": {
    "records": 499150,
-   "sha256": "b6dcad2dba2b9fc1363e284c93818b856feef217286bf75daafa83642f37fca1",
-   "bytes": 205102893
+   "content_sha256": "b8664d2cabb3c13af3ed393b82e8bc43c6830d7e8d01dacd5befa82dafcf6119",
+   "gz_bytes": 205102893
   },
   "conversion.jsonl.gz": {
    "records": 255003,
-   "sha256": "ae2ebcef6e1fa5260dada046bb3b6d9a54a4fd4277f31bcf3ab0cb64cea8a5e0",
-   "bytes": 257422676
+   "content_sha256": "89ef41776ba755c31f330b4ccff75a369a5d9b19f349c3f984d25e9fa22bda11",
+   "gz_bytes": 257422676
   },
   "dot.jsonl.gz": {
    "records": 24539,
-   "sha256": "695b20269ac0f5d1f048330117a106a2eddca455e7f12d1efc7f72cecac9270a",
-   "bytes": 20761193
+   "content_sha256": "04d282a7c5d63329974790d8b44811497c64c80fe985ef2abd1231fd438dc9c0",
+   "gz_bytes": 20761193
   },
   "dual.jsonl.gz": {
    "records": 21670,
-   "sha256": "9606e1b1110729f38254fe66e1f6afa02aa8a82ff0a3ea75dee6cd0c73eab8a5",
-   "bytes": 10389169
+   "content_sha256": "4cffb4ad313489a0d036ec5cbd21d59bd6ac3694ffed8b5c185bd542cbeeb743",
+   "gz_bytes": 10389169
   },
   "fp.jsonl.gz": {
    "records": 266129,
-   "sha256": "9d2d2267dc09590aed5e8275aa605a899281d2fb6e5d7ad707ce0711b779e2f6",
-   "bytes": 214686227
+   "content_sha256": "f63b26489ade071816282a19a331e2545b918c3d70d2e67f73c5560a9ada2dd5",
+   "gz_bytes": 214686227
   },
   "graphics.jsonl.gz": {
    "records": 24894,
-   "sha256": "e30dbfbad0d6c2b65844bde431bb24aa8eead5342dcd1fdcf090e3030d331892",
-   "bytes": 24281556
+   "content_sha256": "0eeec0ea14bb1187fce705f36e478cfc900fbf24576db7113b0cf9bb44c19c6e",
+   "gz_bytes": 24281556
   },
   "integer.jsonl.gz": {
    "records": 116734,
-   "sha256": "0c1be1e3de29c003c4870e73bb9ee57f984b67f38131e64fd9b80944fdf48d00",
-   "bytes": 94579153
+   "content_sha256": "7c1fd8d3fca5356cf25a67a3116fc0834b2f6cd108347ba442b5692e3a1b6860",
+   "gz_bytes": 94579153
   },
   "math.jsonl.gz": {
    "records": 113865,
-   "sha256": "33fe87db813bc6decaa9058d7068793ae8e14284978425eb8f514bca27ff6144",
-   "bytes": 49844907
+   "content_sha256": "20439a5439fc2181e013e776f26878761dec0369f8ea4567ecadd17dbf0a691d",
+   "gz_bytes": 49844907
   },
   "mfma.jsonl.gz": {
    "records": 60220,
-   "sha256": "79ac1331835343d3ccab5d175948c9a8bde69e126e05f8767d62b5685052c7d8",
-   "bytes": 531596381
+   "content_sha256": "39aa2cc7405c36b8dfc7434c64eb3c19e3f6e3de9aced8d27aaa6d5bed81dd48",
+   "gz_bytes": 531596381
   },
   "register.jsonl.gz": {
    "records": 28174,
-   "sha256": "2680e5de9b3a387ab14cc52f4bfe532e3444eb7e435d349608d6d694ee6ab271",
-   "bytes": 36780657
+   "content_sha256": "bf4c1347978ac6e42850fac70159b725df1191b2a855577f74c95916852c8167",
+   "gz_bytes": 36780657
   },
   "scalar.jsonl.gz": {
    "records": 139358,
-   "sha256": "d34bc7b63af58acf5e51851c8859bab5d5961a5562bee6379e7e83b8f4a35f84",
-   "bytes": 4026075
+   "content_sha256": "4869a81862d67a4a7885fb9932d457e4def448a49874d2282348af6e13f0476e",
+   "gz_bytes": 4026075
   },
   "wmma.jsonl.gz": {
    "records": 38378,
-   "sha256": "4ed6a0b681bb02839bb82b4e441d137337eb0604ef18d4646abaab4715bd3507",
-   "bytes": 164891496
+   "content_sha256": "86efc58a2f1b24400cb3d72e701442e8879961ef178c9d7701596ed02557d939",
+   "gz_bytes": 164891496
   }
  },
  "totals": {

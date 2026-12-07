@@ -151,7 +151,9 @@ Generated oracle vectors: `{"generator": "<source>", "seed": n, "index": n}`. Fo
 `tools/gen_vectors.py`, `seed` is the entry's seed (derived from the entry name and the
 generator's `--seed`) and `index` the call's position in the entry's plan, so a record can be
 regenerated; the manifest records the generator version, parameters and source hash, the
-per-file record counts and hashes, and the records per entry by mode and rc. A generated
+per-file record counts and sha256 of the uncompressed records (the gzip sizes are
+informational), and the records per entry by mode and rc; `gen_vectors.py --check` verifies
+the files against it. A generated
 record has no `extents` (its operands give them) and no `aliased` (operands never overlap).
 
 ## Deduplication and volume (recorded vectors)

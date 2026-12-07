@@ -4,8 +4,10 @@
 1. Determinism: the sample entries below (BITOP3; a Wave64 VALU with a status output; MFMAs with
    a controls word; scalar s_* ops; struct-typed graphics inputs; register files with count, base
    and M0 shapes; a gfx1250 WMMA; a SAVEEXEC form; a reserved-mode-only shape) are generated
-   twice with the same seed into temporary directories: same files, same sha256; another seed
-   gives other files.
+   twice with the same seed into temporary directories: same manifest content (content hashes of
+   the uncompressed records); another seed gives other records. --check accepts the output,
+   accepts a manifest whose sources hash and gzip sizes differ (it regenerates, the records are
+   identical), restores a corrupt file, and rejects a manifest whose records_by_entry differs.
 2. Every sample record parses as format v1 with its entry's operand shapes
    (test_record_tests.check_value): key order, canonical hex within the parameter widths, CPU
    level 0, out operands with the extents of their in values, src {"generator", "seed",
@@ -20,9 +22,10 @@
    (controls word: with CBSZ = ABID = BLGP = 0, D = A x B + C in the GFX9 layout with wrapping
    arithmetic, A/B one VGPR, C/D four).
 5. Unless --no-full: when vectors/oracle and inventory/oracle_vectors.manifest.json exist (the
-   full run), every file's sha256, size and record count and every entry's records by mode and
-   rc agree with the manifest, every record has CPU level 0, mode 4 gives rc 2, and the sample
-   entries' records equal the full run's (an entry's records do not depend on the selection).
+   full run, selection null), every file's content hash and record count and every entry's
+   records by mode and rc agree with the manifest, every record has CPU level 0, mode 4 gives
+   rc 2, and the sample entries' records equal the full run's (an entry's records do not depend
+   on the selection).
 
 Usage: test_gen_vectors.py [--no-full]   (from the repository root; needs RJ and BUILD, and
        `lake build rjtest`)
@@ -42,7 +45,9 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'tests'))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import test_record_tests as V1  # noqa: E402  (format v1 operand checks, FMA reference)
+import gen_vectors  # noqa: E402  (content_sha256, content_view)
 
 BITOP3 = 'rj_arith_v_bitop3_b32_w32'
 SADD = 'rj_arith_s_add_u32'
@@ -57,13 +62,49 @@ PREFIX = re.compile(rb'\{"v":1,"entry":"([^"]+)","flags":"0x([0-9a-f]+)"')
 RC = re.compile(rb'"out":\{"rc":(\d)')
 
 
+GEN = os.path.join(ROOT, 'tools', 'gen_vectors.py')
+
+
 def generate(out, seed, entries):
     regex = '^(' + '|'.join(re.escape(e) for e in entries) + ')$'
     manifest = os.path.join(out, 'manifest.json')
-    subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'gen_vectors.py'),
-                    '--entries', regex, '--seed', str(seed), '--out', out, '--manifest', manifest],
-                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([sys.executable, '-I', GEN, '--entries', regex, '--seed', str(seed), '--out', out,
+                    '--manifest', manifest], check=True, stdout=subprocess.DEVNULL)
     return json.load(open(manifest))
+
+
+def check(out, manifest):
+    return subprocess.run([sys.executable, '-I', GEN, '--check', '--out', out, '--manifest', manifest],
+                          capture_output=True, text=True)
+
+
+def check_cli(out, man):
+    """--check on a sample output directory and its manifest (docstring item 1)."""
+    mpath = os.path.join(out, 'manifest.json')
+    p = check(out, mpath)
+    assert p.returncode == 0 and 'match' in p.stdout and 'regenerating' not in p.stdout, p
+    loose = json.loads(json.dumps(man))
+    loose['generator']['sources_sha256'] = '0' * 64
+    for f in loose['files'].values():
+        f['gz_bytes'] += 1
+    loose['totals']['bytes_gz'] += 1
+    with open(os.path.join(out, 'loose.json'), 'w') as f:
+        json.dump(loose, f)
+    p = check(out, os.path.join(out, 'loose.json'))
+    assert p.returncode == 0 and 'regenerating' in p.stdout and 'identical' in p.stdout, p
+    wrong = json.loads(json.dumps(loose))
+    wrong['records_by_entry'][SADD]['total'] += 1
+    with open(os.path.join(out, 'wrong.json'), 'w') as f:
+        json.dump(wrong, f)
+    p = check(out, os.path.join(out, 'wrong.json'))
+    assert p.returncode == 1 and f'records_by_entry[{SADD}]' in p.stderr, p
+    victim = os.path.join(out, sorted(man['files'])[0])
+    data = open(victim, 'rb').read()
+    with open(victim, 'wb') as f:
+        f.write(data[:len(data) // 2])
+    p = check(out, mpath)
+    assert p.returncode == 0 and 'regenerating: 1 missing or differing' in p.stdout, p
+    assert gen_vectors.content_sha256(victim) == man['files'][os.path.basename(victim)]['content_sha256']
 
 
 def records(out):
@@ -202,14 +243,12 @@ def check_mfma_i8(rs):
 # ---- the full run --------------------------------------------------------------------------
 
 def scan_full(path):
-    """(sha256, bytes, records, {entry: [by_mode counter, by_rc counter]}, sample lines)."""
+    """(content sha256, records, {entry: [by_mode counter, by_rc counter]}, sample lines)."""
     h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
     counts, sample, n = {}, collections.defaultdict(list), 0
     with gzip.open(path, 'rb') as f:
         for line in f:
+            h.update(line)
             m = PREFIX.match(line)
             assert m, line[:100]
             entry, flags = m.group(1).decode(), int(m.group(2), 16)
@@ -223,7 +262,7 @@ def scan_full(path):
             if entry in SAMPLE:
                 sample[entry].append(json.loads(line))
             n += 1
-    return h.hexdigest(), os.path.getsize(path), n, counts, dict(sample)
+    return h.hexdigest(), n, counts, dict(sample)
 
 
 def check_full(sample_records):
@@ -233,13 +272,16 @@ def check_full(sample_records):
         print('test_gen_vectors: no full run (vectors/oracle), skipped')
         return
     man = json.load(open(mpath))
+    assert man['format'] == gen_vectors.MANIFEST_FORMAT and man['generator']['selection'] is None, \
+        (man['format'], man['generator']['selection'])
     files = sorted(f for f in os.listdir(out) if f.endswith('.jsonl.gz'))
     assert files == sorted(man['files']), (files, sorted(man['files']))
     with multiprocessing.Pool(min(len(files), os.cpu_count() or 1)) as pool:
         res = dict(zip(files, pool.map(scan_full, [os.path.join(out, f) for f in files])))
     seen = {}
-    for f, (sha, size, n, counts, sample) in res.items():
-        assert man['files'][f] == {'records': n, 'sha256': sha, 'bytes': size}, f
+    for f, (sha, n, counts, sample) in res.items():
+        m = man['files'][f]
+        assert (m['records'], m['content_sha256']) == (n, sha), f
         for e, (by_mode, by_rc) in counts.items():
             m = man['records_by_entry'][e]
             assert m['total'] == sum(by_mode.values()), e
@@ -269,8 +311,11 @@ def main():
         man_a = generate(dirs[0], 1, SAMPLE)
         man_b = generate(dirs[1], 1, SAMPLE)
         man_c = generate(dirs[2], 2, SAMPLE)
-        assert man_a == man_b, 'regeneration differs'
-        assert all(man_a['files'][f]['sha256'] != man_c['files'][f]['sha256'] for f in man_a['files'])
+        assert gen_vectors.content_view(man_a) == gen_vectors.content_view(man_b), 'regeneration differs'
+        assert all(man_a['files'][f]['content_sha256'] != man_c['files'][f]['content_sha256']
+                   for f in man_a['files'])
+        assert man_a['generator']['selection'] == {'entries': man_a['generator']['selection']['entries'],
+                                                   'family': None}
         by = records(dirs[0])
         assert set(by) == set(SAMPLE), set(SAMPLE) - set(by)
         total = 0
@@ -286,8 +331,7 @@ def main():
             assert {'0', '1', '2', '3', '4', '7'} <= set(modes), (e, modes)
             total += len(rs)
         for f, v in man_a['files'].items():
-            with open(os.path.join(dirs[0], f), 'rb') as fh:
-                assert hashlib.sha256(fh.read()).hexdigest() == v['sha256'], f
+            assert gen_vectors.content_sha256(os.path.join(dirs[0], f)) == v['content_sha256'], f
         assert total == man_a['totals']['records']
         print(f'test_gen_vectors: {total:,} records of {len(SAMPLE)} sample entries well formed, '
               f'regeneration identical')
@@ -308,6 +352,8 @@ def main():
         n2 = check_fma([r for _, r in by[FMA]])
         n3 = check_mfma_i8([r for _, r in by[MFMA]])
         print(f'test_gen_vectors: spot checks: {SADD} {n1}, {FMA} {n2} strict records, {MFMA} {n3}')
+        check_cli(dirs[0], man_a)
+        print('test_gen_vectors: --check accepts, regenerates and rejects as expected')
         if not args.no_full:
             check_full(by)
     print('test_gen_vectors: ok')

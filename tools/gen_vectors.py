@@ -11,9 +11,10 @@ writes
                                            mtime 0, entries in inventory order, calls in plan
                                            order, src {"generator", "seed", "index"}
   inventory/oracle_vectors.manifest.json   generator version, parameters and source hash, per
-                                           file records/bytes/sha256, per entry records by mode
-                                           and rc, planned calls by category, failed calls,
-                                           crashes
+                                           file records, content_sha256 (sha256 of the
+                                           uncompressed records, `zcat F | sha256sum`) and
+                                           gz_bytes, per entry records by mode and rc, planned
+                                           calls by category, failed calls, crashes
 Each record's operands have exact extents, computed per call exactly as the V1 recorder computes
 them (tools/record_tests/reference.h): extents that depend on controls (HIGH_D, DPP, register
 counts) are found per call. Identical records of an entry (same flags, instruction_flags, exec
@@ -57,8 +58,17 @@ fills (oracle/probe/probe_inputs.h).
 *.jsonl.gz files are replaced by the selection's and the manifest describes exactly them. An
 entry's records do not depend on the selection.
 
+--check verifies DIR against the manifest instead: it hashes the uncompressed records of every
+file the manifest lists; when one is missing or differs, or the generator sources changed since
+the manifest was written (generator.sources_sha256), it regenerates them with the manifest's seed,
+budget and selection (the new manifest goes to the work directory) and compares the content of
+the two manifests: everything except the sources hash and the gzip sizes, i.e. the parameters,
+per-file records and content hashes, totals and records_by_entry. Exit 0 when they agree.
+The compressed bytes are informational: another zlib may compress the same records differently.
+
 Usage: gen_vectors.py [--entries REGEX] [--family NAME] [--budget N] [--seed N] [--jobs N]
                       [--out DIR] [--manifest FILE] [--work DIR]
+       gen_vectors.py --check [--out DIR] [--manifest FILE] [--jobs N] [--work DIR]
 Environment: RJ (emulation/rocjitsu of the pinned checkout), BUILD (pinned build directory).
 """
 import argparse
@@ -73,6 +83,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -81,6 +92,7 @@ import gen_probe  # noqa: E402  (M8 value shapes)
 import gen_wrappers  # noqa: E402  (operand classification and the descriptor table)
 
 VERSION = 1
+MANIFEST_FORMAT = 2
 SEM_MODES = (0, 1, 2, 3, 7)
 RESERVED_MODE = 4
 # Input sets of a call: densities 0..3 of special values in random words, then the M8 probe's
@@ -457,7 +469,7 @@ def write_family(args):
     """Concatenate the raw parts of one family into its .jsonl.gz; return its summary."""
     family, parts, out = args
     stats, crashes, records = [], [], 0
-    h = hashlib.sha256()
+    h = hashlib.sha256()  # uncompressed records
     tmp = out + '.tmp'
     with open(tmp, 'wb') as raw:
         with gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0, compresslevel=6) as gz:
@@ -470,13 +482,50 @@ def write_family(args):
                             crashes.append(json.loads(line[7:]))
                         else:
                             gz.write(line)
+                            h.update(line)
                             records += 1
     os.replace(tmp, out)
-    with open(out, 'rb') as f:
-        for chunk in iter(lambda: f.read(1 << 20), b''):
-            h.update(chunk)
-    return family, {'records': records, 'sha256': h.hexdigest(), 'bytes': os.path.getsize(out)}, \
-        stats, crashes
+    return family, {'records': records, 'content_sha256': h.hexdigest(),
+                    'gz_bytes': os.path.getsize(out)}, stats, crashes
+
+
+def content_sha256(p):
+    """sha256 of the uncompressed contents of a .gz file, None when it does not decompress."""
+    h = hashlib.sha256()
+    try:
+        with gzip.open(p, 'rb') as f:
+            for chunk in iter(lambda: f.read(1 << 22), b''):
+                h.update(chunk)
+    except (OSError, EOFError, zlib.error):
+        return None
+    return h.hexdigest()
+
+
+def content_view(manifest):
+    """The manifest without the fields that may change while the records do not."""
+    m = json.loads(json.dumps(manifest))
+    m['generator'].pop('sources_sha256', None)
+    for f in m['files'].values():
+        f.pop('gz_bytes', None)
+    m['totals'].pop('bytes_gz', None)
+    return m
+
+
+def content_diff(a, b):
+    """Human-readable differences between two content views."""
+    out = []
+    for k in sorted(set(a) | set(b)):
+        if k in ('files', 'records_by_entry') or a.get(k) == b.get(k):
+            continue
+        out.append(f'{k}: {json.dumps(a.get(k))[:200]} -> {json.dumps(b.get(k))[:200]}')
+    for k in ('files', 'records_by_entry'):
+        x, y = a.get(k, {}), b.get(k, {})
+        diff = sorted(n for n in set(x) | set(y) if x.get(n) != y.get(n))
+        for n in diff[:10]:
+            out.append(f'{k}[{n}]: {json.dumps(x.get(n))} -> {json.dumps(y.get(n))}')
+        if len(diff) > 10:
+            out.append(f'{k}: {len(diff) - 10} more')
+    return out
 
 
 def sources_sha256():
@@ -506,21 +555,11 @@ def load_infos(entries_re, family):
     return infos
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--entries', help='regular expression (re.search) selecting entry names')
-    ap.add_argument('--family', help='only entries of this family')
-    ap.add_argument('--budget', type=int, default=400, help='planned calls per entry')
-    ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--jobs', type=int, default=os.cpu_count() or 1)
-    ap.add_argument('--out', default=path('vectors', 'oracle'))
-    ap.add_argument('--manifest', default=path('inventory', 'oracle_vectors.manifest.json'))
-    ap.add_argument('--work', default=path('build', 'oracle', 'gen'),
-                    help='harness build directory (raw outputs go to a temporary directory in it)')
-    args = ap.parse_args()
+def generate(args, entries, family, seed, budget, manifest_path):
+    """Generate the selection into args.out and write its manifest; return (manifest, status)."""
     start = time.time()
     exe = build(args.work)
-    infos = load_infos(args.entries, args.family)
+    infos = load_infos(entries, family)
     if not infos:
         raise SystemExit('gen_vectors: no entry selected')
     by_family, planned = {}, {}
@@ -533,7 +572,7 @@ def main():
         for k in range(0, len(fis), JOB_ENTRIES):
             text = []
             for info in fis[k:k + JOB_ENTRIES]:
-                t, cats = plan_text(info, args.budget, args.seed)
+                t, cats = plan_text(info, budget, seed)
                 text.append(t)
                 for c, n in cats.items():
                     planned[c] = planned.get(c, 0) + n
@@ -578,27 +617,28 @@ def main():
     totals['by_rc'] = dict(sorted(totals['by_rc'].items()))
     totals['by_mode'] = dict(sorted(totals['by_mode'].items()))
     totals['failed_by_reason'] = dict(sorted(failed.items()))
-    totals['bytes_gz'] = sum(f['bytes'] for f in files.values())
+    totals['bytes_gz'] = sum(f['gz_bytes'] for f in files.values())
     totals['entries'] = len(infos)
     totals['entries_with_records'] = sum(1 for r in by_entry.values() if r['total'])
     lock = json.load(open(path('inventory', 'upstream.lock.json')))
     manifest = {
-        'format': 1,
+        'format': MANIFEST_FORMAT,
         'upstream_commit': lock['rocm_systems']['commit'],
         'reference': 'R(e, m): the pinned library at CPU level 0 (flags bits 3..0 = 0), default host '
                      'FP environment, separate operand storage, exact extents (reference.h)',
         'generator': {'name': 'tools/gen_vectors.py', 'version': VERSION,
-                      'sources_sha256': sources_sha256(), 'seed': args.seed, 'budget': args.budget,
+                      'sources_sha256': sources_sha256(), 'seed': seed, 'budget': budget,
                       'modes': list(SEM_MODES) + [RESERVED_MODE],
-                      'selection': {'entries': args.entries, 'family': args.family}},
+                      'selection': ({'entries': entries, 'family': family}
+                                    if entries or family else None)},
         'files': dict(sorted(files.items())),
         'totals': totals,
         'planned_by_category': dict(sorted(planned.items())),
         'crashed': sorted(crashes, key=lambda c: c['entry']),
         'records_by_entry': dict(sorted(by_entry.items())),
     }
-    os.makedirs(os.path.dirname(os.path.abspath(args.manifest)), exist_ok=True)
-    with open(args.manifest, 'w') as f:
+    os.makedirs(os.path.dirname(os.path.abspath(manifest_path)), exist_ok=True)
+    with open(manifest_path, 'w') as f:
         json.dump(manifest, f, indent=1, sort_keys=False)
         f.write('\n')
     total = time.time() - start
@@ -606,7 +646,80 @@ def main():
           f'({totals["duplicate"]:,} duplicates, {totals["failed"]:,} failed calls, '
           f'{len(crashes)} crashed entries), {totals["bytes_gz"] / 1e6:.1f} MB gz in '
           f'{len(files)} files; plan {plan_time:.0f} s, run {run_time:.0f} s, total {total:.0f} s')
-    return 1 if crashes else 0
+    return manifest, 1 if crashes else 0
+
+
+def file_matches(item):
+    p, want = item
+    return content_sha256(p) == want
+
+
+def check(args):
+    """--check (module docstring); returns the exit status."""
+    try:
+        committed = json.load(open(args.manifest))
+    except (OSError, ValueError) as e:
+        print(f'gen_vectors: cannot read {args.manifest}: {e}', file=sys.stderr)
+        return 1
+    if committed.get('format') != MANIFEST_FORMAT:
+        print(f'gen_vectors: {args.manifest} has format {committed.get("format")}, want '
+              f'{MANIFEST_FORMAT}: regenerate it', file=sys.stderr)
+        return 1
+    g = committed['generator']
+    names = sorted(committed['files'])
+    items = [(os.path.join(args.out, n), committed['files'][n]['content_sha256']) for n in names]
+    with multiprocessing.Pool(max(1, min(len(items), args.jobs))) as pool:
+        ok = pool.map(file_matches, items)
+    stale = [n for n, k in zip(names, ok) if not k]
+    if os.path.isdir(args.out):
+        extra = sorted(n for n in os.listdir(args.out)
+                       if n.endswith('.jsonl.gz') and n not in committed['files'])
+        if extra:
+            print(f'gen_vectors: warning: {args.out} holds files the manifest does not list: {extra}',
+                  file=sys.stderr)
+    sources_changed = g['sources_sha256'] != sources_sha256()
+    if not stale and not sources_changed:
+        print(f'gen_vectors: {len(names)} files in {args.out} match {args.manifest}')
+        return 0
+    why = ([f'{len(stale)} missing or differing files ({", ".join(stale[:4])})'] if stale else []) + \
+        (['generator sources changed'] if sources_changed else [])
+    print(f'gen_vectors: regenerating: {"; ".join(why)}')
+    sel = g['selection'] or {}
+    regenerated = os.path.join(args.work, 'check.manifest.json')
+    new, status = generate(args, sel.get('entries'), sel.get('family'), g['seed'], g['budget'],
+                           regenerated)
+    diff = content_diff(content_view(committed), content_view(new))
+    if diff:
+        print(f'gen_vectors: the regenerated records differ from {args.manifest} (new manifest: '
+              f'{regenerated}):', file=sys.stderr)
+        for d in diff:
+            print(f'  {d}', file=sys.stderr)
+        return 1
+    print(f'gen_vectors: regenerated records identical to {args.manifest}' +
+          (' (the generator sources changed: rerun gen_vectors.py to record their hash)'
+           if sources_changed else ''))
+    return status
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--entries', help='regular expression (re.search) selecting entry names')
+    ap.add_argument('--family', help='only entries of this family')
+    ap.add_argument('--budget', type=int, default=400, help='planned calls per entry')
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--jobs', type=int, default=os.cpu_count() or 1)
+    ap.add_argument('--out', default=path('vectors', 'oracle'))
+    ap.add_argument('--manifest', default=path('inventory', 'oracle_vectors.manifest.json'))
+    ap.add_argument('--work', default=path('build', 'oracle', 'gen'),
+                    help='harness build directory (raw outputs go to a temporary directory in it)')
+    ap.add_argument('--check', action='store_true',
+                    help='verify --out against --manifest, regenerating when needed')
+    args = ap.parse_args()
+    if args.check:
+        if args.entries or args.family:
+            ap.error('--check takes the selection from the manifest')
+        return check(args)
+    return generate(args, args.entries, args.family, args.seed, args.budget, args.manifest)[1]
 
 
 if __name__ == '__main__':
