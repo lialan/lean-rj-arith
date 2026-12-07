@@ -1,0 +1,3 @@
+{
+  "M2:rj_arith_mfma_a_source_lane": "static inline helper in include/rj_arith/detail/rj_arith_mfma.h; not an exported entry point (no definition in the archive by design)"
+}

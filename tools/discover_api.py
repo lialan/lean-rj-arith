@@ -96,6 +96,10 @@ def main():
                 'status_outputs': [n for _, n in params if n in STATUS_NAMES],
                 'contract': contract_comment(lines, line),
             })
+    lock = json.load(open(pathlib.Path(out).parent.parent / 'upstream.lock.json'))
+    commit = lock['rocm_systems']['commit']
+    for r in rows:
+        r['upstream_commit'] = commit
     with open(out, 'w') as f:
         for r in rows:
             f.write(json.dumps(r) + '\n')

@@ -20,4 +20,5 @@ assert add['arch_suffix'] == 'gfx1250' and add['wave'] == 32 and add['mnemonic']
 assert add['status_outputs'] == ['excp_flag_user']
 assert rows['rj_arith_s_add_f32_gfx1250']['wave'] is None
 assert 'truth table' in rows['rj_arith_v_bitop3_b32_w32']['contract']
+assert all(r['upstream_commit'] == 'e74d2436033fa1b00b26d3fbff0d9a7fbd70b9d3' for r in rows.values())
 print('test_discover_api: ok')

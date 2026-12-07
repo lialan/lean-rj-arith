@@ -1,0 +1,1 @@
+{"method": "M2", "entry": "rj_arith_mfma_a_source_lane", "issue": "in clang AST but missed by header parse", "explanation": "static inline helper in include/rj_arith/detail/rj_arith_mfma.h; not an exported entry point (no definition in the archive by design)"}
