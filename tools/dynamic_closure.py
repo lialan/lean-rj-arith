@@ -58,6 +58,9 @@ Writes
                     functions (identical-code folding) or several same-name definitions
       libm_called   {libm name: most calls made by one entry call} in the reference build
       size          distinct functions executed (functions + unmapped + ambiguous)
+  inventory/db/m5b_nan_only.jsonl       one record per (entry, mode) whose instrumented-build outputs
+      differ from M8 only in NaN words (the m8_outputs:nan_only evidence): entry, mode,
+      input_sets (M8 set names), in entry_points order then mode
   inventory/db/discrepancies/M5b.jsonl  rows: build/lock mismatches, mapped functions outside
       the entry's static closure, libm calls outside its libm_shipped, unmapped names (one row
       per source function, per TU for internal ones), ambiguous addresses, rc or output-hash
@@ -552,6 +555,14 @@ def fold(binary, rj, instr, build):
     dump_rec = lambda rec: json.dumps(rec, separators=(',', ':')) + '\n'
     with open(os.path.join(db, 'dynamic_closure.jsonl'), 'w') as f:
         f.writelines(map(dump_rec, records))
+    nan_pairs = collections.defaultdict(list)
+    for e, mode, s in nan:
+        nan_pairs[(e, mode)].append(s)
+    rank = {e: i for i, e in enumerate(names)}
+    with open(os.path.join(db, 'm5b_nan_only.jsonl'), 'w') as f:
+        for (e, mode), sets in sorted(nan_pairs.items(), key=lambda kv: (rank[kv[0][0]], kv[0][1])):
+            f.write(dump_rec({'entry': e, 'mode': mode, 'upstream_commit': commit,
+                              'input_sets': sorted(sets, key=SETS.index)}))
     with open(os.path.join(db, 'discrepancies', 'M5b.jsonl'), 'w') as f:
         f.writelines(json.dumps(d) + '\n' for d in disc)
     summary(records, closures, disc, resolver.stats, libm_diff, stale, unused, nan, other,
