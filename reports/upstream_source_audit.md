@@ -71,7 +71,7 @@ M2 (clang AST) and M3 (archive symbols) are cross-checks of M1 (`tools/crosschec
 
 ## V1 upstream test recording
 
-Pending: `inventory/upstream_vectors.manifest.json` is not present; `verification.upstream_vectors` is "pending" for every entry.
+Manifest `inventory/upstream_vectors.manifest.json` (format 1, commit `e74d2436033fa1b00b26d3fbff0d9a7fbd70b9d3`): entries exercised 4,032 / 4,064 (99.2%); per-entry record counts: present.
 
 ## Reconciliation
 
@@ -83,5 +83,6 @@ Pending: `inventory/upstream_vectors.manifest.json` is not present; `verificatio
 | M5b | 13 / 13 (100.0%) |
 | M7 | 5 / 5 (100.0%) |
 | M8 | 2 / 2 (100.0%) |
+| V1 | 2 / 2 (100.0%) |
 
 All rows are listed with their explanations in `inventory/views/discrepancies.csv`.

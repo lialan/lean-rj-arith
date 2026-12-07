@@ -44,6 +44,12 @@
    "denominator": 402
   },
   {
+   "name": "upstream_source_audit:v1.exercised",
+   "report": "upstream_source_audit",
+   "numerator": 4032,
+   "denominator": 4064
+  },
+  {
    "name": "upstream_source_audit:disc.M2M3",
    "report": "upstream_source_audit",
    "numerator": 1,
@@ -75,6 +81,12 @@
   },
   {
    "name": "upstream_source_audit:disc.M8",
+   "report": "upstream_source_audit",
+   "numerator": 2,
+   "denominator": 2
+  },
+  {
+   "name": "upstream_source_audit:disc.V1",
    "report": "upstream_source_audit",
    "numerator": 2,
    "denominator": 2
