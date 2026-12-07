@@ -56,32 +56,28 @@ theorem rj_arith_v_bitop3_b32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32)
     rj_arith_v_bitop3_b32_w32 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
       MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Int.bitop3 false flags inst exec d a b c) := by
-  simp [rj_arith_v_bitop3_b32_w32, Frame.exec_ofVgprs, Frame.instructionFlags_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
-  rfl
+  frame_simp [rj_arith_v_bitop3_b32_w32]
 
 theorem rj_arith_v_bitop3_b32_w64_eq (flags inst : BitVec 64) (exec : BitVec 64)
     (d a b c : Vgpr 64) :
     rj_arith_v_bitop3_b32_w64 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
       MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Int.bitop3Wave64 false flags inst exec d a b c) := by
-  simp [rj_arith_v_bitop3_b32_w64, Frame.exec_ofVgprs, Frame.instructionFlags_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
-  rfl
+  frame_simp [rj_arith_v_bitop3_b32_w64]
 
 theorem rj_arith_v_bitop3_b16_w32_eq (flags inst : BitVec 64) (exec : BitVec 32)
     (d a b c : Vgpr 32) :
     rj_arith_v_bitop3_b16_w32 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
       MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Int.bitop3 true flags inst exec d a b c) := by
-  simp [rj_arith_v_bitop3_b16_w32, Frame.exec_ofVgprs, Frame.instructionFlags_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
-  rfl
+  frame_simp [rj_arith_v_bitop3_b16_w32]
 
 theorem rj_arith_v_bitop3_b16_w64_eq (flags inst : BitVec 64) (exec : BitVec 64)
     (d a b c : Vgpr 64) :
     rj_arith_v_bitop3_b16_w64 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
       MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Int.bitop3Wave64 true flags inst exec d a b c) := by
-  simp [rj_arith_v_bitop3_b16_w64, Frame.exec_ofVgprs, Frame.instructionFlags_ofVgprs, Frame.vgpr_ofVgprs, List.lookup]
-  rfl
+  frame_simp [rj_arith_v_bitop3_b16_w64]
 
 namespace Integer
 

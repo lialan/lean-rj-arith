@@ -42,7 +42,7 @@ A mirror is a thin adapter: it decodes its operands from the frame, runs the ent
 (usually `resolveAndValidate`), calls the family's typed kernel and wraps the result. Kernels
 stay typed and frame-free (`BitVec`, `Vgpr n`, explicit `flags`/`mode`/`exec`), so the prover
 uses them directly; each mirror has an `_eq` theorem that states it equals prologue plus kernel on
-a complete frame (`Frame.ofVgprs`). The BITOP3 Wave32 mirror is the pattern:
+a complete frame, proved by `frame_simp [mirror]`. The BITOP3 Wave32 mirror is the pattern:
 
 ```lean
 /-- `V_BITOP3_B32`, Wave32: truth table in `instruction_flags[7:0]`, CLAMP ignored, DPP routes A.
@@ -55,7 +55,8 @@ def rj_arith_v_bitop3_b32_w32 : Mirror := fun f => MirrorOut.vgpr "d" .int <$> d
 theorem rj_arith_v_bitop3_b32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_bitop3_b32_w32 (.ofVgprs flags inst exec [("d", d), ("a", a), ("b", b), ("c", c)]) =
       MirrorOut.vgpr "d" .int <$> (resolveAndValidate flags semStrict >>= fun flags =>
-        Int.bitop3 false flags inst exec d a b c)
+        Int.bitop3 false flags inst exec d a b c) := by
+  frame_simp [rj_arith_v_bitop3_b32_w32]
 ```
 
 ### Frames (`RjArith/Core/Frame.lean`)
@@ -76,7 +77,7 @@ Accessors state the shape the entry declares and return `Except RjError`:
 | `f.exec n`, `f.instructionFlags` | `BitVec n`, `BitVec 64`; `badFrame` when the record lacks them or EXEC is wider |
 | `f.vgprs name n regs`, `f.vgpr name n` | `Vector (Vgpr n) regs`, `Vgpr n` |
 | `f.word name w` | `BitVec w` |
-| `f.elems name w count` | `Vector (BitVec w) count` |
+| `f.elems name w count`, `f.elem name w i` | `Vector (BitVec w) count`; element `i` (data-dependent reads such as BVH `nodes`) |
 | `f.struct name`, `f.structs name count` | the fields as a `Frame`, one `Frame` per element |
 | `f.isNull name`, `f.has name`, `f.text name` | null pointers, status storage present (modes 3 and 7), test-only text |
 
@@ -90,8 +91,18 @@ WMMA/MFMA operands, register files, opsel-selected halves). Mirrors are still wr
 declared shape and may decode every operand before validating. `Frame.fill` decides what storage
 outside the record reads as: `none` (strict) makes it `badFrame`; `some g` makes word `i` of
 operand `name` (flat index: `reg * lanes + lane`, element index, 0 for a word; struct fields are
-`name.field`, `name[j].field`) read as `g name i`. Proofs use complete frames, where `fill` is
-never consulted.
+`name.field`, `name[j].field`) read as `g name i`.
+
+Proofs use complete frames, where `fill` is never consulted: `Frame.complete flags inst exec ops`
+with operands built by `Operand.ofVgprs` (any VGPR count, e.g. WMMA operands), `Operand.ofVgpr`,
+`Operand.ofWord` (literals, controls, carry-in), `Operand.ofElems` (element arrays) and
+`Operand.struct`; `Frame.ofVgprs` is the one-VGPR special case. Every accessor reads its operand
+through a function of the operand (`Frame.readVgprs`, `readWord`, `readElems`, `readElem`,
+`readStruct`, `readExec`), and the lemmas `readVgprs_ofVgprs`, `readWord_ofWord`,
+`readElems_ofElems`, `readElem_ofElems`, `readStruct_struct` and `readExec_toNat` rewrite a
+complete operand back to its value. The tactic `frame_simp [t, ...]` is `simp` with exactly these
+lemmas plus the given terms; `_eq` theorems are `by frame_simp [mirror]` (an `example` in
+`RjArith/Core/Frame.lean` reads back every operand kind).
 
 ### Results (`RjArith/Core/Output.lean`)
 
