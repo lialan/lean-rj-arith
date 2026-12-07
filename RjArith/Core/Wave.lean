@@ -59,4 +59,27 @@ theorem Vgpr.ofHalves_half (a : Vgpr 64) : Vgpr.ofHalves (a.half 0) (a.half 1) =
     have h2 : 32 * 1 + (i - 32) = i := by omega
     simp [h, h1, h2, hi]
 
+/-- A lane mask from a per-lane predicate: bit `i` is `p i`. Built bit by bit with
+`BitVec.cons`, so for a fixed width it unfolds to one Boolean per lane, which `bv_decide`
+treats as atoms; `getLsbD_laneMask` states it bit by bit. -/
+def laneMask : {n : Nat} → (Fin n → Bool) → BitVec n
+  | 0, _ => 0#0
+  | n + 1, p => BitVec.cons (p (Fin.last n)) (laneMask fun i => p i.castSucc)
+
+theorem getLsbD_laneMask : ∀ {n : Nat} (p : Fin n → Bool) (i : Nat),
+    (laneMask p).getLsbD i = if h : i < n then p ⟨i, h⟩ else false
+  | 0, p, i => by simp [laneMask]
+  | n + 1, p, i => by
+    simp only [laneMask, BitVec.getLsbD_cons, getLsbD_laneMask]
+    by_cases hi : i = n
+    · subst hi
+      simp [Fin.last]
+    · by_cases h : i < n
+      · simp [hi, h, show i < n + 1 by omega]
+      · simp [hi, h, show ¬i < n + 1 by omega]
+
+theorem getElem_laneMask {n : Nat} (p : Fin n → Bool) (i : Nat) (h : i < n) :
+    (laneMask p)[i] = p ⟨i, h⟩ := by
+  rw [← BitVec.getLsbD_eq_getElem, getLsbD_laneMask, dite_eq_left h]
+
 end RjArith

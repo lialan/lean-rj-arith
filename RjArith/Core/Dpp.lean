@@ -103,10 +103,6 @@ def dpp16Destinations (inst : BitVec 64) : BitVec 32 :=
     ((banks >>> 2) &&& 1) * 0xf00 ||| ((banks >>> 3) &&& 1) * 0xf000
   (bankLanes * (rows &&& 1)) ||| ((bankLanes * ((rows >>> 1) &&& 1)) <<< 16)
 
-/-- A lane mask from a per-lane predicate (bit `i` is `p i`). -/
-def laneMask (p : Fin 32 → Bool) : BitVec 32 :=
-  (List.finRange 32).foldl (fun m i => if p i then m ||| (1 <<< i.val) else m) 0
-
 /-- `dpp16_source`: the routed source and the effective destination EXEC. A lane reads its
 source when the source is in range (`dpp16ValidRow`) and active or FI is set; otherwise its
 routed word is positive zero. The destination EXEC keeps the lanes of `exec` that the row and
@@ -122,7 +118,8 @@ def dpp16Source (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) : Vgpr 32 ×
     validRow.getLsbD (lane.val % 16) && (fi || exec.getLsbD (src lane).toNat)
   let out : Vgpr 32 := Vector.ofFn fun lane => if read lane then a.lane (src lane).toNat else 0
   let readable := laneMask read
-  (out, exec &&& dpp16Destinations inst &&& (if inst &&& dppBoundCtrl != 0 then -1 else readable))
+  (out, exec &&& dpp16Destinations inst &&&
+    (if inst &&& dppBoundCtrl != 0 then BitVec.allOnes 32 else readable))
 
 /-- The routed source A and the EXEC the instruction runs with: DPP8 keeps EXEC, DPP16 filters
 it (`execute_dpp`'s routing step).
@@ -250,6 +247,25 @@ theorem dpp16Source_exec_le (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) 
   generalize laneMask _ = r
   generalize dpp16Destinations inst = m
   split <;> bv_decide
+
+/-- Lane `i` of the routed DPP16 EXEC: active, enabled by the row and bank masks, and, without
+BOUND_CTRL, with a readable source (in range, and active or FI). -/
+theorem dpp16Source_exec_getLsbD (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32)
+    (i : Fin 32) :
+    (dpp16Source exec inst a).2.getLsbD i =
+      (exec.getLsbD i && (dpp16Destinations inst).getLsbD i &&
+        (inst &&& dppBoundCtrl != 0 ||
+          ((dpp16ValidRow (dppCtrl inst)).getLsbD (i.val % 16) &&
+            (inst &&& dppFi != 0 ||
+              exec.getLsbD (dpp16Lane (dppCtrl inst) (BitVec.ofNat 5 i.val)).toNat)))) := by
+  simp only [dpp16Source, BitVec.getLsbD_and]
+  split
+  · next h =>
+    rw [h, BitVec.getLsbD_allOnes]
+    simp [i.isLt]
+  · next h =>
+    simp only [bne_iff_ne, ne_eq, Decidable.not_not] at h
+    simp [h, getElem_laneMask]
 
 /-- Without DPP8 or DPP16 bits `execute_dpp` fails. -/
 theorem execute_noDpp {α : Type} (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32)
