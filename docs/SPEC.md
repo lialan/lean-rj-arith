@@ -175,6 +175,45 @@ simulations of real kernels observe. It is modeled per entry point by its
 upstream resolution (usually to strict, sometimes to loose, sometimes to
 dedicated code).
 
+### NaN freedom (decision 6)
+
+Upstream constrains NaN sign and payload only for bit-exact semantics: its loose
+tests accept any NaN for an expected NaN (`docs/arith-design.md`, testing), and
+differing NaN selection is permitted only in Loose
+(`include/rj_arith/detail/rj_arith_wmma.h:493-494`). The reference model follows
+that contract.
+
+- **Where it applies.** A call is *NaN-free* when it executes the loose model:
+  mode 0; mode 1 when strict semantics would reject that call (best-effort
+  fallback); mode 7 when the entry's compatibility resolves to the loose model
+  (its probe match set contains mode 0, or its static resolution is LOOSE through
+  `resolve_compatibility(..., LOOSE)` or `loose_only`). Bit-exact paths (modes 2
+  and 3, mode 1 when strict accepts the call, mode 7 resolving to an exact mode)
+  are not NaN-free.
+- **What it frees.** Only written elements of floating-point outputs of a
+  NaN-free call. Inactive lanes, preserved halves, integer outputs, lane masks,
+  SCC and status registers stay exact. Infinities keep their sign, and non-NaN
+  values stay bit-exact with respect to the baseline path.
+- **Element formats.** `f16`, `bf16`, `f32`, `f64`; OCP `fp8_e4m3` (NaN is
+  S.1111.111), OCP `bf8_e5m2` (exponent all ones, mantissa nonzero); FNUZ
+  `fp8_e4m3_fnuz` and `bf8_e5m2_fnuz` (single NaN encoding `0x80`); `fp6`/`fp4`
+  and `int` (no NaN). An operand's lane bits (its VGPR words for that lane
+  concatenated, VGPR 0 lowest) split into elements of the format's width.
+- **Semantics.** A mirror returns a representative result and a freedom map.
+  The allowed outputs are
+  `{out | for every element e: out[e] = rep[e] or (free[e] and isNaN(rep[e]) and isNaN(out[e]))}`.
+  Whether a result is NaN is deterministic; only the NaN bits vary.
+- **Tests.** `rjtest` accepts an oracle vector when the oracle output is in the
+  allowed set of the Lean result.
+- **Prover.** Equivalence and refinement are stated over the allowed set, for
+  every NaN choice, never over the representative alone: NaN bits can flow into
+  later integer, class or sign operations, so a single canonical NaN would make
+  unsound equivalence proofs possible.
+- **Effect on gaps.** G4 rows on NaN-free calls are covered by this rule. G4
+  stays open for host-IEEE arithmetic on bit-exact paths, which needs
+  NaN-input verification against the oracle. Upstream finding U1 runs the
+  loose model in mode 7 and is therefore permitted.
+
 ## 4. Semantic variants and qualification
 
 Each Lean entry-point mirror takes the mode as input, exactly like the C API.
@@ -515,7 +554,7 @@ Upstream findings (reported, not gaps of this library):
 
 | Id | Finding | Evidence |
 |---|---|---|
-| U1 | `rj_arith_v_wmma_f16_16x16x{64,128}_bf8_bf8_w32` in compatibility mode return different NaN signs at CPU level 0 (SSE `addss` keeps the first operand's NaN) and at levels 1-3 (`vfmadd231ps` prefers the multiplicand's NaN); the header allows differing NaN selection only in Loose | `inventory/db/discrepancies/V1.jsonl`; `src/wmma/wmma_gfx1250_fp8.cpp:23,35-38` |
+| U1 | `rj_arith_v_wmma_f16_16x16x{64,128}_bf8_bf8_w32` in compatibility mode return different NaN signs at CPU level 0 (SSE `addss` keeps the first operand's NaN) and at levels 1-3 (`vfmadd231ps` prefers the multiplicand's NaN). Compatibility runs the loose model for these entries, so this is permitted under NaN freedom (§3); it remains a wording question for the header, which mentions only Loose | `inventory/db/discrepancies/V1.jsonl`; `src/wmma/wmma_gfx1250_fp8.cpp:23,35-38` |
 | U2 | `V_CVT_PK_F16_F32` has DPP16/DPP8 encodings in the MR-ISA XML but its rocjitsu handler has no DPP path | `inventory/db/discrepancies/M7.jsonl`; `generated/cdna5/vop3_exec_cvt.cpp:4132` |
 | U3 | upstream tests intentionally alias output operands (202,428 recorded calls); the recorded results match a CPU-level-0 re-execution with the same aliasing layout | `inventory/upstream_vectors.manifest.json` |
 
@@ -542,6 +581,8 @@ verbatim with hashes.
    instructions without an exact mode; the selection is recorded per proof.
 5. Test and proof packages may depend on `fp-lean`; the core `RjArith` library
    stays `Init`/`Std`-only.
+6. NaN sign and payload are constrained only on bit-exact paths; loose-model
+   calls have NaN freedom as specified in §3.
 
 ## 12. Working environment
 
