@@ -98,12 +98,16 @@ Recorded upstream test calls (`tools/record_tests/`):
 A recorded call whose test result differs from the reference is classified per call in the
 manifest (`baseline_matches_test_false`; categories in `tools/record_tests/merge.py`). Kind
 `nan_freedom`: the call is NaN-free under [SPEC §3](SPEC.md) (its entry's `nan_freedom` in
-`inventory/db/semantic_mapping.jsonl` is loose for the mode, or per-call, and in mode 1 always,
-with strict rejecting the call), rc and status agree, and every differing output element is a NaN
+`inventory/db/semantic_mapping.jsonl`: loose in mode 0 or 7; in mode 1 (loose or per-call) only
+when strict rejects the call), rc and status agree, and every differing output element is a NaN
 in both results in the format of the operand's `nan_layout` (lane bits split into elements; lanes
 outside EXEC must be equal). The test's result is then in the reference's allowed set: such calls
 are counted per mode (`nan_freedom_calls_by_mode`) and are not V1 rows; the record keeps the CPU
-level 0 result in `out`.
+level 0 result in `out`. The check cannot tell written elements from preserved ones inside EXEC
+(the other half or bytes under HIGH_D, SDWA or CVT_BYTE, lanes that DPP suppresses); both runs
+start from the same pre-call contents, so only an upstream write bug could hide there.
+`nan_only_calls_by_entry` counts, per entry and mode, every mismatch with such a NaN-only
+difference, NaN-free or not.
 
 Generated oracle vectors: `{"generator": "<source>", "seed": n, "index": n}`.
 

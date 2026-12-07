@@ -456,7 +456,8 @@ def nan_freedom_section(inv, S):
     rules = collections.Counter((m, r['modes'][str(m)]['nan_freedom'],
                                  r['modes'][str(m)].get('nan_freedom_rule', '-'))
                                 for r in ar for m in (1, 7) if 'nan_freedom' in r['modes'][str(m)])
-    out.append('\nRules behind the mode-1 and mode-7 values other than none:\n')
+    out.append('\nRules behind the written mode-1 and mode-7 values (none is written only with a '
+               'rule):\n')
     out.append(table(['Mode', 'nan_freedom', 'Rule', 'Entries'],
                      [[m, f, code(rule), S.pct(f'free.rule.m{m}.{f}.{rule}', n, len(ar))]
                       for (m, f, rule), n in sorted(rules.items())]))
@@ -658,7 +659,11 @@ def gfx1250_coverage_report(inv, S):
                f'IEEE-modelable value, binary-dependent NaN payload; G4 candidate; {LOWER}): '
                f'{S.pct("host_ieee_mode7", sum(c["flags"]["host_ieee_mode7"] for c in rj), len(rj))} of '
                f'rj-arith, of them classed exact '
-               f'{S.pct("host_ieee_mode7_exact", sum(1 for c in rj if c["flags"]["host_ieee_mode7"] and c["class_final"] == "rj-arith/exact"), max(1, sum(c["flags"]["host_ieee_mode7"] for c in rj)))}\n\n'
+               f'{S.pct("host_ieee_mode7_exact", sum(1 for c in rj if c["flags"]["host_ieee_mode7"] and c["class_final"] == "rj-arith/exact"), max(1, sum(c["flags"]["host_ieee_mode7"] for c in rj)))}; '
+               f'with a mode-7 candidate row that NaN freedom does not cover (flag `host_ieee_mode7_open`) '
+               f'{S.pct("host_ieee_mode7_open", sum(c["flags"]["host_ieee_mode7_open"] for c in rj), max(1, sum(c["flags"]["host_ieee_mode7"] for c in rj)))}, '
+               f'all such rows covered '
+               f'{S.pct("host_ieee_mode7_covered", sum(1 for c in rj if c["flags"]["host_ieee_mode7"] and not c["flags"]["host_ieee_mode7_open"]), max(1, sum(c["flags"]["host_ieee_mode7"] for c in rj)))}\n\n'
                f'`rj-arith/host-dependent` means a reachable entry has a mode-7 row of G1, G2 or G3 '
                f'(non-correctly-rounded libm) or G4 observed (binary-dependent NaN payload seen in '
                f'M5b) that NaN freedom (SPEC 3) does not cover; G4 candidates only set the flag '
@@ -782,6 +787,7 @@ def semantic_gap_report(inv, S):
                                     if e not in reach) or 'none') + '\n')
         if g['id'] == 'G4':
             out.append(g4_open_section(inv, S))
+            out.append(u4_section(inv, S))
         if not any(x['gap'] == g['id'] for x in gen):
             out.append('No generated rows.\n')
     out.append('## Modelable libm uses (not gaps)\n')
@@ -825,6 +831,35 @@ def g4_open_section(inv, S):
         if es:
             out.append(f'Open mode-{m} nan-candidate rows of gfx1250-reachable entries ({len(es)}): '
                        + ', '.join(code(e) for e in es) + '\n')
+    return '\n'.join(out) + '\n'
+
+
+def u4_section(inv, S):
+    """Finding U4 evidence: entries whose upstream text promises Compatibility NaN behaviour
+    (mode 7 nan_freedom_rule upstream-nan-priority) while M5b or V1 shows NaN-only differences."""
+    nan7 = {g['entry']: len(g['input_sets']) for g in inv.gaps
+            if g.get('kind') == 'nan-observed' and g['mode'] == 7}
+    v1 = (inv.manifest or {}).get('nan_only_calls_by_entry', {})
+    promised = [r for r in inv.arith
+                if r['modes']['7'].get('nan_freedom_rule') == 'upstream-nan-priority']
+    rows = []
+    for r in promised:
+        e = r['entry']
+        m5b, calls = nan7.get(e, 0), v1.get(e, {}).get('7', 0)
+        if m5b or calls:
+            cites = sorted({x['at'].replace(f'{build_mapping.ARITH_REL}/', '')
+                            for x in r['modes']['7']['nan_freedom_evidence']})
+            rows.append([code(e), ', '.join(code(c) for c in cites),
+                         S.pct(f'u4.{e}.m5b', m5b, SETS), calls])
+    out = ['### Upstream finding U4: Compatibility NaN promises contradicted by the data\n',
+           'Entries whose upstream header or source comment promises Compatibility NaN behaviour '
+           f'({S.pct("u4.promised", len(promised), len(inv.arith))} arithmetic entries; mode 7 '
+           '`nan_freedom` none, rule `upstream-nan-priority`) but whose mode-7 results differ only '
+           'in NaN bits between the instrumented and reference builds (M5b input sets, G4 observed) '
+           'or between the test\'s CPU level and CPU level 0 (V1 `nan_only_calls_by_entry`, mode-7 '
+           f'calls). Per SPEC 3 these NaN bits stay constrained and the rows stay open ({LOWER}).\n']
+    out.append(table(['Entry', 'Promise', 'M5b NaN-only input sets', 'V1 NaN-only mode-7 calls'], rows)
+               if rows else 'None.')
     return '\n'.join(out) + '\n'
 
 

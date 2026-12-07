@@ -33,8 +33,12 @@
 //      simd mismatch of a NaN-free call (SPEC section 3: the entry's nan_loose mode mask, or
 //      nan_percall with strict rejecting the call at CPU level 0 in the same layout) whose rc and
 //      status agree and whose outputs differ only in elements that are NaN in both results under
-//      the operand's NanFormat, in active lanes, is nan_freedom; the nature of a difference
-//      (rc, status, NaN sign or payload per format, value) is recorded with the first
+//      the operand's NanFormat, in active lanes, is nan_freedom. Every level0 or simd mismatch
+//      with such a NaN-only difference is also counted per (entry, mode) as nan_only, free or not.
+//      The comparison cannot tell written elements from preserved ones inside EXEC (the other
+//      half or bytes under HIGH_D, SDWA or CVT_BYTE, lanes DPP suppresses): both runs start from
+//      the same pre-call contents, so only an upstream write bug could hide there. The nature of a
+//      difference (rc, status, NaN sign or payload per format, value) is recorded with the first
 //      differing word;
 //   6. deduplicate on what is recorded (entry, flags, instruction_flags, exec, in) and keep at
 //      most CAP_KEY records per (entry, mode, control word) and CAP_ENTRY per entry.
@@ -333,7 +337,7 @@ struct State {
   std::unordered_set<Key, KeyHash> kept;
   std::unordered_map<CapKey, uint32_t, CapHash> per_key;
   std::vector<uint32_t> per_entry;
-  std::vector<std::array<uint64_t, 8>> calls, calls_simd;
+  std::vector<std::array<uint64_t, 8>> calls, calls_simd, nan_only;
   std::vector<uint64_t> n_kept, n_dup, n_cap, n_status_low;
   uint64_t nested = 0, levels[16] = {};
   std::map<std::pair<int, std::string>, uint64_t> fail, extended, clipped, shrunk, alias;
@@ -415,6 +419,8 @@ void write_stats() {
     for (int m = 0; m < 8; ++m) s += (m ? "," : "") + std::to_string(G->calls[id][m]);
     s += "],\"calls_simd\":[";
     for (int m = 0; m < 8; ++m) s += (m ? "," : "") + std::to_string(G->calls_simd[id][m]);
+    s += "],\"nan_only\":[";
+    for (int m = 0; m < 8; ++m) s += (m ? "," : "") + std::to_string(G->nan_only[id][m]);
     s += "],\"kept\":" + std::to_string(G->n_kept[id]) + ",\"dup\":" + std::to_string(G->n_dup[id]) +
          ",\"cap\":" + std::to_string(G->n_cap[id]) +
          ",\"status_low_mode\":" + std::to_string(G->n_status_low[id]);
@@ -504,6 +510,7 @@ struct Init {
     G->per_entry.assign(NENTRY, 0);
     G->calls.assign(NENTRY, {});
     G->calls_simd.assign(NENTRY, {});
+    G->nan_only.assign(NENTRY, {});
     G->n_kept.assign(NENTRY, 0);
     G->n_dup.assign(NENTRY, 0);
     G->n_cap.assign(NENTRY, 0);
@@ -1331,17 +1338,20 @@ int record(int id, Args &a) {
       category = level > CPU_MAX ? "invalid_cpu_level" : level == 0 ? "level0" : "simd";
     }
     kind = nature(e, t_test, *ref, &first);
-    const uint64_t loose = a.flags & ~(CPU_MASK | 0x70000ull);
+    // The call's flags at CPU level 0 with the semantics field cleared (Loose).
+    const uint64_t loose_l0 = a.flags & ~(CPU_MASK | 0x70000ull);
     int rc_s = NOT_RUN; // strict at CPU level 0 in the same layout, run on demand
     auto strict_rejects = [&] {
-      if (rc_s == NOT_RUN) rc_s = run_layout(e, a, loose | 2ull << 16, aliased_layout, t_y);
+      if (rc_s == NOT_RUN) rc_s = run_layout(e, a, loose_l0 | 2ull << 16, aliased_layout, t_y);
       return rc_s != 0 && rc_s != FAULTED && rc_s != NOFIT;
     };
     // NaN freedom (SPEC section 3): on a NaN-free call the NaN bits of floating-point output
     // elements are free, so a difference only there is permitted.
-    if ((category == "level0" || category == "simd") && readable &&
-        ((e.nan_loose >> mode & 1) || ((e.nan_percall >> mode & 1) && strict_rejects())) &&
-        nan_only(e, a, t_test, *ref)) {
+    const bool nan_diff = (category == "level0" || category == "simd") && readable &&
+                          nan_only(e, a, t_test, *ref);
+    if (nan_diff) G->nan_only[id][mode]++;
+    if (nan_diff &&
+        ((e.nan_loose >> mode & 1) || ((e.nan_percall >> mode & 1) && strict_rejects()))) {
       category = "nan_freedom";
       if (rc_s != NOT_RUN) diagnosis = "{\"rc_strict\":" + std::to_string(rc_s) + "}";
     }
@@ -1351,9 +1361,9 @@ int record(int id, Args &a) {
     // controls, so for it strict must also reject the call.
     if (category == "simd" && (mode == 1 || mode == 7)) {
       strict_rejects();
-      run_layout(e, a, loose, aliased_layout, t_y);
+      run_layout(e, a, loose_l0, aliased_layout, t_y);
       const bool base_loose = same_outs(e, t_y, *ref, false);
-      run_layout(e, a, loose | (uint64_t)level, aliased_layout, t_z);
+      run_layout(e, a, loose_l0 | (uint64_t)level, aliased_layout, t_z);
       const bool test_loose = readable && same_outs(e, t_z, t_test, false);
       if (base_loose && test_loose && (mode == 7 || strict_rejects())) {
         category = "simd_loose_fallback";

@@ -101,9 +101,9 @@ A call is NaN-free when it executes the loose model; its written floating-point 
 | 1 | 675 / 4,064 (16.6%) | 111 / 4,064 (2.7%) | 3,191 / 4,064 (78.5%) | 87 / 4,064 (2.1%) |
 | 2 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 3 | - | - | 4,064 / 4,064 (100.0%) | - |
-| 7 | 551 / 4,064 (13.6%) | - | 3,232 / 4,064 (79.5%) | 281 / 4,064 (6.9%) |
+| 7 | 495 / 4,064 (12.2%) | - | 3,457 / 4,064 (85.1%) | 112 / 4,064 (2.8%) |
 
-Rules behind the mode-1 and mode-7 values other than none:
+Rules behind the written mode-1 and mode-7 values (none is written only with a rule):
 
 | Mode | nan_freedom | Rule | Entries |
 |---|---|---|---|
@@ -111,14 +111,17 @@ Rules behind the mode-1 and mode-7 values other than none:
 | 1 | per-call | `strict-controls` | 103 / 4,064 (2.5%) |
 | 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
 | 1 | unknown | `closure-differs` | 87 / 4,064 (2.1%) |
-| 7 | loose | `probe-loose` | 304 / 4,064 (7.5%) |
-| 7 | loose | `static-best-effort` | 31 / 4,064 (0.8%) |
-| 7 | loose | `static-loose` | 216 / 4,064 (5.3%) |
-| 7 | unknown | `best-effort-only` | 19 / 4,064 (0.5%) |
-| 7 | unknown | `closure-differs` | 61 / 4,064 (1.5%) |
-| 7 | unknown | `dedicated` | 172 / 4,064 (4.2%) |
-| 7 | unknown | `probe-ambiguous` | 13 / 4,064 (0.3%) |
-| 7 | unknown | `static-loose-differs` | 16 / 4,064 (0.4%) |
+| 7 | loose | `probe-loose` | 266 / 4,064 (6.5%) |
+| 7 | loose | `static-best-effort` | 22 / 4,064 (0.5%) |
+| 7 | loose | `static-loose` | 207 / 4,064 (5.1%) |
+| 7 | none | `helper-strict` | 693 / 4,064 (17.1%) |
+| 7 | none | `upstream-nan-priority` | 109 / 4,064 (2.7%) |
+| 7 | unknown | `best-effort-only` | 6 / 4,064 (0.1%) |
+| 7 | unknown | `closure-differs` | 30 / 4,064 (0.7%) |
+| 7 | unknown | `dedicated` | 53 / 4,064 (1.3%) |
+| 7 | unknown | `helper-mixed` | 4 / 4,064 (0.1%) |
+| 7 | unknown | `probe-ambiguous` | 7 / 4,064 (0.2%) |
+| 7 | unknown | `static-loose-differs` | 12 / 4,064 (0.3%) |
 
 ## Output element layouts (`nan_layout`)
 
@@ -127,8 +130,8 @@ Format of the elements an output operand's lane bits split into (SPEC 3 "Element
 | Format | Output operands |
 |---|---|
 | `int` | 4,876 / 6,734 (72.4%) |
-| `f32` | 831 / 6,734 (12.3%) |
-| `f16` | 588 / 6,734 (8.7%) |
+| `f32` | 839 / 6,734 (12.5%) |
+| `f16` | 580 / 6,734 (8.6%) |
 | `f64` | 248 / 6,734 (3.7%) |
 | `bf16` | 54 / 6,734 (0.8%) |
 | `fp6` | 36 / 6,734 (0.5%) |
@@ -157,7 +160,7 @@ SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or
 | 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 425 / 1,143 (37.2%) | 718 / 1,143 (62.8%) |
 | 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) |
 | 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) |
-| 7 | 61 / 61 (100.0%) | 0 / 61 (0.0%) | 336 / 1,180 (28.5%) | 844 / 1,180 (71.5%) |
+| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 292 / 1,180 (24.7%) | 888 / 1,180 (75.3%) |
 
 ## Correctly rounded libm (modelable notes)
 

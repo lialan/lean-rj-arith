@@ -26,7 +26,10 @@ Mismatch categories (recorder.cpp), decided per call:
                      semantic_mapping.jsonl, per-call and mode 1 only when strict rejects the
                      call) whose results differ only in output elements that are NaN in both
                      under the operand's nan_layout, in active lanes, with equal rc and status;
-                     counted per mode (nan_freedom_calls_by_mode), never a V1 row
+                     counted per mode (nan_freedom_calls_by_mode), never a V1 row. Every level0
+                     or simd mismatch with such a NaN-only difference, free or not, is counted per
+                     entry and mode in nan_only_calls_by_entry (evidence for entries whose
+                     Compatibility promises NaN priority)
   simd_loose_fallback  a Best-effort or Compatibility call whose level-0 result equals Loose at
                      level 0 and whose test result equals Loose at the test's level; for
                      Best-effort, strict must also reject the call
@@ -81,7 +84,7 @@ def gtest_results(p):
 
 def dump_manifest(manifest):
     """JSON with one-space indentation, except one line per entry in the per-entry maps."""
-    compact = {'records_by_entry', 'not_recorded_by_entry'}
+    compact = {'records_by_entry', 'not_recorded_by_entry', 'nan_only_calls_by_entry'}
     parts = []
     for k, v in manifest.items():
         if k in compact and v:
@@ -121,6 +124,7 @@ def main():
     # ---- per-binary statistics
     calls = collections.Counter()           # (entry, mode)
     calls_simd = collections.Counter()      # (entry, mode), test CPU level != 0
+    nan_only = collections.Counter()        # (entry, mode), NaN-only level0/simd mismatches
     levels = collections.Counter()
     mismatch = collections.Counter()        # (entry, mode, category, nature)
     fails = collections.Counter()           # (entry, reason)
@@ -146,6 +150,7 @@ def main():
                 for m in range(8):
                     calls[(e, m)] += r['calls'][m]
                     calls_simd[(e, m)] += r['calls_simd'][m]
+                    nan_only[(e, m)] += r['nan_only'][m]
                 for k, n in r['mismatch'].items():
                     m, cat, nat = k.split('/', 2)
                     mismatch[(e, int(m), cat, nat)] += n
@@ -362,6 +367,11 @@ def main():
             'discrepancy_rows': len(rows),
         },
         'gtest': gt,
+        # Level0/simd mismatches whose differences are NaN-only under nan_layout, per entry and
+        # mode, whether or not the call is NaN-free (read by tools/report.py for finding U4).
+        'nan_only_calls_by_entry': {
+            e: {str(m): nan_only[(e, m)] for m in range(8) if nan_only[(e, m)]}
+            for e in sorted({e for (e, m), n in nan_only.items() if n})},
         # Kept records per entry and semantics mode, for every entry with at least one record
         # (read by tools/build_mapping.py as verification.upstream_vectors).
         'records_by_entry': {e: {'total': sum(v), 'by_mode': {str(m): v[m] for m in range(8)}}

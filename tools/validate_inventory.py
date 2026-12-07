@@ -19,10 +19,12 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
   mapping           semantic_mapping covers every entry; tiers, classes and gap references are
                     well formed; text-tier modes have entry-level evidence
   nan-freedom       (SPEC 3) per arithmetic (entry, mode) nan_freedom is absent (none) or loose,
-                    per-call or unknown, with a rule for modes 1 and 7; mode 0 is loose, modes 2
+                    per-call or unknown, with a rule for modes 1 and 7, or none with a rule
+                    (helper-strict, upstream-nan-priority) and evidence; mode 0 is loose, modes 2
                     and 3 are none, per-call only in mode 1; utility entries have none; every
-                    output operand has a nan_layout {format, width} of a known format (unknown
-                    with why)
+                    output operand has a nan_layout {format, width} of a known format (why when
+                    format or width is unknown); evidence and layout at/quote are cited upstream
+                    lines (checked with the citations)
   gaps              G1-G6 present; generated rows reference existing (entry, mode) pairs; the G4
                     triples reproduce the M5b m8_outputs:nan_only counts; every G4 row carries its
                     (entry, mode)'s nan_freedom and covered_by_nan_freedom, covered only for loose
@@ -70,7 +72,8 @@ CLASSES = {'rj-arith/exact', 'rj-arith/compat-only', 'rj-arith/host-dependent', 
            'non-arith', 'unclassified'}
 STAT = re.compile(r'(\d[\d,]*) / (\d[\d,]*) \((\d+\.\d)%\)')
 MAX_BYTES = 16_000_000
-FREEDOM = {'loose', 'per-call', 'unknown'}   # "none" is written by omission
+FREEDOM = {'loose', 'per-call', 'unknown'}   # "none" is written by omission or with a rule
+NONE_RULES = {'helper-strict', 'upstream-nan-priority'}
 LAYOUTS = {'f16', 'bf16', 'f32', 'f64', 'fp8_e4m3', 'bf8_e5m2', 'fp8_e4m3_fnuz', 'bf8_e5m2_fnuz',
            'fp6', 'fp4', 'int', 'unknown'}
 
@@ -117,7 +120,7 @@ class Citations:
             return self.fail(what, at, 'line missing')
         def piece(text):
             t = text.strip()
-            return t[2:].strip() if rel.endswith('.h') and t.startswith('//') else t
+            return t[2:].strip() if t.startswith('//') else t
         pieces = [piece(x) for x in lines[n - 1:n + 80]]
         if contains is not None and contains not in pieces[0]:
             return self.fail(what, at, f'line does not contain {contains!r}')
@@ -323,7 +326,8 @@ def main():
             lay = o.get('nan_layout')
             if not lay or lay.get('format') not in LAYOUTS or not (
                     isinstance(lay.get('width'), int) or lay.get('width') == 'unknown') or \
-                    (lay['format'] == 'unknown') != ('why' in lay):
+                    ('unknown' in (lay['format'], lay['width'])) != ('why' in lay) or \
+                    ('at' in lay) != ('quote' in lay):
                 problems.append((e, o['name'], lay))
         for m, mm in r['modes'].items():
             f = mm.get('nan_freedom')
@@ -331,10 +335,12 @@ def main():
                 ok = f is None
             elif m == '0':
                 ok = f == 'loose'
+            elif f == 'none':
+                ok = mm.get('nan_freedom_rule') in NONE_RULES and bool(mm.get('nan_freedom_evidence'))
             else:
                 ok = f is None or (f in FREEDOM and mm.get('nan_freedom_rule')
                                    and (f != 'per-call' or m == '1'))
-            if not ok or (f == 'none'):
+            if not ok:
                 problems.append((e, m, f))
     C.check('nan-freedom', not problems, f'{len(mapping):,} records, {outputs:,} output operands; '
                                          f'problems {problems[:5]}')
@@ -444,7 +450,14 @@ def main():
                 rec = cite.record(f'{e} reserved', res['at'], e, 4); n += 1
                 if rec and 0 in rec['rc_by_input'].values():
                     cite.fail(f'{e} reserved', res['at'], 'mode 4 has rc 0')
+            for o in r['operands']['outputs']:
+                if 'at' in o['nan_layout']:
+                    cite.upstream(f'{e} nan_layout', o['nan_layout']['at'], o['nan_layout']['quote'])
+                    n += 1
             for m, mm in r['modes'].items():
+                for x in mm.get('nan_freedom_evidence', []):
+                    cite.upstream(f'{e} mode {m} nan_freedom', x['at'], x['quote'])
+                    n += 1
                 ev = mm['qualification'].get('evidence')
                 if not isinstance(ev, list):
                     continue

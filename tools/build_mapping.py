@@ -20,7 +20,8 @@ tools/validate_inventory.py --regenerate reruns this tool and report.py and diff
 Per-entry record (semantic_mapping.jsonl), beyond the M1/M4 fields copied verbatim (signature
 params are [type, name]; roles are in operands). Fields with no content (per-mode host_fp_ops,
 libm, gaps, g4, primitives, data_dependent_rc, nan_freedom; operands.reads_output(_by_mode)) are
-omitted, so absence means none (for nan_freedom: the value "none"):
+omitted, so absence means none (for nan_freedom: the value "none", which is written only
+together with a rule):
   architectures   the arch suffix, plus "gfx1250" when M7 lists the entry in some instruction's
                   rj_wave32_reachable. Only the gfx1250 VM bindings were joined, so the list is a
                   lower bound; an unsuffixed entry no gfx1250 instruction reaches is ["unknown"].
@@ -204,9 +205,11 @@ free (a NaN may be any NaN of the element's format), everything else stays exact
   per-call   a call is NaN-free exactly when strict semantics reject it (mode 2 returns rc != 0 at
              CPU level 0 for the call's inputs and controls);
   unknown    the data cannot decide; treated as not NaN-free;
-  none       bit-exact; the field is then omitted (absence means "none"). Utility entries: n/a.
-nan_freedom_rule names the rule behind a value other than none; nan_freedom_controls is the
-[control-word mask, flags mask] of control bits M8 accepts alone in mode 0 and not in mode 2.
+  none       bit-exact; the field is omitted (absence means "none") unless a rule decided it
+             (helper-strict, upstream-nan-priority). Utility entries: n/a.
+nan_freedom_rule names the rule behind a written value; nan_freedom_controls is the [control-word
+mask, flags mask] of control bits M8 accepts alone in mode 0 and not in mode 2;
+nan_freedom_evidence lists {at, quote} upstream citations (helper resolver sites, NaN promises).
 Conservative reading of SPEC 3 (fewer calls free; closures are the M5b dynamic closures over the
 eight M8 input sets with default controls, P = entry_probe.mode7_matches, S = M4
 compat_resolution):
@@ -226,29 +229,40 @@ compat_resolution):
              0 but not in mode 2; else none.
   mode 7     (SPEC 3: "mode 7 when the entry's compatibility resolves to the loose model (its
              probe match set contains mode 0, or its static resolution is LOOSE through
-             resolve_compatibility(..., LOOSE) or loose_only)".) Mode 7 never succeeds: none.
-             S strict or strict+status: none (the code resolves to an exact mode even where the
-             probe cannot tell it from loose, e.g. gfx942 V_CEIL_F32 runs its exact path in mode
-             7). S LOOSE: loose (static-loose) when 0 is in P and the mode-7 closure equals the
-             mode-0 closure, else unknown (static-loose-differs: the entry hands a Compatibility
-             policy to its kernel, e.g. V_PK_ADD_F16, whose mode 7 matches strict). S best-effort:
-             loose (static-best-effort) when mode 1 is loose, 0 is in P and the closures of modes 7
-             and 0 are equal, else unknown (static-best-effort-differs). S unresolved (resolved in
-             helpers): none when P contains 2 or 3 and 0 is not in P or the mode-7 closure equals
-             a successful mode-2/3 closure; loose (probe-loose) when P contains 0 but neither 2 nor
-             3 and the closures of modes 7 and 0 are equal; else unknown (dedicated: P empty;
-             best-effort-only: P = [1]; closure-differs: P loose but the closures differ;
-             probe-ambiguous: P contains 0 and 2 or 3, closures not decisive).
-             Interpretations: "contains mode 0" is the compat probe label loose (0 in P, neither 2
-             nor 3), since P contains 0 for most exact entries too; P is the full match set
-             (status included), not mode7_numeric_matches; probe evidence needs equal closures.
+             resolve_compatibility(..., LOOSE) or loose_only)".) Decision table in the
+             nan_freedom_mode7 docstring. Inputs: the M4 static resolution of the entry body
+             (strict wins over the probe, e.g. gfx942 V_CEIL_F32 runs its exact path in mode 7);
+             helper-level resolution, which M4 leaves unresolved: the resolve_compatibility and
+             loose_only call sites in the functions the mode-7 M5b closure executes (only exact
+             literals: none, helper-strict, e.g. V_PK_MINIMUM3_F16 at half_minmax.cpp:152; an
+             unconditional exact or best-effort site next to one that may be LOOSE keeps a
+             probe-loose entry unknown, helper-mixed); the probe match set P; equal M5b closures
+             of modes 7 and 0. Interpretations: "contains mode 0" is the compat probe label loose
+             (0 in P, neither 2 nor 3), since P contains 0 for most exact entries too; P is the
+             full match set (status included), not mode7_numeric_matches; probe evidence needs
+             equal closures; a best-effort resolution is none when mode 1 is none.
+             Upstream NaN promises (project decision I1): where an upstream header or source
+             comment attached to the entry promises Compatibility NaN behaviour (NaN priority,
+             selection, policy, payload, quieting, canonical NaNs), mode 7 is none
+             (upstream-nan-priority) even if the probe or a LOOSE resolution would allow
+             freedom. Attached: the governing header comment block (the last one before the
+             declaration) of the entry and of the public entries it reaches, all architectures
+             (conservative); comments above and inside the functions of the mode-7 closure,
+             skipping pieces that name only other architectures (shared templates). The gap
+             report lists the promised entries whose data shows NaN-only differences (U4).
 nan_layout (operands.outputs[*]; SPEC 3 "Element formats"): {format, width} of the elements an
 output's lane bits split into (its VGPR words for one lane concatenated, VGPR 0 lowest; a pointer
 output's bytes little-endian), plus why when unknown:
   int        status (status_out, fp_status, state), masks and SCC (carry, condition, exec, scc,
              mode) and every output of a comparison (v_cmp*, v_cmpx*, s_cmp*, s_cmpk*, *_class_*),
-             of the pointee width;
-  otherwise  the destination type of the mnemonic: its first type token; for MFMA/SMFMAC/WMMA/
+             of the pointee width ("unknown", with why, for another C type);
+  otherwise  the destination type of the mnemonic: DEST_TYPE_OVERRIDE for mnemonics whose first
+             type token is a source type, with the header sentence in at/quote
+             (V_INTERP_P10_F16_F32 and its RTZ form write FP32 D, rj_arith_graphics.h:224;
+             gfx10 V_INTERP_P1LL/P1LV_F16 write FP32, rj_arith_graphics.h:89; audited against the
+             headers: the other mnemonics with two different type tokens outside conversions and
+             matrix operations, which name the destination first); else its first type
+             token; for MFMA/SMFMAC/WMMA/
              SWMMAC the token after the operation (scale/scale16 skipped, bf16f32 is bf16):
              f16/bf16 16, f32 32, f64 64, fp6/bf6 fp6 6, fp4 4, integer types (i, u, b, iu) int
              of their width, fp8/bf8 8: FNUZ fp8_e4m3_fnuz/bf8_e5m2_fnuz for _gfx942 and the
@@ -271,7 +285,8 @@ rj-arith/exact if one of them has mode_support[2] == "ok" and the VM does not re
 (refuses_bit_exact_strict false), else rj-arith/compat-only; reason names every cause (gap rows;
 the VM refusal; a data-dependent mode 2; entries rejecting mode 2; entries accepting it). Flags:
 shared (an entry without the _gfx1250 suffix), vm_partial (a vm_partial_aspect other than
-operand-decoding), host_ieee_mode7 (an entry has a G4 candidate row in mode 7).
+operand-decoding), host_ieee_mode7 (an entry has a G4 candidate row in mode 7),
+host_ieee_mode7_open (one of those rows is not covered by NaN freedom).
 
 Usage: build_mapping.py [--db DIR] [--manifest PATH]
 Environment: RJ (emulation/rocjitsu of the pinned checkout).
@@ -935,6 +950,16 @@ class TextIndex:
         self.multi = {e: isinstance(p, Passage) and len(forms[(p.at_file, p.starts[0][1])]) > 1
                       for e, p in self.passage.items()}
 
+    def sentence_at(self, header, phrase):
+        """file:line of the header comment line on which phrase starts."""
+        rel = f'{ARITH_REL}/include/rj_arith/detail/{header}'
+        for first, last, pieces in self.blocks[header]:
+            for i, piece in enumerate(pieces):
+                if phrase.split()[0] in piece and phrase in ' '.join(pieces[i:i + 3]) and \
+                        ' '.join(pieces[i:i + 3]).find(phrase) <= len(piece):
+                    return f'{rel}:{first + i}'
+        raise KeyError((header, phrase))
+
     def contract_passage(self, rec):
         if not rec['contract']:
             return None
@@ -1158,67 +1183,284 @@ def strict_only_controls(db, e):
 
 
 def nan_freedom_mode1(db, e):
-    """(freedom, rule) of mode 1; see the module docstring."""
+    """(freedom, rule, controls) of mode 1; see the module docstring."""
     if not success(db, e, 1):
-        return 'none', None
+        return 'none', None, None
     if not success(db, e, 2):
         if dyn_functions(db, e, 1) == dyn_functions(db, e, 0):
-            return 'loose', 'strict-rejects'
-        return 'unknown', 'closure-differs'
+            return 'loose', 'strict-rejects', None
+        return 'unknown', 'closure-differs', None
     r0, r1, r2 = (db.modes[(e, m)] for m in (0, 1, 2))
+    ctrl = strict_only_controls(db, e)
     if r2['data_dependent_rc']:
         def out(r, s):
             return r['rc_by_input'][s], (r['outputs_hash_by_input'] or {}).get(s)
         split = all(out(r1, s) == out(r0 if rc else r2, s) for s, rc in r2['rc_by_input'].items())
         inside = dyn_functions(db, e, 1) <= dyn_functions(db, e, 0) | dyn_functions(db, e, 2)
-        return ('per-call', 'strict-data') if split and inside else ('unknown', 'data-split')
+        return (('per-call', 'strict-data', ctrl) if split and inside
+                else ('unknown', 'data-split', None))
     if not same_outputs(db, e, 1, 2):
-        return 'unknown', 'not-strict'
-    if strict_only_controls(db, e):
-        return 'per-call', 'strict-controls'
-    return 'none', None
+        return 'unknown', 'not-strict', None
+    if ctrl:
+        return 'per-call', 'strict-controls', ctrl
+    return 'none', None, None
 
 
-def nan_freedom_mode7(db, e, mode1):
-    """(freedom, rule) of mode 7 given mode 1's freedom; see the module docstring."""
+# ---------------------------------------------------------------- upstream source scans
+EXACT_SEM = {'BIT_EXACT_STRICT', 'BIT_EXACT_STRICT_WITH_FP_STATUS'}
+RESOLVER_CALL = re.compile(r'\b(resolve_compatibility|loose_only)\s*\(')
+SEM_LITERAL = re.compile(r'RJ_ARITH_SEMANTICS_(\w+)')
+NAN_TERM = re.compile(r'\b-?[sq]?NaNs?\b|\bquiet')
+NAN_PIECE_SPLIT = re.compile(r';\s*|\.\s+|,\s+(?=(?:and|whereas|while)\b)')
+
+
+def split_code_comment(line):
+    """(code, comment) of one C++ source line; // inside string or character literals is code."""
+    quote = None
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == '\\':
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in '"\'':
+            quote = ch
+        elif line.startswith('//', i):
+            return line[:i], line[i + 2:].strip()
+        i += 1
+    return line, ''
+
+
+class SourceIndex:
+    """Function bodies and comments of the pinned portable sources (M5 definition sites)."""
+
+    def __init__(self, rj, functions):
+        self.rj, self.functions, self.files, self.cache = rj, functions, {}, {}
+
+    def lines(self, rel):
+        if rel not in self.files:
+            p = os.path.join(self.rj, rel)
+            self.files[rel] = read_lines(p) if os.path.exists(p) else []
+        return self.files[rel]
+
+    def function(self, fid):
+        """(at file, [(line, code, comment)] of the body, [(line, comment)] of the comment block
+        directly above the definition, template header lines skipped)."""
+        if fid in self.cache:
+            return self.cache[fid]
+        f = self.functions[fid]
+        rel, start = f['defined_file'], f['defined_line']
+        lines = self.lines(rel)
+        body, depth, opened = [], 0, False
+        for i in range(start - 1, min(start - 1 + 2000, len(lines))):
+            code, comment = split_code_comment(lines[i])
+            body.append((i + 1, code, comment))
+            depth += code.count('{') - code.count('}')
+            opened = opened or '{' in code
+            if opened and depth <= 0:
+                break
+        j = start - 2
+        while j >= 0 and lines[j].strip() and not lines[j].strip().startswith('//') and \
+                not lines[j].rstrip().endswith((';', '}', '{')):
+            j -= 1
+        doc = []
+        while j >= 0 and lines[j].strip().startswith('//'):
+            doc.insert(0, (j + 1, lines[j].strip()[2:].strip()))
+            j -= 1
+        out = (f'emulation/rocjitsu/{rel}', body, doc)
+        self.cache[fid] = out
+        return out
+
+    def resolver_sites(self, fids):
+        """[(file:line, frozenset of semantics literals or {'?'})] of resolve_compatibility and
+        loose_only calls in the given functions (validation.h, which defines them, excluded)."""
+        sites = []
+        for fid in sorted(fids):
+            if self.functions[fid]['defined_file'].endswith('common/validation.h'):
+                continue
+            at, body, _ = self.function(fid)
+            text, starts = '', []
+            for line, code, _ in body:
+                starts.append((len(text), line))
+                text += code + '\n'
+            for m in RESOLVER_CALL.finditer(text):
+                depth, k = 1, m.end()
+                while k < len(text) and depth:
+                    depth += {'(': 1, ')': -1}.get(text[k], 0)
+                    k += 1
+                args = text[m.end():k - 1]
+                if m.group(1) == 'loose_only':
+                    modes = {'LOOSE'}
+                else:
+                    level, cut = 0, None
+                    for q, ch in enumerate(args):
+                        level += {'(': 1, ')': -1}.get(ch, 0)
+                        if ch == ',' and level == 0:
+                            cut = q
+                            break
+                    modes = set(SEM_LITERAL.findall(args[cut + 1:] if cut is not None else '')) or {'?'}
+                line = max(ln for off, ln in starts if off <= m.start())
+                sites.append((f'{at}:{line}', m.group(1), frozenset(modes)))
+        return sorted(set(sites))
+
+    def comment_passages(self, fids):
+        """Passages of the comment blocks above and inside the given functions."""
+        out = []
+        for fid in sorted(fids):
+            if self.functions[fid]['defined_file'].endswith('common/validation.h'):
+                continue
+            at, body, doc = self.function(fid)
+            groups, run = [], []
+            for line, comment in doc + [(line, c) for line, _, c in body]:
+                if comment and run and run[-1][0] == line - 1:
+                    run.append((line, comment))
+                elif comment:
+                    if run:
+                        groups.append(run)
+                    run = [(line, comment)]
+            if run:
+                groups.append(run)
+            out += [Passage(at, g[0][0], [c for _, c in g]) for g in groups]
+        return out
+
+
+def arch_names(text):
+    """Architecture keys (suffixes, None for unsuffixed) whose aliases a text names."""
+    return {k for k, rx in ARCH_RE.items() if rx.search(text)}
+
+
+def nan_promises(passages, archs=None):
+    """[{at, quote}] of sentences in which one piece (split at ';', '. ' and ', and/whereas/
+    while') names Compatibility together with a NaN term (NaN, sNaN, qNaN, quiet...). With archs
+    (source comments, shared across architectures), a piece that names architectures must name
+    one of archs."""
+    out = []
+    for p in passages:
+        for at, sentence in p.sentences():
+            for x in NAN_PIECE_SPLIT.split(sentence):
+                named = arch_names(x) if archs is not None else set()
+                if re.search(r'\bCompatibility\b', x) and NAN_TERM.search(x) and \
+                        (not named or named & archs):
+                    out.append({'at': at, 'quote': sentence})
+                    break
+    return out
+
+
+def entry_promises(db, text, src, e, archs):
+    """Compatibility NaN promises for entry e: its governing header comment block and those of the
+    public entries it reaches (M4 public_callees, transitively), and the comments above and inside
+    the functions its mode-7 M5b closure executes (pieces naming other architectures than archs
+    skipped)."""
+    seen, todo, passages = set(), [e], []
+    while todo:
+        x = todo.pop()
+        if x in seen:
+            continue
+        seen.add(x)
+        blk = governing_block(text, db.ep[x])
+        if blk:
+            passages.append(blk[2])
+        todo += [y for y in db.impl[x]['public_callees'] if y in db.ep]
+    found = nan_promises(passages) + nan_promises(src.comment_passages(db.dyn[(e, 7)]['functions']),
+                                                  archs)
+    found = {(x['at'], x['quote']): x for x in found}
+    return [found[k] for k in sorted(found)]
+
+
+def nan_freedom_mode7(db, text, src, e, mode1, archs):
+    """(freedom, rule, evidence) of mode 7 given mode 1's freedom. Decision table (first row that
+    applies; S = M4 compat_resolution of the entry body or its public forwards, H = the semantics
+    arguments of the resolve_compatibility/loose_only sites in the functions of the mode-7 closure,
+    P = entry_probe.mode7_matches, C7 = C0: the mode-7 and mode-0 M5b closures are equal):
+      mode 7 never succeeds                                    none
+      S strict or strict+status                                none
+      S unresolved, H only strict or strict+status literals    none     helper-strict (sites)
+      S LOOSE, 0 in P and C7 = C0                              loose    static-loose
+      S LOOSE, otherwise                                       unknown  static-loose-differs
+      S best-effort (or unresolved with H only best-effort: helper-best-effort):
+        mode 1 none (strict accepts every call)                none
+        mode 1 loose, 0 in P and C7 = C0                       loose    static-best-effort
+        otherwise                                              unknown  static-best-effort-differs
+      S unresolved, P has 2 or 3 and (0 not in P, or C7 equals a successful mode-2/3 closure)
+                                                               none
+      S unresolved, 0 in P, neither 2 nor 3, C7 = C0:
+        H has an unconditional strict, strict+status or best-effort site and another site that
+        may resolve to LOOSE or is not a literal              unknown  helper-mixed (sites)
+        otherwise                                              loose    probe-loose
+      otherwise                                                unknown  dedicated (P = []),
+                                                               best-effort-only (P = [1]),
+                                                               closure-differs, probe-ambiguous
+    Then a loose or unknown value becomes none (upstream-nan-priority, the sentences as evidence)
+    when an upstream header or source comment attached to the entry promises Compatibility NaN
+    behaviour (entry_promises: Compatibility with NaN priority, selection, policy, payload,
+    quieting or canonical NaNs)."""
     if not success(db, e, 7):
-        return 'none', None
+        return 'none', None, None
     p = set(db.probe[e]['mode7_matches'])
     static = M4_MODE.get(db.impl[e]['compat_resolution'])
     f7 = dyn_functions(db, e, 7)
     as_loose = 0 in p and f7 == dyn_functions(db, e, 0)
     exact = p & {2, 3}
     if static in (2, 3):
-        return 'none', None
+        return 'none', None, None
+    sites, cite, prefix = [], None, 'static'
+    if static is None:
+        sites = src.resolver_sites(db.dyn[(e, 7)]['functions'])
+        cite = [{'at': at, 'quote': name} for at, name, _ in sites] or None
+        union = set().union(*(m for _, _, m in sites))
+        if union and union <= EXACT_SEM:
+            return 'none', 'helper-strict', cite
+        if union == {'BIT_EXACT_BEST_EFFORT'}:
+            static, prefix = 1, 'helper'
+    evidence = cite if prefix == 'helper' else None
     if static == 0:
-        return ('loose', 'static-loose') if as_loose else ('unknown', 'static-loose-differs')
-    if static == 1:
-        return (('loose', 'static-best-effort') if mode1 == 'loose' and as_loose
-                else ('unknown', 'static-best-effort-differs'))
-    if exact and (0 not in p or any(m in p and success(db, e, m) and f7 == dyn_functions(db, e, m)
-                                    for m in (2, 3))):
-        return 'none', None
-    if as_loose and not exact:
-        return 'loose', 'probe-loose'
-    if not p:
-        return 'unknown', 'dedicated'
-    if p == {1}:
-        return 'unknown', 'best-effort-only'
-    return 'unknown', 'closure-differs' if not exact else 'probe-ambiguous'
+        out = ('loose', 'static-loose') if as_loose else ('unknown', 'static-loose-differs')
+    elif static == 1:
+        if mode1 == 'none':
+            return 'none', None, evidence
+        out = ((('loose', f'{prefix}-best-effort') if mode1 == 'loose' and as_loose
+                else ('unknown', f'{prefix}-best-effort-differs')))
+    elif exact and (0 not in p or any(m in p and success(db, e, m)
+                                      and f7 == dyn_functions(db, e, m) for m in (2, 3))):
+        return 'none', None, None
+    elif as_loose and not exact:
+        fixed = [x for x in sites if x[2] <= EXACT_SEM | {'BIT_EXACT_BEST_EFFORT'}]
+        if fixed and len(fixed) < len(sites):
+            out, evidence = ('unknown', 'helper-mixed'), cite
+        else:
+            out = ('loose', 'probe-loose')
+    elif not p:
+        out = ('unknown', 'dedicated')
+    elif p == {1}:
+        out = ('unknown', 'best-effort-only')
+    else:
+        out = ('unknown', 'closure-differs' if not exact else 'probe-ambiguous')
+    promises = entry_promises(db, text, src, e, archs)
+    if promises:
+        return 'none', 'upstream-nan-priority', promises
+    return out[0], out[1], evidence
 
 
-def nan_freedoms(db):
-    """{(entry, mode): (freedom, rule, controls)} for every arithmetic entry and mode 0..7."""
+def nan_freedoms(db, text, src):
+    """{(entry, mode): (freedom, rule, controls, evidence)} for every arithmetic entry and mode
+    0..7."""
     out = {}
+    reach = {x for g in db.gfx for x in g['rj_wave32_reachable']}
     for e in db.order:
         if db.ep[e]['category'] != 'arithmetic':
             continue
         f1 = nan_freedom_mode1(db, e)
-        f7 = nan_freedom_mode7(db, e, f1[0])
+        archs = {db.ep[e]['arch_suffix']} | ({'gfx1250'} if e in reach else set())
+        f7 = nan_freedom_mode7(db, text, src, e, f1[0], archs)
         for m in MODES:
-            f = {0: ('loose', None), 1: f1, 7: f7}.get(m, ('none', None))
-            ctrl = strict_only_controls(db, e) if f[0] == 'per-call' else None
-            out[(e, m)] = (f[0], f[1], ctrl)
+            if m == 1:
+                out[(e, m)] = (f1[0], f1[1], f1[2], None)
+            elif m == 7:
+                out[(e, m)] = (f7[0], f7[1], None, f7[2])
+            else:
+                out[(e, m)] = ('loose' if m == 0 else 'none', None, None, None)
     return out
 
 
@@ -1241,8 +1483,20 @@ NAN_FLOAT = {'f16': ('f16', 16), 'bf16': ('bf16', 16), 'f32': ('f32', 32), 'f64'
              'fp6': ('fp6', 6), 'bf6': ('fp6', 6), 'fp4': ('fp4', 4)}
 
 
+# Mnemonics whose first type token is a source type: destination type and the header sentence
+# that states it.
+DEST_TYPE_OVERRIDE = {
+    'v_interp_p10_f16_f32': ('f32', 'rj_arith_graphics.h', 'P10 reads FP16 C and writes FP32 D'),
+    'v_interp_p10_rtz_f16_f32': ('f32', 'rj_arith_graphics.h', 'P10 reads FP16 C and writes FP32 D'),
+    'v_interp_p1ll_f16': ('f32', 'rj_arith_graphics.h', 'All other inputs/results are FP32'),
+    'v_interp_p1lv_f16': ('f32', 'rj_arith_graphics.h', 'All other inputs/results are FP32'),
+}
+
+
 def destination_type(mnemonic):
-    """Destination type token of a mnemonic, or None."""
+    """Destination type token of a mnemonic (DEST_TYPE_OVERRIDE first), or None."""
+    if mnemonic in DEST_TYPE_OVERRIDE:
+        return DEST_TYPE_OVERRIDE[mnemonic][0]
     toks = mnemonic.split('_')
     if VECTOR_MATRIX.match(mnemonic):
         rest = [t for t in toks[2:] if not re.fullmatch(r'scale\d*', t)]
@@ -1253,27 +1507,37 @@ def destination_type(mnemonic):
 
 
 def governing_block(text, rec):
-    """(file:line, text) of the last header comment block before the entry's declaration."""
+    """(file:line, text, Passage) of the last header comment block before the entry's
+    declaration, or None."""
     decl = int(rec['declared_at'].rsplit(':', 1)[1])
     best = None
     for first, last, pieces in text.blocks.get(rec['header'], []):
         if last < decl:
-            best = (f'{ARITH_REL}/include/rj_arith/detail/{rec["header"]}:{first}', ' '.join(pieces))
-    return best
+            best = (first, pieces)
+    if best is None:
+        return None
+    at_file = f'{ARITH_REL}/include/rj_arith/detail/{rec["header"]}'
+    return f'{at_file}:{best[0]}', ' '.join(best[1]), Passage(at_file, best[0], best[1])
 
 
 def nan_layout(text, rec, ctype, name, role):
     """{format, width} of an output operand (see the module docstring), with why when unknown."""
     mn, sfx = rec['mnemonic'], rec['arch_suffix']
-    pointee = C_WIDTH.get(re.sub(r'\[\[\w+\]\]|\bconst\b|\*', '', ctype).strip(), 32)
+    ptype = re.sub(r'\[\[\w+\]\]|\bconst\b|\*', '', ctype).strip()
     if role == 'status_out' or name in STATUS_OUTPUTS | MASK_OUTPUTS or COMPARE_OP.search(mn):
-        return {'format': 'int', 'width': pointee}
+        if ptype not in C_WIDTH:
+            return {'format': 'int', 'width': 'unknown', 'why': f'pointee type {ptype}'}
+        return {'format': 'int', 'width': C_WIDTH[ptype]}
     t = destination_type(mn)
     if t is None:
         return {'format': 'unknown', 'width': 'unknown', 'why': 'no destination type in the mnemonic'}
     if t in NAN_FLOAT:
         f, w = NAN_FLOAT[t]
-        return {'format': f, 'width': w}
+        out = {'format': f, 'width': w}
+        if mn in DEST_TYPE_OVERRIDE:
+            _, header, phrase = DEST_TYPE_OVERRIDE[mn]
+            out.update(at=text.sentence_at(header, phrase), quote=phrase)
+        return out
     if t in ('fp8', 'bf8'):
         if t == 'fp8' and sfx in (None, 'gfx1250'):
             blk = governing_block(text, rec)
@@ -1745,13 +2009,15 @@ def build(db, text, gaps_rows, prim_ids, freedom):
                         mm['g4'] = g4
                 if m == 7:
                     mm['compat'] = compat_record(db, e)
-                f, rule, ctrl = freedom[(e, m)]
-                if f != 'none':
+                f, rule, ctrl, evidence = freedom[(e, m)]
+                if f != 'none' or rule:
                     mm['nan_freedom'] = f
                     if rule:
                         mm['nan_freedom_rule'] = rule
                     if ctrl:
                         mm['nan_freedom_controls'] = ctrl
+                    if evidence:
+                        mm['nan_freedom_evidence'] = evidence
                 modes[str(m)] = mm
                 dyn_sizes[str(m)] = d['size']
             union = sorted({p for ps in prims_by_mode.values() for p in ps})
@@ -1831,7 +2097,7 @@ def primitive_graph(db, fn_prim, out_path):
 
 def gfx1250_coverage(db, mapping, gaps_rows):
     by_entry = {r['entry']: r for r in mapping}
-    gap7, cand7, free7 = collections.defaultdict(list), set(), set()
+    gap7, cand7, free7, open7 = collections.defaultdict(list), set(), set(), set()
     for g in gaps_rows:
         if g.get('entry') is None or g['mode'] != 7:
             continue
@@ -1841,6 +2107,8 @@ def gfx1250_coverage(db, mapping, gaps_rows):
             gap7[g['entry']].append(g['gap'] + ('-observed' if g['kind'] == 'nan-observed' else ''))
         elif g['kind'] == 'nan-candidate':
             cand7.add(g['entry'])
+            if not g['covered_by_nan_freedom']:
+                open7.add(g['entry'])
     out = []
     for g in db.gfx:
         entries = g['rj_wave32_reachable']
@@ -1887,7 +2155,8 @@ def gfx1250_coverage(db, mapping, gaps_rows):
         rec['flags'] = {
             'shared': any(not e.endswith('_gfx1250') for e in entries),
             'vm_partial': any(a != 'operand-decoding' for a in g['vm_partial_aspects']),
-            'host_ieee_mode7': any(e in cand7 for e in entries)}
+            'host_ieee_mode7': any(e in cand7 for e in entries),
+            'host_ieee_mode7_open': any(e in open7 for e in entries)}
         rec['shared_entries'] = sorted(e for e in entries if not e.endswith('_gfx1250'))
         rec['vm_partial_aspects'] = g['vm_partial_aspects']
         rec['refuses_bit_exact_strict'] = g['refuses_bit_exact_strict']
@@ -1940,10 +2209,11 @@ def views(db, mapping, coverage, views_dir):
     write_csv(os.path.join(views_dir, 'semantic_mapping.csv'), header, rows)
     write_csv(os.path.join(views_dir, 'gfx1250_instruction_mapping.csv'),
               ['instruction', 'functional_group', 'family', 'class_static', 'class_final',
-               'shared', 'vm_partial', 'host_ieee_mode7', 'vm_partial_aspects', 'entries', 'reason'],
+               'shared', 'vm_partial', 'host_ieee_mode7', 'host_ieee_mode7_open',
+               'vm_partial_aspects', 'entries', 'reason'],
               [[c['instruction'], c['functional_group'] or '', c['family'] or '',
                 c['class_static'], c['class_final'], c['flags']['shared'], c['flags']['vm_partial'],
-                c['flags']['host_ieee_mode7'],
+                c['flags']['host_ieee_mode7'], c['flags']['host_ieee_mode7_open'],
                 ' '.join(c['vm_partial_aspects']), ' '.join(c['entries']), c['reason']]
                for c in coverage])
     rows = []
@@ -1966,7 +2236,7 @@ def main():
     fn_prim = attach_primitives(db.functions)
     gaps_path = os.path.join(args.db, 'gaps.jsonl')
     nan, nan_line = nan_observed(db)
-    freedom = nan_freedoms(db)
+    freedom = nan_freedoms(db, text, SourceIndex(rj, db.functions))
     gaps_rows = build_gaps(db, nan, nan_line, path('docs', 'SPEC.md'), freedom)
     mapping = build(db, text, gaps_rows, fn_prim, freedom)
     prims = build_primitives(db, mapping, fn_prim)
