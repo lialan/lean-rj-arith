@@ -1062,7 +1062,8 @@ def translation_progress(inv, S):
                'copied from `inventory/lean_status.json` (`tools/lean_status.py`). An entry is '
                '*passing* when its mirror is registered in `rjtest` and every replayed upstream (V1) '
                'and oracle vector passes, *partial* when its only notTranslated vectors lie in decided '
-               'gaps (SPEC section 11, decision 3: G1/G3 entry-mode pairs), *failing* when a vector '
+               'gaps (SPEC section 11, decision 3: G1/G3 entry-mode pairs) and the reference '
+               'accepted them (out.rc 0), *failing* when a vector '
                'fails or is notTranslated otherwise, or no vector was replayed, and *not-started* '
                'without a registered mirror. Vectors are replayed by `scripts/run_vectors.sh`.' +
                ('' if status else ' `inventory/lean_status.json` is absent: every entry is '

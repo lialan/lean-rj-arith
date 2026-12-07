@@ -14,8 +14,8 @@
 #    "oracle": {...}}
 # A source key is present when that source was replayed (zeros when it holds no record of the
 # entry). notTranslatedDecided counts the notTranslated records of decided-gap (entry, mode)
-# pairs (docs/SPEC.md section 11, decision 3: the G1 and G3 rows of inventory/db/gaps.jsonl),
-# from a second pass over just those records. tools/lean_status.py reads the results.
+# pairs (docs/SPEC.md section 11, decision 3: the G1 and G3 rows of inventory/db/gaps.jsonl)
+# whose reference succeeded (out.rc 0), from a second pass over just those records. tools/lean_status.py reads the results.
 #
 # Usage: run_vectors.sh [--entries REGEX] [--family NAME] [--registered]
 #                       [--upstream-only | --oracle-only] [--strict] [--jobs N]
@@ -116,7 +116,9 @@ for line in open('inventory/db/gaps.jsonl'):
         m = g['mode']
         digits = f'[{m}{m + 8:x}]'
         flags = f'[0-9a-f]*{digits}[0-9a-f]{{4}}' + ('|[0-9a-f]{1,4}' if m == 0 else '')
-        gaps.append(f'^\\{{"v":1,"entry":"{g["entry"]}","flags":"0x({flags})"')
+        # Only records whose reference succeeded (out.rc 0): a mirror that answers notTranslated
+        # before validating rejected inputs is not in a decided gap.
+        gaps.append(f'^\\{{"v":1,"entry":"{g["entry"]}","flags":"0x({flags})".*"out":\\{{"rc":0[,}}]')
         gap_families.add(fam_of[g['entry']])
 with open(f'{work}/gaps.txt', 'w') as f:
     f.writelines(p + '\n' for p in sorted(set(gaps)))

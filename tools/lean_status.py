@@ -16,7 +16,8 @@ Status:
                (docs/SPEC.md section 11 decision 3: G1/G3 (entry, mode) pairs), or no record of
                the entry was replayed, or oracle vectors were replayed (the results carry the
                oracle source) but none of the entry (every arithmetic entry has oracle vectors)
-  partial      registered, no failure, every notTranslated record in a decided gap
+  partial      registered, no failure, every notTranslated record in a decided gap with a
+               successful reference (out.rc 0; scripts/run_vectors.sh notTranslatedDecided)
   passing      registered, every replayed record passed
 tools/build_mapping.py copies the status into semantic_mapping lean.status (not-started when
 this file is absent) and tools/report.py reports progress per family and batch.

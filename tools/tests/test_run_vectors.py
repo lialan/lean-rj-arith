@@ -5,13 +5,15 @@ A stub runner stands in for `lake exe rjtest` (the contract: `--list` prints the
 entries; `--per-entry -` reads format v1 records from stdin and prints one
 {"entry", "pass", "fail", "notTranslated"} line per entry, then "pass N, fail N, notTranslated
 N", exiting nonzero on any fail or notTranslated). Its verdicts follow fixed rules per entry, and
-synthetic upstream and oracle files hold records of six entries whose flags cover every
+synthetic upstream and oracle files hold records of eight entries whose flags cover every
 semantic mode, FP bits around the mode field (FP16_OVFL bit 19, rounding bits 24..25) and the
-reserved mode. The test checks the per-entry counts in the results file against the rules, the
-decided-gap counts (G1/G3 (entry, mode) pairs of inventory/db/gaps.jsonl), --registered,
+reserved mode, with out.rc 0 or 2. The test checks the per-entry counts in the results file
+against the rules, the decided-gap counts (G1/G3 (entry, mode) pairs of
+inventory/db/gaps.jsonl, records with out.rc 0), --registered,
 --entries, --family, --oracle-only, the exit status, and lean_status.py's statuses:
-passing, failing (a failure; a notTranslated outside decided gaps; no replayed record; no oracle
-record while the oracle source was replayed), partial (only decided-gap notTranslated) and
+passing, failing (a failure; a notTranslated outside decided gaps, including a decided-gap record
+the reference rejected; no replayed record; no oracle record while the oracle source was
+replayed), partial (only decided-gap notTranslated records with out.rc 0) and
 not-started (not registered). A truncated vector file, or a selected family without its file in a
 replayed source, must make run_vectors.sh exit 2 without results; so must a usage error, with
 a message and no traceback (lean_status.py likewise on a malformed results file).
@@ -31,17 +33,20 @@ PASS = 'rj_arith_v_bitop3_b16_w32'        # integer: every record passes
 FAIL = 'rj_arith_v_bitop3_b32_w32'        # integer: CLAMP (bit 8) records fail
 NT = 'rj_arith_v_and_b32_w32'             # integer: DPP records notTranslated (no gap)
 GAP = 'rj_arith_v_tanh_f32_w32_gfx1250'   # math: G1 in modes 0, 1, 7; notTranslated there
+                                          # when the reference succeeded (out.rc 0)
+GAP_EARLY = 'rj_arith_v_exp_f16_w32'      # math: G3 in mode 0; notTranslated in mode 0 even
+                                          # when the reference rejected the call
 GAP_PART = 'rj_arith_v_exp_f32_w32'       # math: G3 in mode 0 only; notTranslated in 0 and 1
 UNREG = 'rj_arith_v_or_b32_w32'           # integer: not registered
 NONE = 'rj_arith_v_xor_b32_w32'           # registered, no records
 UP_ONLY = 'rj_arith_v_not_b32_w32'        # integer: passes, upstream records only
-REGISTERED = [PASS, FAIL, NT, GAP, GAP_PART, NONE, UP_ONLY]
-DECIDED = {GAP: {0, 1, 7}, GAP_PART: {0}}
+REGISTERED = [PASS, FAIL, NT, GAP, GAP_PART, NONE, UP_ONLY, GAP_EARLY]
+DECIDED = {GAP: {0, 1, 7}, GAP_PART: {0}, GAP_EARLY: {0}}
 FLAGS = [0x0, 0x80000, 0x1000000, 0x3080000, 0x10000, 0x1090000, 0x20000, 0x30000, 0x40000,
          0x70000, 0xf0000, 0x3f70000]
 IFLAGS = [0x0, 0x100, 1 << 32 | 0xff, 0x1ff]
 FAMILY = {PASS: 'integer', FAIL: 'integer', NT: 'integer', UNREG: 'integer', GAP: 'math',
-          GAP_PART: 'math', UP_ONLY: 'integer'}
+          GAP_PART: 'math', UP_ONLY: 'integer', GAP_EARLY: 'math'}
 
 STUB = r'''
 import json, sys
@@ -55,9 +60,11 @@ def verdict(r):
         return 'fail'
     if e == %r and inst >> 32:
         return 'notTranslated'
-    if e == %r and mode in (0, 1, 7):
+    if e == %r and mode in (0, 1, 7) and r['out']['rc'] == 0:
         return 'notTranslated'
     if e == %r and mode in (0, 1):
+        return 'notTranslated'
+    if e == %r and mode == 0:
         return 'notTranslated'
     return 'pass'
 if sys.argv[1:] == ['--list']:
@@ -75,12 +82,12 @@ for e, c in counts.items():
 t = [sum(c[k] for c in counts.values()) for k in ('pass', 'fail', 'notTranslated')]
 print(f'pass {t[0]}, fail {t[1]}, notTranslated {t[2]}')
 sys.exit(1 if t[1] or t[2] else 0)
-''' % (REGISTERED, FAIL, NT, GAP, GAP_PART)
+''' % (REGISTERED, FAIL, NT, GAP, GAP_PART, GAP_EARLY)
 
 
-def record(entry, flags, iflags, src):
+def record(entry, flags, iflags, src, rc):
     return {'v': 1, 'entry': entry, 'flags': hex(flags), 'instruction_flags': hex(iflags),
-            'exec': '0xffffffff', 'in': {}, 'out': {'rc': 0}, 'src': src}
+            'exec': '0xffffffff', 'in': {}, 'out': {'rc': rc}, 'src': src}
 
 
 def write_sources(tmp):
@@ -96,7 +103,8 @@ def write_sources(tmp):
                             continue  # the sources differ in content
                         if src == 'oracle' and e == UP_ONLY:
                             continue
-                        r = record(e, fl, ins, {'generator': 'test', 'seed': 0, 'index': k})
+                        r = record(e, fl, ins, {'generator': 'test', 'seed': 0, 'index': k},
+                                   2 if k % 5 == 4 else 0)
                         recs.setdefault((src, e), []).append(r)
                         f.write(json.dumps(r, separators=(',', ':')) + '\n')
     return recs
@@ -109,7 +117,8 @@ def expected(recs, src, e):
     for r in recs.get((src, e), []):
         v = ns['verdict'](r)
         c[v] += 1
-        if v == 'notTranslated' and int(r['flags'], 16) >> 16 & 7 in DECIDED.get(e, ()):
+        if v == 'notTranslated' and int(r['flags'], 16) >> 16 & 7 in DECIDED.get(e, ()) \
+                and r['out']['rc'] == 0:
             c['notTranslatedDecided'] += 1
     return c
 
@@ -143,6 +152,7 @@ def main():
         assert res[NONE]['oracle'] == dict.fromkeys(expected(recs, 'oracle', NONE), 0)
         assert res[GAP]['oracle']['notTranslated'] == res[GAP]['oracle']['notTranslatedDecided'] > 0
         assert 0 < res[GAP_PART]['oracle']['notTranslatedDecided'] < res[GAP_PART]['oracle']['notTranslated']
+        assert 0 < res[GAP_EARLY]['oracle']['notTranslatedDecided'] < res[GAP_EARLY]['oracle']['notTranslated']
         keep = dict(res)
 
         p, res = run(tmp, '--entries', 'rj_arith_v_bitop3_b16_w32|rj_arith_v_or_b32_w(32)')
@@ -185,7 +195,7 @@ def main():
         p, res = run(tmp, '--family', 'math', '--registered', oracle='oracle_bad')
         assert p.returncode == 2 and res == {} and 'oracle_bad/math.jsonl.gz' in p.stderr, p.stderr
         p, res = run(tmp, '--family', 'math', '--registered', '--upstream-only', oracle='oracle_bad')
-        assert p.returncode == 0 and set(res) == {GAP, GAP_PART}, (p.returncode, p.stderr)
+        assert p.returncode == 0 and set(res) == {GAP, GAP_PART, GAP_EARLY}, (p.returncode, p.stderr)
 
         def lean_status(rows):
             with open(f'{tmp}/results.jsonl', 'w') as f:
@@ -199,13 +209,13 @@ def main():
         st = lean_status(keep[e] for e in REGISTERED)
         got = {e: st['entries'][e]['status'] for e in REGISTERED + [UNREG]}
         assert got == {PASS: 'passing', FAIL: 'failing', NT: 'failing', GAP: 'partial',
-                       GAP_PART: 'failing', NONE: 'failing', UP_ONLY: 'failing',
+                       GAP_PART: 'failing', NONE: 'failing', UP_ONLY: 'failing', GAP_EARLY: 'failing',
                        UNREG: 'not-started'}, got
         assert st['entries'][PASS]['oracle'] == keep[PASS]['oracle']
         assert not st['entries'][UNREG]['registered'] and 'oracle' not in st['entries'][UNREG]
         s = st['summary']
         assert s['registered'] == len(REGISTERED) and s['entries'] == len(st['entries']) == 4064, s
-        assert s['by_status'] == {'not-started': 4064 - 7, 'failing': 5, 'partial': 1, 'passing': 1}, s
+        assert s['by_status'] == {'not-started': 4064 - 8, 'failing': 6, 'partial': 1, 'passing': 1}, s
         # Results without the oracle source (an --upstream-only run): oracle was not requested.
         st = lean_status({'entry': e, 'upstream': keep[e]['upstream']} for e in REGISTERED)
         assert st['entries'][UP_ONLY]['status'] == st['entries'][PASS]['status'] == 'passing'
