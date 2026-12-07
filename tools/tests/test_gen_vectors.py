@@ -22,8 +22,9 @@
    rj_arith_v_fma_f32_w64 (Wave64 VALU with trapsts: strict mode without modifiers computes a
    single-rounding FMA in active lanes and keeps the old d in inactive lanes; the status operand
    is recorded in modes 3 and 7 only, and accumulates), rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908
-   (controls word: with CBSZ = ABID = BLGP = 0, D = A x B + C in the GFX9 layout with wrapping
-   arithmetic, A/B one VGPR, C/D four).
+   (controls word: D = A x B + C in the GFX9 layout with wrapping arithmetic, A/B one VGPR, C/D
+   four; CBSZ/ABID broadcast A across Wave64 on gfx908 and BLGP permutes the B lanes, checked
+   on records with each field nonzero).
 5. Unless --no-full: when vectors/oracle and inventory/oracle_vectors.manifest.json exist (the
    full run, selection null), every file's content hash and record count and every entry's
    records by mode and rc agree with the manifest, every record has CPU level 0, mode 4 gives
@@ -223,28 +224,59 @@ def check_fma(rs):
     return n
 
 
+def mfma_a_lane_gfx908(lane, cbsz, abid):
+    """CBSZ/ABID: with CBSZ 1..4 the wave splits into 2^CBSZ blocks and every lane reads block
+    ABID mod 2^CBSZ (gfx908 broadcasts across Wave64; rj_arith_mfma_a_source_lane with group 0);
+    CBSZ 0 and the reserved 5..7 leave the lane."""
+    if not 1 <= cbsz <= 4:
+        return lane
+    width = 64 >> cbsz
+    return abid % (1 << cbsz) * width + lane % width
+
+
+def mfma_b_lane(lane, blgp):
+    """BLGP: 1/2 broadcast lanes 0-31/32-63 to both halves, 3 rotates down 16 lanes, 4..7
+    broadcast lanes 16 (BLGP - 4) .. +15 to every 16-lane group."""
+    if blgp == 0:
+        return lane
+    if blgp <= 2:
+        return lane % 32 + (blgp - 1) * 32
+    if blgp == 3:
+        return (lane + 16) % 64
+    return lane % 16 + (blgp - 4) * 16
+
+
 def check_mfma_i8(rs):
     """GFX9 layout of a 16x16x16 block: A[i][k] in lane i + 16 (k / 4), byte k % 4; B[k][j] in
-    lane j + 16 (k / 4), byte k % 4; C/D[i][j] in VGPR i % 4 of lane j + 16 (i / 4)."""
+    lane j + 16 (k / 4), byte k % 4; C/D[i][j] in VGPR i % 4 of lane j + 16 (i / 4). The source
+    lanes of A and B go through CBSZ/ABID and BLGP."""
     def s8(w, k):
         x = w >> 8 * k & 0xff
         return x - 256 if x & 0x80 else x
-    n = 0
+    n = collections.Counter()
     for r in rs:
-        if r['in']['controls'] != '0x0' or r['out']['rc']:
+        if r['out']['rc']:
             continue
+        ctrl = int(r['in']['controls'], 16)
+        cbsz, abid, blgp = ctrl & 7, ctrl >> 3 & 15, ctrl >> 7 & 7
         a, b = words(r['in']['a'][0]), words(r['in']['b'][0])
         c, d = [words(v) for v in r['in']['c']], [words(v) for v in r['out']['d']]
         assert len(r['in']['a']) == len(r['in']['b']) == 1 and len(c) == len(d) == 4
+        ra = [a[mfma_a_lane_gfx908(lane, cbsz, abid)] for lane in range(64)]
+        rb = [b[mfma_b_lane(lane, blgp)] for lane in range(64)]
         for i in range(16):
             for j in range(16):
-                acc = sum(s8(a[i + 16 * (k // 4)], k % 4) * s8(b[j + 16 * (k // 4)], k % 4)
+                acc = sum(s8(ra[i + 16 * (k // 4)], k % 4) * s8(rb[j + 16 * (k // 4)], k % 4)
                           for k in range(16))
                 lane, v = j + 16 * (i // 4), i % 4
-                assert d[v][lane] == (c[v][lane] + acc) & 0xffffffff, (i, j, r['flags'])
-        n += 1
-    assert n >= 20, n
-    return n
+                assert d[v][lane] == (c[v][lane] + acc) & 0xffffffff, (i, j, r['flags'], hex(ctrl))
+        n['all'] += 1
+        n['zero'] += ctrl & 0x3ff == 0
+        n['cbsz'] += 1 <= cbsz <= 4
+        n['abid'] += 1 <= cbsz <= 4 and abid % (1 << cbsz) != 0
+        n['blgp'] += blgp != 0
+    assert n['zero'] >= 20 and n['cbsz'] >= 5 and n['abid'] >= 5 and n['blgp'] >= 5, n
+    return f"{n['all']} (CBSZ {n['cbsz']}, ABID {n['abid']}, BLGP {n['blgp']})"
 
 
 def check_outputs(tmp, out, man):
