@@ -12,10 +12,24 @@ folds them into
 
 Units: write_extent maps a VGPR output to [VGPRs written, lanes written] and a pointer
 output to pointee elements written. read_extent (VGPR inputs, in VGPRs) and
-read_extent_elems (pointer inputs, in pointee elements) are measured in modes 0 and 7 only,
-as the maximum over input sets; read_extent_varies names operands whose extent depends on
-the input set. A negative rc is a caught fault (-signal). Output hashes (40-bit FNV-1a over
-every output buffer) are null where an error left every output at its canary.
+read_extent_elems (pointer inputs, in pointee elements) are measured in modes 0 and 7 only.
+All extents are empirical maxima over the tested inputs, hence lower bounds on what the
+contract allows: e.g. BVH `nodes` reads 63 records at w64 because no input set has
+fetch_mask bit 63 set with an intersectable node type, while the contract covers 64.
+read_extent_varies names operands whose extent depends on the input set.
+
+In/out operands: reads_output (entry_probe) lists the VGPR/scalar outputs whose initial
+contents affect rc or any written output word in mode 0 (outputs seeded from the input-set
+stream, then each complemented alone); reads_output_by_mode gives the successful modes
+whose list differs. For those operands entry_modes carries, in modes 0 and 7,
+output_read_extent (guard-page method; a guard page also faults on writes, so this is the
+access extent, at least the write extent) and output_value_extent (smallest k such that
+complementing initial VGPRs/elements >= k changes nothing).
+
+accepted_controls[mode] is null when the default-control rc (input set rand1) is not 0;
+otherwise each control bit set alone is listed as accepted (rc 0), rejected (rc 2) or
+unsupported (rc 1 or 3). A negative rc is a caught fault (-signal). Output hashes (40-bit
+FNV-1a over every output buffer) are null where an error left every output at its canary.
 
 Usage: run_probe.py [--jobs N] [--chunk N] [--fold-only]
 Environment: RJ (emulation/rocjitsu of the pinned checkout), BUILD (pinned build directory).
@@ -122,6 +136,10 @@ def mode_records(r, commit):
             varies = sorted(n for n, v in rx.items() if len(set(v)) > 1)
             if varies:
                 rec['read_extent_varies'] = varies
+            for key, raw in (('output_read_extent', 'ox'), ('output_value_extent', 'ov')):
+                ext = {n: max(v) for n, v in r[raw][str(m)].items()}
+                if ext:
+                    rec[key] = ext
         yield rec
 
 
@@ -135,17 +153,40 @@ def probe_record(r, commit):
     def matches(key):
         return [m for m in EXPLICIT if ms[m]['rc'] == ms[7]['rc'] and ms[m][key] == ms[7][key]]
 
+    def seeded_matches(key):
+        return [m for m in EXPLICIT if ms[m]['rs'] == ms[7]['rs'] and ms[m][key] == ms[7][key]]
+
     accepted = {}
     for mode, cc in r['cc'].items():
-        accepted[mode] = {
-            'instruction_flags': None if cc['i'] is None else
-            [b for b, rc in enumerate(cc['i']) if rc != 2],
-            'flags': [19 + b for b, rc in enumerate(cc['f']) if rc != 2],
+        accepted[mode] = None if cc['b'] != 0 else {
+            'instruction_flags': None if cc['i'] is None else control_lists(cc['i'], 0),
+            'flags': control_lists(cc['f'], 19),
         }
-    return {'entry': r['entry'], 'upstream_commit': commit, 'control_param': r['ctrl'],
-            'accepted_controls': accepted, 'mode7_matches': matches('h'),
-            'mode7_numeric_matches': matches('n'),
-            'mode_support': {str(m): support(x['rc']) for m, x in enumerate(ms)}}
+    read = {m: sorted(n for n, v in x['ro'].items() if v) for m, x in enumerate(ms)}
+    succeeded = [m for m, x in enumerate(ms) if 0 in x['rc'] or 0 in x['rs']]
+    rec = {'entry': r['entry'], 'upstream_commit': commit, 'control_param': r['ctrl'],
+           'accepted_controls': accepted, 'mode7_matches': matches('h'),
+           'mode7_numeric_matches': matches('n'),
+           'mode_support': {str(m): support(x['rc']) for m, x in enumerate(ms)},
+           'reads_output': read[0],
+           'reads_output_by_mode': {str(m): read[m] for m in succeeded if read[m] != read[0]}}
+    # Hashes with stream-seeded outputs; kept only where they disagree with the canary runs.
+    seeded = {'mode7_matches': seeded_matches('hs'),
+              'mode_support': {str(m): support(x['rs']) for m, x in enumerate(ms)}}
+    for key, value in seeded.items():
+        if value != rec[key]:
+            rec[key + '_seeded'] = value
+    return rec
+
+
+def control_lists(rcs, first_bit):
+    out = {'accepted': [], 'rejected': [], 'unsupported': [], 'crash': []}
+    for b, rc in enumerate(rcs):
+        key = 'accepted' if rc == 0 else 'rejected' if rc == 2 else 'crash' if rc < 0 else 'unsupported'
+        out[key].append(first_bit + b)
+    if not out['crash']:
+        del out['crash']
+    return out
 
 
 def wave_of(entry):
@@ -180,8 +221,14 @@ def discrepancies(r, modes):
                         if k == 'status' and modes[m]['write_extent'][n]})
         yield f'{e}/status_in_numeric_mode', f'status operand {names} written in modes {status}'
     erred = [m for m in range(8) if r['modes'][m]['em']]
-    if erred:
-        yield f'{e}/error_wrote_outputs', f'an error return changed outputs in modes {erred}'
+    controls = {mode: cc['ce'] for mode, cc in r['cc'].items() if cc['ce']}
+    if erred or controls:
+        yield (f'{e}/error_wrote_outputs', f'an error return changed outputs in modes {erred}; '
+               f'control bits (flags bit n as 100+n) by mode {controls}')
+    accessed = [m for m in (0, 1, 2) if r['sa'] >> m & 1]
+    if accessed:
+        yield (f'{e}/status_accessed_in_numeric_mode',
+               f'a status pointer (PROT_NONE in modes 0..2) was accessed in modes {accessed}')
     nd = [m for m in range(8) if r['modes'][m]['nd']]
     if nd:
         yield f'{e}/nondeterministic', f'rc differed between canary runs in modes {nd}'
@@ -258,6 +305,29 @@ def summary(rows, all_modes, probes, disc, stale):
                                for v in m['write_extent'].values() if isinstance(v, list))
     print('write extent (VGPRs per VGPR output), mode 0: '
           + ', '.join(f'{k}:{v}' for k, v in sorted(wext.items())))
+    for mode in ('0', '2'):
+        acc = [p['accepted_controls'][mode] for p in probes if p['accepted_controls']]
+        null = sum(a is None for a in acc)
+        forced = sum(1 for a in acc if a and any(
+            a[k] and a[k]['unsupported'] for k in ('instruction_flags', 'flags')))
+        print(f'accepted_controls mode {mode}: null (default rc != 0) {null}; '
+              f'some bit forces rc 1/3 {forced}')
+    forced = sum(1 for p in probes if p['accepted_controls'] and any(
+        a and a[k] and a[k]['unsupported'] for a in p['accepted_controls'].values()
+        for k in ('instruction_flags', 'flags')))
+    print(f'entries where a valid-looking control bit forces rc 1/3 (mode 0 or 2): {forced}')
+    kinds = {r['entry']: {n: k for n, k, _ in r['ops']} for r in rows if 'ops' in r}
+    read0 = collections.Counter(kinds[p['entry']][n] for p in probes for n in p['reads_output'])
+    print(f'reads_output, mode 0: {sum(read0.values())} operands ({dict(read0)}) in '
+          f'{sum(1 for p in probes if p["reads_output"])} entries; per-mode differences in '
+          f'{sum(1 for p in probes if p["reads_output_by_mode"])} entries')
+    oext = [(m['entry'], n, v, m['output_value_extent'][n]) for m in all_modes
+            if m['mode'] == 0 and m.get('output_read_extent')
+            for n, v in m['output_read_extent'].items()]
+    print(f'output extents, mode 0: guard-page {collections.Counter(v for _, _, v, _ in oext)}; '
+          f'value extent below guard extent for {sum(1 for x in oext if x[3] < x[2])} operands')
+    for key in ('mode7_matches_seeded', 'mode_support_seeded'):
+        print(f'{key} differing from the canary runs: {sum(1 for p in probes if key in p)}')
     classes = collections.Counter(d['subject'].rsplit('/', 1)[1] for d in disc)
     unexplained = [d['subject'] for d in disc if not d['explanation']]
     print(f'M8 discrepancies: {len(disc)} ' + str(dict(classes)) + f'; unexplained {len(unexplained)}')

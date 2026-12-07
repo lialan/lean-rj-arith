@@ -38,8 +38,9 @@ assert 2 in probe[bitop3]['mode7_matches'], probe[bitop3]['mode7_matches']
 assert modes[(bitop3, 0)]['write_extent']['d'] == [1, 32]  # [VGPRs, lanes]
 assert modes[(bitop3, 0)]['read_extent'] == {'a': 1, 'b': 1, 'c': 1}, modes[(bitop3, 0)]['read_extent']
 for m in ('0', '2'):
-    accepted = probe[bitop3]['accepted_controls'][m]['instruction_flags']
-    assert set(range(9)) <= set(accepted) and 9 not in accepted, (m, accepted)
+    controls = probe[bitop3]['accepted_controls'][m]['instruction_flags']
+    assert set(range(9)) <= set(controls['accepted']) and 9 in controls['rejected'], (m, controls)
+assert probe[bitop3]['reads_output'] == []  # B32 writes D whole
 assert probe[bitop3]['mode_support']['4'] == 'invalid'
 
 # fp/binary.cpp:328-333: gfx1250 ADD rejects strict (1) and strict+status (3).
@@ -47,6 +48,7 @@ add = 'rj_arith_v_add_f32_w32_gfx1250'
 assert rcs(add, 2) == {1} and rcs(add, 3) == {3}, (rcs(add, 2), rcs(add, 3))
 assert probe[add]['mode_support']['2'] == 'unsupported_semantics'
 assert probe[add]['mode_support']['3'] == 'unsupported_fp_status'
+assert probe[add]['accepted_controls']['2'] is None  # mode 2 rejects before validating flags
 
 # wmma/wmma_gfx1250_half.cpp:26-35: Compatibility resolves to Loose; modes >= 2 return 1.
 # rj_arith_wmma.h:40: eight VGPRs per operand.
@@ -55,6 +57,14 @@ assert rcs(wmma, 2) == {1} and rcs(wmma, 3) == {1}, (rcs(wmma, 2), rcs(wmma, 3))
 assert 0 in probe[wmma]['mode7_matches'], probe[wmma]['mode7_matches']
 assert modes[(wmma, 0)]['write_extent']['d'] == [8, 32]
 assert modes[(wmma, 0)]['read_extent'] == {'a': 8, 'b': 8, 'c': 8}, modes[(wmma, 0)]['read_extent']
+
+# In/out operands. rj_arith_fp.h:601 FMAC accumulates into D; boolean.cpp bitop3<true> keeps
+# D's other half; rj_arith_scalar.h:75 S_ROUND_MODE preserves every other MODE bit.
+assert probe['rj_arith_v_fmac_f32_w32']['reads_output'] == ['d']
+assert probe['rj_arith_v_bitop3_b16_w32']['reads_output'] == ['d']
+assert probe['rj_arith_s_round_mode']['reads_output'] == ['mode']
+assert probe['rj_arith_s_fmac_f32']['reads_output'] == ['d']  # scalar_fma.cpp: c = *d
+assert modes[('rj_arith_v_fmac_f32_w32', 0)]['output_read_extent'] == {'d': 1}
 
 # rj_arith_compare.h: comparisons write a scalar condition mask to d.
 cmp = 'rj_arith_v_cmp_lt_f32_w32_gfx12'

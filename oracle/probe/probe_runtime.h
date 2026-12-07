@@ -6,26 +6,36 @@
 // Usage: probe START END   probe ENTRIES[START, END), one JSON line per entry
 //        probe --count     print the number of entries
 //
-// Storage. Every VGPR operand is an array of NPTR pointers: slots 0..31 address separate
-// 64-word buffers, slots 32.. address a PROT_NONE guard page (so reading past the 32 contract
-// slots faults instead of reading garbage). Pointer outputs (scalar and status) are NELEM
-// elements of the pointee type ending at a guard page; some "scalar" pointers are per-lane
-// arrays (V_PERM_B32 uniform, V_CNDMASK inplace, V_ADD_LSHL s_v), so a single variable would
+// Storage. Every VGPR operand is an array of NPTR pointers ending at a guard page: slots
+// 0..31 address separate 64-word buffers, slots 32..NPTR-1 address a PROT_NONE page, and
+// slot NPTR itself faults. Pointer outputs (scalar and status) are NELEM elements of the
+// pointee type ending at a guard page; some "scalar" pointers are per-lane arrays
+// (V_PERM_B32 uniform, V_CNDMASK inplace, V_ADD_LSHL s_v), so a single variable would
 // overflow. Const pointer inputs are copied to the end of a page followed by a guard page.
+// In modes 0..2 every status pointer is a PROT_NONE page (the contract says those modes never
+// access status storage); an access is recorded and the call repeated with real storage.
 //
-// Per entry, in a forked child:
+// Per entry, in a forked child (output passed back through a pipe, so a dying child never
+// leaves a partial line):
 //   - modes 0..7 x NSET input sets: rc, a hash of all outputs, a hash without status outputs,
 //     and the written extent. Outputs are initialized to CANARY1 (the hashed run), then to
 //     CANARY2 (complementary bits, so status bits ORed into CANARY1 still show) and to a
 //     distinct value per output word (so swaps and copies between outputs still show);
+//   - in/out detection, modes 0..7 x NSET: outputs seeded from the input-set stream (run A,
+//     also hashed), then each output operand alone complemented (run B); the operand is read
+//     if rc or any word written in either run differs between A and B;
 //   - read extents of every input operand in modes 0 and 7: the smallest k such that pointing
-//     VGPR slots >= k (or pointer-input elements >= k) at the guard page does not fault;
+//     VGPR slots >= k (or pointer-input elements >= k) at the guard page does not fault; for
+//     read output operands the same guard-page extent (which also catches writes, so it is
+//     the access extent) and a value extent (smallest k such that complementing the initial
+//     contents of slots/elements >= k changes nothing);
 //   - rc with each control bit set alone: instruction-flag-like parameter bits 0..63 and
-//     flags bits 19..29, in modes 0 and 2.
+//     flags bits 19..29, in modes 0 and 2, checking that errors leave outputs unchanged.
 // A fault inside a call is caught with sigsetjmp/siglongjmp and reported as rc = -signal.
 #ifndef PROBE_RUNTIME_H_
 #define PROBE_RUNTIME_H_
 
+#include <errno.h>
 #include <inttypes.h>
 #include <setjmp.h>
 #include <signal.h>
@@ -42,6 +52,7 @@ enum {
   NPTR = 40,   // pointer-array length; slots NSLOT.. address the guard page
   NWORD = 64,  // uint32_t lane words per VGPR buffer
   NELEM = 256, // elements per pointer-output buffer
+  OUTW = NSLOT * NWORD, // snapshot words per output operand (>= NELEM * 8 / 4)
   MAXV = 8,    // VGPR operands per entry
   MAXS = 8,    // pointer outputs per entry
   MAXP = 4,    // const pointer inputs per entry
@@ -51,7 +62,7 @@ enum {
   NMODE = 8,
   NFLAG = 11,  // flags bits 19..29
   PCAP = 8192, // bytes per pointer-input buffer
-  TIMEOUT_S = 900,
+  TIMEOUT_S = 60,
 };
 
 static const uint32_t CANARY1 = 0xA5A5A5A5u, CANARY2 = 0x5A5A5A5Au, DISTINCT = 0;
@@ -110,14 +121,16 @@ extern const int NENTRY;
 #define EXEC32 ((uint32_t)0xffffffffu)
 #define EXEC64 (~(uint64_t)0)
 
+static size_t PAGE;
 static uint32_t *VBUF[MAXV];
-static uint32_t *VP[MAXV][NPTR];
+static uint32_t **VP[MAXV]; // NPTR pointers each, ending at a guard page
 static unsigned char *SEND[MAXS], *SP[MAXS];
 static unsigned char *PEND[MAXP], *PP[MAXP];
 static uint64_t PDATA[MAXP][PCAP / 8];
 static size_t PSIZE[MAXP], PELEM[MAXP];
 static uint64_t VAL[MAXI];
-static uint32_t *GUARD;
+static uint32_t *GUARD;       // VGPR slots past the contract and extent probes
+static unsigned char *SGUARD; // status pointers in modes 0..2
 
 // ---- input sets -------------------------------------------------------------------------
 
@@ -133,12 +146,6 @@ static const struct {
 static uint32_t STATE, FILLVAL;
 static int FILLING;
 
-static void select_set(int set) {
-  FILLING = SETS[set].fill;
-  FILLVAL = SETS[set].value;
-  STATE = SETS[set].value;
-}
-
 static uint32_t next32(void) { // std::minstd_rand, two draws for 32 bits (as gen_bitop3.c)
   if (FILLING) {
     return FILLVAL;
@@ -146,6 +153,15 @@ static uint32_t next32(void) { // std::minstd_rand, two draws for 32 bits (as ge
   uint32_t hi = (STATE = (uint32_t)((uint64_t)STATE * 48271u % 2147483647u)) >> 15;
   uint32_t lo = (STATE = (uint32_t)((uint64_t)STATE * 48271u % 2147483647u)) >> 15;
   return (hi << 16) ^ lo;
+}
+
+// Seeds 1..3 make minstd's first state < 2^18, so the first word would be tiny (a denormal
+// as FP32); discard four words before use.
+static void select_set(int set) {
+  FILLING = SETS[set].fill;
+  FILLVAL = SETS[set].value;
+  STATE = SETS[set].value;
+  for (int i = 0; i < 4; ++i) next32();
 }
 
 static uint64_t next64(void) {
@@ -227,20 +243,24 @@ static void fill_pin(const operand *o) {
     }
     break;
   case LODCTL: {
-    // Extents positive, dimensions 1..3, anisotropy 0 or a power of two <= 16,
-    // first_level <= last_level, mip_filter 0..2, perf_mip 0..15, perf_mod 0..7.
+    // graphics.h: extents positive, dimensions 1..3, anisotropy 0 or a power of two <= 16,
+    // first_level <= last_level, mip_filter 0..2; other fields in their decoded descriptor
+    // ranges (rocjitsu image_resource.h / image_sampler.h): extents 14-bit + 1, levels 4-bit,
+    // LOD bias signed 14-bit fixed8, min/max/resident LOD unsigned 12-bit fixed8 with
+    // max >= min, perf_mip 0..15, perf_mod 0..7.
     static const uint32_t aniso[] = {0, 1, 2, 4, 8, 16};
     rj_arith_image_lod_controls c;
     memset(&c, 0, sizeof c);
     for (int i = 0; i < 3; ++i) c.extents[i] = 1 + next32() % 16384;
     c.dimensions = 1 + next32() % 3;
     c.max_anisotropy = aniso[next32() % 6];
-    c.bias = (double)(int32_t)next32() / 67108864.0;
-    c.min_lod = (next32() % 4096) / 256.0;
-    c.max_lod = c.min_lod + (next32() % 4096) / 256.0;
+    c.bias = (double)((int32_t)(next32() << 18) >> 18) / 256.0;
+    const uint32_t min_lod = next32() % 4096;
+    c.min_lod = min_lod / 256.0;
+    c.max_lod = (min_lod + next32() % (4096 - min_lod)) / 256.0;
     c.resident_min_lod = (next32() % 4096) / 256.0;
     c.first_level = next32() % 16;
-    c.last_level = c.first_level + next32() % 16;
+    c.last_level = c.first_level + next32() % (16 - c.first_level);
     c.mip_filter = next32() % 3;
     c.perf_mip = next32() % 16;
     c.perf_mod = next32() % 8;
@@ -277,16 +297,56 @@ static void fill_inputs(const entry *e, int set) {
   }
 }
 
+// ---- outputs ----------------------------------------------------------------------------
+
+static int is_output(const operand *o) {
+  return o->kind == K_VOUT || o->kind == K_SOUT || o->kind == K_STATUS;
+}
+
+// Output storage of an operand at its normal position (pointer outputs end at a guard page).
+static unsigned char *out_base(const operand *o) {
+  return o->kind == K_VOUT ? (unsigned char *)VBUF[o->slot]
+                           : SEND[o->slot] - (size_t)NELEM * o->size;
+}
+
+static int out_words(const operand *o) { return o->kind == K_VOUT ? OUTW : NELEM * o->size / 4; }
+
+static uint32_t SAVE[MAXOP][OUTW], INIT_A[MAXOP][OUTW], FINAL_A[MAXOP][OUTW],
+    INIT_B[MAXOP][OUTW], FINAL_B[MAXOP][OUTW];
+
+static void save_outputs(const entry *e, uint32_t dst[][OUTW]) {
+  for (int i = 0; i < e->nop; ++i) {
+    if (is_output(&e->op[i])) memcpy(dst[i], out_base(&e->op[i]), 4 * (size_t)out_words(&e->op[i]));
+  }
+}
+
+static void load_outputs(const entry *e, uint32_t src[][OUTW]) {
+  for (int i = 0; i < e->nop; ++i) {
+    if (is_output(&e->op[i])) memcpy(out_base(&e->op[i]), src[i], 4 * (size_t)out_words(&e->op[i]));
+  }
+}
+
 static void init_outputs(const entry *e, uint32_t canary) {
   for (int i = 0; i < e->nop; ++i) {
     const operand *o = &e->op[i];
-    if (o->kind == K_VOUT) {
-      for (int w = 0; w < NSLOT * NWORD; ++w) VBUF[o->slot][w] = canary_at(canary, i, w);
-    } else if (o->kind == K_SOUT || o->kind == K_STATUS) {
-      for (int j = 0; j < NELEM * o->size; j += 4) {
-        const uint32_t v = canary_at(canary, i, j / 4);
-        memcpy(SP[o->slot] + j, &v, 4);
-      }
+    if (!is_output(o)) continue;
+    for (int w = 0; w < out_words(o); ++w) {
+      const uint32_t v = canary_at(canary, i, w);
+      memcpy(out_base(o) + 4 * w, &v, 4);
+    }
+  }
+}
+
+// Seed VGPR and scalar outputs from the input-set stream (continuing after the inputs);
+// status outputs keep CANARY1.
+static void seed_outputs(const entry *e) {
+  init_outputs(e, CANARY1);
+  for (int i = 0; i < e->nop; ++i) {
+    const operand *o = &e->op[i];
+    if (o->kind != K_VOUT && o->kind != K_SOUT) continue;
+    for (int w = 0; w < out_words(o); ++w) {
+      const uint32_t v = next32();
+      memcpy(out_base(o) + 4 * w, &v, 4);
     }
   }
 }
@@ -302,21 +362,24 @@ static uint64_t hash_outputs(const entry *e, int with_status) {
   uint64_t h = 0xcbf29ce484222325ull;
   for (int i = 0; i < e->nop; ++i) {
     const operand *o = &e->op[i];
-    if (o->kind == K_VOUT) {
-      h = fnv(h, VBUF[o->slot], NSLOT * NWORD * 4);
-    } else if (o->kind == K_SOUT || (o->kind == K_STATUS && with_status)) {
-      h = fnv(h, SP[o->slot], (size_t)NELEM * o->size);
+    if (o->kind == K_VOUT || o->kind == K_SOUT || (o->kind == K_STATUS && with_status)) {
+      h = fnv(h, out_base(o), 4 * (size_t)out_words(o));
     }
   }
   return h;
 }
 
+// Output words changed by any canary run of the current (mode, input set).
+static uint8_t WM[MAXOP][OUTW];
+
 typedef struct {
-  int rc[NSET];
-  uint64_t h[NSET], n[NSET];
-  int w[MAXOP], wl[MAXOP]; // per operand: VGPRs (or elements) written, lanes written
-  int em;                  // an error return changed an output
-  int nd;                  // the canary runs returned different rc
+  int rc[NSET], rs[NSET];        // rc with canary outputs, with stream-seeded outputs
+  uint64_t h[NSET], n[NSET];     // canary-run hashes: all outputs, without status
+  uint64_t hs[NSET], ns[NSET];   // seeded-run hashes
+  int w[MAXOP], wl[MAXOP];       // per operand: VGPRs (or elements) written, lanes written
+  int ro[MAXOP];                 // per output operand: its initial contents are read
+  int em;                        // an error return changed an output
+  int nd;                        // the canary runs returned different rc
 } mode_result;
 
 // Record which output words differ from the canary; return whether anything changed.
@@ -324,48 +387,57 @@ static int note_writes(const entry *e, uint32_t canary, mode_result *m) {
   int changed = 0;
   for (int i = 0; i < e->nop; ++i) {
     const operand *o = &e->op[i];
-    if (o->kind == K_VOUT) {
-      const uint32_t *b = VBUF[o->slot];
-      for (int s = 0; s < NSLOT; ++s) {
-        for (int l = 0; l < NWORD; ++l) {
-          if (b[s * NWORD + l] != canary_at(canary, i, s * NWORD + l)) {
-            changed = 1;
-            if (s + 1 > m->w[i]) m->w[i] = s + 1;
-            if (l + 1 > m->wl[i]) m->wl[i] = l + 1;
-          }
-        }
-      }
-    } else if (o->kind == K_SOUT || o->kind == K_STATUS) {
-      for (int j = 0; j < NELEM; ++j) {
-        for (int k = 0; k < o->size; k += 4) {
-          uint32_t v;
-          memcpy(&v, SP[o->slot] + j * o->size + k, 4);
-          if (v != canary_at(canary, i, (j * o->size + k) / 4)) {
-            changed = 1;
-            if (j + 1 > m->w[i]) m->w[i] = j + 1;
-          }
-        }
-      }
+    if (!is_output(o)) continue;
+    const unsigned char *b = out_base(o);
+    for (int w = 0; w < out_words(o); ++w) {
+      uint32_t v;
+      memcpy(&v, b + 4 * w, 4);
+      if (v == canary_at(canary, i, w)) continue;
+      changed = 1;
+      WM[i][w] = 1;
+      const int unit = o->kind == K_VOUT ? w / NWORD : w * 4 / o->size;
+      if (unit + 1 > m->w[i]) m->w[i] = unit + 1;
+      if (o->kind == K_VOUT && w % NWORD + 1 > m->wl[i]) m->wl[i] = w % NWORD + 1;
     }
   }
   return changed;
+}
+
+// Whether two runs (initial a/b, final fa/fb) differ in any written word: one changed by
+// either run or by a canary run (WM), so that an accumulator whose result equals its initial
+// value (A*B underflowing next to D) still counts.
+static int written_differs(const entry *e, uint32_t a[][OUTW], uint32_t fa[][OUTW],
+                           uint32_t b[][OUTW], uint32_t fb[][OUTW]) {
+  for (int i = 0; i < e->nop; ++i) {
+    if (!is_output(&e->op[i])) continue;
+    for (int w = 0; w < out_words(&e->op[i]); ++w) {
+      if ((WM[i][w] || fa[i][w] != a[i][w] || fb[i][w] != b[i][w]) && fa[i][w] != fb[i][w]) {
+        return 1;
+      }
+    }
+  }
+  return 0;
 }
 
 // ---- fault capture ----------------------------------------------------------------------
 
 static sigjmp_buf JB;
 static volatile sig_atomic_t ARMED;
+static volatile uintptr_t FAULT_ADDR;
+static unsigned STATUS_ACCESS; // bitmask of modes in which a status pointer was accessed
 
-static void on_signal(int sig) {
+static void on_signal(int sig, siginfo_t *si, void *uc) {
+  (void)uc;
   if (ARMED) {
     ARMED = 0;
+    FAULT_ADDR = (uintptr_t)si->si_addr;
     siglongjmp(JB, sig);
   }
   signal(sig, SIG_DFL);
   raise(sig);
 }
 
-static int invoke(const entry *e, uint64_t flags, uint64_t ctrl) {
+static int call_once(const entry *e, uint64_t flags, uint64_t ctrl) {
   int sig = sigsetjmp(JB, 1);
   if (sig) {
     return -sig;
@@ -376,20 +448,70 @@ static int invoke(const entry *e, uint64_t flags, uint64_t ctrl) {
   return rc;
 }
 
+// Call an entry. In modes 0..2 status pointers address SGUARD; an access is recorded in
+// STATUS_ACCESS and the call is repeated from the same outputs with real status storage.
+static int invoke(const entry *e, uint64_t flags, uint64_t ctrl) {
+  const unsigned mode = (unsigned)(flags >> 16) & 7;
+  int status = 0;
+  for (int i = 0; i < e->nop; ++i) status |= e->op[i].kind == K_STATUS;
+  if (!status || mode > 2) {
+    return call_once(e, flags, ctrl);
+  }
+  save_outputs(e, SAVE);
+  unsigned char *kept[MAXS];
+  for (int i = 0; i < e->nop; ++i) {
+    if (e->op[i].kind == K_STATUS) {
+      kept[e->op[i].slot] = SP[e->op[i].slot];
+      SP[e->op[i].slot] = SGUARD;
+    }
+  }
+  FAULT_ADDR = 0;
+  int rc = call_once(e, flags, ctrl);
+  for (int i = 0; i < e->nop; ++i) {
+    if (e->op[i].kind == K_STATUS) SP[e->op[i].slot] = kept[e->op[i].slot];
+  }
+  if (rc < 0 && FAULT_ADDR - (uintptr_t)SGUARD < PAGE) {
+    STATUS_ACCESS |= 1u << mode;
+    load_outputs(e, SAVE);
+    rc = call_once(e, flags, ctrl);
+  }
+  return rc;
+}
+
+// Canary runs of one (mode, input set): fill WM and accumulate write extents into m.
+static void canary_runs(const entry *e, int set, uint64_t flags, mode_result *m) {
+  memset(WM, 0, sizeof WM);
+  static const uint32_t canaries[] = {CANARY1, CANARY2, DISTINCT};
+  for (int run = 0; run < 3; ++run) {
+    fill_inputs(e, set);
+    init_outputs(e, canaries[run]);
+    const int rc = invoke(e, flags, 0);
+    if (run == 0) {
+      m->rc[set] = rc;
+      m->h[set] = hash_outputs(e, 1);
+      m->n[set] = hash_outputs(e, 0);
+    } else if (rc != m->rc[set]) {
+      m->nd = 1;
+    }
+    if (note_writes(e, canaries[run], m) && rc != 0) m->em = 1;
+  }
+}
+
 // ---- extents ----------------------------------------------------------------------------
 
 // Smallest k such that guarding VGPR slots >= k of operand o does not fault; -1 if the
-// unguarded call faults. Inputs must already be filled.
-static int vin_extent(const entry *e, const operand *o, uint64_t flags) {
-  init_outputs(e, CANARY1);
+// unguarded call faults. Inputs (and outputs, via init) must already be set up.
+static int vgpr_guard_extent(const entry *e, const operand *o, uint64_t flags,
+                             void (*init)(const entry *)) {
+  init(e);
   if (invoke(e, flags, 0) < 0) {
     return -1;
   }
   int lo = 0, hi = NSLOT;
   while (lo < hi) {
     int k = (lo + hi) / 2;
+    init(e);
     for (int s = k; s < NSLOT; ++s) VP[o->slot][s] = GUARD;
-    init_outputs(e, CANARY1);
     int rc = invoke(e, flags, 0);
     for (int s = k; s < NSLOT; ++s) VP[o->slot][s] = VBUF[o->slot] + s * NWORD;
     if (rc < 0) {
@@ -400,6 +522,9 @@ static int vin_extent(const entry *e, const operand *o, uint64_t flags) {
   }
   return lo;
 }
+
+static void init_canary(const entry *e) { init_outputs(e, CANARY1); }
+static void init_seeded(const entry *e) { load_outputs(e, INIT_A); }
 
 // The same in pointee elements for a const pointer input.
 static int pin_extent(const entry *e, const operand *o, uint64_t flags) {
@@ -424,6 +549,63 @@ static int pin_extent(const entry *e, const operand *o, uint64_t flags) {
   return (int)lo;
 }
 
+// Guard extent of a pointer output in elements, from the seeded initial contents INIT_A.
+static int sout_guard_extent(const entry *e, int i, uint64_t flags) {
+  const operand *o = &e->op[i];
+  load_outputs(e, INIT_A);
+  if (invoke(e, flags, 0) < 0) {
+    return -1;
+  }
+  int lo = 0, hi = NELEM;
+  while (lo < hi) {
+    int k = (lo + hi) / 2;
+    load_outputs(e, INIT_A);
+    SP[o->slot] = SEND[o->slot] - (size_t)k * o->size;
+    memcpy(SP[o->slot], INIT_A[i], (size_t)k * o->size);
+    int rc = invoke(e, flags, 0);
+    SP[o->slot] = out_base(o);
+    if (rc < 0) {
+      lo = k + 1;
+    } else {
+      hi = k;
+    }
+  }
+  return lo;
+}
+
+// Smallest k such that complementing the initial contents of units >= k (VGPRs or elements)
+// of output operand i changes no rc and no written word, relative to run A (INIT_A/FINAL_A).
+static int value_extent(const entry *e, int i, uint64_t flags, int set, int rc_a) {
+  const operand *o = &e->op[i];
+  const int units = o->kind == K_VOUT ? NSLOT : NELEM, per = out_words(o) / units;
+  int lo = 0, hi = units;
+  while (lo < hi) {
+    int k = (lo + hi) / 2;
+    fill_inputs(e, set);
+    memcpy(INIT_B, INIT_A, sizeof INIT_B);
+    for (int w = k * per; w < out_words(o); ++w) INIT_B[i][w] = ~INIT_B[i][w];
+    load_outputs(e, INIT_B);
+    int rc = invoke(e, flags, 0);
+    save_outputs(e, FINAL_B);
+    if (rc != rc_a || written_differs(e, INIT_A, FINAL_A, INIT_B, FINAL_B)) {
+      lo = k + 1;
+    } else {
+      hi = k;
+    }
+  }
+  return lo;
+}
+
+// Run A: outputs seeded from the stream; returns its rc and leaves INIT_A/FINAL_A.
+static int seeded_run(const entry *e, int set, uint64_t flags) {
+  fill_inputs(e, set);
+  seed_outputs(e);
+  save_outputs(e, INIT_A);
+  int rc = invoke(e, flags, 0);
+  save_outputs(e, FINAL_A);
+  return rc;
+}
+
 // ---- per-entry probe --------------------------------------------------------------------
 
 static void put_hash(FILE *f, uint64_t h) { fprintf(f, "\"%012" PRIx64 "\"", h >> 16); }
@@ -434,11 +616,39 @@ static void put_ints(FILE *f, const int *v, int n) {
   fputc(']', f);
 }
 
+static void put_hashes(FILE *f, const char *key, const uint64_t *h) {
+  fprintf(f, ",\"%s\":[", key);
+  for (int s = 0; s < NSET; ++s) {
+    if (s) fputc(',', f);
+    put_hash(f, h[s]);
+  }
+  fputc(']', f);
+}
+
+// Per-operand map {"name": value} over operands selected by want.
+static void put_op_map(FILE *f, const entry *e, const char *key, const int *v,
+                       int (*want)(const operand *, int), int arg) {
+  fprintf(f, ",\"%s\":{", key);
+  int first = 1;
+  for (int i = 0; i < e->nop; ++i) {
+    if (!want(&e->op[i], arg)) continue;
+    fprintf(f, "%s\"%s\":%d", first ? "" : ",", e->op[i].name, v[i]);
+    first = 0;
+  }
+  fputc('}', f);
+}
+
+static int want_output(const operand *o, int arg) { (void)arg; return is_output(o); }
+static int want_vout(const operand *o, int arg) { (void)arg; return o->kind == K_VOUT; }
+static int want_inout(const operand *o, int arg) {
+  (void)arg;
+  return o->kind == K_VOUT || o->kind == K_SOUT;
+}
+
 static void probe_entry(int idx, FILE *f) {
   const entry *e = &ENTRIES[idx];
   for (int i = 0; i < e->nop; ++i) {
-    const operand *o = &e->op[i];
-    if (o->kind == K_SOUT || o->kind == K_STATUS) SP[o->slot] = SEND[o->slot] - (size_t)NELEM * o->size;
+    if (e->op[i].kind == K_SOUT || e->op[i].kind == K_STATUS) SP[e->op[i].slot] = out_base(&e->op[i]);
   }
   static mode_result M[NMODE];
   memset(M, 0, sizeof M);
@@ -448,20 +658,21 @@ static void probe_entry(int idx, FILE *f) {
     mode_result *m = &M[mode];
     const uint64_t flags = (uint64_t)mode << 16;
     for (int set = 0; set < NSET; ++set) {
-      fill_inputs(e, set);
-      init_outputs(e, CANARY1);
-      int rc = invoke(e, flags, 0);
-      m->rc[set] = rc;
-      m->h[set] = hash_outputs(e, 1);
-      m->n[set] = hash_outputs(e, 0);
-      if (note_writes(e, CANARY1, m) && rc != 0) m->em = 1;
-      for (int run = 0; run < 2; ++run) {
-        const uint32_t canary = run ? DISTINCT : CANARY2;
+      canary_runs(e, set, flags, m);
+      // In/out detection: seeded run A, then each VGPR/scalar output complemented alone.
+      const int rc_a = seeded_run(e, set, flags);
+      m->rs[set] = rc_a;
+      m->hs[set] = hash_outputs(e, 1);
+      m->ns[set] = hash_outputs(e, 0);
+      for (int i = 0; i < e->nop; ++i) {
+        if (!want_inout(&e->op[i], 0)) continue;
         fill_inputs(e, set);
-        init_outputs(e, canary);
-        int rc2 = invoke(e, flags, 0);
-        if (note_writes(e, canary, m) && rc2 != 0) m->em = 1;
-        if (rc2 != rc) m->nd = 1;
+        memcpy(INIT_B, INIT_A, sizeof INIT_B);
+        for (int w = 0; w < out_words(&e->op[i]); ++w) INIT_B[i][w] = ~INIT_B[i][w];
+        load_outputs(e, INIT_B);
+        int rc_b = invoke(e, flags, 0);
+        save_outputs(e, FINAL_B);
+        if (rc_b != rc_a || written_differs(e, INIT_A, FINAL_A, INIT_B, FINAL_B)) m->ro[i] = 1;
       }
     }
   }
@@ -486,37 +697,20 @@ static void probe_entry(int idx, FILE *f) {
     const mode_result *m = &M[mode];
     fprintf(f, "%s{\"rc\":", mode ? "," : "");
     put_ints(f, m->rc, NSET);
-    fputs(",\"h\":[", f);
-    for (int s = 0; s < NSET; ++s) {
-      if (s) fputc(',', f);
-      put_hash(f, m->h[s]);
-    }
-    fputs("],\"n\":[", f);
-    for (int s = 0; s < NSET; ++s) {
-      if (s) fputc(',', f);
-      put_hash(f, m->n[s]);
-    }
-    fputs("],\"w\":{", f);
-    int first = 1;
-    for (int i = 0; i < e->nop; ++i) {
-      const operand *o = &e->op[i];
-      if (o->kind == K_VOUT || o->kind == K_SOUT || o->kind == K_STATUS) {
-        fprintf(f, "%s\"%s\":%d", first ? "" : ",", o->name, m->w[i]);
-        first = 0;
-      }
-    }
-    fputs("},\"wl\":{", f);
-    first = 1;
-    for (int i = 0; i < e->nop; ++i) {
-      if (e->op[i].kind == K_VOUT) {
-        fprintf(f, "%s\"%s\":%d", first ? "" : ",", e->op[i].name, m->wl[i]);
-        first = 0;
-      }
-    }
-    fprintf(f, "},\"em\":%d,\"nd\":%d}", m->em, m->nd);
+    put_hashes(f, "h", m->h);
+    put_hashes(f, "n", m->n);
+    fputs(",\"rs\":", f);
+    put_ints(f, m->rs, NSET);
+    put_hashes(f, "hs", m->hs);
+    put_hashes(f, "ns", m->ns);
+    put_op_map(f, e, "w", m->w, want_output, 0);
+    put_op_map(f, e, "wl", m->wl, want_vout, 0);
+    put_op_map(f, e, "ro", m->ro, want_inout, 0);
+    fprintf(f, ",\"em\":%d,\"nd\":%d}", m->em, m->nd);
   }
 
-  // Read extents per input operand and input set, in mode 0 and mode 7, default controls.
+  // Read extents per input operand and input set, in mode 0 and mode 7, default controls;
+  // for read output operands, guard ("ox") and value ("ov") extents from seeded contents.
   static const int extent_modes[] = {0, 7};
   fputs("],\"rx\":{", f);
   for (int mi = 0; mi < 2; ++mi) {
@@ -529,7 +723,8 @@ static void probe_entry(int idx, FILE *f) {
       int ext[NSET];
       for (int set = 0; set < NSET; ++set) {
         fill_inputs(e, set);
-        ext[set] = o->kind == K_VIN ? vin_extent(e, o, flags) : pin_extent(e, o, flags);
+        ext[set] = o->kind == K_VIN ? vgpr_guard_extent(e, o, flags, init_canary)
+                                    : pin_extent(e, o, flags);
       }
       fprintf(f, "%s\"%s\":", first ? "" : ",", o->name);
       put_ints(f, ext, NSET);
@@ -537,26 +732,66 @@ static void probe_entry(int idx, FILE *f) {
     }
     fputc('}', f);
   }
+  for (int kind = 0; kind < 2; ++kind) {
+    fprintf(f, "},\"%s\":{", kind ? "ov" : "ox");
+    for (int mi = 0; mi < 2; ++mi) {
+      const int mode = extent_modes[mi];
+      const uint64_t flags = (uint64_t)mode << 16;
+      fprintf(f, "%s\"%d\":{", mi ? "," : "", mode);
+      int first = 1;
+      for (int i = 0; i < e->nop; ++i) {
+        if (!want_inout(&e->op[i], 0) || !M[mode].ro[i]) continue;
+        int ext[NSET];
+        for (int set = 0; set < NSET; ++set) {
+          mode_result scratch;
+          memset(&scratch, 0, sizeof scratch);
+          canary_runs(e, set, flags, &scratch);
+          const int rc_a = seeded_run(e, set, flags);
+          if (kind) {
+            ext[set] = value_extent(e, i, flags, set, rc_a);
+          } else {
+            fill_inputs(e, set);
+            ext[set] = e->op[i].kind == K_VOUT ? vgpr_guard_extent(e, &e->op[i], flags, init_seeded)
+                                               : sout_guard_extent(e, i, flags);
+          }
+        }
+        fprintf(f, "%s\"%s\":", first ? "" : ",", e->op[i].name);
+        put_ints(f, ext, NSET);
+        first = 0;
+      }
+      fputc('}', f);
+    }
+  }
 
-  // Control bits set alone, on input set rand1, in modes 0 and 2.
+  // Control bits set alone, on input set rand1, in modes 0 and 2. "b" is the rc with default
+  // controls; "ce" lists bits (instruction bit n as n, flags bit n as 100 + n) whose error
+  // return changed an output.
   static const int control_modes[] = {0, 2};
   fputs("},\"cc\":{", f);
   for (int mi = 0; mi < 2; ++mi) {
     const uint64_t flags = (uint64_t)control_modes[mi] << 16;
-    int ci[64], cf[NFLAG];
-    if (e->ctrl) {
-      for (int bit = 0; bit < 64; ++bit) {
-        fill_inputs(e, 0);
-        init_outputs(e, CANARY1);
-        ci[bit] = invoke(e, flags, 1ull << bit);
-      }
-    }
-    for (int bit = 0; bit < NFLAG; ++bit) {
+    int ci[64], cf[NFLAG], ce[64 + NFLAG], nce = 0;
+    mode_result scratch;
+    fill_inputs(e, 0);
+    init_outputs(e, CANARY1);
+    const int base = invoke(e, flags, 0);
+    for (int bit = 0; bit < 64 + NFLAG; ++bit) {
+      if (bit < 64 && !e->ctrl) continue;
       fill_inputs(e, 0);
       init_outputs(e, CANARY1);
-      cf[bit] = invoke(e, flags | 1ull << (19 + bit), 0);
+      const int rc = bit < 64 ? invoke(e, flags, 1ull << bit)
+                              : invoke(e, flags | 1ull << (19 + bit - 64), 0);
+      if (bit < 64) {
+        ci[bit] = rc;
+      } else {
+        cf[bit - 64] = rc;
+      }
+      memset(&scratch, 0, sizeof scratch);
+      if (rc != 0 && note_writes(e, CANARY1, &scratch)) {
+        ce[nce++] = bit < 64 ? bit : 100 + 19 + bit - 64;
+      }
     }
-    fprintf(f, "%s\"%d\":{\"i\":", mi ? "," : "", control_modes[mi]);
+    fprintf(f, "%s\"%d\":{\"b\":%d,\"i\":", mi ? "," : "", control_modes[mi], base);
     if (e->ctrl) {
       put_ints(f, ci, 64);
     } else {
@@ -564,19 +799,20 @@ static void probe_entry(int idx, FILE *f) {
     }
     fputs(",\"f\":", f);
     put_ints(f, cf, NFLAG);
+    fputs(",\"ce\":", f);
+    put_ints(f, ce, nce);
     fputc('}', f);
   }
-  fputs("}}\n", f);
+  fprintf(f, "},\"sa\":%u}\n", STATUS_ACCESS);
 }
 
 // ---- process structure ------------------------------------------------------------------
 
 // Map RW pages for `bytes` followed by one PROT_NONE page; return the guard page address.
 static unsigned char *guarded(size_t bytes) {
-  const size_t page = (size_t)sysconf(_SC_PAGESIZE);
-  const size_t rw = (bytes + page - 1) / page * page;
-  unsigned char *p = mmap(NULL, rw + page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (p == MAP_FAILED || mprotect(p + rw, page, PROT_NONE) != 0) {
+  const size_t rw = (bytes + PAGE - 1) / PAGE * PAGE;
+  unsigned char *p = mmap(NULL, rw + PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (p == MAP_FAILED || mprotect(p + rw, PAGE, PROT_NONE) != 0) {
     perror("mmap");
     exit(2);
   }
@@ -584,9 +820,12 @@ static unsigned char *guarded(size_t bytes) {
 }
 
 static void setup_storage(void) {
+  PAGE = (size_t)sysconf(_SC_PAGESIZE);
   GUARD = (uint32_t *)guarded(0);
+  SGUARD = guarded(0);
   for (int v = 0; v < MAXV; ++v) {
     VBUF[v] = (uint32_t *)(guarded(NSLOT * NWORD * 4) - NSLOT * NWORD * 4);
+    VP[v] = (uint32_t **)(guarded(NPTR * sizeof(uint32_t *)) - NPTR * sizeof(uint32_t *));
     for (int s = 0; s < NPTR; ++s) VP[v][s] = s < NSLOT ? VBUF[v] + s * NWORD : GUARD;
   }
   for (int s = 0; s < MAXS; ++s) SEND[s] = guarded(NELEM * 8);
@@ -598,20 +837,79 @@ static void setup_storage(void) {
   for (size_t i = 0; i < sizeof sigs / sizeof sigs[0]; ++i) {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
-    sa.sa_handler = on_signal;
-    sa.sa_flags = SA_ONSTACK;
+    sa.sa_sigaction = on_signal;
+    sa.sa_flags = SA_ONSTACK | SA_SIGINFO;
     sigemptyset(&sa.sa_mask);
     sigaction(sigs[i], &sa, NULL);
   }
 }
 
-static void write_all(const char *buf, size_t len) {
+static void write_all(int fd, const char *buf, size_t len) {
   while (len) {
-    ssize_t n = write(1, buf, len);
+    ssize_t n = write(fd, buf, len);
+    if (n < 0 && errno == EINTR) continue;
     if (n <= 0) exit(3);
     buf += n;
     len -= (size_t)n;
   }
+}
+
+// Probe one entry in a child; its line reaches stdout only if the child exits normally.
+static void run_entry(int idx) {
+  int fds[2];
+  if (pipe(fds) != 0) {
+    perror("pipe");
+    exit(2);
+  }
+  pid_t pid = fork();
+  if (pid < 0) {
+    perror("fork");
+    exit(2);
+  }
+  if (pid == 0) {
+    close(fds[0]);
+    alarm(TIMEOUT_S);
+    char *buf = NULL;
+    size_t len = 0;
+    FILE *f = open_memstream(&buf, &len);
+    probe_entry(idx, f);
+    fclose(f);
+    write_all(fds[1], buf, len);
+    _exit(0);
+  }
+  close(fds[1]);
+  char *line = NULL;
+  size_t len = 0, cap = 0;
+  for (;;) {
+    if (len + 65536 > cap) {
+      cap = 2 * cap + 65536;
+      line = realloc(line, cap);
+      if (!line) exit(2);
+    }
+    ssize_t n = read(fds[0], line + len, cap - len);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    len += (size_t)n;
+  }
+  close(fds[0]);
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  }
+  if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+    write_all(1, line, len);
+  } else {
+    char crash[64], row[512];
+    if (WIFSIGNALED(status) && WTERMSIG(status) == SIGALRM) {
+      snprintf(crash, sizeof crash, "timeout");
+    } else {
+      snprintf(crash, sizeof crash, "%s %d", WIFSIGNALED(status) ? "signal" : "exit",
+               WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
+    }
+    int n = snprintf(row, sizeof row, "{\"i\":%d,\"entry\":\"%s\",\"crash\":\"%s\"}\n", idx,
+                     ENTRIES[idx].name, crash);
+    write_all(1, row, (size_t)n);
+  }
+  free(line);
 }
 
 int main(int argc, char **argv) {
@@ -626,28 +924,7 @@ int main(int argc, char **argv) {
   int start = atoi(argv[1]), end = atoi(argv[2]);
   if (end > NENTRY) end = NENTRY;
   setup_storage();
-  for (int idx = start; idx < end; ++idx) {
-    pid_t pid = fork();
-    if (pid == 0) {
-      alarm(TIMEOUT_S);
-      char *buf = NULL;
-      size_t len = 0;
-      FILE *f = open_memstream(&buf, &len);
-      probe_entry(idx, f);
-      fclose(f);
-      write_all(buf, len);
-      _exit(0);
-    }
-    int status = 0;
-    waitpid(pid, &status, 0);
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-      char line[512];
-      int n = snprintf(line, sizeof line, "{\"i\":%d,\"entry\":\"%s\",\"crash\":\"%s %d\"}\n", idx,
-                       ENTRIES[idx].name, WIFSIGNALED(status) ? "signal" : "exit",
-                       WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
-      write_all(line, (size_t)n);
-    }
-  }
+  for (int idx = start; idx < end; ++idx) run_entry(idx);
   return 0;
 }
 
