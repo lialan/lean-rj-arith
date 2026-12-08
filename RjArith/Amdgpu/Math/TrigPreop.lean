@@ -145,34 +145,33 @@ def rdnaPreopValue (flushOut : Bool) (mode : BitVec 64) (aHigh b : BitVec 32) : 
 function after the same validation): FP-status semantics are rejected, DPP bits are invalid,
 the gfx11 OMOD gate (no output flushing, or IEEE mode) precedes validation (A modifiers, OMOD,
 CLAMP; flushing and IEEE), an empty EXEC changes nothing, then `rdnaPreopValue` on the active
-lanes, low word to `d[0]` and high word to `d[1]`. Only the high word of A is read.
+lanes, low word to `d[0]` and high word to `d[1]`. Only the high word of A is read. Raw `flags`
+serve validation and the semantics mode; the guest controls come from `g`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig_preop.cpp:72-177 @ e74d2436 -/
-def rdnaPreop {n : Nat} (rdna3 : Bool) (flags : BitVec 64) (exec : BitVec n) (mode : BitVec 64)
-    (d : Vector (Vgpr n) 2) (aHigh b : Vgpr n) : Except RjError (Vector (Vgpr n) 2) := do
+def rdnaPreop {n : Nat} (rdna3 : Bool) (flags : BitVec 64) (g : GuestFp) (exec : BitVec n)
+    (mode : BitVec 64) (d : Vector (Vgpr n) 2) (aHigh b : Vgpr n) :
+    Except RjError (Vector (Vgpr n) 2) := do
   if reportsFpStatus flags then throw .unsupportedFpStatus
   if mode >>> 32 != 0 then throw .invalidFlags
   let known := aluAbsA ||| aluNegA ||| aluOmod2 ||| aluOmod4 ||| aluClamp
-  let mode :=
-    if rdna3 && (flags &&& fpFlushOutputDenormals == 0 || flags &&& fpIeeeMode != 0) then
-      mode &&& ~~~aluOmodMask
-    else mode
+  let mode := if rdna3 && (!g.flushOut || g.ieee) then mode &&& ~~~aluOmodMask else mode
   validate flags (mode &&& ~~~known)
     (fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpIeeeMode)
   if exec == 0 then return d
-  let flushOut := flags &&& fpFlushOutputDenormals != 0
-  let value (i : Fin n) := rdnaPreopValue flushOut mode aHigh[i] b[i]
+  let value (i : Fin n) := rdnaPreopValue g.flushOut mode aHigh[i] b[i]
   return #v[Vgpr.mapExec exec d[0] fun i => (value i).setWidth 32,
     Vgpr.mapExec exec d[1] fun i => (value i >>> 32).setWidth 32]
 
 /-- The prologue of the RDNA entries: Compatibility resolves to strict; gfx950 (`gfx950`) also
-drops the guest rounding and DX10_CLAMP_OFF and uses the gfx11 rules.
+drops the guest rounding and DX10_CLAMP_OFF and uses the gfx11 rules; the guest controls are
+decoded once here.
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig_preop.cpp:184-255 @ e74d2436 -/
 def rdnaPreopEntry {n : Nat} (rdna3 gfx950 : Bool) (flags inst : BitVec 64) (exec : BitVec n)
     (d : Vector (Vgpr n) 2) (aHigh b : Vgpr n) : Except RjError (Vector (Vgpr n) 2) := do
   let flags := resolveCompatibility flags semStrict
   validateSemantics flags
   let flags := if gfx950 then flags &&& ~~~(fpRoundMask ||| fpDx10ClampOff) else flags
-  rdnaPreop (rdna3 || gfx950) flags exec inst d aHigh b
+  rdnaPreop (rdna3 || gfx950) flags (.ofFlags flags) exec inst d aHigh b
 
 /-! ## CDNA (`cdna_trig_preop.cpp`) -/
 

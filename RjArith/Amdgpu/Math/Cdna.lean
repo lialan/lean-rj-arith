@@ -59,21 +59,20 @@ FP32 when `denormGatesOmod`, else nearest), explicit FP-status semantics are rej
 strict check call (`rejectExplicitStatus`); an effective OMOD (outside IEEE mode, and with output
 flushing when `denormGatesOmod`) without a capture (register, or SDWA without guest flushing) is
 rejected in strict semantics after a check call and evaluated loose in best effort; otherwise
-`call` with the flags.
+`call` with the flags. The guest controls are decoded once here (the callees are public entries).
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:49-95 @ e74d2436 -/
 def gfx950Math {n : Nat} (cfg : Gfx950MathCfg)
     (call : BitVec 64 → BitVec n → BitVec 64 → Except RjError (MathResult n))
     (flags inst : BitVec 64) (exec : BitVec n) : Except RjError (MathResult n) :=
   let semantics := flags &&& semanticsMask
+  let g := GuestFp.ofFlags flags
   let omodCaptured :=
-    if inst &&& aluSdwa != 0 then
-      cfg.sdwaOmodCaptured && flags &&& (fpFlushInputDenormals ||| fpFlushOutputDenormals) == 0
+    if inst &&& aluSdwa != 0 then cfg.sdwaOmodCaptured && !g.flushIn && !g.flushOut
     else cfg.regOmodCaptured
-  let activeOmod := inst &&& aluOmodMask != 0 && flags &&& fpIeeeMode == 0 &&
-    (!cfg.denormGatesOmod || flags &&& fpFlushOutputDenormals != 0)
+  let activeOmod := inst &&& aluOmodMask != 0 && !g.ieee && (!cfg.denormGatesOmod || g.flushOut)
   let output : SdwaOutput := if cfg.denormGatesOmod then .f32Mode else .f32Nearest
   let core := sdwaFixedRoundFlags flags inst
-  withSdwaOutput output (.ofFlags flags) exec inst (fun coreMode => do
+  withSdwaOutput output g exec inst (fun coreMode => do
     if cfg.rejectExplicitStatus && semantics == semStrictWithFpStatus then
       let _ ← call ((core &&& ~~~semanticsMask) ||| semStrict) 0 coreMode
       throw .unsupportedFpStatus
@@ -184,9 +183,9 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:39-63 @ e74d2436 -
 def gfx950HalfMath {n : Nat}
     (call : BitVec 64 → BitVec n → BitVec 64 → Except RjError (MathResult n)) (flags inst : BitVec 64) (exec : BitVec n) : Except RjError (MathResult n) :=
   let semantics := flags &&& semanticsMask
-  let activeOmod := inst &&& aluOmodMask != 0 && flags &&& fpFlushOutputDenormals != 0 &&
-    flags &&& fpIeeeMode == 0
-  withSdwaHalfFinalization (.ofFlags flags) exec inst fun coreMode => do
+  let g := GuestFp.ofFlags flags
+  let activeOmod := inst &&& aluOmodMask != 0 && g.flushOut && !g.ieee
+  withSdwaHalfFinalization g exec inst fun coreMode => do
     if activeOmod && semantics == semStrict then
       let _ ← call flags 0 coreMode
       throw .unsupportedSemantics

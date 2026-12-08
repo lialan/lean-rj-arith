@@ -45,7 +45,7 @@ def tanhRun (half : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 
     let bits := if mode &&& aluNegA != 0 then bits ^^^ 0x80000000 else bits
     let bits ← tanhBits bits
     if half then
-      let h := f32ToF16 bits (flags &&& fp16Ovfl != 0)
+      let h := f32ToF16 bits g.fp16Ovfl
       pure (writeHalf mode d[i] (selectionOutput .f16 h mode g))
     else pure (selectionOutput .f32 bits mode g)
   return ⟨d, exec, 0⟩

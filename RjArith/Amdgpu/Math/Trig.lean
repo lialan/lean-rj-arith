@@ -348,25 +348,23 @@ guest flushing, or with reserved semantics; DPP routing of A; validation (A modi
 CLAMP; flushing, IEEE, and DX10_CLAMP_OFF on gfx11); the gfx11 OMOD gate (IEEE mode, or SIN
 without output flushing); an empty EXEC changes nothing; then on every active lane ABS, NEG,
 `trigEvaluate` with the guest denormal and NaN-quieting policy, `trigOutputF32`, and the causes in
-FP-status mode.
+FP-status mode. Raw `flags` serve validation and the semantics mode; the guest controls come
+from `g` (`GuestFp.ofFlags flags`, decoded once per call by the entry).
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig.cpp:97-183 @ e74d2436 -/
-def trigF32 (cosine rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 64)
-    (d a : Vgpr 32) : Except RjError (MathResult 32) := do
+def trigF32 (cosine rdna3 : Bool) (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32)
+    (mode : BitVec 64) (d a : Vgpr 32) : Except RjError (MathResult 32) := do
   let report := reportsFpStatus flags
-  if report && (rdna3 || flags &&& (fpFlushInputDenormals ||| fpFlushOutputDenormals) != 0 ||
-      trigSemanticsInvalid flags) then throw .unsupportedFpStatus
+  if report && (rdna3 || g.flushIn || g.flushOut || trigSemanticsInvalid flags) then
+    throw .unsupportedFpStatus
   Dpp.dispatch exec mode a fun mode exec a => do
     validate flags (mode &&& ~~~(aluNegA ||| aluAbsA ||| aluOmodMask ||| aluClamp))
       (fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpIeeeMode |||
         if rdna3 then fpDx10ClampOff else 0)
     let mode :=
-      if rdna3 && (flags &&& fpIeeeMode != 0 ||
-          (!cosine && flags &&& fpFlushOutputDenormals == 0)) then mode &&& ~~~aluOmodMask
-      else mode
+      if rdna3 && (g.ieee || (!cosine && !g.flushOut)) then mode &&& ~~~aluOmodMask else mode
     if exec == 0 then return .unchanged d
-    let denorm := 3 ^^^ (if flags &&& fpFlushInputDenormals != 0 then 1 else 0) ^^^
-      (if flags &&& fpFlushOutputDenormals != 0 then 2 else 0)
-    let quiet := !rdna3 || flags &&& fpIeeeMode != 0
+    let denorm := 3 ^^^ (if g.flushIn then 1 else 0) ^^^ (if g.flushOut then 2 else 0)
+    let quiet := !rdna3 || g.ieee
     let input (i : Fin 32) : BitVec 32 :=
       (a[i] &&& if mode &&& aluAbsA != 0 then 0x7fffffff else 0xffffffff) ^^^
         if mode &&& aluNegA != 0 then 0x80000000 else 0
@@ -378,37 +376,37 @@ def trigF32 (cosine rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode :
           else acc) 0
       else 0
     return ⟨Vgpr.mapExec exec d fun i =>
-      trigOutputF32 rdna3 cosine (rounded i) mode (flags &&& fpDx10ClampOff != 0), exec, causes⟩
+      trigOutputF32 rdna3 cosine (rounded i) mode g.dx10ClampOff, exec, causes⟩
 
 /-- `trig_wave64<Cosine, Rdna3>` (FP32): validate with EXEC 0, keep D for an empty EXEC, then
 each half with its own DPP16 rows; causes are ORed.
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig.cpp:185-220 @ e74d2436 -/
-def trigF32Wave64 (cosine rdna3 : Bool) (flags exec mode : BitVec 64) (d a : Vgpr 64) :
-    Except RjError (MathResult 64) :=
+def trigF32Wave64 (cosine rdna3 : Bool) (flags : BitVec 64) (g : GuestFp) (exec mode : BitVec 64)
+    (d a : Vgpr 64) : Except RjError (MathResult 64) :=
   Dpp.wave64Halves exec mode (.unchanged d)
-    (fun h mode exec => trigF32 cosine rdna3 flags exec mode (d.half h) (a.half h))
+    (fun h mode exec => trigF32 cosine rdna3 flags g exec mode (d.half h) (a.half h))
     MathResult.ofHalves
 
-/-- The prologue of the FP32 SIN/COS entries (`rdna3` gfx11, else gfx12): Compatibility resolves
-to strict, reserved semantics are rejected, then `run flags`.
+/-- The prologue of the SIN/COS entries (`rdna3` gfx11, else gfx12): Compatibility resolves to
+strict, reserved semantics are rejected, then `run flags g` with the guest controls decoded once.
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig.cpp:224-322 @ e74d2436 -/
-def trigPrologue {α : Type} (flags : BitVec 64) (run : BitVec 64 → Except RjError α) :
+def trigPrologue {α : Type} (flags : BitVec 64) (run : BitVec 64 → GuestFp → Except RjError α) :
     Except RjError α := do
   let flags := resolveCompatibility flags semStrict
   validateSemantics flags
-  run flags
+  run flags (.ofFlags flags)
 
 /-- A Wave32 FP32 SIN/COS entry (`rj_arith_v_{sin,cos}_f32_w32{,_gfx12}`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig.cpp:224-322 @ e74d2436 -/
 def trigEntry (cosine rdna3 : Bool) (flags inst : BitVec 64) (exec : BitVec 32) (d a : Vgpr 32) :
     Except RjError (MathResult 32) :=
-  trigPrologue flags fun flags => trigF32 cosine rdna3 flags exec inst d a
+  trigPrologue flags fun flags g => trigF32 cosine rdna3 flags g exec inst d a
 
 /-- A Wave64 FP32 SIN/COS entry (`rj_arith_v_{sin,cos}_f32_w64{,_gfx12}`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig.cpp:224-322 @ e74d2436 -/
 def trigEntryWave64 (cosine rdna3 : Bool) (flags inst exec : BitVec 64) (d a : Vgpr 64) :
     Except RjError (MathResult 64) :=
-  trigPrologue flags fun flags => trigF32Wave64 cosine rdna3 flags exec inst d a
+  trigPrologue flags fun flags g => trigF32Wave64 cosine rdna3 flags g exec inst d a
 
 /-! ## FP16 (`half_trig.cpp`) -/
 
@@ -440,33 +438,30 @@ def trigOutputF16 (bits : BitVec 16) (mode : BitVec 64) (preserveNaN : Bool) : B
 takes the selected half of A, applies ABS, NEG and guest input flushing, evaluates the FP32 model
 on the widened value (all denormals kept, NaNs quieted unless gfx11 outside IEEE mode), rounds to
 FP16 (nearest even), applies guest output flushing and `trigOutputF16`, and writes the selected
-half of D.
+half of D. Raw `flags` serve validation and the semantics mode; the guest controls come from `g`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:51-138 @ e74d2436 -/
-def trigF16 (cosine rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 64)
-    (d a : Vgpr 32) : Except RjError (MathResult 32) := do
+def trigF16 (cosine rdna3 : Bool) (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32)
+    (mode : BitVec 64) (d a : Vgpr 32) : Except RjError (MathResult 32) := do
   let report := reportsFpStatus flags
-  if report && (rdna3 || flags &&& (fpFlushInputDenormals ||| fpFlushOutputDenormals) != 0 ||
-      trigSemanticsInvalid flags) then throw .unsupportedFpStatus
+  if report && (rdna3 || g.flushIn || g.flushOut || trigSemanticsInvalid flags) then
+    throw .unsupportedFpStatus
   Dpp.dispatch exec mode a fun mode exec a => do
     validate flags (mode &&& ~~~(aluNegA ||| aluAbsA ||| aluOmodMask ||| aluClamp ||| aluHighA |||
         aluHighD))
       (fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpIeeeMode |||
         if rdna3 then fpDx10ClampOff else 0)
-    let mode :=
-      if rdna3 && (flags &&& fpFlushOutputDenormals == 0 || flags &&& fpIeeeMode != 0) then
-        mode &&& ~~~aluOmodMask
-      else mode
+    let mode := if rdna3 && (!g.flushOut || g.ieee) then mode &&& ~~~aluOmodMask else mode
     if exec == 0 then return .unchanged d
-    let quiet := !rdna3 || flags &&& fpIeeeMode != 0
+    let quiet := !rdna3 || g.ieee
     let input (i : Fin 32) : BitVec 16 :=
       let half := readHalf mode a[i]
       let half := if mode &&& aluAbsA != 0 then half &&& 0x7fff else half
       let half := if mode &&& aluNegA != 0 then half ^^^ 0x8000 else half
-      if flags &&& fpFlushInputDenormals != 0 && half &&& 0x7fff < 0x400 then half &&& 0x8000
+      if g.flushIn && half &&& 0x7fff < 0x400 then half &&& 0x8000
       else half
     let rounded (i : Fin 32) : BitVec 16 :=
       let r := f32ToF16 (trigEvaluate (f16ToF32 (input i)) cosine 3 quiet)
-      if flags &&& fpFlushOutputDenormals != 0 && r &&& 0x7fff < 0x400 then r &&& 0x8000 else r
+      if g.flushOut && r &&& 0x7fff < 0x400 then r &&& 0x8000 else r
     let causes : BitVec 32 :=
       if report then
         (List.finRange 32).foldl (fun acc i =>
@@ -475,16 +470,16 @@ def trigF16 (cosine rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode :
           else acc) 0
       else 0
     return ⟨Vgpr.mapExec exec d fun i =>
-      writeHalf mode d[i] (trigOutputF16 (rounded i) mode (flags &&& fpDx10ClampOff != 0)),
+      writeHalf mode d[i] (trigOutputF16 (rounded i) mode g.dx10ClampOff),
       exec, causes⟩
 
 /-- `trig_wave64<Cosine, Rdna3>` (FP16): validate with EXEC 0, keep D for an empty EXEC, then
 each half with its own DPP16 rows; causes are ORed.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:140-175 @ e74d2436 -/
-def trigF16Wave64 (cosine rdna3 : Bool) (flags exec mode : BitVec 64) (d a : Vgpr 64) :
-    Except RjError (MathResult 64) :=
+def trigF16Wave64 (cosine rdna3 : Bool) (flags : BitVec 64) (g : GuestFp) (exec mode : BitVec 64)
+    (d a : Vgpr 64) : Except RjError (MathResult 64) :=
   Dpp.wave64Halves exec mode (.unchanged d)
-    (fun h mode exec => trigF16 cosine rdna3 flags exec mode (d.half h) (a.half h))
+    (fun h mode exec => trigF16 cosine rdna3 flags g exec mode (d.half h) (a.half h))
     MathResult.ofHalves
 
 /-- A Wave32 FP16 SIN/COS entry (`rj_arith_v_{sin,cos}_f16_w32{,_gfx12}`): Compatibility
@@ -492,13 +487,13 @@ resolves to strict.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:194-289 @ e74d2436 -/
 def halfTrigEntry (cosine rdna3 : Bool) (flags inst : BitVec 64) (exec : BitVec 32)
     (d a : Vgpr 32) : Except RjError (MathResult 32) :=
-  trigPrologue flags fun flags => trigF16 cosine rdna3 flags exec inst d a
+  trigPrologue flags fun flags g => trigF16 cosine rdna3 flags g exec inst d a
 
 /-- A Wave64 FP16 SIN/COS entry (`rj_arith_v_{sin,cos}_f16_w64{,_gfx12}`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:194-289 @ e74d2436 -/
 def halfTrigEntryWave64 (cosine rdna3 : Bool) (flags inst exec : BitVec 64) (d a : Vgpr 64) :
     Except RjError (MathResult 64) :=
-  trigPrologue flags fun flags => trigF16Wave64 cosine rdna3 flags exec inst d a
+  trigPrologue flags fun flags g => trigF16Wave64 cosine rdna3 flags g exec inst d a
 
 /-- A Wave32 gfx908 FP16 SIN/COS entry: `older_half_trig_flags` (= `prepareOlderHalfTransFlags`:
 strict rejected, Compatibility to strict, guest rounding dropped), then the gfx11 kernel behind
@@ -508,15 +503,15 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:291-337 @ e74d2436
 def halfTrigEntryGfx908 (cosine : Bool) (flags inst : BitVec 64) (exec : BitVec 32)
     (d a : Vgpr 32) : Except RjError (MathResult 32) := do
   let flags ← prepareOlderHalfTransFlags flags
-  withSdwaHalfFinalization (.ofFlags flags) exec inst fun mode =>
-    trigF16 cosine true flags exec mode d a
+  let g := GuestFp.ofFlags flags
+  withSdwaHalfFinalization g exec inst fun mode => trigF16 cosine true flags g exec mode d a
 
 /-- A Wave64 gfx908 FP16 SIN/COS entry.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:291-337 @ e74d2436 -/
 def halfTrigEntryGfx908Wave64 (cosine : Bool) (flags inst exec : BitVec 64) (d a : Vgpr 64) :
     Except RjError (MathResult 64) := do
   let flags ← prepareOlderHalfTransFlags flags
-  withSdwaHalfFinalization (.ofFlags flags) exec inst fun mode =>
-    trigF16Wave64 cosine true flags exec mode d a
+  let g := GuestFp.ofFlags flags
+  withSdwaHalfFinalization g exec inst fun mode => trigF16Wave64 cosine true flags g exec mode d a
 
 end RjArith.Amdgpu.Math
