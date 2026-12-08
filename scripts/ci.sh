@@ -46,6 +46,7 @@ python3 -I tools/tests/test_gen_matrix_dot_fp.py
 python3 -I tools/tests/test_fp_misc_mirrors.py
 python3 -I tools/tests/test_dual_mirrors.py
 python3 -I tools/tests/test_fp64_mirrors.py
+python3 -I tools/tests/test_mfma_fp_mirrors.py
 python3 -I tools/tests/test_check_lean_citations.py
 python3 -I tools/check_lean_citations.py "$RJ"
 python3 -I tools/tests/test_run_vectors.py
@@ -98,6 +99,9 @@ oracle/fma_argorder/check.sh
 # Host fmaf/fma operand orders of the gfx1250 WMMA/SWMMAC baseline paths (gap G4) against the
 # binary-observed orders the Lean kernels hard-code.
 oracle/fma_argorder_wmma1250/check.sh
+# NaN orders of the gfx950 FP32/FP64 MFMA Compatibility reductions (gap G4) against the
+# binary-observed rules the Lean kernels hard-code.
+oracle/fma_order_mfma_gfx950/check.sh
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).
