@@ -20,10 +20,10 @@ returns the operation's first source, and which C++ operand the compiler makes t
 a property of the pinned binary. For a `fmaf`/`fma` call the compiler may likewise swap the two
 factors (the multiplication is commutative), and libm then picks the NaN among the call's
 arguments (`Host.fma`: `y`, `x`, `z`). `FmaOrder` and `MulAddOrder` name the compiled order; each
-kernel uses a named rule, marked "binary-observed", read from the disassembly of the pinned
-CPU-level-0 objects (`build-e74d2436/lib/arith/src/CMakeFiles/rj_arith.dir/wmma/*.cpp.o`). On
-NaN-free calls (docs/SPEC.md §3) the choice is irrelevant; it decides the NaN bits only on the
-bit-exact compatibility paths. Every rule must be re-read on a re-pin.
+kernel module defines its own named rules, marked "binary-observed", read from the disassembly of
+the pinned CPU-level-0 objects. On NaN-free calls (docs/SPEC.md §3) the choice is irrelevant;
+it decides the NaN bits only on the bit-exact compatibility paths. Every rule must be re-read on a
+re-pin.
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)", §10 G4
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:18-125 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/nan_fma.h:10-26 @ e74d2436
@@ -214,63 +214,6 @@ def mulAddChain (f : Format) (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec f
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_float.h:121-126 @ e74d2436 -/
 def nanFmaChain (n : Nat) (x y : Nat → BitVec 32) (init : BitVec 32) : BitVec 32 :=
   loop n (fun k acc => matrixNanFma (x k) (y k) acc) init
-
-/-! ## Binary-observed operand orders (gap G4)
-
-Each rule below was read from the pinned CPU-level-0 object of its kernel (`objdump -d`; AT&T
-syntax, so the destination register, which is the first source, is listed last). -/
-
-/-- Binary-observed: the baseline gfx1250 FP16 → FP32 reduction (`acc += x * y`,
-`evaluate<F32F16>` in `wmma_gfx1250_half.cpp`) and the FP8/BF8 K = 64 FP32-output reductions
-(`evaluate<64, *, *, false>` in `wmma_gfx1250_fp8.cpp`) vectorise four K at a time: `mulps` with
-the B values as first source, then four `addss` with the product first for `k % 4` in {0, 1, 2}
-and the accumulator first for `k % 4 = 3`.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:81-88 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_fp8.cpp:72-74 @ e74d2436 -/
-def gfx1250AddOrderP : MulAddOrder := ⟨true, fun k => k % 4 != 3⟩
-
-/-- Binary-observed: the baseline gfx1250 FP16 → packed FP16 reduction (`evaluate<F16>`) and the
-other FP8/BF8 reductions (K = 128, and every packed FP16 output): `mulps` with the B values first,
-then `addss` with the accumulator first for `k % 4` in {0, 3} and the product first for {1, 2}.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:81-88 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_fp8.cpp:72-74 @ e74d2436 -/
-def gfx1250AddOrderQ : MulAddOrder := ⟨true, fun k => k % 4 == 1 || k % 4 == 2⟩
-
-/-- Binary-observed: the unscaled gfx1250 mixed-format reduction (`gfx1250_mixed_kernel<M, 0>`)
-vectorises over columns: `mulps` with the A value first, then `addps` with the accumulator first.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:97-101 @ e74d2436 -/
-def gfx1250MixedAddOrder : MulAddOrder := ⟨false, fun _ => false⟩
-
-/-- Binary-observed: `V_WMMA_F32_16X16X4_F32`'s baseline `__builtin_fmaf(rows[row][k],
-columns[k][col], acc)` calls `fmaf` with the B value first.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_f32.h:38-44 @ e74d2436 -/
-def wmmaF32FmaOrder : FmaOrder := .ba
-
-/-- Binary-observed: the BF16-input WMMA reductions (`evaluate<F32Bf16>`, `<Bf16>`, `<Bf16F32>`)
-call `fmaf(x, y, acc)` with the A value first.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:84-86 @ e74d2436 -/
-def wmmaBf16FmaOrder : FmaOrder := .ab
-
-/-- Binary-observed: the scaled mixed-format block dots (`gfx1250_mixed_kernel<M, Block>`) call
-`fmaf` with the B value first; the scaled block sum is then added with the scaled value as first
-source (`addss scaled, result`), see `gfx1250ScaledAddFirst`.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:81-94 @ e74d2436 -/
-def gfx1250ScaledFmaOrder : FmaOrder := .ba
-
-/-- Binary-observed: `result[row][col] += scaled` of the scaled mixed-format kernel compiles to
-`scaled + result` (the scaled block value is the first source).
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:91-93 @ e74d2436 -/
-def gfx1250ScaledAddFirst : Bool := true
-
-/-- Binary-observed: the gfx1251 FP64 WMMA baseline `::fma(rows[row][k], columns[k][col], acc)`
-calls `fma` with the B value first.
-Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:136-143 @ e74d2436 -/
-def wmmaF64FmaOrder : FmaOrder := .ba
-
-/-- Binary-observed: the loose gfx1250 SWMMAC baseline `__builtin_fmaf(values[t],
-right[selected[t]][col], acc)` calls `fmaf` with the A value first.
-Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_float.h:121-126 @ e74d2436 -/
-def swmmacFmaOrder : FmaOrder := .ab
 
 /-! ## Checks -/
 

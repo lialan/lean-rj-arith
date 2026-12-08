@@ -18,6 +18,11 @@ Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_sparse_float.h:41-91 @ e
 namespace RjArith.Amdgpu.Matrix
 open RjArith RjArith.Float RjArith.Matrix
 
+/-- Binary-observed: the loose gfx1250 SWMMAC baseline `__builtin_fmaf(values[t],
+right[selected[t]][col], acc)` calls `fmaf` with the A value first.
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_float.h:121-126 @ e74d2436 -/
+def swmmacFmaOrder : FmaOrder := .ab
+
 /-- The template arguments of `swmmac1250_float_kernel`: element width (16 or 8), BF16/BF8 A and
 B, and the result form (0 FP32, 1 packed FP16, 2 packed BF16, 3 packed BF16 from FP32 C).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_sparse_float.h:41-45 @ e74d2436 -/

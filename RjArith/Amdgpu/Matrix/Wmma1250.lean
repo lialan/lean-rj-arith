@@ -21,7 +21,7 @@ compatibility path differs: the packed-C modifiers and inline C of the 16-bit-re
 FP16_OVFL saturation of the half forms, and the BF16F32 NaN repair. Inputs are decoded once into
 tables, each output word is computed from its own coordinates (`RjArith.Matrix.gather` with the
 output layout's inverse), and the reductions use the host operations in the binary-observed
-operand orders of `RjArith.Amdgpu.Matrix.Accumulate`.
+operand orders below (gap G4).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:14-103 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_fp8.cpp:14-80 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:11-80 @ e74d2436
@@ -89,6 +89,59 @@ Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_half.h:19-28 @ e74d2436 
 def accumulator (w : BitVec 32) (controls : BitVec 64) : BitVec 32 :=
   let w := if controls &&& wmmaAbsC != 0 then w &&& 0x7fffffff else w
   if controls &&& wmmaNegC != 0 then w ^^^ 0x80000000 else w
+
+/-! ## Binary-observed operand orders (gap G4)
+
+Each rule below was read from the pinned CPU-level-0 object of its kernel
+(`build-e74d2436/lib/arith/src/CMakeFiles/rj_arith.dir/wmma/*.cpp.o`, `objdump -d`; AT&T syntax,
+so the destination register, which is the first source, is listed last). -/
+
+/-- Binary-observed: the baseline gfx1250 FP16 → FP32 reduction (`acc += x * y`,
+`evaluate<F32F16>` in `wmma_gfx1250_half.cpp`) and the FP8/BF8 K = 64 FP32-output reductions
+(`evaluate<64, *, *, false>` in `wmma_gfx1250_fp8.cpp`) vectorise four K at a time: `mulps` with
+the B values as first source, then four `addss` with the product first for `k % 4` in {0, 1, 2}
+and the accumulator first for `k % 4 = 3`.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:81-88 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_fp8.cpp:72-74 @ e74d2436 -/
+def gfx1250AddOrderP : MulAddOrder := ⟨true, fun k => k % 4 != 3⟩
+
+/-- Binary-observed: the baseline gfx1250 FP16 → packed FP16 reduction (`evaluate<F16>`) and the
+other FP8/BF8 reductions (K = 128, and every packed FP16 output): `mulps` with the B values first,
+then `addss` with the accumulator first for `k % 4` in {0, 3} and the product first for {1, 2}.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:81-88 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_fp8.cpp:72-74 @ e74d2436 -/
+def gfx1250AddOrderQ : MulAddOrder := ⟨true, fun k => k % 4 == 1 || k % 4 == 2⟩
+
+/-- Binary-observed: the unscaled gfx1250 mixed-format reduction (`gfx1250_mixed_kernel<M, 0>`)
+vectorises over columns: `mulps` with the A value first, then `addps` with the accumulator first.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:97-101 @ e74d2436 -/
+def gfx1250MixedAddOrder : MulAddOrder := ⟨false, fun _ => false⟩
+
+/-- Binary-observed: `V_WMMA_F32_16X16X4_F32`'s baseline `__builtin_fmaf(rows[row][k],
+columns[k][col], acc)` calls `fmaf` with the B value first.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_f32.h:38-44 @ e74d2436 -/
+def wmmaF32FmaOrder : FmaOrder := .ba
+
+/-- Binary-observed: the BF16-input WMMA reductions (`evaluate<F32Bf16>`, `<Bf16>`, `<Bf16F32>`)
+call `fmaf(x, y, acc)` with the A value first.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:84-86 @ e74d2436 -/
+def wmmaBf16FmaOrder : FmaOrder := .ab
+
+/-- Binary-observed: the scaled mixed-format block dots (`gfx1250_mixed_kernel<M, Block>`) call
+`fmaf` with the B value first; the scaled block sum is then added with the scaled value as first
+source (`addss scaled, result`), see `gfx1250ScaledAddFirst`.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:81-94 @ e74d2436 -/
+def gfx1250ScaledFmaOrder : FmaOrder := .ba
+
+/-- Binary-observed: `result[row][col] += scaled` of the scaled mixed-format kernel compiles to
+`scaled + result` (the scaled block value is the first source).
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:91-93 @ e74d2436 -/
+def gfx1250ScaledAddFirst : Bool := true
+
+/-- Binary-observed: the gfx1251 FP64 WMMA baseline `::fma(rows[row][k], columns[k][col], acc)`
+calls `fma` with the B value first.
+Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:136-143 @ e74d2436 -/
+def wmmaF64FmaOrder : FmaOrder := .ba
 
 /-! ## FP32 16×16×4 -/
 
