@@ -96,24 +96,28 @@ def fmaLooseLane (a b c : BitVec 32) (g : GuestFp) (inst : BitVec 64) (dx9 : Boo
   let value := scaleOmodF32 value inst
   if inst &&& aluClamp != 0 then clampF32Bits value g.dx10ClampOff else value
 
-/-- `fma<Rdna3, Dx9Zero>` with validated controls and a nonempty EXEC: decode the guest controls
-once, apply the RDNA3 OMOD gate (DX9 forces output flushing for it), then the exact model in exact
-modes or the loose model.
+/-- `fmaCore` with the guest controls `g` of `flags` (`GuestFp.ofFlags flags`) decoded by the
+caller, which threads one decoding through its helpers.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:56-129 @ e74d2436 -/
-def fmaCore (t : Fp32Target) (dx9 : Bool) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
-    (d a b c : Vgpr 32) : Vgpr 32 :=
-  let g := GuestFp.ofFlags flags
+def fmaCoreG (t : Fp32Target) (dx9 : Bool) (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b c : Vgpr 32) : Vgpr 32 :=
   let inst := if t.isRdna3 then
       rdna3OutputModifiers { g with flushOut := g.flushOut || dx9 } inst
     else inst
   if isExact flags then fmaExact t dx9 g exec inst d a b c
   else Vgpr.mapExec exec d fun i => fmaLooseLane a[i] b[i] c[i] g inst dx9
 
-/-- `fma_with_dpp<Rdna3, Dx9Zero>`: validate the controls (`kFma32InstructionFlags`, guest FP
-controls, DX10_CLAMP_OFF on RDNA3), route A through DPP, reject FP-status reporting (except DX9),
-keep D for an empty EXEC, then `fmaCore`.
+/-- `fma<Rdna3, Dx9Zero>` with validated controls and a nonempty EXEC: decode the guest controls
+once, apply the RDNA3 OMOD gate (DX9 forces output flushing for it), then the exact model in exact
+modes or the loose model (`fmaCoreG`).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:56-129 @ e74d2436 -/
+def fmaCore (t : Fp32Target) (dx9 : Bool) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
+    (d a b c : Vgpr 32) : Vgpr 32 :=
+  fmaCoreG t dx9 flags (GuestFp.ofFlags flags) exec inst d a b c
+
+/-- `fmaWithDpp` with the guest controls `g` of `flags` decoded by the caller (`fmaCoreG`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:131-155 @ e74d2436 -/
-def fmaWithDpp (t : Fp32Target) (dx9 : Bool) (flags : BitVec 64) (exec : BitVec 32)
+def fmaWithDppG (t : Fp32Target) (dx9 : Bool) (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32)
     (inst : BitVec 64) (d a b c : Vgpr 32) : Except RjError (Vgpr 32) := do
   let check (inst : BitVec 64) : Except RjError Unit :=
     validate flags ((inst &&& 0xffffffff) &&& ~~~kFma32InstructionFlags)
@@ -123,7 +127,23 @@ def fmaWithDpp (t : Fp32Target) (dx9 : Bool) (flags : BitVec 64) (exec : BitVec 
     check inst
     if !dx9 && reportsFpStatus flags then throw .unsupportedFpStatus
     if exec == 0 then return d
-    return fmaCore t dx9 flags exec inst d a b c
+    return fmaCoreG t dx9 flags g exec inst d a b c
+
+/-- `fma_with_dpp<Rdna3, Dx9Zero>`: validate the controls (`kFma32InstructionFlags`, guest FP
+controls, DX10_CLAMP_OFF on RDNA3), route A through DPP, reject FP-status reporting (except DX9),
+keep D for an empty EXEC, then `fmaCore` (`fmaWithDppG` with the controls decoded once).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:131-155 @ e74d2436 -/
+def fmaWithDpp (t : Fp32Target) (dx9 : Bool) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b c : Vgpr 32) : Except RjError (Vgpr 32) :=
+  fmaWithDppG t dx9 flags (GuestFp.ofFlags flags) exec inst d a b c
+
+/-- `fmaEntry` with the guest controls `g` of `flags` decoded by the caller; with
+`g = GuestFp.ofFlags flags` it is `fmaEntry` (`fmaEntryG_ofFlags`).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:310-318 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:434-441 @ e74d2436 -/
+def fmaEntryG (t : Fp32Target) (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b c : Vgpr 32) : Except RjError (Vgpr 32) :=
+  fmaWithDppG t false (resolveCompatibility flags semStrict) g exec inst d a b c
 
 /-- The public FP32 FMA entry the binary family calls: `rj_arith_v_fma_f32_w32` (RDNA3) or
 `rj_arith_v_fma_f32_w32_gfx12`: resolve Compatibility to strict, then `fmaWithDpp`.
@@ -132,6 +152,13 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:434-441 @ e74d2436 -/
 def fmaEntry (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
     (d a b c : Vgpr 32) : Except RjError (Vgpr 32) :=
   fmaWithDpp t false (resolveCompatibility flags semStrict) exec inst d a b c
+
+/-- The guest controls of the unresolved flags are those `fmaEntry` decodes: `fmaEntryG` with
+them is the public entry. -/
+theorem fmaEntryG_ofFlags (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b c : Vgpr 32) :
+    fmaEntryG t flags (GuestFp.ofFlags flags) exec inst d a b c = fmaEntry t flags exec inst d a b c := by
+  simp only [fmaEntryG, fmaEntry, fmaWithDpp, GuestFp.ofFlags_resolveStrict]
 
 /-! ## Examples -/
 
