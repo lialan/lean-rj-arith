@@ -254,7 +254,8 @@ table (`e ≤ 1024`, else a shift) instead of GMP's `pow`, which took 66% of the
 FP32 FMA replay. A `@[csimp]` only affects code compiled in modules that import it:
 `Core/Wave.lean` imports `BitVecRuntime`, so `Core/NaN.lean`, `Float/Format.lean` and everything
 after them are covered; a new module that imports neither `Core.Wave` nor `Core.Basic` must import
-it to get the replacements.
+it to get the replacements. `Float/Format.lean` likewise replaces `mag`, `expField` and `fracField`
+by division-free versions (`mag_csimp`, `expField_csimp`, `fracField_csimp`).
 
 ### Compiled output comparison (`RjArith/Core/NaN.lean`, "Executable fast path")
 
