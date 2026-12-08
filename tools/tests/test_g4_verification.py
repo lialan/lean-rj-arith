@@ -13,13 +13,19 @@ entries, the real upstream.lock.json, and crafted oracle vectors, manifest and r
                                       0x80, which are not OCP E4M3 NaNs (mode 3, not verified)
   NOFP  rj_arith_v_cvt_f32_ubyte2_w32 integer source: a NaN kept in a preserved D lane (mode 2,
                                       verified); a written NaN (mode 3, not verified)
-Then: a failed record or a notTranslated record of the row's own decided-gap pair clears pass
-(one of another mode's pair does not); --check exits 0 on the written file and 1 after a change;
---entries needs --out outside inventory/ and restricts the rows; and every fail-closed input
-exits 2 without writing: missing results, an entry missing from them, replayed totals that
-differ from the manifest, a partial manifest, another upstream commit, records that differ from
-content_sha256, a missing vector file, a malformed record, and a G4 row of mode 2 or 3 covered
-by NaN freedom.
+The results carry the provenance of a replay of the fixture (tools/vector_provenance.py: a stub
+runner file named by RJTEST, the fixture's manifest, entry_points.jsonl, decided gaps and file
+digests). Then: a failed record or a notTranslated record of the row's own decided-gap pair
+clears pass (one of another mode's pair does not); --check exits 0 on the written file and 1
+after a change; --entries needs --out outside inventory/ and restricts the rows; and every
+fail-closed input exits 2 without writing: missing results, an entry missing from them, replayed
+totals that differ from the manifest, a partial manifest, another upstream commit, records that
+differ from content_sha256, a missing vector file, a malformed record, a G4 row of mode 2 or 3
+covered by NaN freedom; results without provenance, unverified (--no-manifest-check), replayed by
+another runner, or whose entry count differs from the records the file holds. The audit case:
+one bit of a verified mode-2 record's expected output flipped and the manifest updated to match
+leaves the earlier results stale (exit 2, they name the old manifest and file digest); a replay of
+the changed file that fails that record leaves the row unverified.
 
 Usage: test_g4_verification.py   (from the repository root)
 """
@@ -35,6 +41,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOL = os.path.join(ROOT, 'tools', 'g4_verification.py')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import vector_provenance as vp  # noqa: E402
 PAIR, VEC = 'rj_arith_s_add_f32', 'rj_arith_v_mul_f32_w32_gfx12'
 ONE, NOFP = 'rj_arith_v_cvt_f32_fp8_w32', 'rj_arith_v_cvt_f32_ubyte2_w32'
 ENTRIES = (PAIR, VEC, ONE, NOFP)
@@ -122,8 +130,25 @@ class Fixture:
                                                    'notTranslatedDecided': 0}}
                         for e in ENTRIES}
         self.manifest = None
+        self.prov = None  # edits the provenance of the results
+        self.rjtest = os.path.join(self.root, 'rjtest')
+        with open(self.rjtest, 'w') as f:
+            f.write('#!/bin/sh\n# the runner the results name\n')
+        os.chmod(self.rjtest, 0o755)
 
-    def write(self, skip_family=None, corrupt=None):
+    def provenance(self, man_path, files):
+        return {'format': vp.FORMAT, 'runner': vp.runner_digest([self.rjtest]),
+                'exact_nan': False,
+                'inventory_sha256': vp.sha256_file(os.path.join(self.root, vp.INVENTORY)),
+                'decided_gaps_sha256': vp.decided_gaps_sha256(os.path.join(self.root, vp.GAPS)),
+                'manifest_check': True, 'manifests': {'oracle': vp.sha256_file(man_path)},
+                'selection': {'entries': '.*', 'family': None, 'registered': True,
+                              'sources': ['oracle']},
+                'files': {f'oracle/{n}': f for n, f in files.items()}}
+
+    def write(self, skip_family=None, corrupt=None, results=True):
+        """Write the vectors and the manifest, and the results with their provenance (unless
+        results is False: the results of an earlier write stay)."""
         vdir = os.path.join(self.root, 'vectors', 'oracle')
         os.makedirs(vdir, exist_ok=True)
         files, by_entry = {}, {}
@@ -145,10 +170,20 @@ class Fixture:
                'files': files, 'records_by_entry': by_entry}
         if self.manifest:
             man = self.manifest(man)
-        with open(os.path.join(self.root, 'inventory', 'oracle_vectors.manifest.json'), 'w') as f:
+        man_path = os.path.join(self.root, 'inventory', 'oracle_vectors.manifest.json')
+        with open(man_path, 'w') as f:
             json.dump(man, f)
+        if not results:
+            return self
+        # A replay checks the files against the manifest: the results name its digests.
+        prov = self.provenance(man_path, {n: {'sha256': '0' * 64, **f}
+                                          for n, f in man['files'].items()})
+        if self.prov:
+            prov = self.prov(prov)
         os.makedirs(os.path.join(self.root, 'build'), exist_ok=True)
         with open(os.path.join(self.root, 'build', 'vector_results.jsonl'), 'w') as f:
+            if prov is not None:
+                f.write(json.dumps({'provenance': prov}) + '\n')
             for e in ENTRIES:
                 if e in self.results:
                     f.write(json.dumps(self.results[e]) + '\n')
@@ -160,7 +195,8 @@ class Fixture:
 
     def run(self, *args):
         p = subprocess.run([sys.executable, '-I', TOOL, '--root', self.root, '--jobs', '2', *args],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True,
+                           env=dict(os.environ, RJTEST=self.rjtest))
         return p.returncode, p.stdout + p.stderr
 
     def doc(self):
@@ -279,6 +315,59 @@ def main():
         closed('missing vector file', Fixture(base).write(skip_family='fp'), 'is missing')
         closed('malformed record', Fixture(base).write(corrupt='scalar'), 'not a format v1 record')
         closed('covered G4 row', Fixture(base, cover=True).write(), 'covered by NaN freedom')
+
+        # Provenance: results without it, unverified, of another runner, or whose entry counts
+        # differ from the records the file holds.
+        fx = Fixture(base)
+        fx.prov = lambda p: None
+        closed('no provenance', fx.write(), 'no provenance line')
+        fx = Fixture(base)
+        fx.prov = lambda p: {**p, 'manifest_check': False}
+        closed('unverified', fx.write(), 'unverified results')
+        fx = Fixture(base).write()
+        with open(fx.rjtest, 'a') as f:
+            f.write('# rebuilt\n')
+        closed('another runner', fx, 'rjtest differs')
+        fx = Fixture(base)
+        fx.prov = lambda p: {**p, 'decided_gaps_sha256': '0' * 64}
+        closed('other decided gaps', fx.write(), 'decided gaps')
+
+        def one_more(m):
+            m = copy.deepcopy(m)
+            m['records_by_entry'][ONE]['total'] += 1
+            return m
+        fx = Fixture(base)
+        fx.manifest = one_more
+        fx.results[ONE]['oracle']['pass'] += 1
+        closed('entry count differs from the file', fx.write(),
+               'conversion.jsonl.gz holds 2')
+
+        # The audit case: flip one bit of the expected output of a verified mode-2 record and
+        # update the manifest to match; the results of the earlier replay are stale.
+        fx = Fixture(base).write()
+        rc, out = fx.run()
+        check(rc == 0 and fx.doc()['rows'][PAIR]['2']['verified'], f'before the flip: {out}')
+        os.remove(fx.out)
+        rec = fx.records[PAIR][0]
+        check(rec['flags'] == '0x20000' and rec['out']['d'] == '0x7fc00001', 'the flipped record')
+        rec['out']['d'] = '0x7fc00000'
+        fx.write(results=False)
+        closed('stale results after the flip', fx, 'checked against another manifest')
+        # The provenance names the new manifest but the old file: still stale.
+        fx.write()
+        with open(os.path.join(fx.root, 'build', 'vector_results.jsonl')) as f:
+            head, *rows = f.read().splitlines()
+        prov = json.loads(head)['provenance']
+        prov['files']['oracle/scalar.jsonl.gz']['content_sha256'] = '0' * 64
+        with open(os.path.join(fx.root, 'build', 'vector_results.jsonl'), 'w') as f:
+            f.write('\n'.join([json.dumps({'provenance': prov})] + rows) + '\n')
+        closed('old file digest', fx, 'oracle/scalar.jsonl.gz differs from')
+        # A replay of the changed file fails the record: the row is not verified.
+        fx.results[PAIR]['oracle'].update({'pass': 3, 'fail': 1})
+        fx.write()
+        rc, out = fx.run()
+        r = fx.doc()['rows'][PAIR]['2']
+        check(rc == 0 and not r['pass'] and not r['verified'], f'replay of the flip: {r} {out}')
     finally:
         shutil.rmtree(base)
     print('test_g4_verification: ok')
