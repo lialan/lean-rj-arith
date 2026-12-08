@@ -152,10 +152,10 @@ largest finite value; the host CLAMP (a NaN kept under DX10_CLAMP_OFF); narrowed
 (RTZ, finite) or by `float_to_f16` with FP16_OVFL saturation.
 P2, exact: `interp16RtzHalf` or `mixedFmaHalfValue` with only FP16_OVFL of the guest controls.
 P10: `interp16RtzFloat` (RTZ, exact) or host `fmaf`, then the host CLAMP.
+`g` is the decoded guest controls, `gOvfl` those of FP16_OVFL alone (decoded once per call).
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:143-179 @ e74d2436 -/
-def interp16Lane (p2 rtz exact : Bool) (flags mode : BitVec 64) (old x y z : BitVec 32) :
-    BitVec 32 :=
-  let g := GuestFp.ofFlags flags
+def interp16Lane (p2 rtz exact : Bool) (g gOvfl : GuestFp) (mode : BitVec 64)
+    (old x y z : BitVec 32) : BitVec 32 :=
   let clamp := mode &&& aluClamp != 0
   let clampOut (v : BitVec 32) : BitVec 32 :=
     if clamp && !(g.dx10ClampOff && Format.f32.isNaN v) then hostClampF32 v else v
@@ -172,7 +172,7 @@ def interp16Lane (p2 rtz exact : Bool) (flags mode : BitVec 64) (old x y z : Bit
           (round .f16 { mode := .towardZero } (Format.f32.finiteValue v)).bits
         else Half.floatToF16 v g.fp16Ovfl
       else if rtz then interp16RtzHalf x y z clamp
-      else Fp.Mixed.mixedFmaHalfValue x y z clamp (GuestFp.ofFlags (flags &&& fp16Ovfl))
+      else Fp.Mixed.mixedFmaHalfValue x y z clamp gOvfl
     writeHalf old h (if mode &&& aluHighD != 0 then 16 else 0)
   else clampOut (if rtz && exact then interp16RtzFloat x y z else Host.fma .f32 x y z)
 
@@ -189,6 +189,8 @@ def interp16 (p2 rtz : Bool) (flags mode : BitVec 64) (exec : BitVec 32) (d a b 
   if exec == 0 then return d
   if flags &&& interpRoundDenormFlags != 0 then return ← interpGuest p2 true rtz flags mode exec d a b c
   let exact := isExact flags
+  let g := GuestFp.ofFlags flags
+  let gOvfl := GuestFp.ofFlags (flags &&& fp16Ovfl)
   let sa : Nat := if mode &&& aluHighA != 0 then 16 else 0
   let sc : Nat := if mode &&& aluHighC != 0 then 16 else 0
   let neg (v : BitVec 32) (bit : BitVec 64) : BitVec 32 :=
@@ -205,7 +207,7 @@ def interp16 (p2 rtz : Bool) (flags mode : BitVec 64) (exec : BitVec 32) (d a b 
   else
     return Vgpr.mapExec exec d fun i =>
       let (x, y, z) := sources[i]
-      interp16Lane p2 rtz exact flags mode d[i] x y z
+      interp16Lane p2 rtz exact g gOvfl mode d[i] x y z
 
 /-- `run_wave64<P2, Rtz>`: validate with EXEC 0, keep D for an empty EXEC, then both halves.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:189-212 @ e74d2436 -/

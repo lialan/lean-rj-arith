@@ -72,16 +72,24 @@ def mullitFactors (g : GuestFp) (mode : BitVec 64) (a b c : BitVec 32) : BitVec 
   else if x &&& 0x7fffffff == 0 || y &&& 0x7fffffff == 0 then (0, 0x3f800000)
   else (x, y)
 
+/-- Forcing strict semantics keeps the guest controls, so the exact model hands the caller's
+decoded controls to the MUL policy. -/
+theorem mullitStrict_ofFlags (flags : BitVec 64) :
+    GuestFp.ofFlags ((flags &&& ~~~semanticsMask) ||| semStrict) = GuestFp.ofFlags flags := by
+  apply GuestFp.ofFlags_congr
+  unfold semanticsMask semStrict
+  bv_decide
+
 /-- The exact model (`exact_mullit<Rdna3>`): `mullitFactors` per lane, then the target's public
 FP32 MUL entry with strict semantics, EXEC and only the OMOD and CLAMP controls; its status is
-discarded.
+discarded. `g` is the decoded guest controls of `flags`, which the strict flags keep
+(`mullitStrict_ofFlags`).
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/mullit.cpp:117-152 @ e74d2436 -/
-def mullitExact (rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 64)
-    (d a b c : Vgpr 32) : Except RjError (Vgpr 32) := do
-  let g := GuestFp.ofFlags flags
+def mullitExact (rdna3 : Bool) (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32)
+    (mode : BitVec 64) (d a b c : Vgpr 32) : Except RjError (Vgpr 32) := do
   let factors := Vector.ofFn fun i : Fin 32 => mullitFactors g mode a[i] b[i] c[i]
-  let r ← Fp.binaryPolicy .mul (if rdna3 then .gfx11 else .gfx12)
-    ((flags &&& ~~~semanticsMask) ||| semStrict) exec (mode &&& (aluOmodMask ||| aluClamp)) d
+  let r ← Fp.binaryPolicyG .mul (if rdna3 then .gfx11 else .gfx12)
+    ((flags &&& ~~~semanticsMask) ||| semStrict) g exec (mode &&& (aluOmodMask ||| aluClamp)) d
     (factors.map (·.1)) (factors.map (·.2))
   return r.d
 
@@ -93,14 +101,14 @@ Upstream: emulation/rocjitsu/lib/arith/src/graphics/mullit.cpp:154-195 @ e74d243
 def mullit (rdna3 exact : Bool) (flags mode : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     Except RjError (Vgpr 32) := do
   if reportsFpStatus flags then throw .unsupportedFpStatus
+  let g := GuestFp.ofFlags flags
   Dpp.dispatch exec mode a fun mode exec a => do
     validate flags (mode &&& ~~~0x1ff)
       (fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpIeeeMode ||| fpRoundMask |||
         (if rdna3 then fpDx10ClampOff else 0))
-    let g := GuestFp.ofFlags flags
     let mode := if rdna3 then rdna3OutputModifiers g mode else mode
     if exec == 0 then return d
-    if exact then mullitExact rdna3 flags exec mode d a b c
+    if exact then mullitExact rdna3 flags g exec mode d a b c
     else return mullitLoose rdna3 g exec mode d a b c
 
 /-- `run_wave64<Rdna3>`: validate with EXEC 0, keep D for an empty EXEC, then each 32-lane half
