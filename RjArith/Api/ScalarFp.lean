@@ -3,6 +3,7 @@ import RjArith.Scalar.FpCompare
 import RjArith.Scalar.Fp
 import RjArith.Scalar.Fma
 import RjArith.Scalar.Round
+import RjArith.Scalar.Convert
 
 /-!
 # Scalar FP entry points (`rj_arith_scalar.h`)
@@ -1415,6 +1416,213 @@ def rj_arith_s_rndne_f32_gfx1150 : Mirror := fun f => do
   let r ← Round.entryGfx1150 .nearest false f.flags (← f.instructionFlags) (← f.word "a" 32) status
   return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
 
+/-- `S_CVT_F32_I32`: `Convert.policyEntry .signedToFloat`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:275-278 @ e74d2436 -/
+def rj_arith_s_cvt_f32_i32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Convert.policyEntry .signedToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CVT_F32_U32`: `Convert.policyEntry .unsignedToFloat`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:283-286 @ e74d2436 -/
+def rj_arith_s_cvt_f32_u32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Convert.policyEntry .unsignedToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CVT_I32_F32`: `Convert.policyEntry .floatToSigned`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:291-294 @ e74d2436 -/
+def rj_arith_s_cvt_i32_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Convert.policyEntry .floatToSigned f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [.mask "d" r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CVT_U32_F32`: `Convert.policyEntry .floatToUnsigned`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:299-302 @ e74d2436 -/
+def rj_arith_s_cvt_u32_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Convert.policyEntry .floatToUnsigned f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [.mask "d" r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CVT_F16_F32`: `Convert.policyEntry .floatToHalf`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:307-310 @ e74d2436 -/
+def rj_arith_s_cvt_f16_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Convert.policyEntry .floatToHalf f.flags (← f.instructionFlags) (← f.word "a" 32) 0 status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CVT_F32_F16`: `Convert.policyEntry .halfToFloat`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:315-318 @ e74d2436 -/
+def rj_arith_s_cvt_f32_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Convert.policyEntry .halfToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0 status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CVT_HI_F32_F16`: `Convert.policyEntry .highHalfToFloat`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:323-326 @ e74d2436 -/
+def rj_arith_s_cvt_hi_f32_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Convert.policyEntry .highHalfToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CVT_PK_RTZ_F16_F32`: `Convert.policyEntry .packedHalfRtz`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:331-334 @ e74d2436 -/
+def rj_arith_s_cvt_pk_rtz_f16_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Convert.policyEntry .packedHalfRtz f.flags (← f.instructionFlags) (← f.word "a" 32)
+    (← f.word "b" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CVT_F32_I32`, gfx1250: `Convert.entryGfx1250 .signedToFloat`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:337-340 @ e74d2436 -/
+def rj_arith_s_cvt_f32_i32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Convert.entryGfx1250 .signedToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f32 d, .status "excp_flag_user" status]
+
+/-- `S_CVT_F32_U32`, gfx1250: `Convert.entryGfx1250 .unsignedToFloat`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:343-346 @ e74d2436 -/
+def rj_arith_s_cvt_f32_u32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Convert.entryGfx1250 .unsignedToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f32 d, .status "excp_flag_user" status]
+
+/-- `S_CVT_I32_F32`, gfx1250: `Convert.entryGfx1250 .floatToSigned`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:349-352 @ e74d2436 -/
+def rj_arith_s_cvt_i32_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Convert.entryGfx1250 .floatToSigned f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+  return Scalar.out [.mask "d" d, .status "excp_flag_user" status]
+
+/-- `S_CVT_U32_F32`, gfx1250: `Convert.entryGfx1250 .floatToUnsigned`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:355-358 @ e74d2436 -/
+def rj_arith_s_cvt_u32_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Convert.entryGfx1250 .floatToUnsigned f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+  return Scalar.out [.mask "d" d, .status "excp_flag_user" status]
+
+/-- `S_CVT_F16_F32`, gfx1250: `Convert.entryGfx1250 .floatToHalf`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:361-364 @ e74d2436 -/
+def rj_arith_s_cvt_f16_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Convert.entryGfx1250 .floatToHalf f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f16 d, .status "excp_flag_user" status]
+
+/-- `S_CVT_F32_F16`, gfx1250: `Convert.entryGfx1250 .halfToFloat`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:367-370 @ e74d2436 -/
+def rj_arith_s_cvt_f32_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Convert.entryGfx1250 .halfToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f32 d, .status "excp_flag_user" status]
+
+/-- `S_CVT_HI_F32_F16`, gfx1250: `Convert.entryGfx1250 .highHalfToFloat`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:373-376 @ e74d2436 -/
+def rj_arith_s_cvt_hi_f32_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Convert.entryGfx1250 .highHalfToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f32 d, .status "excp_flag_user" status]
+
+/-- `S_CVT_PK_RTZ_F16_F32`, gfx1250: `Convert.entryGfx1250 .packedHalfRtz`; strict modes are
+rejected, `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:379-383 @ e74d2436 -/
+def rj_arith_s_cvt_pk_rtz_f16_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Convert.entryGfx1250 .packedHalfRtz f.flags (← f.instructionFlags) (← f.word "a" 32)
+    (← f.word "b" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f16 d, .status "excp_flag_user" status]
+
+/-- `S_CVT_F32_I32`, gfx1150: `Convert.entryGfx1150 .signedToFloat`; Compatibility ORs its causes
+into `fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:386-389 @ e74d2436 -/
+def rj_arith_s_cvt_f32_i32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Convert.entryGfx1150 .signedToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
+/-- `S_CVT_F32_U32`, gfx1150: `Convert.entryGfx1150 .unsignedToFloat`; Compatibility ORs its causes
+into `fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:392-395 @ e74d2436 -/
+def rj_arith_s_cvt_f32_u32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Convert.entryGfx1150 .unsignedToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
+/-- `S_CVT_I32_F32`, gfx1150: `Convert.entryGfx1150 .floatToSigned`; Compatibility ORs its causes
+into `fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:398-401 @ e74d2436 -/
+def rj_arith_s_cvt_i32_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Convert.entryGfx1150 .floatToSigned f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [.mask "d" r.1, .status "fp_status" r.2]
+
+/-- `S_CVT_U32_F32`, gfx1150: `Convert.entryGfx1150 .floatToUnsigned`; Compatibility ORs its causes
+into `fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:404-407 @ e74d2436 -/
+def rj_arith_s_cvt_u32_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Convert.entryGfx1150 .floatToUnsigned f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [.mask "d" r.1, .status "fp_status" r.2]
+
+/-- `S_CVT_F16_F32`, gfx1150: `Convert.entryGfx1150 .floatToHalf`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:410-413 @ e74d2436 -/
+def rj_arith_s_cvt_f16_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Convert.entryGfx1150 .floatToHalf f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "fp_status" r.2]
+
+/-- `S_CVT_F32_F16`, gfx1150: `Convert.entryGfx1150 .halfToFloat`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:416-419 @ e74d2436 -/
+def rj_arith_s_cvt_f32_f16_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Convert.entryGfx1150 .halfToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
+/-- `S_CVT_HI_F32_F16`, gfx1150: `Convert.entryGfx1150 .highHalfToFloat`; Compatibility ORs its
+causes into `fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:422-425 @ e74d2436 -/
+def rj_arith_s_cvt_hi_f32_f16_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Convert.entryGfx1150 .highHalfToFloat f.flags (← f.instructionFlags) (← f.word "a" 32) 0
+    status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
+/-- `S_CVT_PK_RTZ_F16_F32`, gfx1150: `Convert.entryGfx1150 .packedHalfRtz`; Compatibility ORs its
+causes into `fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:428-431 @ e74d2436 -/
+def rj_arith_s_cvt_pk_rtz_f16_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Convert.entryGfx1150 .packedHalfRtz f.flags (← f.instructionFlags) (← f.word "a" 32)
+    (← f.word "b" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "fp_status" r.2]
+
 namespace ScalarFp
 
 /-- The scalar FP registry: every translated entry point of `src/scalar/scalar_compare.cpp`,
@@ -1468,7 +1676,16 @@ def registry : List (String × Mirror) :=
     rj_arith_s_trunc_f16_gfx1250, rj_arith_s_trunc_f32_gfx1250, rj_arith_s_rndne_f16_gfx1250,
     rj_arith_s_rndne_f32_gfx1250, rj_arith_s_ceil_f16_gfx1150, rj_arith_s_floor_f16_gfx1150,
     rj_arith_s_trunc_f16_gfx1150, rj_arith_s_rndne_f16_gfx1150, rj_arith_s_ceil_f32_gfx1150,
-    rj_arith_s_floor_f32_gfx1150, rj_arith_s_trunc_f32_gfx1150, rj_arith_s_rndne_f32_gfx1150]
+    rj_arith_s_floor_f32_gfx1150, rj_arith_s_trunc_f32_gfx1150, rj_arith_s_rndne_f32_gfx1150,
+    rj_arith_s_cvt_f32_i32, rj_arith_s_cvt_f32_u32, rj_arith_s_cvt_i32_f32, rj_arith_s_cvt_u32_f32,
+    rj_arith_s_cvt_f16_f32, rj_arith_s_cvt_f32_f16, rj_arith_s_cvt_hi_f32_f16,
+    rj_arith_s_cvt_pk_rtz_f16_f32, rj_arith_s_cvt_f32_i32_gfx1250, rj_arith_s_cvt_f32_u32_gfx1250,
+    rj_arith_s_cvt_i32_f32_gfx1250, rj_arith_s_cvt_u32_f32_gfx1250, rj_arith_s_cvt_f16_f32_gfx1250,
+    rj_arith_s_cvt_f32_f16_gfx1250, rj_arith_s_cvt_hi_f32_f16_gfx1250,
+    rj_arith_s_cvt_pk_rtz_f16_f32_gfx1250, rj_arith_s_cvt_f32_i32_gfx1150,
+    rj_arith_s_cvt_f32_u32_gfx1150, rj_arith_s_cvt_i32_f32_gfx1150, rj_arith_s_cvt_u32_f32_gfx1150,
+    rj_arith_s_cvt_f16_f32_gfx1150, rj_arith_s_cvt_f32_f16_gfx1150,
+    rj_arith_s_cvt_hi_f32_f16_gfx1150, rj_arith_s_cvt_pk_rtz_f16_f32_gfx1150]
 
 end ScalarFp
 
