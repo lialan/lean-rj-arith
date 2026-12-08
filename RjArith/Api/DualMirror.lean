@@ -11,7 +11,8 @@ entry point (`rj_arith_v_add_f32_w32`, `rj_arith_v_fma_f32_w32_gfx1150`, ...). T
 `RjArith.Api.Dual` therefore call the ordinary entry's mirror on the frame of that C call
 (`forward`): the same operands by name, except where the C call passes another pointer (`Arg`:
 FMAC and DOT2ACC pass `d` as the accumulator, the gfx1150 literal forms a filled array, BITOP2 a
-zero array), and the controls as the ordinary entry takes them (`Controls`). The three upstream
+zero array, the gfx1150 MUL_DX9_ZERO slot its `trapsts` as the gfx12 entry's `excp_flag_user`),
+and the controls as the ordinary entry takes them (`Controls`). The three upstream
 prologues are the builders:
 
 - `rdna` (`dual.cpp`, RDNA3/RDNA4 VOPDXY): Compatibility resolves to strict, reserved modes are
@@ -26,7 +27,10 @@ prologues are the builders:
 
 Two bodies compute more: the gfx12 MUL in Compatibility (`mulGfx12`) and the gfx1150 MUL_DX9_ZERO
 with output flushing (`mulDx9ZeroGfx1150`); their lane functions are in `RjArith.Amdgpu.Dual`.
-The `_eq` theorems below state each builder's success path as the ordinary entry's mirror.
+The `_eq` theorems below state each builder's success path as the ordinary entry's mirror;
+`forward_complete` states a forwarded call on a complete frame as the ordinary entry's mirror on
+the complete frame of the forwarded operands, which the entry theorems of `RjArith.Api.Dual`
+instantiate with each slot's operand list.
 -/
 namespace RjArith.Amdgpu.Dual
 open RjArith
@@ -44,8 +48,13 @@ the dual call's operand of the same name.
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:62-95 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1250.cpp:210-213 @ e74d2436 -/
 inductive Arg where
-  /-- The dual call's operand `src`, the same storage (`d` as the FMAC/DOT2ACC accumulator). -/
+  /-- The dual call's operand `src` as an input of the ordinary entry, the same storage (`d` as
+  the FMAC/DOT2ACC accumulator). -/
   | alias (src : String)
+  /-- The dual call's operand `src` as an output of the ordinary entry, the same storage: that
+  output comes back under `src` (the gfx1150 MUL_DX9_ZERO slot passes its `trapsts` as the gfx12
+  entry's `excp_flag_user`). -/
+  | output (src : String)
   /-- A Wave32 array whose words all hold the dual call's scalar `src` (`uint32_t literals[32]`
   filled with `literal`). -/
   | broadcast (src : String)
@@ -53,32 +62,41 @@ inductive Arg where
   | zeros
   deriving DecidableEq, Repr
 
-/-- One operand of the forwarded frame: its name, its value (`none`: absent from the record) and
-the operand whose storage outside the record it reads.
+/-- One operand of the forwarded frame: its name, its value (`none`: absent from the record), the
+operand whose storage outside the record it reads, and whether the ordinary entry's output of
+that name is the dual call's operand `storage` (`Arg.output`).
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual.cpp:479-483 @ e74d2436 -/
 structure Bound where
   name : String
   op : Option Operand
   storage : String
+  back : Bool
 
 /-- The operands `args` binds, read from the dual call's frame `f` (a broadcast reads its scalar).
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:74-79 @ e74d2436 -/
 def bindArgs (f : Frame) (args : List (String × Arg)) : Except RjError (List Bound) :=
   args.mapM fun (p, arg) => match arg with
-    | .alias src => pure ⟨p, f.find? src, src⟩
+    | .alias src => pure ⟨p, f.find? src, src, false⟩
+    | .output src => pure ⟨p, f.find? src, src, true⟩
     | .broadcast src => do
       let x ← f.word src 32
-      pure ⟨p, some (.ofVgpr (Vector.replicate 32 x)), p⟩
-    | .zeros => pure ⟨p, some (.ofVgpr (Vector.replicate 32 (0 : BitVec 32))), p⟩
+      pure ⟨p, some (.ofVgpr (Vector.replicate 32 x)), p, false⟩
+    | .zeros => pure ⟨p, some (.ofVgpr (Vector.replicate 32 (0 : BitVec 32))), p, false⟩
+
+/-- The operands of the forwarded call: the bound ones, then every other operand of `ops` by name.
+Upstream: emulation/rocjitsu/lib/arith/src/dual/dual.cpp:479-487 @ e74d2436 -/
+def forwardedOps (bound : List Bound) (ops : List (String × Operand)) :
+    List (String × Operand) :=
+  bound.filterMap (fun b => b.op.map (b.name, ·)) ++
+    ops.filter fun (k, _) => !(bound.any (·.name == k))
 
 /-- The frame of the forwarded call: `flags`, EXEC and the controls (`instruction_flags`, or the
-operand `mode`) as given, the bound operands, and every other operand of `f` by name. Storage
-outside the record of an alias is its source's.
+operand `mode`) as given, and the forwarded operands. Storage outside the record of an alias is
+its source's.
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual.cpp:479-487 @ e74d2436 -/
 def retargetEntry (f : Frame) (ctl : Controls) (bound : List Bound) (flags : BitVec 64)
     (exec : Option Nat) (inst : BitVec 64) : Frame :=
-  let kept := f.operands.filter fun (k, _) => !(bound.any (·.name == k))
-  let ops := bound.filterMap (fun b => b.op.map (b.name, ·)) ++ kept
+  let ops := forwardedOps bound f.operands
   { flags, exec? := exec
     instructionFlags? := if ctl = .inst then some inst else none
     operands := if ctl = .inst then ops else ("mode", .ofWord inst) :: ops
@@ -95,25 +113,28 @@ def renameOutput {n : Nat} (name : String) : Output n → Output n
   | .status _ r => .status name r
   | .struct _ fs => .struct name fs
 
-/-- The ordinary entry's result under the dual call's names: an output bound to an alias is the
-aliased operand of the dual call (the gfx1150 MUL_DX9_ZERO slot passes its `trapsts` as the gfx12
-entry's `excp_flag_user`).
+/-- The renaming of the ordinary entry's outputs back to the dual call's operands: the pairs
+(ordinary name, dual name) of the outputs bound by `Arg.output`.
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:113 @ e74d2436 -/
-def renameOut (bound : List Bound) (m : MirrorOut) : MirrorOut :=
-  ⟨m.lanes, m.outs.map fun o =>
-    match bound.find? (fun b => b.name == o.name && b.storage != b.name) with
-    | some b => renameOutput b.storage o
+def backs (bound : List Bound) : List (String × String) :=
+  bound.filterMap fun b => if b.back then some (b.name, b.storage) else none
+
+/-- A result with the outputs named by `pairs` (ordinary name, dual name) renamed.
+Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:113 @ e74d2436 -/
+def renameOut (pairs : List (String × String)) (m : MirrorOut) : MirrorOut :=
+  ⟨m.lanes, m.outs.map fun o => match pairs.lookup o.name with
+    | some name => renameOutput name o
     | none => o⟩
 
 /-- Call the ordinary entry point's mirror `target` as the dual body does: `flags`, EXEC `exec`
-and controls `inst`, the operands of `f` with `args` bound; outputs bound to an alias come back
-under the aliased name.
+and controls `inst`, the operands of `f` with `args` bound; outputs bound by `Arg.output` come
+back under the dual call's name.
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual.cpp:479-487 @ e74d2436 -/
 def forward (target : Mirror) (ctl : Controls) (args : List (String × Arg)) (flags : BitVec 64)
     (exec : Option Nat) (inst : BitVec 64) (f : Frame) : Except RjError MirrorOut := do
   let bound ← bindArgs f args
   let m ← target (retargetEntry f ctl bound flags exec inst)
-  return renameOut bound m
+  return renameOut (backs bound) m
 
 /-- RDNA3/RDNA4 VOPDXY (`dual.cpp`): resolve Compatibility to strict and reject reserved modes;
 nonzero `instruction_flags` return the ordinary entry's error from an empty-EXEC call with zero
@@ -258,7 +279,8 @@ theorem forward_nil (target : Mirror) (flags : BitVec 64) (exec : Option Nat) (i
       target { f with flags, exec? := exec, instructionFlags? := some inst } := by
   obtain ⟨_, _, _, ops, fill⟩ := f
   have hf : ops.filter (fun _ => true) = ops := List.filter_eq_self.mpr (by simp)
-  cases fill <;> simp [forward, bindArgs, retargetEntry, hf, renameOut_nil_fun]
+  cases fill <;> simp [forward, bindArgs, retargetEntry, forwardedOps, backs, hf,
+    renameOut_nil_fun]
 
 theorem frame_inst_eq (f : Frame) (inst : BitVec 64) (h : f.instructionFlags? = some inst) :
     { f with flags := f.flags, exec? := f.exec?, instructionFlags? := some inst } = f := by
@@ -273,6 +295,22 @@ theorem forward_nil_self (target : Mirror) (flags : BitVec 64) (f : Frame) (inst
   rw [forward_nil]
   obtain ⟨_, _, _, _, _⟩ := f
   simp_all
+
+/-- A forwarded call on a complete frame (`Frame.complete`: no storage outside the record), given
+its bindings `bound`: the ordinary entry's mirror on the complete frame of the forwarded operands
+(`forwardedOps`), with the controls as it takes them, and its `Arg.output` results renamed back
+(`backs`). -/
+theorem forward_complete (target : Mirror) (ctl : Controls) (args : List (String × Arg))
+    (flags : BitVec 64) (exec : Option Nat) (inst : BitVec 64) (fl : BitVec 64)
+    (fi : Option (BitVec 64)) (fe : Option Nat) (ops : List (String × Operand))
+    (bound : List Bound) (hb : bindArgs (.complete fl fi fe ops) args = .ok bound) :
+    forward target ctl args flags exec inst (.complete fl fi fe ops) =
+      renameOut (backs bound) <$> target (match ctl with
+        | .inst => .complete flags (some inst) exec (forwardedOps bound ops)
+        | .mode =>
+          .complete flags none exec (("mode", .ofWord inst) :: forwardedOps bound ops)) := by
+  simp only [forward, hb, Frame.ok_bind]
+  cases ctl <;> simp [retargetEntry, Frame.complete]
 
 /-- `rdna` with zero controls and valid resolved semantics is the forwarded call on the resolved
 flags with zero controls. -/
@@ -330,7 +368,9 @@ theorem gfx1250_ne_ok (target : Mirror) (ctl : Controls) (args : List (String ×
   · simp_all
 
 /-- Outside Compatibility, `mulGfx12` with zero controls is the ordinary gfx12 MUL on the resolved
-flags (after reading EXEC). -/
+flags (after reading EXEC). This covers the forwarding paths only: in Compatibility (with a
+nonempty EXEC) the result is the staged MUL with the inherited classifier's causes ORed into
+`excp_flag_user`, which `mulCompatLane_examples` and the vectors check, not this theorem. -/
 theorem mulGfx12_eq (target : Mirror) (f : Frame) (h : f.instructionFlags? = some 0)
     (hc : f.flags &&& semanticsMask ≠ semCompatibility)
     (hv : validateSemantics (resolveCompatibility f.flags semStrict) = .ok ()) :
@@ -350,7 +390,10 @@ theorem mulDx9ZeroGfx1150_strict (target : Mirror) (args : List (String × Arg))
       Lane.error_bind]
 
 /-- Without output flushing (and outside the strict modes) the gfx1150 MUL_DX9_ZERO slot is the
-forwarded call of the gfx12 dual entry on the unchanged flags. -/
+forwarded call of the gfx12 dual entry on the unchanged flags. This covers the forwarding path
+only (and `mulDx9ZeroGfx1150_strict` the strict modes): with output flushing outside Loose the
+result is the forwarded call without flushing, then `flushDx9` on every active lane, which
+`flushDx9_eq`, `flushDx9_examples` and the vectors check, not this theorem. -/
 theorem mulDx9ZeroGfx1150_eq (target : Mirror) (args : List (String × Arg)) (f : Frame)
     (h : f.instructionFlags? = some 0)
     (hs : f.flags &&& semanticsMask ≠ semStrict ∧

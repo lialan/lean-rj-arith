@@ -16,9 +16,11 @@ Entry-point mirrors of `src/dual/dual.cpp` (RDNA3/RDNA4 VOPDXY), `dual_gfx1150.c
 `dual_gfx1250.cpp` (CDNA5 VOPD3), declared in `rj_arith_dual.h`. Each evaluates one slot by
 calling the ordinary Wave32 entry point's mirror through a builder of
 `RjArith/Api/DualMirror.lean` (`rdna`, `gfx1150`, `gfx1250`, `mulGfx12`,
-`mulDx9ZeroGfx1150`); the `_eq` theorems state each success path as that mirror. Outputs,
-status words and NaN freedom are the ordinary entry's for the flags it is called with (the
-RDNA prologue resolves Compatibility to strict first, so mode 7 is bit-exact there).
+`mulDx9ZeroGfx1150`); the `_eq` theorems state each success path as that mirror, on any
+frame, or for slots that bind operands or pass `mode`, on a complete frame of the
+slot's operands and the explicit forwarded operand list (`forward_complete`). Outputs,
+status words and NaN freedom are the ordinary entry's for the flags it is called with
+(the RDNA prologue resolves Compatibility to strict first, so mode 7 is bit-exact there).
 
 Not registered yet (their ordinary entry point is translated in a unit that has not
 landed; `DEFERRED` in the generator):
@@ -141,6 +143,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/dual/dual.cpp:142-179 @ e74d2436 -/
 def rj_arith_v_dual_mul_f32_w32_gfx12 : Mirror :=
   Amdgpu.Dual.mulGfx12 rj_arith_v_mul_f32_w32_gfx12
 
+/-- Outside Compatibility: the forwarding path (`Amdgpu.Dual.mulGfx12_eq`). -/
 theorem rj_arith_v_dual_mul_f32_w32_gfx12_eq (f : Frame)
     (h : f.instructionFlags? = some 0)
     (hc : f.flags &&& semanticsMask ≠ semCompatibility)
@@ -447,12 +450,20 @@ Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:55-64 @ e74d243
 def rj_arith_v_dual_fmac_f32_w32_gfx1150 : Mirror :=
   Amdgpu.Dual.gfx1150 rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .alias "d")]
 
-theorem rj_arith_v_dual_fmac_f32_w32_gfx1150_eq (f : Frame)
-    (h : f.instructionFlags? = some 0) :
-    rj_arith_v_dual_fmac_f32_w32_gfx1150 f =
-      Amdgpu.Dual.forward rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .alias "d")] f.flags f.exec? 0
-        f :=
-  Amdgpu.Dual.gfx1150_eq rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .alias "d")] f h
+theorem rj_arith_v_dual_fmac_f32_w32_gfx1150_eq (flags : BitVec 64) (exec : Option Nat)
+    (d a b trapsts : Operand) :
+    rj_arith_v_dual_fmac_f32_w32_gfx1150
+        (.complete flags (some 0) exec
+          [("d", d), ("a", a), ("b", b), ("trapsts", trapsts)]) =
+      rj_arith_v_fma_f32_w32_gfx1150
+        (.complete flags (some 0) exec
+          [("c", d), ("d", d), ("a", a), ("b", b), ("trapsts", trapsts)]) := by
+  rw [rj_arith_v_dual_fmac_f32_w32_gfx1150,
+    Amdgpu.Dual.gfx1150_eq _ _ _ _ rfl,
+    Amdgpu.Dual.forward_complete
+      (bound := [⟨"c", some d, "d", false⟩])
+      (hb := by frame_simp [Amdgpu.Dual.bindArgs, pure, Except.pure])]
+  frame_simp [Amdgpu.Dual.forwardedOps, Amdgpu.Dual.backs, Amdgpu.Dual.renameOut_nil_fun]
 
 /-- `V_DUAL_FMAAK_F32`, gfx1150 VOPDXY slot, Wave32: nonzero controls are `INVALID_FLAGS`;
 `rj_arith_v_fma_f32_w32_gfx1150` (`c` is `literal` in every lane) with zero controls.
@@ -460,12 +471,21 @@ Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:67-80 @ e74d243
 def rj_arith_v_dual_fmaak_f32_w32_gfx1150 : Mirror :=
   Amdgpu.Dual.gfx1150 rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .broadcast "literal")]
 
-theorem rj_arith_v_dual_fmaak_f32_w32_gfx1150_eq (f : Frame)
-    (h : f.instructionFlags? = some 0) :
-    rj_arith_v_dual_fmaak_f32_w32_gfx1150 f =
-      Amdgpu.Dual.forward rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .broadcast "literal")] f.flags
-        f.exec? 0 f :=
-  Amdgpu.Dual.gfx1150_eq rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .broadcast "literal")] f h
+theorem rj_arith_v_dual_fmaak_f32_w32_gfx1150_eq (flags : BitVec 64) (exec : Option Nat)
+    (d a b trapsts : Operand) (literal : BitVec 32) :
+    rj_arith_v_dual_fmaak_f32_w32_gfx1150
+        (.complete flags (some 0) exec
+          [("d", d), ("a", a), ("b", b), ("literal", .ofWord literal), ("trapsts", trapsts)]) =
+      rj_arith_v_fma_f32_w32_gfx1150
+        (.complete flags (some 0) exec
+          [("c", .ofVgpr (Vector.replicate 32 literal)), ("d", d), ("a", a), ("b", b),
+           ("literal", .ofWord literal), ("trapsts", trapsts)]) := by
+  rw [rj_arith_v_dual_fmaak_f32_w32_gfx1150,
+    Amdgpu.Dual.gfx1150_eq _ _ _ _ rfl,
+    Amdgpu.Dual.forward_complete
+      (bound := [⟨"c", some (.ofVgpr (Vector.replicate 32 literal)), "c", false⟩])
+      (hb := by frame_simp [Amdgpu.Dual.bindArgs, pure, Except.pure])]
+  frame_simp [Amdgpu.Dual.forwardedOps, Amdgpu.Dual.backs, Amdgpu.Dual.renameOut_nil_fun]
 
 /-- `V_DUAL_FMAMK_F32`, gfx1150 VOPDXY slot, Wave32: nonzero controls are `INVALID_FLAGS`;
 `rj_arith_v_fma_f32_w32_gfx1150` (`b` is `literal` in every lane, `c` is `b`) with zero controls.
@@ -474,32 +494,51 @@ def rj_arith_v_dual_fmamk_f32_w32_gfx1150 : Mirror :=
   Amdgpu.Dual.gfx1150 rj_arith_v_fma_f32_w32_gfx1150 .inst [("b", .broadcast "literal"),
     ("c", .alias "b")]
 
-theorem rj_arith_v_dual_fmamk_f32_w32_gfx1150_eq (f : Frame)
-    (h : f.instructionFlags? = some 0) :
-    rj_arith_v_dual_fmamk_f32_w32_gfx1150 f =
-      Amdgpu.Dual.forward rj_arith_v_fma_f32_w32_gfx1150 .inst [("b", .broadcast "literal"),
-        ("c", .alias "b")] f.flags f.exec? 0 f :=
-  Amdgpu.Dual.gfx1150_eq rj_arith_v_fma_f32_w32_gfx1150 .inst [("b", .broadcast "literal"),
-    ("c", .alias "b")] f h
+theorem rj_arith_v_dual_fmamk_f32_w32_gfx1150_eq (flags : BitVec 64) (exec : Option Nat)
+    (d a b trapsts : Operand) (literal : BitVec 32) :
+    rj_arith_v_dual_fmamk_f32_w32_gfx1150
+        (.complete flags (some 0) exec
+          [("d", d), ("a", a), ("literal", .ofWord literal), ("b", b), ("trapsts", trapsts)]) =
+      rj_arith_v_fma_f32_w32_gfx1150
+        (.complete flags (some 0) exec
+          [("b", .ofVgpr (Vector.replicate 32 literal)), ("c", b), ("d", d), ("a", a),
+           ("literal", .ofWord literal), ("trapsts", trapsts)]) := by
+  rw [rj_arith_v_dual_fmamk_f32_w32_gfx1150,
+    Amdgpu.Dual.gfx1150_eq _ _ _ _ rfl,
+    Amdgpu.Dual.forward_complete
+      (bound := [⟨"b", some (.ofVgpr (Vector.replicate 32 literal)), "b", false⟩,
+        ⟨"c", some b, "b", false⟩])
+      (hb := by frame_simp [Amdgpu.Dual.bindArgs, pure, Except.pure])]
+  frame_simp [Amdgpu.Dual.forwardedOps, Amdgpu.Dual.backs, Amdgpu.Dual.renameOut_nil_fun]
 
 /-- `V_DUAL_MUL_DX9_ZERO_F32`, gfx1150 VOPDXY slot, Wave32: strict modes are unsupported;
-`rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12` (`excp_flag_user` is `trapsts`), with output flushing
-after rounding (`mulDx9ZeroGfx1150`).
+`rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12` (`excp_flag_user` is `trapsts`, written back under that
+name), with output flushing after rounding (`mulDx9ZeroGfx1150`).
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:99-133 @ e74d2436 -/
 def rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150 : Mirror :=
   Amdgpu.Dual.mulDx9ZeroGfx1150 rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12
-    [("excp_flag_user", .alias "trapsts")]
+    [("excp_flag_user", .output "trapsts")]
 
-theorem rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150_eq (f : Frame)
-    (h : f.instructionFlags? = some 0)
-    (hs : f.flags &&& semanticsMask ≠ semStrict ∧
-      f.flags &&& semanticsMask ≠ semStrictWithFpStatus)
-    (hf : f.flags &&& fpFlushOutputDenormals = 0) :
-    rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150 f =
-      Amdgpu.Dual.forward rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12 .inst
-        [("excp_flag_user", .alias "trapsts")] f.flags f.exec? 0 f :=
-  Amdgpu.Dual.mulDx9ZeroGfx1150_eq rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12
-    [("excp_flag_user", .alias "trapsts")] f h hs hf
+/-- Without output flushing, outside the strict modes: the forwarding path
+(`Amdgpu.Dual.mulDx9ZeroGfx1150_eq`). -/
+theorem rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150_eq (flags : BitVec 64) (exec : Option Nat)
+    (d a b trapsts : Operand)
+    (hs : flags &&& semanticsMask ≠ semStrict ∧
+      flags &&& semanticsMask ≠ semStrictWithFpStatus)
+    (hf : flags &&& fpFlushOutputDenormals = 0) :
+    rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150
+        (.complete flags (some 0) exec
+          [("d", d), ("a", a), ("b", b), ("trapsts", trapsts)]) =
+      Amdgpu.Dual.renameOut [("excp_flag_user", "trapsts")] <$>
+        rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12
+          (.complete flags (some 0) exec
+            [("excp_flag_user", trapsts), ("d", d), ("a", a), ("b", b), ("trapsts", trapsts)]) := by
+  rw [rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150,
+    Amdgpu.Dual.mulDx9ZeroGfx1150_eq _ _ _ rfl hs hf,
+    Amdgpu.Dual.forward_complete
+      (bound := [⟨"excp_flag_user", some trapsts, "trapsts", true⟩])
+      (hb := by frame_simp [Amdgpu.Dual.bindArgs, pure, Except.pure])]
+  frame_simp [Amdgpu.Dual.forwardedOps, Amdgpu.Dual.backs, Amdgpu.Dual.renameOut_nil_fun]
 
 /-- `V_DUAL_ADD_F32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB)` are
 rejected; `rj_arith_v_add_f32_w32_gfx12`.
@@ -697,12 +736,20 @@ Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1250.cpp:19-27 @ e74d243
 def rj_arith_v_dual_min_i32_w32 : Mirror :=
   Amdgpu.Dual.gfx1250 rj_arith_v_min_i32_w32 .mode [] 0
 
-theorem rj_arith_v_dual_min_i32_w32_eq (f : Frame)
-    (inst : BitVec 64) (h : f.instructionFlags? = some inst)
-    (ha : inst &&& ~~~0 = 0) :
-    rj_arith_v_dual_min_i32_w32 f =
-      Amdgpu.Dual.forward rj_arith_v_min_i32_w32 .mode [] f.flags f.exec? inst f :=
-  Amdgpu.Dual.gfx1250_eq rj_arith_v_min_i32_w32 .mode [] 0 f inst h ha
+theorem rj_arith_v_dual_min_i32_w32_eq (flags : BitVec 64) (exec : Option Nat)
+    (d a b : Operand) :
+    rj_arith_v_dual_min_i32_w32
+        (.complete flags (some 0) exec
+          [("d", d), ("a", a), ("b", b)]) =
+      rj_arith_v_min_i32_w32
+        (.complete flags none exec
+          [("mode", .ofWord (0 : BitVec 64)), ("d", d), ("a", a), ("b", b)]) := by
+  rw [rj_arith_v_dual_min_i32_w32,
+    Amdgpu.Dual.gfx1250_eq _ _ _ _ _ 0 rfl (by decide),
+    Amdgpu.Dual.forward_complete
+      (bound := [])
+      (hb := by frame_simp [Amdgpu.Dual.bindArgs, pure, Except.pure])]
+  frame_simp [Amdgpu.Dual.forwardedOps, Amdgpu.Dual.backs, Amdgpu.Dual.renameOut_nil_fun]
 
 /-- `V_DUAL_MAX_I32`, gfx1250 VOPD3 slot, Wave32: nonzero controls are rejected (no modifiers are
 encoded); `rj_arith_v_max_i32_w32` (the controls are its `mode`).
@@ -711,12 +758,20 @@ Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1250.cpp:19-27 @ e74d243
 def rj_arith_v_dual_max_i32_w32 : Mirror :=
   Amdgpu.Dual.gfx1250 rj_arith_v_max_i32_w32 .mode [] 0
 
-theorem rj_arith_v_dual_max_i32_w32_eq (f : Frame)
-    (inst : BitVec 64) (h : f.instructionFlags? = some inst)
-    (ha : inst &&& ~~~0 = 0) :
-    rj_arith_v_dual_max_i32_w32 f =
-      Amdgpu.Dual.forward rj_arith_v_max_i32_w32 .mode [] f.flags f.exec? inst f :=
-  Amdgpu.Dual.gfx1250_eq rj_arith_v_max_i32_w32 .mode [] 0 f inst h ha
+theorem rj_arith_v_dual_max_i32_w32_eq (flags : BitVec 64) (exec : Option Nat)
+    (d a b : Operand) :
+    rj_arith_v_dual_max_i32_w32
+        (.complete flags (some 0) exec
+          [("d", d), ("a", a), ("b", b)]) =
+      rj_arith_v_max_i32_w32
+        (.complete flags none exec
+          [("mode", .ofWord (0 : BitVec 64)), ("d", d), ("a", a), ("b", b)]) := by
+  rw [rj_arith_v_dual_max_i32_w32,
+    Amdgpu.Dual.gfx1250_eq _ _ _ _ _ 0 rfl (by decide),
+    Amdgpu.Dual.forward_complete
+      (bound := [])
+      (hb := by frame_simp [Amdgpu.Dual.bindArgs, pure, Except.pure])]
+  frame_simp [Amdgpu.Dual.forwardedOps, Amdgpu.Dual.backs, Amdgpu.Dual.renameOut_nil_fun]
 
 /-- `V_DUAL_BITOP2_B32`, gfx1250 VOPD3 slot, Wave32: controls outside `Int.bitop3TableMask` are
 rejected; `rj_arith_v_bitop3_b32_w32` (`c` is zero).
@@ -725,13 +780,22 @@ Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1250.cpp:19-27 @ e74d243
 def rj_arith_v_dual_bitop2_b32_w32 : Mirror :=
   Amdgpu.Dual.gfx1250 rj_arith_v_bitop3_b32_w32 .inst [("c", .zeros)] Int.bitop3TableMask
 
-theorem rj_arith_v_dual_bitop2_b32_w32_eq (f : Frame)
-    (inst : BitVec 64) (h : f.instructionFlags? = some inst)
-    (ha : inst &&& ~~~Int.bitop3TableMask = 0) :
-    rj_arith_v_dual_bitop2_b32_w32 f =
-      Amdgpu.Dual.forward rj_arith_v_bitop3_b32_w32 .inst [("c", .zeros)] f.flags f.exec? inst f :=
-  Amdgpu.Dual.gfx1250_eq rj_arith_v_bitop3_b32_w32 .inst [("c", .zeros)] Int.bitop3TableMask f inst
-    h ha
+theorem rj_arith_v_dual_bitop2_b32_w32_eq (flags : BitVec 64) (exec : Option Nat)
+    (d a b : Operand)
+    (inst : BitVec 64) (ha : inst &&& ~~~Int.bitop3TableMask = 0) :
+    rj_arith_v_dual_bitop2_b32_w32
+        (.complete flags (some inst) exec
+          [("d", d), ("a", a), ("b", b)]) =
+      rj_arith_v_bitop3_b32_w32
+        (.complete flags (some inst) exec
+          [("c", .ofVgpr (Vector.replicate 32 (0 : BitVec 32))), ("d", d), ("a", a),
+           ("b", b)]) := by
+  rw [rj_arith_v_dual_bitop2_b32_w32,
+    Amdgpu.Dual.gfx1250_eq _ _ _ _ _ inst rfl ha,
+    Amdgpu.Dual.forward_complete
+      (bound := [⟨"c", some (.ofVgpr (Vector.replicate 32 (0 : BitVec 32))), "c", false⟩])
+      (hb := by frame_simp [Amdgpu.Dual.bindArgs, pure, Except.pure])]
+  frame_simp [Amdgpu.Dual.forwardedOps, Amdgpu.Dual.backs, Amdgpu.Dual.renameOut_nil_fun]
 
 /-- `V_DUAL_CNDMASK_B32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB)` are
 rejected; `rj_arith_v_cndmask_b32_w32`.

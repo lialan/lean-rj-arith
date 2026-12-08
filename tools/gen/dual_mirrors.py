@@ -16,9 +16,13 @@ the builders of RjArith/Api/DualMirror.lean, so they are generated from the upst
   optional zero C); the `execute` template itself must match too;
 - the forwarded call's arguments give the operand bindings (`Arg`): an operand of the dual call
   under another name of the ordinary entry is an alias (FMAC/DOT2ACC pass `d` as the
-  accumulator), the staged literal array a broadcast, the staged zero array zeros; the ordinary
-  entry's parameters (inventory/db/entry_points.jsonl) say whether it takes `instruction_flags`
-  or a `mode` value parameter, and every dual parameter must be passed on;
+  accumulator), or an output when the ordinary entry writes it (the gfx1150 MUL_DX9_ZERO slot's
+  `trapsts` as `excp_flag_user`), the staged literal array a broadcast, the staged zero array
+  zeros; the ordinary entry's parameters (inventory/db/entry_points.jsonl) say whether it takes
+  `instruction_flags` or a `mode` value parameter, and every dual parameter must be passed on;
+- each mirror has an `_eq` theorem: on any frame, the ordinary entry's mirror on that frame (with
+  the resolved flags); for entries with bindings or `mode` controls, on a complete frame of the
+  slot's operands, the ordinary entry's mirror on the complete frame of the forwarded operands;
 - each `Upstream:` citation is the line range of the entry's definition in the pinned upstream
   source, found by name; the entry set must equal the inventory's: every arithmetic entry of
   inventory/db/semantic_mapping.jsonl defined in one of those files, at the line found upstream;
@@ -270,6 +274,7 @@ def load_rows(root, rj):
                             'entry_points.jsonl')
             e['ctl'], e['args'] = bindings(name, params[name]['params'],
                                            params[e['target']]['params'], e)
+            e['params'] = [(ctype, p, role) for ctype, p, role in params[name]['params'][3:]]
             entries.append(e)
     return entries, check_execute(rj), sha
 
@@ -313,10 +318,14 @@ def vgpr(role):
     return role in ('vgpr_in', 'vgpr_out')
 
 
+OUTPUT_ROLES = ('vgpr_out', 'status_out')
+
+
 def bindings(name, dual_params, target_params, e):
-    """(controls, [(operand, Lean Arg)]) of a forwarded call, checked against both parameter
+    """(controls, [(operand, kind, source)]) of a forwarded call, checked against both parameter
     lists: each argument is the dual operand of the same name (no binding), another dual operand
-    of the same kind (an alias), the staged literal array or the staged zero array."""
+    of the same kind (`alias`, or `output` when the ordinary entry writes it), the staged literal
+    array (`broadcast`) or the staged zero array (`zeros`)."""
     def head(ps, who):
         if [p[1] for p in ps[:2]] != ['flags', 'exec_mask']:
             raise Error(f'{name}: {who} does not start with flags, exec_mask')
@@ -339,17 +348,17 @@ def bindings(name, dual_params, target_params, e):
         if x == '&source' and e.get('literal'):
             if own.get(e['literal']) != 'scalar_in' or not vgpr(role):
                 raise Error(f'{name}: literal {e["literal"]} cannot fill {p}')
-            args.append((p, f'.broadcast "{e["literal"]}"'))
+            args.append((p, 'broadcast', e['literal']))
             used.add(e['literal'])
         elif x == '&c' and e.get('zero'):
             if not vgpr(role):
                 raise Error(f'{name}: the zero array cannot fill {p}')
-            args.append((p, '.zeros'))
+            args.append((p, 'zeros', None))
         elif x in own:
             if not (own[x] == role or (vgpr(own[x]) and role == 'vgpr_in')):
                 raise Error(f'{name}: {x} ({own[x]}) cannot be {p} ({role}) of {e["target"]}')
             if x != p:
-                args.append((p, f'.alias "{x}"'))
+                args.append((p, 'output' if role in OUTPUT_ROLES else 'alias', x))
             used.add(x)
         else:
             raise Error(f'{name}: unexpected argument {x!r} for {p} of {e["target"]}')
@@ -363,19 +372,25 @@ def bindings(name, dual_params, target_params, e):
     return ctl, args
 
 
+def lean_arg(kind, src):
+    return '.zeros' if kind == 'zeros' else f'.{kind} "{src}"'
+
+
 def lean_args(args):
-    return '[' + ', '.join(f'("{p}", {a})' for p, a in args) + ']'
+    return '[' + ', '.join(f'("{p}", {lean_arg(k, x)})' for p, k, x in args) + ']'
 
 
 def describe(e):
     """The docstring sentence of an entry."""
     t = f'`{e["target"]}`'
     notes = []
-    for p, a in e['args']:
-        if a.startswith('.alias'):
-            notes.append(f'`{p}` is `{a.split(chr(34))[1]}`')
-        elif a.startswith('.broadcast'):
-            notes.append(f'`{p}` is `{a.split(chr(34))[1]}` in every lane')
+    for p, k, x in e['args']:
+        if k == 'alias':
+            notes.append(f'`{p}` is `{x}`')
+        elif k == 'output':
+            notes.append(f'`{p}` is `{x}`, written back under that name')
+        elif k == 'broadcast':
+            notes.append(f'`{p}` is `{x}` in every lane')
         else:
             notes.append(f'`{p}` is zero')
     if e['ctl'] == 'mode':
@@ -413,56 +428,144 @@ def wrap(text, first, rest, width=100):
     return [line.replace('\x00', ' ') for line in lines]
 
 
+WIDTHS = {'uint32_t': 32, 'uint64_t': 64}
+
+
+def pack(first, items, last, rest, sep=',', width=100):
+    """`first`, the items separated by `sep` and `last`, broken only between items: continuation
+    lines start with `rest`."""
+    if not items:
+        return [first + last]
+    lines, cur = [], first
+    for i, item in enumerate(items):
+        tok = item + (sep if i < len(items) - 1 else last)
+        glue = '' if not cur.strip() or cur.endswith(('[', '(')) else ' '
+        if (len(cur) + len(glue) + len(tok) > width and cur.strip()
+                and not cur.endswith(('[', '('))):
+            lines.append(cur)
+            cur = rest + tok
+        else:
+            cur += glue + tok
+    lines.append(cur)
+    return lines
+
+
+def complete_theorem(e):
+    """The `_eq` theorem of an entry with bindings or `mode` controls, on a complete frame of its
+    operands: the ordinary entry's mirror on the complete frame of the forwarded operands
+    (`forward_complete`), with outputs bound by `Arg.output` renamed back."""
+    n, t, b, ctl, args = e['name'], e['target'], e['builder'], e['ctl'], e['args']
+    D = 'Amdgpu.Dual'
+    ops, words, others = {}, [], []
+    for ctype, p, role in e['params']:
+        if role == 'scalar_in':
+            if ctype not in WIDTHS:
+                raise Error(f'{n}: no width for the {ctype} operand {p}')
+            words.append((p, WIDTHS[ctype]))
+            ops[p] = f'.ofWord {p}'
+        else:
+            others.append(p)
+            ops[p] = p
+    binders = [f'({" ".join(others)} : Operand)'] + [f'({p} : BitVec {w})' for p, w in words]
+    flags, inst = 'flags', '0'
+    if b == 'rdna':
+        hyps = ['(hv : validateSemantics (resolveCompatibility flags semStrict) = .ok ())']
+        flags = '(resolveCompatibility flags semStrict)'
+        step = f'{D}.rdna_eq _ _ _ (.complete flags (some 0) exec _) rfl hv'
+    elif b == 'gfx1150':
+        hyps = []
+        step = f'{D}.gfx1150_eq _ _ _ _ rfl'
+    elif b == 'gfx1250' and e['allowed'] == '0':
+        hyps = []
+        step = f'{D}.gfx1250_eq _ _ _ _ _ 0 rfl (by decide)'
+    elif b == 'gfx1250':
+        hyps = [f'(inst : BitVec 64) (ha : inst &&& ~~~{e["allowed"]} = 0)']
+        inst = 'inst'
+        step = f'{D}.gfx1250_eq _ _ _ _ _ inst rfl ha'
+    else:
+        hyps = ['(hs : flags &&& semanticsMask ≠ semStrict ∧',
+                '  flags &&& semanticsMask ≠ semStrictWithFpStatus)',
+                '(hf : flags &&& fpFlushOutputDenormals = 0)']
+        step = f'{D}.mulDx9ZeroGfx1150_eq _ _ _ rfl hs hf'
+    bound = []
+    for p, k, x in args:
+        if k in ('alias', 'output'):
+            bound.append((p, ops[x], x, k == 'output'))
+        elif k == 'broadcast':
+            bound.append((p, f'.ofVgpr (Vector.replicate 32 {x})', p, False))
+        else:
+            bound.append((p, '.ofVgpr (Vector.replicate 32 (0 : BitVec 32))', p, False))
+    backs = [f'("{p}", "{x}")' for p, _, x, back in bound if back]
+    fwd = [f'("{p}", {op})' for p, op, _, _ in bound]
+    fwd += [f'("{p}", {ops[p]})' for _, p, _ in e['params'] if p not in {b[0] for b in bound}]
+    bound = [f'⟨"{p}", some {op if " " not in op else f"({op})"}, "{x}", '
+             f'{"true" if back else "false"}⟩' for p, op, x, back in bound]
+    inst_lean = f'(some {inst})'
+    if ctl == 'mode':
+        fwd.insert(0, f'("mode", .ofWord {"(0 : BitVec 64)" if inst == "0" else inst})')
+        inst_lean = 'none'
+    own = [f'("{p}", {ops[p]})' for _, p, _ in e['params']]
+    out = []
+    if b == 'mulDx9ZeroGfx1150':
+        out += ['/-- Without output flushing, outside the strict modes: the forwarding path',
+                f'(`{D}.mulDx9ZeroGfx1150_eq`). -/']
+    out.append(f'theorem {n}_eq (flags : BitVec 64) (exec : Option Nat)')
+    out += pack('    ', binders, '', '    ', sep='')
+    out += [f'    {h}' for h in hyps]
+    out[-1] += ' :'
+    out += [f'    {n}', f'        (.complete flags (some {inst}) exec']
+    out += pack('          [', own, ']) =', '           ')
+    if backs:
+        out += pack(f'      {D}.renameOut [', backs, '] <$>', '        ')
+        out += [f'        {t}', f'          (.complete {flags} {inst_lean} exec']
+        out += pack('            [', fwd, ']) := by', '             ')
+    else:
+        out += [f'      {t}', f'        (.complete {flags} {inst_lean} exec']
+        out += pack('          [', fwd, ']) := by', '           ')
+    out += [f'  rw [{n},', f'    {step},', f'    {D}.forward_complete']
+    out += pack('      (bound := [', bound, '])', '        ')
+    out += [f'      (hb := by frame_simp [{D}.bindArgs, pure, Except.pure])]',
+            f'  frame_simp [{D}.forwardedOps, {D}.backs, {D}.renameOut_nil_fun]']
+    return out
+
+
 def theorem(e):
-    """The `_eq` theorem of an entry: its success path is the ordinary entry's mirror."""
+    """The `_eq` theorem of an entry: its success path is the ordinary entry's mirror (on any
+    frame when it forwards every operand by name with `instruction_flags` controls, else on a
+    complete frame, `complete_theorem`)."""
     n, t, b, ctl, args = e['name'], e['target'], e['builder'], e['ctl'], e['args']
     plain = not args and ctl == 'inst'
     D = 'Amdgpu.Dual'
+    if b == 'mulDx9ZeroGfx1150' or (b in ('rdna', 'gfx1150', 'gfx1250') and not plain):
+        return complete_theorem(e)
     if b == 'rdna':
         hyps = ['(h : f.instructionFlags? = some 0)',
                 '(hv : validateSemantics (resolveCompatibility f.flags semStrict) = .ok ())']
-        call = f'{D}.rdna_eq {t} .{ctl} {lean_args(args)} f h hv'
-        if plain:
-            rhs = f'{t} {{ f with flags := resolveCompatibility f.flags semStrict }}'
-            proof = f'({call}).trans ({D}.forward_nil_self {t} _ f 0 h)'
-        else:
-            rhs = (f'{D}.forward {t} .{ctl} {lean_args(args)} (resolveCompatibility f.flags '
-                   'semStrict) f.exec? 0 f')
-            proof = call
+        rhs = f'{t} {{ f with flags := resolveCompatibility f.flags semStrict }}'
+        proof = (f'({D}.rdna_eq {t} .{ctl} {lean_args(args)} f h hv).trans '
+                 f'({D}.forward_nil_self {t} _ f 0 h)')
     elif b == 'gfx1150':
         hyps = ['(h : f.instructionFlags? = some 0)']
-        call = f'{D}.gfx1150_eq {t} .{ctl} {lean_args(args)} f h'
-        if plain:
-            rhs = f'{t} f'
-            proof = f'({call}).trans ({D}.forward_nil_self {t} _ f 0 h)'
-        else:
-            rhs = f'{D}.forward {t} .{ctl} {lean_args(args)} f.flags f.exec? 0 f'
-            proof = call
+        rhs = f'{t} f'
+        proof = (f'({D}.gfx1150_eq {t} .{ctl} {lean_args(args)} f h).trans '
+                 f'({D}.forward_nil_self {t} _ f 0 h)')
     elif b == 'gfx1250':
         hyps = ['(inst : BitVec 64) (h : f.instructionFlags? = some inst)',
                 f'(ha : inst &&& ~~~{e["allowed"]} = 0)']
-        call = f'{D}.gfx1250_eq {t} .{ctl} {lean_args(args)} {e["allowed"]} f inst h ha'
-        if plain:
-            rhs = f'{t} f'
-            proof = f'({call}).trans ({D}.forward_nil_self {t} _ f inst h)'
-        else:
-            rhs = f'{D}.forward {t} .{ctl} {lean_args(args)} f.flags f.exec? inst f'
-            proof = call
-    elif b == 'mulGfx12':
+        rhs = f'{t} f'
+        proof = (f'({D}.gfx1250_eq {t} .{ctl} {lean_args(args)} {e["allowed"]} f inst h '
+                 f'ha).trans ({D}.forward_nil_self {t} _ f inst h)')
+    else:
         hyps = ['(h : f.instructionFlags? = some 0)',
                 '(hc : f.flags &&& semanticsMask ≠ semCompatibility)',
                 '(hv : validateSemantics (resolveCompatibility f.flags semStrict) = .ok ())']
         rhs = (f'f.exec 32 >>= fun _ => {t} '
                '{ f with flags := resolveCompatibility f.flags semStrict }')
         proof = f'{D}.mulGfx12_eq {t} f h hc hv'
-    else:
-        hyps = ['(h : f.instructionFlags? = some 0)',
-                '(hs : f.flags &&& semanticsMask ≠ semStrict ∧',
-                '  f.flags &&& semanticsMask ≠ semStrictWithFpStatus)',
-                '(hf : f.flags &&& fpFlushOutputDenormals = 0)']
-        rhs = f'{D}.forward {t} .inst {lean_args(args)} f.flags f.exec? 0 f'
-        proof = f'{D}.mulDx9ZeroGfx1150_eq {t} {lean_args(args)} f h hs hf'
-    out = [f'theorem {n}_eq (f : Frame)']
+    out = []
+    if b == 'mulGfx12':
+        out.append(f'/-- Outside Compatibility: the forwarding path (`{D}.mulGfx12_eq`). -/')
+    out.append(f'theorem {n}_eq (f : Frame)')
     for h in hyps:
         out.append(f'    {h}')
     out[-1] += ' :'
@@ -496,9 +599,11 @@ def render(entries, execute, sha, modules):
     w('`dual_gfx1250.cpp` (CDNA5 VOPD3), declared in `rj_arith_dual.h`. Each evaluates one slot by')
     w('calling the ordinary Wave32 entry point\'s mirror through a builder of')
     w('`RjArith/Api/DualMirror.lean` (`rdna`, `gfx1150`, `gfx1250`, `mulGfx12`,')
-    w('`mulDx9ZeroGfx1150`); the `_eq` theorems state each success path as that mirror. Outputs,')
-    w('status words and NaN freedom are the ordinary entry\'s for the flags it is called with (the')
-    w('RDNA prologue resolves Compatibility to strict first, so mode 7 is bit-exact there).')
+    w('`mulDx9ZeroGfx1150`); the `_eq` theorems state each success path as that mirror, on any')
+    w('frame, or for slots that bind operands or pass `mode`, on a complete frame of the')
+    w('slot\'s operands and the explicit forwarded operand list (`forward_complete`). Outputs,')
+    w('status words and NaN freedom are the ordinary entry\'s for the flags it is called with')
+    w('(the RDNA prologue resolves Compatibility to strict first, so mode 7 is bit-exact there).')
     if deferred:
         w('')
         w('Not registered yet (their ordinary entry point is translated in a unit that has not')
