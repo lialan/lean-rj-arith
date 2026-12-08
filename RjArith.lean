@@ -50,4 +50,5 @@ import RjArith.Lane.PackedPermute
 import RjArith.Lane.PairMove
 import RjArith.Lane.ScreenPartition
 import RjArith.Api.Register
+import RjArith.Api.IntegerMatrix
 import RjArith.Api.Registry

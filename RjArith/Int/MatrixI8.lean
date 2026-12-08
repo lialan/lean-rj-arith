@@ -169,9 +169,11 @@ def matrixI8Kernel {n ar br cr : Nat} (cfg : MatrixI8) (controls : BitVec 64)
     (clamp clampPerPass : Bool) (a : Vector (Vgpr n) ar) (b : Vector (Vgpr n) br)
     (c : Vector (Vgpr n) cr) : Vector (Vgpr n) cr :=
   let s := cfg.shape
-  let rows := memo3 s.batch s.m s.k (cfg.aElem controls a)
-  let cols := memo3 s.batch s.k s.m (cfg.bElem controls b)
-  gather cr n cfg.coord fun x => matrixI8Elem cfg clamp clampPerPass rows cols c x.1 x.2.1 x.2.2
+  let rows := tabulate3 s.batch s.m s.k (cfg.aElem controls a)
+  let cols := tabulate3 s.batch s.k s.m (cfg.bElem controls b)
+  gather cr n cfg.coord fun x =>
+    matrixI8Elem cfg clamp clampPerPass (Tab3.get rows (cfg.aElem controls a))
+      (Tab3.get cols (cfg.bElem controls b)) c x.1 x.2.1 x.2.2
 
 /-- The template arguments of the dense entry template `evaluate<M, K, Batch, Wmma, ABlockLanes,
 AllowSaturation, Gfx950>`.
@@ -249,7 +251,7 @@ theorem matrixI8Kernel_word {n ar br cr : Nat} {inRange : Nat × Nat × Nat → 
       matrixI8Elem cfg clamp clampPerPass (cfg.aElem controls a) (cfg.bElem controls b) c
         x.1 x.2.1 x.2.2 := by
   unfold matrixI8Kernel
-  simp only [memo3_eq]
+  simp only [Tab3.get_tabulate]
   exact word_gather h _ x hx
 
 /-- Without saturation every output element of a dense integer matrix kernel is
@@ -439,9 +441,11 @@ Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_integer.h:44-212 @ e74d24
 def sparseI8Kernel {n dr ar br ir : Nat} (cfg : SparseI8) (controls : BitVec 64)
     (clamp clampPerPass : Bool) (d : Vector (Vgpr n) dr) (a : Vector (Vgpr n) ar)
     (b : Vector (Vgpr n) br) (index : Vector (Vgpr n) ir) : Vector (Vgpr n) dr :=
-  let byK := memo2 cfg.k cfg.m (cfg.bElem controls b)
-  let pairs := memo2 cfg.m (cfg.k / 4) (cfg.pair controls a index)
-  gather dr n (fun w => cfg.coord w) fun x => sparseI8Elem cfg clamp clampPerPass pairs byK d x.1 x.2
+  let byK := tabulate2 cfg.k cfg.m (cfg.bElem controls b)
+  let pairs := tabulate2 cfg.m (cfg.k / 4) (cfg.pair controls a index)
+  gather dr n (fun w => cfg.coord w) fun x =>
+    sparseI8Elem cfg clamp clampPerPass (Tab2.get pairs (cfg.pair controls a index))
+      (Tab2.get byK (cfg.bElem controls b)) d x.1 x.2
 
 /-- The template arguments of the sparse entry template `evaluate<M, K, Wmma, Gfx950>`.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_matrix_i8.cpp:14-17 @ e74d2436 -/
@@ -548,11 +552,12 @@ def swmmacKernel {n dr ar br ir : Nat} (cfg : Swmmac) (mode : BitVec 64) (d : Ve
     (a : Vector (Vgpr n) ar) (b : Vector (Vgpr n) br) (index : Vector (Vgpr n) ir) :
     Vector (Vgpr n) dr :=
   let key := SwmmacIndex.shift cfg.bits cfg.k cfg.waveSize mode
-  let aVals := memo2 16 (cfg.k / 2) (cfg.aElem mode a)
-  let sel := memo2 16 (cfg.k / 2) (cfg.selected key index)
-  let bVals := memo2 cfg.k 16 (cfg.bElem mode b)
+  let aVals := tabulate2 16 (cfg.k / 2) (cfg.aElem mode a)
+  let sel := tabulate2 16 (cfg.k / 2) (cfg.selected key index)
+  let bVals := tabulate2 cfg.k 16 (cfg.bElem mode b)
   gather dr n (swmmacDestCoord cfg.waveSize) fun x =>
-    swmmacElem cfg (mode &&& wmmaClamp != 0) aVals sel bVals d x.1 x.2
+    swmmacElem cfg (mode &&& wmmaClamp != 0) (Tab2.get aVals (cfg.aElem mode a))
+      (Tab2.get sel (cfg.selected key index)) (Tab2.get bVals (cfg.bElem mode b)) d x.1 x.2
 
 /-- The gfx12 integer SWMMAC entry prologue and `swmmac<Bits, K, WaveSize>`: resolve
 Compatibility to strict, reject reserved semantics and any `instruction_flags` bit above 31, then

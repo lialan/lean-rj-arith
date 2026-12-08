@@ -223,31 +223,44 @@ theorem Bijection.ofPairs {regs lanes a b : Nat} {loc : Nat × Nat → Word}
 /-! ## Tabulated operands
 
 Upstream kernels decode each operand once into arrays (`matrix_i8_decode`, `by_k`,
-`SwmmacIntegerInputs`) and reduce over them. `memo2`/`memo3` do the same for a function of two or
-three indices: the result equals the function (`memo2_eq`, `memo3_eq`), so proofs rewrite it away,
-while compiled code evaluates the table once per call. -/
+`SwmmacIntegerInputs`) and reduce over them. `tabulate2`/`tabulate3` build such a table from a
+function of two or three indices, and `Tab2.get`/`Tab3.get` read it back, falling back to the
+function outside the table; reading a table of `f` is `f` (`Tab2.get_tabulate`,
+`Tab3.get_tabulate`), so proofs rewrite tables away while compiled kernels evaluate each table
+once per call (a table is data bound by `let`, not a closure the compiler could re-evaluate). -/
 
-/-- `f` tabulated on `[0, a) × [0, b)` (and `f` itself elsewhere).
+/-- `f` on `[0, a) × [0, b)` as a table.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/integer.h:121-134 @ e74d2436 -/
-def memo2 {α : Type} (a b : Nat) (f : Nat → Nat → α) : Nat → Nat → α :=
-  let t := Vector.ofFn (n := a) fun x => Vector.ofFn (n := b) fun y => f x.val y.val
-  fun x y => if h : x < a ∧ y < b then t[x][y] else f x y
+def tabulate2 {α : Type} (a b : Nat) (f : Nat → Nat → α) : Vector (Vector α b) a :=
+  Vector.ofFn fun x => Vector.ofFn fun y => f x.val y.val
 
-theorem memo2_eq {α : Type} (a b : Nat) (f : Nat → Nat → α) : memo2 a b f = f := by
+/-- Entry (`x`, `y`) of a table of `f`, and `f x y` outside it.
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/integer.h:129-132 @ e74d2436 -/
+def Tab2.get {α : Type} {a b : Nat} (t : Vector (Vector α b) a) (f : Nat → Nat → α) (x y : Nat) : α :=
+  if h : x < a ∧ y < b then t[x][y] else f x y
+
+theorem Tab2.get_tabulate {α : Type} (a b : Nat) (f : Nat → Nat → α) :
+    Tab2.get (tabulate2 a b f) f = f := by
   funext x y
-  simp only [memo2]
+  simp only [Tab2.get, tabulate2]
   split <;> simp
 
-/-- `f` tabulated on `[0, a) × [0, b) × [0, c)` (and `f` itself elsewhere).
+/-- `f` on `[0, a) × [0, b) × [0, c)` as a table.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/integer.h:121-134 @ e74d2436 -/
-def memo3 {α : Type} (a b c : Nat) (f : Nat → Nat → Nat → α) : Nat → Nat → Nat → α :=
-  let t := Vector.ofFn (n := a) fun x => Vector.ofFn (n := b) fun y =>
-    Vector.ofFn (n := c) fun z => f x.val y.val z.val
-  fun x y z => if h : x < a ∧ y < b ∧ z < c then t[x][y][z] else f x y z
+def tabulate3 {α : Type} (a b c : Nat) (f : Nat → Nat → Nat → α) :
+    Vector (Vector (Vector α c) b) a :=
+  Vector.ofFn fun x => Vector.ofFn fun y => Vector.ofFn fun z => f x.val y.val z.val
 
-theorem memo3_eq {α : Type} (a b c : Nat) (f : Nat → Nat → Nat → α) : memo3 a b c f = f := by
+/-- Entry (`x`, `y`, `z`) of a table of `f`, and `f x y z` outside it.
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/integer.h:129-132 @ e74d2436 -/
+def Tab3.get {α : Type} {a b c : Nat} (t : Vector (Vector (Vector α c) b) a)
+    (f : Nat → Nat → Nat → α) (x y z : Nat) : α :=
+  if h : x < a ∧ y < b ∧ z < c then t[x][y][z] else f x y z
+
+theorem Tab3.get_tabulate {α : Type} (a b c : Nat) (f : Nat → Nat → Nat → α) :
+    Tab3.get (tabulate3 a b c f) f = f := by
   funext x y z
-  simp only [memo3]
+  simp only [Tab3.get, tabulate3]
   split <;> simp
 
 /-! ## CDNA dense MFMA (Wave64) -/
