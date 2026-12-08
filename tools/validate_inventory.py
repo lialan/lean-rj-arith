@@ -9,11 +9,16 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     dynamic_closure 4,064 x 8; gfx1250_coverage one per gfx1250_instructions record,
                     instruction names unique
   commit            every record's upstream_commit (and stats.json's, and when present the V1
-                    manifest's, the oracle vector manifest's and lean_status.json's) equals
+                    manifest's, the oracle vector manifest's, lean_status.json's and
+                    g4_verification.json's) equals
                     inventory/upstream.lock.json rocm_systems.commit; tables without the field
                     are reported
   lean-status       when inventory/lean_status.json exists: one record per arithmetic entry with
                     a known status, registered exactly when the status is not not-started
+  g4-verification   G4 rows carry oracle_verified and oracle_basis exactly when
+                    inventory/g4_verification.json lists their (entry, mode), equal to its
+                    verified and basis; when it exists, it lists exactly the nan-candidate rows of
+                    modes 2 and 3, each with a boolean verified
   entry-coverage    every entry is present in every per-entry table and nowhere else
   closure           no unresolved external; every dynamic (M5b) function lies in the entry's static
                     (M5) closure and every libm call in its libm_shipped
@@ -21,7 +26,8 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     rj_via_helpers, rj_via_helpers_other_arch_suspect) is an M1 declaration
   discrepancies     every row of every discrepancies/<METHOD>.jsonl has an explanation
   mapping           semantic_mapping covers every entry; tiers, classes and gap references are
-                    well formed; text-tier modes have entry-level evidence
+                    well formed; text-tier modes have entry-level evidence; lean.status is
+                    utility exactly for utility entries, which have no mirror
   nan-freedom       (SPEC 3) per arithmetic (entry, mode) nan_freedom is absent (none) or loose,
                     per-call or unknown, with a rule for modes 1 and 7, or none with a rule
                     (exact-closure, helper-strict, upstream-nan-priority) and evidence; mode 0 is
@@ -240,7 +246,7 @@ def main():
                 str(m.get('upstream_commit')))
     else:
         print('info upstream_vectors.manifest.json absent (V1 pending)')
-    for name in ('oracle_vectors.manifest.json', 'lean_status.json'):
+    for name in ('oracle_vectors.manifest.json', 'lean_status.json', 'g4_verification.json'):
         p = os.path.join(inv, name)
         if os.path.exists(p):
             m = json.load(open(p))
@@ -313,6 +319,9 @@ def main():
                     'operands', 'closure', 'primitives', 'gaps', 'lean', 'verification'):
             if key not in r:
                 problems.append((e, f'missing {key}'))
+        lean = r.get('lean', {})
+        if (lean.get('status') == 'utility') != r['utility'] or (r['utility'] and 'mirror' in lean):
+            problems.append((e, 'lean utility status or mirror'))
         if r['utility']:
             continue
         for m, mm in r['modes'].items():
@@ -407,6 +416,23 @@ def main():
     C.check('gaps G4 NaN freedom coverage', not bad,
             f'{sum(1 for g in g4 if g.get("covered_by_nan_freedom")):,} / {len(g4):,} G4 rows covered; '
             f'mode-0 rows all covered; inconsistent {bad[:3]}')
+    vpath = os.path.join(inv, 'g4_verification.json')
+    ver = {}
+    if os.path.exists(vpath):
+        ver = {(e, int(m)): v for e, ms in json.load(open(vpath))['rows'].items()
+               for m, v in ms.items()}
+    rows = {(g['entry'], g['mode']) for g in g4 if g['kind'] == 'nan-candidate' and g['mode'] in (2, 3)}
+    bad = [k for k, v in ver.items() if not isinstance(v.get('verified'), bool)]
+    for g in g4:
+        v = ver.get((g['entry'], g['mode'])) if g['kind'] == 'nan-candidate' else None
+        got = (g.get('oracle_verified'), g.get('oracle_basis'))
+        if got != ((v['verified'], v['basis']) if v else (None, None)) or \
+                (v is None and ('oracle_verified' in g or 'oracle_basis' in g)):
+            bad.append(g['id'])
+    C.check('g4-verification', (not ver or set(ver) == rows) and not bad,
+            f'{sum(1 for v in ver.values() if v.get("verified") is True):,} / {len(ver):,} rows of '
+            f'g4_verification.json verified ({len(rows):,} nan-candidate rows in modes 2 and 3); '
+            f'inconsistent {bad[:3]}')
 
     # primitives
     seen = collections.Counter(i for p in t['primitives'] for i in p['functions'])

@@ -8,6 +8,8 @@ Lean status of every arithmetic entry: `lean.status` of `semantic_mapping.jsonl`
 |---|---|---|---|---|---|
 | All arithmetic entries | 4,064 | 4,009 / 4,064 (98.6%) | 55 / 4,064 (1.4%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) |
 
+The 3 utility entries have no `int f(uint64_t flags, ...)` contract, so no mirror and no vectors; their `lean.status` is utility and they are not counted above: `rj_arith_detail_image_footprint` (kernel `RjArith.Amdgpu.Graphics.imageFootprint`), `rj_arith_detail_image_mip_fraction` (kernel `RjArith.Amdgpu.Graphics.mipFraction`), `rj_arith_limit_cpu_flags` (no kernel).
+
 ## By family
 
 | Family | Entries | passing | partial | failing | not-started |
@@ -44,4 +46,4 @@ Registered mirrors: 4,064 / 4,064 (100.0%).
 | Source | Vectors | Pass | Fail | notTranslated | notTranslated in decided gaps |
 |---|---|---|---|---|---|
 | upstream | 1,231,686 | 1,226,121 / 1,231,686 (99.5%) | 0 / 1,231,686 (0.0%) | 5,565 / 1,231,686 (0.5%) | 5,565 / 1,231,686 (0.5%) |
-| oracle | 1,592,381 | 1,587,798 / 1,592,381 (99.7%) | 0 / 1,592,381 (0.0%) | 4,583 / 1,592,381 (0.3%) | 4,583 / 1,592,381 (0.3%) |
+| oracle | 1,605,482 | 1,600,899 / 1,605,482 (99.7%) | 0 / 1,605,482 (0.0%) | 4,583 / 1,605,482 (0.3%) | 4,583 / 1,605,482 (0.3%) |

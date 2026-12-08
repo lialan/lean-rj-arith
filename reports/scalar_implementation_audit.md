@@ -127,4 +127,4 @@ Module declaring the registered mirror of each entry (`lean.mirror_module`; none
 |---|---|
 | passing | 4,009 / 4,067 (98.6%) |
 | partial | 55 / 4,067 (1.4%) |
-| not-started | 3 / 4,067 (0.1%) |
+| utility | 3 / 4,067 (0.1%) |

@@ -79,7 +79,7 @@ Entries (modes): `rj_arith_v_mfma_f32_16x16x16_bf16_w64_gfx90a` (0,1,7), `rj_ari
 
 ## SPEC 10 G4 sites and their rows (lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0)
 
-Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:593`).
+Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:608`).
 
 | Site | Enclosing M5 function(s) | (entry, mode) pairs executing it | Mode-7 pairs | Mode-7 G4 observed | Mode-7 G4 candidate |
 |---|---|---|---|---|---|
@@ -155,15 +155,15 @@ Unknown layouts by family:
 
 ## G4 rows covered by NaN freedom
 
-SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or per-call with mode 2 rejecting every input set of a nan-observed row; open rows need NaN-input verification against the oracle.
+SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or per-call with mode 2 rejecting every input set of a nan-observed row. A nan-candidate row of mode 2 or 3 is verified for the pinned build when `inventory/g4_verification.json` verifies it against the oracle vectors (`oracle_verified`; `reports/semantic_gap_report.md`); the other rows are open and need NaN-input verification against the oracle.
 
-| Mode | G4 observed covered | G4 observed open | G4 candidate covered | G4 candidate open |
-|---|---|---|---|---|
-| 0 | 107 / 107 (100.0%) | 0 / 107 (0.0%) | 1,321 / 1,321 (100.0%) | 0 / 1,321 (0.0%) |
-| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 419 / 1,143 (36.7%) | 724 / 1,143 (63.3%) |
-| 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) |
-| 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) |
-| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 307 / 1,180 (26.0%) | 873 / 1,180 (74.0%) |
+| Mode | G4 observed covered | G4 observed open | G4 candidate covered | G4 candidate verified | G4 candidate open |
+|---|---|---|---|---|---|
+| 0 | 107 / 107 (100.0%) | 0 / 107 (0.0%) | 1,321 / 1,321 (100.0%) | 0 / 1,321 (0.0%) | 0 / 1,321 (0.0%) |
+| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 419 / 1,143 (36.7%) | 0 / 1,143 (0.0%) | 724 / 1,143 (63.3%) |
+| 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) | 0 / 674 (0.0%) |
+| 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) | 0 / 248 (0.0%) |
+| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 307 / 1,180 (26.0%) | 0 / 1,180 (0.0%) | 873 / 1,180 (74.0%) |
 
 ## Correctly rounded libm (modelable notes)
 
