@@ -231,7 +231,8 @@ def trigEvaluate (bits : BitVec 32) (cosine : Bool) (denorm : Nat := 3) (quietSn
   if result == 0 then 0
   else
     let negative := (quadrant >>> 1).toNat ^^^
-      ((if cosine then 1 else 0) &&& quadrant.toNat &&& 1) ^^^ (if !cosine && bits >>> 31 != 0 then 1 else 0)
+      ((if cosine then 1 else 0) &&& quadrant.toNat &&& 1) ^^^
+      (if !cosine && bits >>> 31 != 0 then 1 else 0)
     result ||| BitVec.ofNat 32 (negative * 2 ^ 31)
 
 -- sin(1/4 turn) = 1, cos(0) = 1, sin(1/2 turn) = +0, sin(1/8 turn) = 0x3f3504f4 (one ulp above the

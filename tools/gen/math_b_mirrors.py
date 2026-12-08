@@ -104,7 +104,8 @@ def load(root, rj):
     for name, row in mapping.items():
         f, (first, _) = ranges[name]
         if row['defined_at'] != f'{SRC}{f}:{first}':
-            raise Error(f'{name}: inventory defined_at {row["defined_at"]}, upstream {SRC}{f}:{first}')
+            raise Error(f'{name}: inventory defined_at {row["defined_at"]}, '
+                        f'upstream {SRC}{f}:{first}')
     params = {row['entry']: row['params'] for row in jsonl(os.path.join(db, 'entry_points.jsonl'))
               if row['entry'] in mapping}
     gaps = {}
@@ -158,7 +159,8 @@ def kernel(e):
         call = f'bf16Run .{op}'
         return 'unary', fmt, f'{call} flags exec inst d a', call
     if f == 'trig_preop.cpp':
-        call = f'rdnaPreopEntry {"true" if arch == "" else "false"} {"true" if arch == "gfx950" else "false"}'
+        rdna3, gfx950 = ('true' if c else 'false' for c in (arch == '', arch == 'gfx950'))
+        call = f'rdnaPreopEntry {rdna3} {gfx950}'
         return 'preop', fmt, f'{call} flags inst exec d aHigh b', call
     if f == 'cdna_trig_preop.cpp':
         call = f'cdnaPreop {"true" if arch == "gfx1250" else "false"}'
@@ -220,7 +222,8 @@ def render(entries, ranges, sha):
     w('# CDNA math, RCP_IFLAG, BF16 math, SIN/COS, TRIG_PREOP and TANH mirrors')
     w('')
     w('Entry-point mirrors of `src/math/cdna_unary.cpp`, `cdna_half.cpp`, `rcp_iflag.cpp`,')
-    w('`bf16_gfx1250.cpp`, `trig.cpp`, `half_trig.cpp`, `trig_preop.cpp`, `cdna_trig_preop.cpp` and')
+    w('`bf16_gfx1250.cpp`, `trig.cpp`, `half_trig.cpp`, `trig_preop.cpp`, '
+      '`cdna_trig_preop.cpp` and')
     w('`tanh_gfx1250.cpp` (declared in `rj_arith_math.h`). The kernels are in')
     w('`RjArith.Amdgpu.Math` (`Cdna`, `RcpIflag`, `Bf16`, `Trig`, `TrigPreop`, `Tanh`); the mirror')
     w('shapes are `unaryMirror` (FP32, FP16 and BF16), `preopMirror` (FP64 in two VGPRs) and')
@@ -260,7 +263,8 @@ def render(entries, ranges, sha):
         if shape == 'unary':
             w(f'  unaryMirror .{fmt} "{status}" {rule} fun flags inst exec d a =>')
         elif shape == 'mode':
-            w(f'  halfTrigModeMirror <| unaryMirror .{fmt} "{status}" {rule} fun flags inst exec d a =>')
+            w(f'  halfTrigModeMirror <| unaryMirror .{fmt} "{status}" {rule} '
+              'fun flags inst exec d a =>')
         else:
             w(f'  preopMirror (n := {wave}) "{status}" {rule} fun flags inst exec d aHigh b =>')
         w(f'    Math.{call}')
@@ -293,7 +297,8 @@ def render(entries, ranges, sha):
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('rj', metavar='RJ_DIR', help='emulation/rocjitsu of the pinned rocm-systems checkout')
+    ap.add_argument('rj', metavar='RJ_DIR',
+                    help='emulation/rocjitsu of the pinned rocm-systems checkout')
     ap.add_argument('--check', action='store_true', help='compare with the committed file')
     ap.add_argument('--root', default=ROOT, help='repository root')
     args = ap.parse_args(argv[1:])

@@ -182,7 +182,8 @@ flushing outside IEEE mode) is rejected in strict semantics after a check call w
 evaluated loose in best effort.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:39-63 @ e74d2436 -/
 def gfx950HalfMath {n : Nat}
-    (call : BitVec 64 → BitVec n → BitVec 64 → Except RjError (MathResult n)) (flags inst : BitVec 64) (exec : BitVec n) : Except RjError (MathResult n) :=
+    (call : BitVec 64 → BitVec n → BitVec 64 → Except RjError (MathResult n))
+    (flags inst : BitVec 64) (exec : BitVec n) : Except RjError (MathResult n) :=
   let semantics := flags &&& semanticsMask
   let g := GuestFp.ofFlags flags
   let activeOmod := inst &&& aluOmodMask != 0 && g.flushOut && !g.ieee
