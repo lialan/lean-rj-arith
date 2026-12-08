@@ -380,10 +380,16 @@ def compareOne (frame : Frame) (n : Nat) (o : Output n) (x : JV) : Except String
     return some s!"operand {oe.name}: not allowed"
 
 /-- `none` when the outputs in `out` (every key but `rc`) are in the allowed set of `m`, matched
-by name; every output of `m` must appear in `out` and no other name may. -/
+by name; every output of `m` must appear in `out`, and any other name only as a null pointer (an
+optional output that the mirror does not return because upstream does not write through a null
+pointer, such as `exec` of the scalar EXEC updates). -/
 def compareOut (frame : Frame) (m : MirrorOut) (out : JV) : Except String (Option String) := do
   for k in out.keys do
-    unless k == "rc" || m.outs.any (·.name == k) do throw s!"out: unexpected operand '{k}'"
+    let nullPtr := match out.get? k with
+      | some .null => true
+      | _ => false
+    unless k == "rc" || m.outs.any (·.name == k) || nullPtr do
+      throw s!"out: unexpected operand '{k}'"
   for o in m.outs do
     match out.get? o.name, o with
     | some x, _ => if let some why ← compareOne frame m.lanes o x then return some why

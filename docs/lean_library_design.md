@@ -59,6 +59,49 @@ theorem rj_arith_v_bitop3_b32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32)
   frame_simp [rj_arith_v_bitop3_b32_w32]
 ```
 
+### Template mirrors
+
+When many entry points instantiate one upstream template with different arguments (the 144
+integer compares are `compare_wave32`/`compare_wave64<Bits, Signed, Predicate>`), the mirror is
+written once as a builder over the template arguments, and the frame equation is proved once, at
+template level:
+
+```lean
+def mirrorWave32 (w : Int.Width) (signed : Bool) (p : ComparePredicate) : Mirror := fun f =>
+  maskOut 32 <$> do
+    let flags ← resolveAndValidate f.flags semStrict
+    Int.compareWave32 w signed p flags (← f.instructionFlags) (← f.exec 32)
+      (← f.vgprs "a" 32 w.words) (← f.vgprs "b" 32 w.words)
+
+theorem mirrorWave32_eq (w : Int.Width) (signed : Bool) (p : ComparePredicate)
+    (flags inst : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) :
+    mirrorWave32 w signed p
+        (.complete flags (some inst) (some exec.toNat) [("a", .ofVgprs a), ("b", .ofVgprs b)]) =
+      maskOut 32 <$> (resolveAndValidate flags semStrict >>= fun flags =>
+        Int.compareWave32 w signed p flags inst exec a b) := by
+  frame_simp [mirrorWave32]
+```
+
+Each entry point is still its own `def rj_arith_<e> : Mirror`, with its own docstring and
+`Upstream:` line (the entry's definition), registered as usual, and its `_eq` theorem is the
+template instance, by `rfl`; together with the builder's frame equation it gives the convention's
+"prologue plus kernel" statement:
+
+```lean
+def rj_arith_v_cmp_lt_i16_w32 : Mirror := CompareInt.mirrorWave32 .b16 true .less
+
+theorem rj_arith_v_cmp_lt_i16_w32_eq :
+    rj_arith_v_cmp_lt_i16_w32 = CompareInt.mirrorWave32 .b16 true .less := rfl
+```
+
+Rules: the builder (and any result helper such as `maskOut`) lives in the family namespace
+(`RjArith.Api.CompareInt`) with an `Upstream:` line of its own, since `rjlint` requires one for
+every `RjArith.Api` definition; a builder only covers entry points whose upstream bodies are the
+same prologue and template call. When the entry list is mechanical, generate the module from the
+pinned source with a committed generator that has a `--check` mode and a test
+(`tools/gen/compare_int_mirrors.py`, `tools/tests/test_compare_int_mirrors.py`), and do not edit
+the generated file by hand.
+
 ### Frames (`RjArith/Core/Frame.lean`)
 
 `Frame` mirrors one vector-format-v1 record: `flags`, `instructionFlags? : Option (BitVec 64)`
