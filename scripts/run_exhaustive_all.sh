@@ -13,7 +13,7 @@
 # Usage: run_exhaustive_all.sh [--jobs N] [--strict] [--report FILE]
 #   --jobs N       entries replayed in parallel, per harness (default: nproc)
 #   --strict       also fail on notTranslated records in decided gaps
-#   --report FILE  also write the per-entry Markdown report (reports/exhaustive_status.md)
+#   --report FILE  also write the per-entry Markdown report (oracle/exhaustive/status.md)
 # Exit status: 0 when every record passes or is notTranslated in a decided gap; 1 when a record
 # failed or was notTranslated outside the decided gaps (or at all under --strict), or the
 # coverage check failed (nothing is replayed then); 2 on a build, harness or runner error.
