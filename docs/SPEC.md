@@ -239,14 +239,16 @@ that contract.
   NaN-free (`helper-strict`). Where the upstream header or source promises
   deterministic NaN priority in Compatibility (e.g. `rj_arith_wmma.h:43,61`,
   `src/fp/fp64.cpp:79`), mode 7 is not NaN-free for that entry
-  (`upstream-nan-priority`, 109 entries); contradicting data is upstream
-  finding U4. When the format width does not divide the lane bits, the bits
-  above the last whole element compare exactly.
+  (`upstream-nan-priority`, 103 entries); contradicting data is upstream
+  finding U4. A mode-7 resolution chosen by a control word (gfx942
+  `V_CVT_F16_F32` resolves loose only under SDWA, `conversion16.cpp:721`) is
+  not NaN-free (`compat-conditional`). When the format width does not divide
+  the lane bits, the bits above the last whole element compare exactly.
 - **Measured at the pin** (`reports/semantic_gap_report.md`): NaN-free calls are
-  loose for all 4,064 entries in mode 0; in mode 1 675 loose and 111 per-call;
-  in mode 7 495 loose; modes 2 and 3 none. G4: every observed row except two in
-  mode 7 is covered; open candidate rows remain 718 (mode 1), 674 (mode 2), 248
-  (mode 3) and 888 (mode 7).
+  loose for all 4,064 entries in mode 0; in mode 1 669 loose and 167 per-call;
+  in mode 7 512 loose; modes 2 and 3 none. G4: every observed row except two in
+  mode 7 is covered; open candidate rows remain 724 (mode 1), 674 (mode 2), 248
+  (mode 3) and 873 (mode 7).
 
 ## 4. Semantic variants and qualification
 
