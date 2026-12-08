@@ -119,7 +119,7 @@ Host FP arithmetic on paths whose NaN bits are constrained: each open row needs 
 
 | Mode | Open rows | nan-observed by nan_freedom | nan-candidate by nan_freedom |
 |---|---|---|---|
-| 1 | 718 | - | per-call 33, none 641, unknown 44 |
+| 1 | 718 | - | per-call 43, none 631, unknown 44 |
 | 2 | 674 | - | none 674 |
 | 3 | 248 | - | none 248 |
 | 7 | 890 | none 2 | none 790, unknown 98 |

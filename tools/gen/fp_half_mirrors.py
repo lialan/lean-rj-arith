@@ -12,9 +12,12 @@ upstream source (from `defined_at` to the closing brace), and the kernel from th
 registry.
 
 The NaN freedom of every entry must be one the mirrors model (`Math.UnaryFreedom`, docs/SPEC.md
-§3), else the generator fails (exit 2): mode 0 `loose`; mode 1 `loose`, `per-call`, `none`,
-`unknown` or absent; modes 2 and 3 `none` or absent; mode 7 `loose`, `none`, `unknown` or absent;
-no other mode. Anything but `loose` and `per-call` is bit-exact; packed FP32 has no per-call mode.
+§3), else the generator fails (exit 2): exactly the modes 0, 1, 2, 3 and 7 (a missing or extra
+mode is an error), with `nan_freedom` mode 0 `loose`; mode 1 `loose`, `per-call`, `none`,
+`unknown` or absent; modes 2 and 3 `none` or absent; mode 7 `loose`, `none`, `unknown` or absent.
+Anything but `loose` and `per-call` is bit-exact; packed FP32 has no per-call mode. The entry
+bodies are not parsed (the kernel comes from the entry name); each mirror cites its definition,
+whose text tools/check_lean_citations.py pins.
 
 Usage: fp_half_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -58,6 +61,9 @@ def nan_freedom(entry, modes):
     entry's inventory modes; a mode or value outside NAN_FREEDOM is a GenError."""
     if not isinstance(modes, dict):
         raise GenError(f'{entry}: modes is not an object')
+    missing = sorted(str(m) for m in NAN_FREEDOM if str(m) not in modes)
+    if missing:
+        raise GenError(f'{entry}: inventory modes lack mode {", ".join(missing)}')
     values = {}
     for m, v in modes.items():
         if not (isinstance(m, str) and m.isdigit() and int(m) in NAN_FREEDOM):
@@ -82,7 +88,7 @@ def load_entries(rj, root):
     with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
-            path, _, at = r.get('defined_at', '').rpartition(':')
+            path, _, at = r['defined_at'].rpartition(':')  # every row has one
             if not path.startswith(SRC) or path[len(SRC):] not in FILES:
                 continue
             fn = path[len(SRC):]
@@ -512,7 +518,7 @@ def main(argv):
         usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
     try:
         text, count = generate(rj, root)
-    except (OSError, KeyError, AttributeError, GenError) as e:
+    except (OSError, GenError, KeyError, IndexError, ValueError, TypeError, AttributeError) as e:
         print(f'fp_half_mirrors: {e!r}', file=sys.stderr)
         sys.exit(2)
     target = os.path.join(root, OUT)
@@ -534,4 +540,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        print(f'fp_half_mirrors: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(2)

@@ -210,7 +210,8 @@ free (a NaN may be any NaN of the element's format), everything else stays exact
              (helper-strict, upstream-nan-priority). Utility entries: n/a.
 nan_freedom_rule names the rule behind a written value; nan_freedom_controls is the [control-word
 mask, flags mask] of control bits M8 accepts alone in mode 0 and not in mode 2;
-nan_freedom_evidence lists {at, quote} upstream citations (helper resolver sites, NaN promises).
+nan_freedom_evidence lists {at, quote} upstream citations (helper resolver sites, NaN promises,
+best-effort fallbacks).
 Conservative reading of SPEC 3 (fewer calls free; closures are the M5b dynamic closures over the
 eight M8 input sets with default controls, P = entry_probe.mode7_matches, S = M4
 compat_resolution):
@@ -227,7 +228,12 @@ compat_resolution):
              in the union of the mode-0 and mode-2 closures; else unknown (data-split). Mode 2
              succeeds on every input set: unknown (not-strict) when mode 1 differs from mode 2 on
              an input set; else per-call (strict-controls) when a control bit is accepted in mode
-             0 but not in mode 2; else none.
+             0 but not in mode 2; else per-call (strict-fallback) when the mode-1 and mode-2
+             closures are equal and a function of the mode-1 closure holds a best-effort fallback
+             (SourceIndex.fallback_sites: under one guard, strict returns
+             RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS and best effort reruns the call with
+             RJ_ARITH_SEMANTICS_LOOSE; e.g. gfx950_trans_f64 under an active OMOD, fp64.cpp:1603,
+             which the default-control probe never activates); else none.
   mode 7     (SPEC 3: "mode 7 when the entry's compatibility resolves to the loose model (its
              probe match set contains mode 0, or its static resolution is LOOSE through
              resolve_compatibility(..., LOOSE) or loose_only)".) Decision table in the
@@ -1186,14 +1192,14 @@ def strict_only_controls(db, e):
     return masks if masks != ['0x0', '0x0'] else None
 
 
-def nan_freedom_mode1(db, e):
-    """(freedom, rule, controls) of mode 1; see the module docstring."""
+def nan_freedom_mode1(db, src, e):
+    """(freedom, rule, controls, evidence) of mode 1; see the module docstring."""
     if not success(db, e, 1):
-        return 'none', None, None
+        return 'none', None, None, None
     if not success(db, e, 2):
         if dyn_functions(db, e, 1) == dyn_functions(db, e, 0):
-            return 'loose', 'strict-rejects', None
-        return 'unknown', 'closure-differs', None
+            return 'loose', 'strict-rejects', None, None
+        return 'unknown', 'closure-differs', None, None
     r0, r1, r2 = (db.modes[(e, m)] for m in (0, 1, 2))
     ctrl = strict_only_controls(db, e)
     if r2['data_dependent_rc']:
@@ -1201,13 +1207,17 @@ def nan_freedom_mode1(db, e):
             return r['rc_by_input'][s], (r['outputs_hash_by_input'] or {}).get(s)
         split = all(out(r1, s) == out(r0 if rc else r2, s) for s, rc in r2['rc_by_input'].items())
         inside = dyn_functions(db, e, 1) <= dyn_functions(db, e, 0) | dyn_functions(db, e, 2)
-        return (('per-call', 'strict-data', ctrl) if split and inside
-                else ('unknown', 'data-split', None))
+        return (('per-call', 'strict-data', ctrl, None) if split and inside
+                else ('unknown', 'data-split', None, None))
     if not same_outputs(db, e, 1, 2):
-        return 'unknown', 'not-strict', None
+        return 'unknown', 'not-strict', None, None
     if ctrl:
-        return 'per-call', 'strict-controls', ctrl
-    return 'none', None, None
+        return 'per-call', 'strict-controls', ctrl, None
+    if dyn_functions(db, e, 1) == dyn_functions(db, e, 2):
+        sites = src.fallback_sites(db.dyn[(e, 1)]['functions'])
+        if sites:
+            return 'per-call', 'strict-fallback', None, sites
+    return 'none', None, None, None
 
 
 # ---------------------------------------------------------------- upstream source scans
@@ -1216,6 +1226,12 @@ RESOLVER_CALL = re.compile(r'\b(resolve_compatibility|loose_only)\s*\(')
 SEM_LITERAL = re.compile(r'RJ_ARITH_SEMANTICS_(\w+)')
 NAN_TERM = re.compile(r'\b-?[sq]?NaNs?\b|\bquiet')
 NAN_PIECE_SPLIT = re.compile(r';\s*|\.\s+|,\s+(?=(?:and|whereas|while)\b)')
+FALLBACK_STRICT = re.compile(
+    r'\bif\s*\(\s*semantics\s*==\s*RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT\s*\)\s*\{')
+FALLBACK_BEST_EFFORT = re.compile(
+    r'\s*if\s*\(\s*semantics\s*==\s*RJ_ARITH_SEMANTICS_BIT_EXACT_BEST_EFFORT\s*\)\s*\{')
+FALLBACK_REJECT = 'return RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS;'
+FALLBACK_LOOSE = 'RJ_ARITH_SEMANTICS_LOOSE'
 
 
 def split_code_comment(line):
@@ -1308,6 +1324,45 @@ class SourceIndex:
                 line = max(ln for off, ln in starts if off <= m.start())
                 sites.append((f'{at}:{line}', m.group(1), frozenset(modes)))
         return sorted(set(sites))
+
+    def fallback_sites(self, fids):
+        """[{at, quote}] of the best-effort fallbacks in the given functions (validation.h
+        excluded): a block `if (semantics == RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT) {...}` that
+        returns RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS, directly followed (so under the same guard)
+        by a block `if (semantics == RJ_ARITH_SEMANTICS_BIT_EXACT_BEST_EFFORT) {...}` that names
+        RJ_ARITH_SEMANTICS_LOOSE. Cited: the strict rejection and the loose line of each."""
+        sites = []
+        for fid in sorted(fids):
+            if self.functions[fid]['defined_file'].endswith('common/validation.h'):
+                continue
+            at, body, _ = self.function(fid)
+            text, starts = '', []
+            for line, code, _ in body:
+                starts.append((len(text), line, code.strip()))
+                text += code + '\n'
+
+            def close(k):
+                depth = 1
+                while k < len(text) and depth:
+                    depth += {'{': 1, '}': -1}.get(text[k], 0)
+                    k += 1
+                return k
+
+            def cite(off):
+                _, line, code = max(x for x in starts if x[0] <= off)
+                return {'at': f'{at}:{line}', 'quote': code}
+
+            for m in FALLBACK_STRICT.finditer(text):
+                end = close(m.end())
+                reject = text.find(FALLBACK_REJECT, m.end(), end)
+                be = FALLBACK_BEST_EFFORT.match(text, end)
+                if reject < 0 or not be:
+                    continue
+                loose = text.find(FALLBACK_LOOSE, be.end(), close(be.end()))
+                if loose >= 0:
+                    sites += [cite(reject), cite(loose)]
+        found = {(x['at'], x['quote']): x for x in sites}
+        return [found[k] for k in sorted(found)]
 
     def comment_passages(self, fids):
         """Passages of the comment blocks above and inside the given functions."""
@@ -1455,12 +1510,12 @@ def nan_freedoms(db, text, src):
     for e in db.order:
         if db.ep[e]['category'] != 'arithmetic':
             continue
-        f1 = nan_freedom_mode1(db, e)
+        f1 = nan_freedom_mode1(db, src, e)
         archs = {db.ep[e]['arch_suffix']} | ({'gfx1250'} if e in reach else set())
         f7 = nan_freedom_mode7(db, text, src, e, f1[0], archs)
         for m in MODES:
             if m == 1:
-                out[(e, m)] = (f1[0], f1[1], f1[2], None)
+                out[(e, m)] = f1
             elif m == 7:
                 out[(e, m)] = (f7[0], f7[1], None, f7[2])
             else:

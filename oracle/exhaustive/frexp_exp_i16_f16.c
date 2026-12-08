@@ -7,8 +7,11 @@
 // full EXEC); mode 3 runs one such sweep. The other half of A, the pre-call D and status word, the
 // accepted modifiers (ABS_A, NEG_A, OMOD_HALF, CLAMP) and FP controls (IEEE_MODE,
 // FLUSH_OUTPUT_DENORMALS; DX10_CLAMP_OFF on the RDNA3 entries) are pseudo-random
-// (std::minstd_rand high bits). Replay with `build/oracle/frexp_exp_i16_f16 | lake exe rjtest -`.
-// Usage: frexp_exp_i16_f16 [w32|w64|all]
+// (std::minstd_rand high bits). Replay with `build/oracle/frexp_exp_i16_f16 | lake exe rjtest -`,
+// or entry by entry with scripts/run_exhaustive.sh: `frexp_exp_i16_f16 ENTRY` prints the records
+// the full run prints for ENTRY (`w32` and `w64` instead run one wave size, both targets, from a
+// fresh generator).
+// Usage: frexp_exp_i16_f16 list | ENTRY | all | w32 | w64
 #include "rj_arith/rj_arith.h"
 
 #include <inttypes.h>
@@ -29,6 +32,11 @@ static void words(const char *name, const uint32_t *w, int lanes, int last) {
 }
 
 static long index_ = 0;
+static const char *only;  // the one entry printed, or NULL
+
+static const char *const names[] = {
+    "rj_arith_v_frexp_exp_i16_f16_w32", "rj_arith_v_frexp_exp_i16_f16_w64",
+    "rj_arith_v_frexp_exp_i16_f16_w32_gfx12", "rj_arith_v_frexp_exp_i16_f16_w64_gfx12"};
 
 static int call(int lanes, int gfx12, uint64_t flags, uint64_t exec, uint64_t inst, uint32_t *d,
                 const uint32_t *a, uint32_t *status) {
@@ -48,6 +56,7 @@ static void sweep(int lanes, int gfx12, uint64_t mode, int flush_in, int sel) {
   const char *status_name = gfx12 ? "excp_flag_user" : "trapsts";
   const uint64_t exec = lanes == 32 ? UINT32_MAX : UINT64_MAX;
   const int high_a = sel & 1, high_d = sel >> 1;
+  const int show = !only || strcmp(only, entry) == 0;
   for (uint32_t base = 0; base < 65536; base += (uint32_t)lanes) {
     uint32_t a[64], d0[64], d[64];
     for (int i = 0; i < lanes; ++i) {
@@ -67,6 +76,10 @@ static void sweep(int lanes, int gfx12, uint64_t mode, int flush_in, int sel) {
     if (r & 2) inst |= RJ_ARITH_ALU_NEG_A;
     if (r & 4) inst |= RJ_ARITH_ALU_CLAMP;
     if ((r & 0x18) == 0x18) inst |= RJ_ARITH_ALU_OMOD_HALF;
+    if (!show) {
+      ++index_;
+      continue;
+    }
     int rc = call(lanes, gfx12, flags, exec, inst, d, a, &status);
     printf("{\"v\":1,\"entry\":\"%s\",\"flags\":\"0x%" PRIx64 "\",\"instruction_flags\":\"0x%" PRIx64
            "\",\"exec\":\"0x%" PRIx64 "\",\"in\":{",
@@ -97,6 +110,17 @@ static void run(int lanes, int gfx12) {
 
 int main(int argc, char **argv) {
   const char *which = argc > 1 ? argv[1] : "all";
+  if (strcmp(which, "list") == 0) {
+    for (int i = 0; i < 4; ++i) puts(names[i]);
+    return 0;
+  }
+  for (int i = 0; i < 4; ++i)
+    if (strcmp(which, names[i]) == 0) only = which;
+  if (!only && strcmp(which, "all") != 0 && strcmp(which, "w32") != 0 &&
+      strcmp(which, "w64") != 0) {
+    fprintf(stderr, "frexp_exp_i16_f16: unknown entry '%s'\n", which);
+    return 2;
+  }
   for (int gfx12 = 0; gfx12 < 2; ++gfx12) {
     if (strcmp(which, "w64") != 0) run(32, gfx12);
     if (strcmp(which, "w32") != 0) run(64, gfx12);
