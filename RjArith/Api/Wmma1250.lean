@@ -158,7 +158,13 @@ theorem scaledMirror_eq (m block : Nat) (flags controls : BitVec 64)
 /-- The result format of a SWMMAC form: FP32, FP16, or BF16 (forms 2 and 3).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_sparse_float.h:41,78-87 @ e74d2436 -/
 def swmmacFmt (s : SwmmacFloat) : ElemFormat :=
-  if s.form = 0 then .f32 else if s.form = 1 then .f16 else .bf16
+  match s.result with | .f32 => .f32 | .f16 => .f16 | _ => .bf16
+
+/-- The written D elements of a SWMMAC form: all, except BF16F32 (8 FP32 VGPRs read, the first 4
+written as packed BF16), whose elements 0..7 only.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_sparse_float.h:78-87 @ e74d2436 -/
+def swmmacWritten (s : SwmmacFloat) (e : Nat) : Bool :=
+  s.result != .bf16F32 || decide (e < 8)
 
 /-- Mirror template of the gfx1250 float SWMMAC (`evaluate<Bits, BfA, BfB, Form>`): `controls`
 word; D `dRegs` VGPRs (BF16F32: 8 read, the first 4 written, so only BF16 elements 0..7 are
@@ -166,7 +172,7 @@ written), A 8, B 16, index `indexRegs`; mode 7 exact.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:12-52 @ e74d2436 -/
 def swmmacMirror (s : SwmmacFloat) : Mirror := fun f => do
   let controls ← f.word "controls" 64
-  out (swmmacFmt s) (nanFree f.flags false) (fun e => s.form != 3 || decide (e < 8)) <$>
+  out (swmmacFmt s) (nanFree f.flags false) (swmmacWritten s) <$>
     swmmacFloat s f.flags controls (← f.vgprs "d" 32 s.dRegs) (← f.vgprs "a" 32 8)
       (← f.vgprs "b" 32 16) (← f.vgprs "index" 32 s.indexRegs)
 
@@ -176,7 +182,7 @@ theorem swmmacMirror_eq (s : SwmmacFloat) (flags controls : BitVec 64)
     swmmacMirror s (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out (swmmacFmt s) (nanFree flags false) (fun e => s.form != 3 || decide (e < 8)) <$>
+      out (swmmacFmt s) (nanFree flags false) (swmmacWritten s) <$>
         swmmacFloat s flags controls d a b index := by
   frame_simp [swmmacMirror]
 
@@ -550,9 +556,9 @@ theorem rj_arith_v_wmma_scale16_f32_32x16x128_f4_w32_eq (flags controls : BitVec
 
 /-! ## Sparse (SWMMAC) -/
 
-/-- `V_SWMMAC_F32_16X16X64_F16`, Wave32: `swmmacMirror ⟨16, false, false, 0⟩`.
+/-- `V_SWMMAC_F32_16X16X64_F16`, Wave32: `swmmacMirror ⟨.half, false, false, .f32⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:55-59 @ e74d2436 -/
-def rj_arith_v_swmmac_f32_16x16x64_f16_w32 : Mirror := swmmacMirror ⟨16, false, false, 0⟩
+def rj_arith_v_swmmac_f32_16x16x64_f16_w32 : Mirror := swmmacMirror ⟨.half, false, false, .f32⟩
 
 theorem rj_arith_v_swmmac_f32_16x16x64_f16_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 8) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -560,13 +566,13 @@ theorem rj_arith_v_swmmac_f32_16x16x64_f16_w32_eq (flags controls : BitVec 64)
     rj_arith_v_swmmac_f32_16x16x64_f16_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f32 (nanFree flags false) (fun e => (0 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨16, false, false, 0⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨16, false, false, 0⟩ flags controls d a b index
+      out .f32 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.half, false, false, .f32⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.half, false, false, .f32⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F32_16X16X64_BF16`, Wave32: `swmmacMirror ⟨16, true, true, 0⟩`.
+/-- `V_SWMMAC_F32_16X16X64_BF16`, Wave32: `swmmacMirror ⟨.half, true, true, .f32⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:61-65 @ e74d2436 -/
-def rj_arith_v_swmmac_f32_16x16x64_bf16_w32 : Mirror := swmmacMirror ⟨16, true, true, 0⟩
+def rj_arith_v_swmmac_f32_16x16x64_bf16_w32 : Mirror := swmmacMirror ⟨.half, true, true, .f32⟩
 
 theorem rj_arith_v_swmmac_f32_16x16x64_bf16_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 8) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -574,13 +580,13 @@ theorem rj_arith_v_swmmac_f32_16x16x64_bf16_w32_eq (flags controls : BitVec 64)
     rj_arith_v_swmmac_f32_16x16x64_bf16_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f32 (nanFree flags false) (fun e => (0 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨16, true, true, 0⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨16, true, true, 0⟩ flags controls d a b index
+      out .f32 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.half, true, true, .f32⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.half, true, true, .f32⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F16_16X16X64_F16`, Wave32: `swmmacMirror ⟨16, false, false, 1⟩` (packed FP16 D).
+/-- `V_SWMMAC_F16_16X16X64_F16`, Wave32: `swmmacMirror ⟨.half, false, false, .f16⟩` (packed FP16 D).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:67-71 @ e74d2436 -/
-def rj_arith_v_swmmac_f16_16x16x64_f16_w32 : Mirror := swmmacMirror ⟨16, false, false, 1⟩
+def rj_arith_v_swmmac_f16_16x16x64_f16_w32 : Mirror := swmmacMirror ⟨.half, false, false, .f16⟩
 
 theorem rj_arith_v_swmmac_f16_16x16x64_f16_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 4) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -588,13 +594,13 @@ theorem rj_arith_v_swmmac_f16_16x16x64_f16_w32_eq (flags controls : BitVec 64)
     rj_arith_v_swmmac_f16_16x16x64_f16_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f16 (nanFree flags false) (fun e => (1 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨16, false, false, 1⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨16, false, false, 1⟩ flags controls d a b index
+      out .f16 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.half, false, false, .f16⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.half, false, false, .f16⟩ flags controls d a b index
 
-/-- `V_SWMMAC_BF16_16X16X64_BF16`, Wave32: `swmmacMirror ⟨16, true, true, 2⟩` (packed BF16 D).
+/-- `V_SWMMAC_BF16_16X16X64_BF16`, Wave32: `swmmacMirror ⟨.half, true, true, .bf16⟩` (packed BF16 D).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:73-77 @ e74d2436 -/
-def rj_arith_v_swmmac_bf16_16x16x64_bf16_w32 : Mirror := swmmacMirror ⟨16, true, true, 2⟩
+def rj_arith_v_swmmac_bf16_16x16x64_bf16_w32 : Mirror := swmmacMirror ⟨.half, true, true, .bf16⟩
 
 theorem rj_arith_v_swmmac_bf16_16x16x64_bf16_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 4) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -602,14 +608,14 @@ theorem rj_arith_v_swmmac_bf16_16x16x64_bf16_w32_eq (flags controls : BitVec 64)
     rj_arith_v_swmmac_bf16_16x16x64_bf16_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .bf16 (nanFree flags false) (fun e => (2 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨16, true, true, 2⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨16, true, true, 2⟩ flags controls d a b index
+      out .bf16 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.half, true, true, .bf16⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.half, true, true, .bf16⟩ flags controls d a b index
 
-/-- `V_SWMMAC_BF16F32_16X16X64_BF16`, Wave32: `swmmacMirror ⟨16, true, true, 3⟩` (FP32 D read
+/-- `V_SWMMAC_BF16F32_16X16X64_BF16`, Wave32: `swmmacMirror ⟨.half, true, true, .bf16F32⟩` (FP32 D read
 from 8 VGPRs, packed BF16 written to the first 4).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:79-84 @ e74d2436 -/
-def rj_arith_v_swmmac_bf16f32_16x16x64_bf16_w32 : Mirror := swmmacMirror ⟨16, true, true, 3⟩
+def rj_arith_v_swmmac_bf16f32_16x16x64_bf16_w32 : Mirror := swmmacMirror ⟨.half, true, true, .bf16F32⟩
 
 theorem rj_arith_v_swmmac_bf16f32_16x16x64_bf16_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 8) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -617,13 +623,13 @@ theorem rj_arith_v_swmmac_bf16f32_16x16x64_bf16_w32_eq (flags controls : BitVec 
     rj_arith_v_swmmac_bf16f32_16x16x64_bf16_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .bf16 (nanFree flags false) (fun e => (3 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨16, true, true, 3⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨16, true, true, 3⟩ flags controls d a b index
+      out .bf16 (nanFree flags false) (fun e => decide (e < 8)) <$>
+        swmmacFloat ⟨.half, true, true, .bf16F32⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.half, true, true, .bf16F32⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F32_16X16X128_FP8_FP8`, Wave32: `swmmacMirror ⟨8, false, false, 0⟩`.
+/-- `V_SWMMAC_F32_16X16X128_FP8_FP8`, Wave32: `swmmacMirror ⟨.fp8, false, false, .f32⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:86-91 @ e74d2436 -/
-def rj_arith_v_swmmac_f32_16x16x128_fp8_fp8_w32 : Mirror := swmmacMirror ⟨8, false, false, 0⟩
+def rj_arith_v_swmmac_f32_16x16x128_fp8_fp8_w32 : Mirror := swmmacMirror ⟨.fp8, false, false, .f32⟩
 
 theorem rj_arith_v_swmmac_f32_16x16x128_fp8_fp8_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 8) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -631,13 +637,13 @@ theorem rj_arith_v_swmmac_f32_16x16x128_fp8_fp8_w32_eq (flags controls : BitVec 
     rj_arith_v_swmmac_f32_16x16x128_fp8_fp8_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f32 (nanFree flags false) (fun e => (0 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨8, false, false, 0⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨8, false, false, 0⟩ flags controls d a b index
+      out .f32 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.fp8, false, false, .f32⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.fp8, false, false, .f32⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F16_16X16X128_FP8_FP8`, Wave32: `swmmacMirror ⟨8, false, false, 1⟩`.
+/-- `V_SWMMAC_F16_16X16X128_FP8_FP8`, Wave32: `swmmacMirror ⟨.fp8, false, false, .f16⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:93-98 @ e74d2436 -/
-def rj_arith_v_swmmac_f16_16x16x128_fp8_fp8_w32 : Mirror := swmmacMirror ⟨8, false, false, 1⟩
+def rj_arith_v_swmmac_f16_16x16x128_fp8_fp8_w32 : Mirror := swmmacMirror ⟨.fp8, false, false, .f16⟩
 
 theorem rj_arith_v_swmmac_f16_16x16x128_fp8_fp8_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 4) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -645,13 +651,13 @@ theorem rj_arith_v_swmmac_f16_16x16x128_fp8_fp8_w32_eq (flags controls : BitVec 
     rj_arith_v_swmmac_f16_16x16x128_fp8_fp8_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f16 (nanFree flags false) (fun e => (1 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨8, false, false, 1⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨8, false, false, 1⟩ flags controls d a b index
+      out .f16 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.fp8, false, false, .f16⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.fp8, false, false, .f16⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F32_16X16X128_FP8_BF8`, Wave32: `swmmacMirror ⟨8, false, true, 0⟩`.
+/-- `V_SWMMAC_F32_16X16X128_FP8_BF8`, Wave32: `swmmacMirror ⟨.fp8, false, true, .f32⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:100-105 @ e74d2436 -/
-def rj_arith_v_swmmac_f32_16x16x128_fp8_bf8_w32 : Mirror := swmmacMirror ⟨8, false, true, 0⟩
+def rj_arith_v_swmmac_f32_16x16x128_fp8_bf8_w32 : Mirror := swmmacMirror ⟨.fp8, false, true, .f32⟩
 
 theorem rj_arith_v_swmmac_f32_16x16x128_fp8_bf8_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 8) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -659,13 +665,13 @@ theorem rj_arith_v_swmmac_f32_16x16x128_fp8_bf8_w32_eq (flags controls : BitVec 
     rj_arith_v_swmmac_f32_16x16x128_fp8_bf8_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f32 (nanFree flags false) (fun e => (0 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨8, false, true, 0⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨8, false, true, 0⟩ flags controls d a b index
+      out .f32 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.fp8, false, true, .f32⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.fp8, false, true, .f32⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F16_16X16X128_FP8_BF8`, Wave32: `swmmacMirror ⟨8, false, true, 1⟩`.
+/-- `V_SWMMAC_F16_16X16X128_FP8_BF8`, Wave32: `swmmacMirror ⟨.fp8, false, true, .f16⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:107-112 @ e74d2436 -/
-def rj_arith_v_swmmac_f16_16x16x128_fp8_bf8_w32 : Mirror := swmmacMirror ⟨8, false, true, 1⟩
+def rj_arith_v_swmmac_f16_16x16x128_fp8_bf8_w32 : Mirror := swmmacMirror ⟨.fp8, false, true, .f16⟩
 
 theorem rj_arith_v_swmmac_f16_16x16x128_fp8_bf8_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 4) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -673,13 +679,13 @@ theorem rj_arith_v_swmmac_f16_16x16x128_fp8_bf8_w32_eq (flags controls : BitVec 
     rj_arith_v_swmmac_f16_16x16x128_fp8_bf8_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f16 (nanFree flags false) (fun e => (1 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨8, false, true, 1⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨8, false, true, 1⟩ flags controls d a b index
+      out .f16 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.fp8, false, true, .f16⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.fp8, false, true, .f16⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F32_16X16X128_BF8_FP8`, Wave32: `swmmacMirror ⟨8, true, false, 0⟩`.
+/-- `V_SWMMAC_F32_16X16X128_BF8_FP8`, Wave32: `swmmacMirror ⟨.fp8, true, false, .f32⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:114-119 @ e74d2436 -/
-def rj_arith_v_swmmac_f32_16x16x128_bf8_fp8_w32 : Mirror := swmmacMirror ⟨8, true, false, 0⟩
+def rj_arith_v_swmmac_f32_16x16x128_bf8_fp8_w32 : Mirror := swmmacMirror ⟨.fp8, true, false, .f32⟩
 
 theorem rj_arith_v_swmmac_f32_16x16x128_bf8_fp8_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 8) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -687,13 +693,13 @@ theorem rj_arith_v_swmmac_f32_16x16x128_bf8_fp8_w32_eq (flags controls : BitVec 
     rj_arith_v_swmmac_f32_16x16x128_bf8_fp8_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f32 (nanFree flags false) (fun e => (0 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨8, true, false, 0⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨8, true, false, 0⟩ flags controls d a b index
+      out .f32 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.fp8, true, false, .f32⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.fp8, true, false, .f32⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F16_16X16X128_BF8_FP8`, Wave32: `swmmacMirror ⟨8, true, false, 1⟩`.
+/-- `V_SWMMAC_F16_16X16X128_BF8_FP8`, Wave32: `swmmacMirror ⟨.fp8, true, false, .f16⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:121-126 @ e74d2436 -/
-def rj_arith_v_swmmac_f16_16x16x128_bf8_fp8_w32 : Mirror := swmmacMirror ⟨8, true, false, 1⟩
+def rj_arith_v_swmmac_f16_16x16x128_bf8_fp8_w32 : Mirror := swmmacMirror ⟨.fp8, true, false, .f16⟩
 
 theorem rj_arith_v_swmmac_f16_16x16x128_bf8_fp8_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 4) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -701,13 +707,13 @@ theorem rj_arith_v_swmmac_f16_16x16x128_bf8_fp8_w32_eq (flags controls : BitVec 
     rj_arith_v_swmmac_f16_16x16x128_bf8_fp8_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f16 (nanFree flags false) (fun e => (1 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨8, true, false, 1⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨8, true, false, 1⟩ flags controls d a b index
+      out .f16 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.fp8, true, false, .f16⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.fp8, true, false, .f16⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F32_16X16X128_BF8_BF8`, Wave32: `swmmacMirror ⟨8, true, true, 0⟩`.
+/-- `V_SWMMAC_F32_16X16X128_BF8_BF8`, Wave32: `swmmacMirror ⟨.fp8, true, true, .f32⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:128-133 @ e74d2436 -/
-def rj_arith_v_swmmac_f32_16x16x128_bf8_bf8_w32 : Mirror := swmmacMirror ⟨8, true, true, 0⟩
+def rj_arith_v_swmmac_f32_16x16x128_bf8_bf8_w32 : Mirror := swmmacMirror ⟨.fp8, true, true, .f32⟩
 
 theorem rj_arith_v_swmmac_f32_16x16x128_bf8_bf8_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 8) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -715,13 +721,13 @@ theorem rj_arith_v_swmmac_f32_16x16x128_bf8_bf8_w32_eq (flags controls : BitVec 
     rj_arith_v_swmmac_f32_16x16x128_bf8_bf8_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f32 (nanFree flags false) (fun e => (0 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨8, true, true, 0⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨8, true, true, 0⟩ flags controls d a b index
+      out .f32 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.fp8, true, true, .f32⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.fp8, true, true, .f32⟩ flags controls d a b index
 
-/-- `V_SWMMAC_F16_16X16X128_BF8_BF8`, Wave32: `swmmacMirror ⟨8, true, true, 1⟩`.
+/-- `V_SWMMAC_F16_16X16X128_BF8_BF8`, Wave32: `swmmacMirror ⟨.fp8, true, true, .f16⟩`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:135-140 @ e74d2436 -/
-def rj_arith_v_swmmac_f16_16x16x128_bf8_bf8_w32 : Mirror := swmmacMirror ⟨8, true, true, 1⟩
+def rj_arith_v_swmmac_f16_16x16x128_bf8_bf8_w32 : Mirror := swmmacMirror ⟨.fp8, true, true, .f16⟩
 
 theorem rj_arith_v_swmmac_f16_16x16x128_bf8_bf8_w32_eq (flags controls : BitVec 64)
     (d : Vector (Vgpr 32) 4) (a : Vector (Vgpr 32) 8) (b : Vector (Vgpr 32) 16)
@@ -729,9 +735,9 @@ theorem rj_arith_v_swmmac_f16_16x16x128_bf8_bf8_w32_eq (flags controls : BitVec 
     rj_arith_v_swmmac_f16_16x16x128_bf8_bf8_w32 (.complete flags none none
       [("controls", .ofWord controls), ("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b),
         ("index", .ofVgprs index)]) =
-      out .f16 (nanFree flags false) (fun e => (1 : Nat) != 3 || decide (e < 8)) <$>
-        swmmacFloat ⟨8, true, true, 1⟩ flags controls d a b index :=
-  swmmacMirror_eq ⟨8, true, true, 1⟩ flags controls d a b index
+      out .f16 (nanFree flags false) (fun _ => true) <$>
+        swmmacFloat ⟨.fp8, true, true, .f16⟩ flags controls d a b index :=
+  swmmacMirror_eq ⟨.fp8, true, true, .f16⟩ flags controls d a b index
 
 namespace Wmma1250
 

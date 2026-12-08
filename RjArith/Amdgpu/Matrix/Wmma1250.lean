@@ -232,7 +232,7 @@ def halfDotThenC (dot initial : BitVec 32) : BitVec 32 := Host.add .f32 dot init
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_half.h:47-59 @ e74d2436 -/
 def halfRepairNan (value : BitVec 32) (x y : Nat → BitVec 32) (initial : BitVec 32) :
     BitVec 32 :=
-  if !isNaNF32 value then value
+  if !Fp.isNaNF32 value then value
   else matrixNanFma (nanFmaChain 32 x y 0) 0x3f800000 initial
 
 /-- Element (`row`, `col`) of a half form before narrowing: FP16 forms start at C and add rounded
@@ -367,31 +367,72 @@ def wmmaFp8F16 {ar br cr : Nat} (kSize : Nat) (bf8A bf8B : Bool) (flags controls
 
 /-! ## Mixed formats -/
 
-/-- `gfx1250_decode_scale`: an E8M0 (`format` 0; raw 0 is `2^-127`), unsigned E5M3 (1) or
-signed OCP E4M3 (2) scale byte; 255 is the quiet NaN `0x7fc00000` for formats 0 and 1.
+/-- The A/B element format of a mixed-format form (`controls[2:0]`, `controls[5:3]`; FP4 for the
+32-row forms): OCP FP8 E4M3 (code 0), BF8 E5M2 (1), FP6 E2M3 (2), BF6 E3M2 (3), FP4 E2M1 (4).
+Codes 5..7 are reserved.
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed_formats.h:39-45 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:25-29 @ e74d2436 -/
+inductive MixedFormat where
+  | fp8
+  | bf8
+  | fp6
+  | bf6
+  | fp4
+  deriving DecidableEq, Repr
+
+/-- The code of a mixed format, as upstream's `matrix_decode`/`matrix_read_packed` take it. -/
+def MixedFormat.code : MixedFormat → Nat
+  | .fp8 => 0 | .bf8 => 1 | .fp6 => 2 | .bf6 => 3 | .fp4 => 4
+
+/-- The format of a code; `none` for the reserved codes 5..7. -/
+def MixedFormat.ofCode? : Nat → Option MixedFormat
+  | 0 => some .fp8 | 1 => some .bf8 | 2 => some .fp6 | 3 => some .bf6 | 4 => some .fp4
+  | _ => none
+
+/-- The scale format of a block-scaled form (`controls[9:8]`, `controls[11:10]`): E8M0 (code 0),
+unsigned E5M3 (1) or signed OCP E4M3 (2); code 3 is reserved.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:27-41 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:30-34 @ e74d2436 -/
+inductive ScaleFormat where
+  | e8m0
+  | e5m3
+  | e4m3
+  deriving DecidableEq, Repr
+
+/-- The scale format of a code; `none` for the reserved code 3. -/
+def ScaleFormat.ofCode? : Nat → Option ScaleFormat
+  | 0 => some .e8m0 | 1 => some .e5m3 | 2 => some .e4m3 | _ => none
+
+/-- `gfx1250_decode_scale`: an E8M0 (raw 0 is `2^-127`), unsigned E5M3 or signed OCP E4M3 scale
+byte; 255 is the quiet NaN `0x7fc00000` for E8M0 and E5M3.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:27-41 @ e74d2436 -/
-def decodeScale (raw format : Nat) : BitVec 32 :=
-  if format = 2 then fp8ToF32 false (BitVec.ofNat 8 raw)
-  else if raw = 255 then 0x7fc00000
-  else if format = 0 then (if raw ≠ 0 then BitVec.ofNat 32 (raw <<< 23) else 0x00400000)
-  else
-    let exponent := raw >>> 3
-    let fraction := raw &&& 7
-    if exponent ≠ 0 then BitVec.ofNat 32 ((exponent + 112) <<< 23 ||| fraction <<< 20)
-    else f32OfScaledNat fraction 17
+def decodeScale (raw : Nat) : ScaleFormat → BitVec 32
+  | .e4m3 => fp8ToF32 false (BitVec.ofNat 8 raw)
+  | .e8m0 =>
+    if raw = 255 then 0x7fc00000
+    else if raw ≠ 0 then BitVec.ofNat 32 (raw <<< 23) else 0x00400000
+  | .e5m3 =>
+    if raw = 255 then 0x7fc00000
+    else
+      let exponent := raw >>> 3
+      let fraction := raw &&& 7
+      if exponent ≠ 0 then BitVec.ofNat 32 ((exponent + 112) <<< 23 ||| fraction <<< 20)
+      else f32OfScaledNat fraction 17
 
 /-- `gfx1250_scale`: the decoded scale of block `block` for lane `lane`.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:42-45 @ e74d2436 -/
-def mixedScale {r : Nat} (v : Vector (Vgpr 32) r) (lane block format : Nat) : BitVec 32 :=
+def mixedScale {r : Nat} (v : Vector (Vgpr 32) r) (lane block : Nat) (format : ScaleFormat) :
+    BitVec 32 :=
   decodeScale ((gfx1250ScaleField lane block).bits v 8).toNat format
 
 /-- `gfx1250_mixed_input`: logical element (`row`, `k`) of a mixed-format A row or B column of
 format `format` (`matrix_read_packed` then `matrixDecode`).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:11-26 @ e74d2436 -/
-def mixedInput {r : Nat} (v : Vector (Vgpr 32) r) (format otherFormat : Nat) (scaled : Bool)
-    (row k : Nat) : BitVec 32 :=
-  let loc := gfx1250MixedInput format otherFormat scaled row k
-  matrixDecode (readPacked v (gfx1250MixedPiece row) loc.1 loc.2 (matrixFormatBits format)) format
+def mixedInput {r : Nat} (v : Vector (Vgpr 32) r) (format otherFormat : MixedFormat)
+    (scaled : Bool) (row k : Nat) : BitVec 32 :=
+  let loc := gfx1250MixedInput format.code otherFormat.code scaled row k
+  matrixDecode (readPacked v (gfx1250MixedPiece row) loc.1 loc.2 (matrixFormatBits format.code))
+    format.code
 
 /-- The shape of a mixed-format form: `m` rows (16, or 32 for the FP4-only forms) and the scale
 block (`0` unscaled, else 32 or 16 K per scale).
@@ -401,29 +442,45 @@ structure MixedShape where
   block : Nat
   deriving DecidableEq, Repr
 
+/-- The A and B format codes: FP4 (4) for the 32-row forms, else `controls[2:0]` and
+`controls[5:3]` (possibly reserved).
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:53 @ e74d2436 -/
+def mixedFormatCodes (s : MixedShape) (controls : BitVec 64) : Nat × Nat :=
+  if s.m = 32 then (4, 4) else (controls.toNat % 8, controls.toNat >>> 3 % 8)
+
+/-- The decoded selectors of a validated mixed-format call: the A and B formats and, for the
+block-scaled forms, the A and B scale formats.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:53 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:25-34 @ e74d2436 -/
+structure MixedControls where
+  a : MixedFormat
+  b : MixedFormat
+  scales : Option (ScaleFormat × ScaleFormat)
+
 /-- The validation of `evaluate<M, Block>`: unknown controls and FP flags, reserved A/B formats
-(above 4, 16-row forms) and reserved scale formats (3) are INVALID_FLAGS, then the exact modes
-UNSUPPORTED_SEMANTICS.
+(16-row forms) and reserved scale formats are INVALID_FLAGS, then the exact modes
+UNSUPPORTED_SEMANTICS; on success the decoded selectors.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:17-37 @ e74d2436 -/
-def mixedPrologue (s : MixedShape) (flags controls : BitVec 64) : Except RjError Unit := do
+def mixedPrologue (s : MixedShape) (flags controls : BitVec 64) : Except RjError MixedControls := do
   let flags := resolveCompatibility flags semLoose
   let allowed : BitVec 64 := (if s.m = 32 then 0xc0 else 0xff) ||| (if s.block ≠ 0 then 0x3f00 else 0)
   validate flags (controls &&& ~~~allowed) (matrixIgnoredFpFlags ||| fpDx10ClampOff)
+  let (ca, cb) := mixedFormatCodes s controls
+  let (some fa, some fb) := (MixedFormat.ofCode? ca, MixedFormat.ofCode? cb)
+    | throw .invalidFlags
   let ctl := controls.toNat
-  if s.m = 16 ∧ (ctl % 8 > 4 ∨ ctl >>> 3 % 8 > 4) then throw .invalidFlags
-  if s.block ≠ 0 ∧ (ctl >>> 8 % 4 = 3 ∨ ctl >>> 10 % 4 = 3) then throw .invalidFlags
+  let scales ← if s.block = 0 then pure none else
+    match ScaleFormat.ofCode? (ctl >>> 8 % 4), ScaleFormat.ofCode? (ctl >>> 10 % 4) with
+    | some sa, some sb => pure (some (sa, sb))
+    | _, _ => throw .invalidFlags
   rejectExact flags
-
-/-- The A and B formats: FP4 for the 32-row forms, else `controls[2:0]` and `controls[5:3]`.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:53 @ e74d2436 -/
-def mixedFormats (s : MixedShape) (controls : BitVec 64) : Nat × Nat :=
-  if s.m = 32 then (4, 4) else (controls.toNat % 8, controls.toNat >>> 3 % 8)
+  return ⟨fa, fb, scales⟩
 
 /-- The VGPRs of a mixed-format A (`a = true`) or B operand: 16-row pieces of 128 elements of the
 format's width (16, 12 or 8 VGPRs), two pieces for the 32-row A.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_wmma.h:567-569,587-589 @ e74d2436 -/
 def mixedRegs (s : MixedShape) (controls : BitVec 64) (a : Bool) : Nat :=
-  let f := mixedFormats s controls
+  let f := mixedFormatCodes s controls
   let bits := matrixFormatBits (if a then f.1 else f.2)
   (if a then s.m / 16 else 1) * (128 * bits / 32 / 2)
 
@@ -441,7 +498,7 @@ order), added to the running result (`gfx1250ScaledAddFirst`).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:77-95 @ e74d2436 -/
 def mixedScaledElem (block : Nat) (x y : Nat → BitVec 32) (aScale bScale : Nat → BitVec 32)
     (initial : BitVec 32) : BitVec 32 :=
-  loop (128 / block) (fun blk result =>
+  Nat.fold (128 / block) (fun blk _ result =>
     let sums := fmaChain .f32 gfx1250ScaledFmaOrder block (fun j => x (blk * block + j))
       (fun j => y (blk * block + j)) 0
     let scaled := Host.mul .f32 (Host.mul .f32 sums (aScale blk)) (bScale blk)
@@ -450,19 +507,18 @@ def mixedScaledElem (block : Nat) (x y : Nat → BitVec 32) (aScale bScale : Nat
 
 /-- `gfx1250_mixed_kernel<M, Block>` behind `evaluate<M, Block>`: A/B decoded once, C with the
 mixed ABS/NEG controls, then the unscaled reduction (`gfx1250MixedAddOrder`) or the scaled one
-(`mixedScaledElem`; scale rows from SCALE_ROW_A/B, `controls[12]`/`[13]`, and formats
-`controls[9:8]`/`[11:10]`). D has `m / 2` VGPRs (`gfx1250MixedOutput`).
+(`mixedScaledElem`; scale rows from SCALE_ROW_A/B, `controls[12]`/`[13]`, and the scale formats
+of `mixedPrologue`). D has `m / 2` VGPRs (`gfx1250MixedOutput`).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:47-109 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:13-80 @ e74d2436 -/
 def wmmaMixed {ar br cr sar sbr : Nat} (s : MixedShape) (flags controls : BitVec 64)
     (a : Vector (Vgpr 32) ar) (b : Vector (Vgpr 32) br) (c : Vector (Vgpr 32) cr)
     (scaleA : Vector (Vgpr 32) sar) (scaleB : Vector (Vgpr 32) sbr) :
     Except RjError (Vector (Vgpr 32) (s.m / 2)) := do
-  mixedPrologue s flags controls
-  let (fa, fb) := mixedFormats s controls
-  let scaled := s.block ≠ 0
-  let leftF row k := mixedInput a fa fb scaled row k
-  let rightF col k := mixedInput b fb fa scaled col k
+  let mc ← mixedPrologue s flags controls
+  let scaled := mc.scales.isSome
+  let leftF row k := mixedInput a mc.a mc.b scaled row k
+  let rightF col k := mixedInput b mc.b mc.a scaled col k
   let left := tabulate2 s.m 128 leftF
   let right := tabulate2 16 128 rightF
   let ctl := controls.toNat
@@ -472,10 +528,11 @@ def wmmaMixed {ar br cr sar sbr : Nat} (s : MixedShape) (flags controls : BitVec
     let x := Tab2.get left leftF p.1
     let y := Tab2.get right rightF p.2
     let initial := mixedInitial controls c p.1 p.2
-    if s.block = 0 then mulAddChain .f32 gfx1250MixedAddOrder 128 x y initial
-    else
-      mixedScaledElem s.block x y (fun blk => mixedScale scaleA (aLane p.1) blk (ctl >>> 8 % 4))
-        (fun blk => mixedScale scaleB (bLane p.2) blk (ctl >>> 10 % 4)) initial
+    match mc.scales with
+    | none => mulAddChain .f32 gfx1250MixedAddOrder 128 x y initial
+    | some (sa, sb) =>
+      mixedScaledElem s.block x y (fun blk => mixedScale scaleA (aLane p.1) blk sa)
+        (fun blk => mixedScale scaleB (bLane p.2) blk sb) initial
 
 /-! ## FP64 (gfx1251) -/
 

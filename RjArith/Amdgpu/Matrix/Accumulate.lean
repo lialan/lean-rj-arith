@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MIT
+import RjArith.Amdgpu.Fp.Binary
 import RjArith.Float.Host
 import RjArith.Matrix.Layout
 
@@ -13,7 +14,7 @@ reuse by the MFMA, older WMMA and FP DOT kernels):
   final FP32 → FP16 narrowing (`f32ToF16`);
 * `matrixNanFma`, the inherited deterministic NaN priority of the compatibility reductions;
 * ordered reductions over `k = 0, 1, …, n - 1` with the host operations of `RjArith.Float.Host`
-  (`loop`, `fmaChain`, `mulAddChain`, `nanFmaChain`).
+  (`fmaChain`, `mulAddChain`, `nanFmaChain`, `Nat.fold` loops).
 
 Gap G4 (docs/SPEC.md §10): when two NaNs meet in a host `float` operation, the x86 SSE rule
 returns the operation's first source, and which C++ operand the compiler makes the first source is
@@ -32,10 +33,6 @@ namespace RjArith.Amdgpu.Matrix
 open RjArith RjArith.Float
 
 /-! ## Element widening and narrowing -/
-
-/-- Whether an FP32 encoding is a NaN (`(as_bits(x) & 0x7fffffff) > 0x7f800000`).
-Upstream: emulation/rocjitsu/lib/arith/src/mfma/nan_fma.h:13 @ e74d2436 -/
-def isNaNF32 (x : BitVec 32) : Bool := x.toNat % 0x80000000 > 0x7f800000
 
 /-- The subnormal normalisation loop of upstream's widenings (`exponent = 1; while (!(fraction &
 (1 << bits))) { fraction <<= 1; --exponent; }`), with `fuel` bounding the iterations: returns the
@@ -156,22 +153,19 @@ def matrixDecode (value format : Nat) : BitVec 32 :=
 
 /-! ## Deterministic NaN priority -/
 
-/-- `matrix_nan_fma(a, b, c)`: the host `fmaf(a, b, c)`; a NaN result becomes the first NaN of
-`a`, `b`, `c`, quieted, or the default NaN `0xffc00000` when no operand is a NaN.
+/-- `matrix_nan_fma(a, b, c)`: the host `fmaf(a, b, c)`; a NaN result (`(as_bits(x) & 0x7fffffff)
+> 0x7f800000`, `Fp.isNaNF32`) becomes the first NaN of `a`, `b`, `c`, quieted, or the default NaN
+`0xffc00000` when no operand is a NaN.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/nan_fma.h:10-26 @ e74d2436 -/
 def matrixNanFma (a b c : BitVec 32) : BitVec 32 :=
   let result := Host.fma .f32 a b c
-  if !isNaNF32 result then result
-  else if isNaNF32 a then a ||| 0x00400000
-  else if isNaNF32 b then b ||| 0x00400000
-  else if isNaNF32 c then c ||| 0x00400000
+  if !Fp.isNaNF32 result then result
+  else if Fp.isNaNF32 a then a ||| 0x00400000
+  else if Fp.isNaNF32 b then b ||| 0x00400000
+  else if Fp.isNaNF32 c then c ||| 0x00400000
   else 0xffc00000
 
 /-! ## Ordered reductions -/
-
-/-- The C loop `for (k = 0; k < n; ++k) acc = step(k, acc);` over an accumulator. -/
-def loop {α : Type} (n : Nat) (step : Nat → α → α) (init : α) : α :=
-  Nat.fold n (fun k _ acc => step k acc) init
 
 /-- Which factor a compiled `fma(x, y, acc)` call passes as its first argument (`ab`: the A
 factor `x`; `ba`: the B factor `y`). With two NaN factors the order decides the NaN: glibc's
@@ -187,10 +181,11 @@ def FmaOrder.step (o : FmaOrder) (f : Format) (x y acc : BitVec f.width) : BitVe
   | .ab => Host.fma f x y acc
   | .ba => Host.fma f y x acc
 
-/-- `acc = fma(x(k), y(k), acc)` for `k = 0 … n - 1` (`__builtin_fmaf`/`::fma` chains). -/
+/-- `acc = fma(x(k), y(k), acc)` for `k = 0 … n - 1` (`__builtin_fmaf`/`::fma` chains; the C
+loop `for (k = 0; k < n; ++k)` is `Nat.fold`). -/
 def fmaChain (f : Format) (o : FmaOrder) (n : Nat) (x y : Nat → BitVec f.width)
     (init : BitVec f.width) : BitVec f.width :=
-  loop n (fun k acc => o.step f (x k) (y k) acc) init
+  Nat.fold n (fun k _ acc => o.step f (x k) (y k) acc) init
 
 /-- The compiled operand order of `acc += x * y` (`-ffp-contract=off`: a rounded product, then a
 rounded sum): whether the product's first source is the B factor `y`, and whether step `k`'s sum
@@ -208,12 +203,12 @@ def MulAddOrder.step (o : MulAddOrder) (f : Format) (k : Nat) (x y acc : BitVec 
 /-- `acc += x(k) * y(k)` for `k = 0 … n - 1`. -/
 def mulAddChain (f : Format) (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec f.width)
     (init : BitVec f.width) : BitVec f.width :=
-  loop n (fun k acc => o.step f k (x k) (y k) acc) init
+  Nat.fold n (fun k _ acc => o.step f k (x k) (y k) acc) init
 
 /-- `acc = matrix_nan_fma(x(k), y(k), acc)` for `k = 0 … n - 1`.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_float.h:121-126 @ e74d2436 -/
 def nanFmaChain (n : Nat) (x y : Nat → BitVec 32) (init : BitVec 32) : BitVec 32 :=
-  loop n (fun k acc => matrixNanFma (x k) (y k) acc) init
+  Nat.fold n (fun k _ acc => matrixNanFma (x k) (y k) acc) init
 
 /-! ## Checks -/
 
