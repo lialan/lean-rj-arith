@@ -172,7 +172,7 @@ def check_cli(out, man):
         del m['generator']['inputs_sha256']
         m['records_by_entry'][SADD]['total'] += 1
     p = check(out, variant('wrong.json', wrong))
-    assert p.returncode == 1 and 'no input fingerprints' in p.stdout, p
+    assert p.returncode == 1 and 'every input (the manifest records none)' in p.stdout, p
     assert f'records_by_entry[{SADD}]' in p.stderr, p
     p = check(out, os.path.join(out, 'missing.json'))
     assert p.returncode == 2 and 'cannot read' in p.stderr, p

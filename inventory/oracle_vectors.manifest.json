@@ -5,7 +5,24 @@
  "generator": {
   "name": "tools/gen_vectors.py",
   "version": 1,
-  "sources_sha256": "4f96700db7b0d9d1daca15f72129186ab28a7f9a36ce48a456386cc960eacf4c",
+  "inputs_sha256": {
+   "code": {
+    "tools/gen_vectors.py": "1a90eb81f990dfc7d65cd01ca7d57aaf944e0eb38c4e9673ad5a03333420517c",
+    "tools/gen_probe.py": "d6ea4415c5410e9553d38d9cdf86cbd9a5d02a4950e2a821426d0619c0920a21",
+    "tools/record_tests/gen_wrappers.py": "a784debf1fa13253c1fd0bb4b409f88ff9bfe543a85eeb87c711a5eb8782375e",
+    "oracle/gen/gen_vectors.cpp": "4dfca56764d3af9fcdbda545ed4b0235f5c9aaebecf763bb5ac2bf83b72b5894",
+    "oracle/probe/probe_inputs.h": "34a46116cda7fe12fee141f306bded067b1b536d6d48a297c4bf5828447617b8",
+    "tools/record_tests/reference.h": "dc8bcbec8e8aebe76c289743fd06c36bf045555daa7866c2cc864c5b5eca62f7",
+    "tools/record_tests/recorder.h": "f045b261b32d573db4f503ec9a52b356e8f20b70f0e5cac1deaa084f00ca638e"
+   },
+   "data": {
+    "inventory/db/entry_points.jsonl": "119657de7303093b9061884e01fa4dd5b1b2e18fb412573224e217c4820fc52d",
+    "inventory/db/semantic_mapping.jsonl": "25b1dbb1a351b15d6d5bfa0f72502df5e2d1948420524940a620fbb7c753024d",
+    "inventory/db/entry_modes.jsonl": "c3e06fdd660572cd1997affd9094dd435e854782b8cbd79ef4735fc4eed2031a",
+    "inventory/db/entry_probe.jsonl": "e3580887e2c2b26b9c7f2e16a1fdf4df6b6c9dd7f93ab9f3dcb560fe667f1324",
+    "inventory/upstream.lock.json": "588e2d255eb349e82edd5467fcc450dddd12d362fddda5863bf2ef97a7cd6154"
+   }
+  },
   "seed": 1,
   "budget": 400,
   "modes": [

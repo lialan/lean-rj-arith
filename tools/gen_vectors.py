@@ -931,7 +931,7 @@ def inputs_sha256(entries_re, family):
 def changed_inputs(recorded, current):
     """Names of the inputs whose fingerprints differ ("code F", "data F")."""
     if not (isinstance(recorded, dict) and all(isinstance(recorded.get(k), dict) for k in current)):
-        return ['every input (the manifest records no input fingerprints)']
+        return ['every input (the manifest records none)']
     return [f'{kind} {name}' for kind in current
             for name in sorted(set(recorded[kind]) | set(current[kind]))
             if recorded[kind].get(name) != current[kind].get(name)]
@@ -1095,7 +1095,7 @@ def check(args):
         return 2
     if changed:
         print(f'gen_vectors: the regenerated records are identical to {args.manifest}, but it '
-              f'records other input fingerprints ({", ".join(changed)}): install {regenerated} '
+              f'records other input fingerprints: {", ".join(changed)}; install {regenerated} '
               f'over it (it differs only in the fingerprints and gzip sizes)', file=sys.stderr)
         return 1
     print(f'gen_vectors: regenerated records identical to {args.manifest}')
