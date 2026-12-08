@@ -6,9 +6,11 @@
    and M0 shapes; a gfx1250 WMMA; a SAVEEXEC form; a reserved-mode-only shape; a Wave32 VALU with
    DPP) are generated
    twice with the same seed into temporary directories: same manifest content (content hashes of
-   the uncompressed records); another seed gives other records. --check accepts the output,
-   accepts a manifest whose sources hash and gzip sizes differ (it regenerates, the records are
-   identical), restores a corrupt file, and rejects a manifest whose records_by_entry differs.
+   the uncompressed records); another seed gives other records. --check accepts the output
+   without regenerating, restores a corrupt file under a manifest whose gzip sizes differ (exit
+   0: the records are identical), rejects a manifest with another input fingerprint even though
+   the regenerated records are identical (exit 1, naming the input), and rejects a manifest
+   without fingerprints whose records_by_entry differs; an unreadable manifest exits 2.
    A selection without both --out and --manifest is refused. Regenerating a smaller selection
    deletes only the family files of the previous manifest (other files stay, no temporary file
    is left), and --out at the upstream vector directory is refused. Usage errors exit 2 with a
@@ -53,11 +55,33 @@
    records by mode and rc agree with the manifest, every record has CPU level 0, mode 4 gives
    rc 2, and the sample entries' records equal the full run's (an entry's records do not depend
    on the selection).
+9. Input fingerprints (P96), in a scratch root holding only the files of CODE_INPUTS and
+   DATA_INPUTS (so the generator needs no other repository file), with one entry,
+   rj_arith_v_cmp_eq_f16_w32, generated to its own --out and --manifest: the manifest records a
+   fingerprint of every input and --check takes the fast path. Edits the generator does not read
+   (the entry's mode-2 accepted controls and M8 mode support, unread semantic_mapping fields, a
+   read field of another entry) keep the fast path. The audit case, the entry's mode-0
+   accepted_controls emptied in entry_probe.jsonl, makes --check regenerate and exit 1 naming
+   the input (same record count, another content hash), and keeps failing until the selection
+   is regenerated. An edit of tools/gen_probe.py (absent from the former source list) gives
+   identical records but exit 1 naming it until the regenerated manifest is installed; so does a
+   nan_layout edit of the entry (the shape of P63). An unreadable manifest and a harness that
+   does not build exit 2.
+10. The input lists are exact. CODE_INPUTS equals the repository files the generator loads (a
+   fresh interpreter's modules after `import gen_vectors`, closed over every import statement,
+   function-level ones included), the files its subprocess commands name and the #include
+   closure of the compiled sources (gen_vectors.build run with a recording subprocess: the
+   harness, the generated adapters); the subprocess call sites are the known three (a new one
+   fails until this check covers it). DATA_INPUTS: with every inventory read tracked (the full
+   inventory through load_infos and every plan, the adapters of build, the upstream lock),
+   every read lies on a DATA_INPUTS path of its file, every DATA_INPUTS path is read, and the
+   generator opens no other repository file.
 
-Usage: test_gen_vectors.py [--no-full]   (from the repository root; needs RJ and BUILD, and
-       `lake build rjtest`)
+Usage: test_gen_vectors.py [--no-full] [--inputs-only]   (from the repository root; needs RJ and
+       BUILD, and `lake build rjtest`; --inputs-only runs items 9 and 10 alone)
 """
 import argparse
+import ast
 import collections
 import gzip
 import hashlib
@@ -66,10 +90,12 @@ import math
 import multiprocessing
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'tests'))
@@ -115,28 +141,41 @@ def check_cli(out, man):
     mpath = os.path.join(out, 'manifest.json')
     p = check(out, mpath)
     assert p.returncode == 0 and 'match' in p.stdout and 'regenerating' not in p.stdout, p
-    loose = json.loads(json.dumps(man))
-    loose['generator']['sources_sha256'] = '0' * 64
-    for f in loose['files'].values():
-        f['gz_bytes'] += 1
-    loose['totals']['bytes_gz'] += 1
-    with open(os.path.join(out, 'loose.json'), 'w') as f:
-        json.dump(loose, f)
-    p = check(out, os.path.join(out, 'loose.json'))
-    assert p.returncode == 0 and 'regenerating' in p.stdout and 'identical' in p.stdout, p
-    wrong = json.loads(json.dumps(loose))
-    wrong['records_by_entry'][SADD]['total'] += 1
-    with open(os.path.join(out, 'wrong.json'), 'w') as f:
-        json.dump(wrong, f)
-    p = check(out, os.path.join(out, 'wrong.json'))
-    assert p.returncode == 1 and f'records_by_entry[{SADD}]' in p.stderr, p
+
+    def variant(name, fn):
+        m = json.loads(json.dumps(man))
+        fn(m)
+        with open(os.path.join(out, name), 'w') as f:
+            json.dump(m, f)
+        return os.path.join(out, name)
+
+    def loose_gz(m):
+        for f in m['files'].values():
+            f['gz_bytes'] += 1
+        m['totals']['bytes_gz'] += 1
     victim = os.path.join(out, sorted(man['files'])[0])
     data = open(victim, 'rb').read()
     with open(victim, 'wb') as f:
         f.write(data[:len(data) // 2])
-    p = check(out, mpath)
+    p = check(out, variant('loose.json', loose_gz))
     assert p.returncode == 0 and 'regenerating: 1 missing or differing' in p.stdout, p
+    assert 'identical' in p.stdout, p
     assert gen_vectors.content_sha256(victim) == man['files'][os.path.basename(victim)]['content_sha256']
+
+    def stale_code(m):
+        m['generator']['inputs_sha256']['code']['tools/gen_vectors.py'] = '0' * 64
+    p = check(out, variant('stale.json', stale_code))
+    assert p.returncode == 1 and 'regenerating: inputs changed' in p.stdout, p
+    assert 'identical' in p.stderr and 'code tools/gen_vectors.py' in p.stderr, p
+
+    def wrong(m):
+        del m['generator']['inputs_sha256']
+        m['records_by_entry'][SADD]['total'] += 1
+    p = check(out, variant('wrong.json', wrong))
+    assert p.returncode == 1 and 'no input fingerprints' in p.stdout, p
+    assert f'records_by_entry[{SADD}]' in p.stderr, p
+    p = check(out, os.path.join(out, 'missing.json'))
+    assert p.returncode == 2 and 'cannot read' in p.stderr, p
     # A selection never goes to the default output directory or manifest (the full set).
     for extra in (['--entries', SADD, '--out', out], ['--family', 'scalar', '--manifest', mpath]):
         p = subprocess.run([sys.executable, '-I', GEN, *extra], capture_output=True, text=True)
@@ -487,6 +526,429 @@ def check_outputs(tmp, out, man):
         assert p.returncode == 2 and msg in p.stderr and 'Traceback' not in p.stderr, (args, p)
 
 
+# ---- input fingerprints ----------------------------------------------------------------------
+
+AUDIT = 'rj_arith_v_cmp_eq_f16_w32'
+
+
+def edit_jsonl(p, entry, fn):
+    """Apply fn to the record of entry in the JSON-lines file p (other lines kept verbatim)."""
+    out, n = [], 0
+    with open(p) as f:
+        for line in f:
+            r = json.loads(line)
+            if r.get('entry') == entry:
+                fn(r)
+                line = json.dumps(r, separators=(',', ':')) + '\n'
+                n += 1
+            out.append(line)
+    assert n, (p, entry)
+    with open(p, 'w') as f:
+        f.write(''.join(out))
+
+
+def scratch_root(tmp):
+    """A repository root holding only the fingerprinted inputs (CODE_INPUTS, DATA_INPUTS)."""
+    root = os.path.join(tmp, 'root')
+    for rel in gen_vectors.CODE_INPUTS + list(gen_vectors.DATA_INPUTS):
+        os.makedirs(os.path.dirname(os.path.join(root, rel)), exist_ok=True)
+        shutil.copy2(os.path.join(ROOT, rel), os.path.join(root, rel))
+    return root
+
+
+def check_inputs(tmp):
+    """The P96 audit cases in a scratch root (docstring item 9)."""
+    d = os.path.join(tmp, 'inputs')
+    root = scratch_root(d)
+    out, man, work = (os.path.join(d, x) for x in ('out', 'manifest.json', 'work'))
+    regenerated = os.path.join(work, 'check.manifest.json')
+
+    def run(*args, env=None):
+        return subprocess.run([sys.executable, '-I', os.path.join(root, 'tools', 'gen_vectors.py'),
+                               *args], cwd=root, capture_output=True, text=True,
+                              env=dict(os.environ, **(env or {})))
+
+    def check_scratch(manifest=man, **kw):
+        return run('--check', '--out', out, '--manifest', manifest, '--work', kw.get('work', work),
+                   env=kw.get('env'))
+
+    def fast(p):
+        return p.returncode == 0 and 'match' in p.stdout and 'regenerating' not in p.stdout
+
+    p = run('--entries', f'^{AUDIT}$', '--out', out, '--manifest', man, '--work', work)
+    assert p.returncode == 0, p
+    m0 = json.load(open(man))
+    fp = m0['generator']['inputs_sha256']
+    assert set(fp['code']) == set(gen_vectors.CODE_INPUTS), fp
+    assert set(fp['data']) == set(gen_vectors.DATA_INPUTS), fp
+    f0 = m0['files']['compare.jsonl.gz']
+    p = check_scratch()
+    assert fast(p), p
+    probe = os.path.join(root, gen_vectors.ENTRY_PROBE)
+    mapping = os.path.join(root, gen_vectors.SEMANTIC_MAPPING)
+
+    # Edits the generator does not read keep the fast path: the entry's mode-2 controls and M8 mode
+    # support, unread semantic_mapping fields, a read field of an entry outside the selection.
+    def unread(r):
+        r['accepted_controls']['2']['instruction_flags']['accepted'] = []
+        r['mode_support']['3'] = 'ok'
+    edit_jsonl(probe, AUDIT, unread)
+    edit_jsonl(mapping, AUDIT, lambda r: r.update(body_sha256='0' * 64, write_order='edited'))
+    edit_jsonl(probe, 'rj_arith_v_cmp_eq_f32_w32',
+               lambda r: r['accepted_controls']['0']['instruction_flags'].update(accepted=[]))
+    p = check_scratch()
+    assert fast(p), p
+
+    # The audit: only accepted_controls of the entry change (mode 0, which the plan reads). The
+    # check regenerates, names the input, fails, and leaves the regenerated records in --out.
+    edit_jsonl(probe, AUDIT,
+               lambda r: r['accepted_controls']['0']['instruction_flags'].update(accepted=[]))
+    p = check_scratch()
+    assert p.returncode == 1 and 'regenerating: inputs changed' in p.stdout, p
+    assert f'data {gen_vectors.ENTRY_PROBE}' in p.stdout + p.stderr, p
+    assert 'files[compare.jsonl.gz]' in p.stderr, p
+    f1 = json.load(open(regenerated))['files']['compare.jsonl.gz']
+    assert f1['records'] == f0['records'] and f1['content_sha256'] != f0['content_sha256'], (f0, f1)
+    assert gen_vectors.content_sha256(os.path.join(out, 'compare.jsonl.gz')) == f1['content_sha256']
+    p = check_scratch()
+    assert p.returncode == 1 and f'inputs changed since the manifest was written: data ' \
+        f'{gen_vectors.ENTRY_PROBE}' in p.stdout and 'files[compare.jsonl.gz]' in p.stderr, p
+    p = run('--entries', f'^{AUDIT}$', '--out', out, '--manifest', man, '--work', work)
+    assert p.returncode == 0, p
+    f2 = json.load(open(man))['files']['compare.jsonl.gz']
+    assert f2['content_sha256'] == f1['content_sha256'], (f1, f2)
+    p = check_scratch()
+    assert fast(p), p
+    print(f'test_gen_vectors: inputs: {AUDIT} accepted_controls edit: {f0["records"]} records, '
+          f'content {f0["content_sha256"][:8]} -> {f1["content_sha256"][:8]}, --check exit 1')
+
+    # tools/gen_probe.py (missing from the former source list): identical records, but the manifest
+    # records the old fingerprint: exit 1 naming it, until the regenerated manifest is installed.
+    with open(os.path.join(root, 'tools', 'gen_probe.py'), 'a') as f:
+        f.write('# edited\n')
+    p = check_scratch()
+    assert p.returncode == 1 and 'regenerating: inputs changed' in p.stdout, p
+    assert 'identical' in p.stderr and 'code tools/gen_probe.py' in p.stderr, p
+    shutil.copy(regenerated, man)
+    p = check_scratch()
+    assert fast(p), p
+
+    # The P63 shape: a nan_layout of the entry (an output format feeding the adapters' table).
+    edit_jsonl(mapping, AUDIT,
+               lambda r: r['operands']['outputs'][0]['nan_layout'].update(format='f16', width=16))
+    p = check_scratch()
+    assert p.returncode == 1 and f'data {gen_vectors.SEMANTIC_MAPPING}' in p.stdout, p
+    shutil.copy(regenerated, man)
+    p = check_scratch()
+    assert fast(p), p
+
+    # Errors exit 2: an unreadable manifest, a harness that does not build.
+    p = check_scratch(os.path.join(d, 'missing.json'))
+    assert p.returncode == 2 and 'cannot read' in p.stderr, p
+    with open(os.path.join(root, gen_vectors.CODE_INPUTS[1]), 'a') as f:
+        f.write('# edited again\n')
+    p = check_scratch(work=os.path.join(d, 'work2'), env={'RJ': os.path.join(d, 'no-rj')})
+    assert p.returncode == 2 and 'harness compilation failed' in p.stderr, p
+    print('test_gen_vectors: inputs: unread edits keep the fast path; accepted_controls, '
+          'gen_probe.py and nan_layout edits fail --check (exit 1) naming the input; errors exit 2')
+
+
+# Reads of inventory records: every access goes through a tracked dict or list that logs its path
+# (file, key, ...); '*' stands for a list element or an enumeration of a dict's keys.
+class Reads:
+    def __init__(self):
+        self.paths = set()
+
+    def wrap(self, v, p):
+        if isinstance(v, dict):
+            return TrackedDict(v, p, self)
+        if isinstance(v, list):
+            return TrackedList(v, p, self)
+        return v
+
+
+class TrackedDict(dict):
+    def __init__(self, d, p, reads):
+        super().__init__(d)
+        self._p, self._reads = p, reads
+
+    def _log(self, *k):
+        self._reads.paths.add(self._p + k)
+
+    def _child(self, k):
+        self._log(k)
+        return self._reads.wrap(dict.__getitem__(self, k), self._p + (k,))
+
+    def __getitem__(self, k):
+        return self._child(k)
+
+    def get(self, k, default=None):
+        if dict.__contains__(self, k):
+            return self._child(k)
+        self._log(k)
+        return default
+
+    def __contains__(self, k):
+        self._log(k)
+        return dict.__contains__(self, k)
+
+    def __len__(self):
+        self._log()
+        return dict.__len__(self)
+
+    def __iter__(self):
+        self._log('*')
+        return iter(list(dict.keys(self)))
+
+    def keys(self):
+        self._log('*')
+        return list(dict.keys(self))
+
+    def items(self):
+        self._log('*')
+        return [(k, self._reads.wrap(v, self._p + (k,))) for k, v in dict.items(self)]
+
+    def values(self):
+        return [v for _, v in self.items()]
+
+
+class TrackedList(list):
+    def __init__(self, v, p, reads):
+        super().__init__(v)
+        self._p, self._reads = p, reads
+
+    def _el(self, v):
+        self._reads.paths.add(self._p + ('*',))
+        return self._reads.wrap(v, self._p + ('*',))
+
+    def __getitem__(self, i):
+        v = list.__getitem__(self, i)
+        return [self._el(x) for x in v] if isinstance(i, slice) else self._el(v)
+
+    def __iter__(self):
+        self._reads.paths.add(self._p + ('*',))
+        return iter([self._el(x) for x in list.__iter__(self)])
+
+    def __contains__(self, x):
+        self._reads.paths.add(self._p + ('*',))
+        return list.__contains__(self, x)
+
+    def __len__(self):
+        self._reads.paths.add(self._p)
+        return list.__len__(self)
+
+
+def path_matches(spec, read):
+    """Whether a read path lies on a DATA_INPUTS path: one is a prefix of the other, key by key,
+    where '*' in the spec takes every key and '*' in the read (an enumeration) needs '*'."""
+    return all(s == '*' or s == r for s, r in zip(spec, read))
+
+
+class FakeSubprocess:
+    """subprocess for gen_vectors.build without a compiler: records the commands and creates the
+    -o files."""
+    PIPE, DEVNULL = subprocess.PIPE, subprocess.DEVNULL
+
+    def __init__(self):
+        self.commands = []
+
+    def _record(self, cmd):
+        self.commands.append(list(cmd))
+        if '-o' in cmd:
+            open(cmd[cmd.index('-o') + 1], 'w').close()
+
+    def Popen(self, cmd, **_kw):  # noqa: N802  (subprocess API)
+        self._record(cmd)
+        return types.SimpleNamespace(wait=lambda: 0)
+
+    def run(self, cmd, **_kw):
+        self._record(cmd)
+        return subprocess.CompletedProcess(cmd, 0, '', '')
+
+
+def include_closure(src, idirs, seen, external):
+    """Repository files of src's #include closure (quoted: src's directory, then -I; angle: -I);
+    unresolved quoted names go to external."""
+    for line in open(src):
+        m = re.match(r'\s*#\s*include\s*([<"])([^>"]+)[>"]', line)
+        if not m:
+            continue
+        dirs = ([os.path.dirname(src)] if m.group(1) == '"' else []) + idirs
+        hit = next((os.path.join(x, m.group(2)) for x in dirs
+                    if os.path.isfile(os.path.join(x, m.group(2)))), None)
+        if hit is None:
+            if m.group(1) == '"':
+                external.add(m.group(2))
+            continue
+        hit = os.path.realpath(hit)
+        if hit not in seen:
+            seen.add(hit)
+            include_closure(hit, idirs, seen, external)
+
+
+def repo_rel(p):
+    p = os.path.realpath(p)
+    return os.path.relpath(p, ROOT) if p.startswith(ROOT + os.sep) else None
+
+
+SUBPROCESS_CALLS = {('tools/gen_vectors.py', 'build', 'subprocess.Popen'),
+                    ('tools/gen_vectors.py', 'build', 'subprocess.run'),
+                    ('tools/gen_vectors.py', 'run_job', 'subprocess.run')}
+OS_PROCESS = re.compile(r'(system|popen|exec|spawn|posix_spawn|fork)')
+
+
+class CallSites(ast.NodeVisitor):
+    """Calls of subprocess (any function) and of os process functions, by innermost function."""
+
+    def __init__(self, rel, tree):
+        self.rel, self.stack, self.calls = rel, ['<module>'], set()
+        self.mods, self.names = {}, set()  # local name -> module; names from subprocess
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name in ('subprocess', 'os'):
+                        self.mods[a.asname or a.name] = a.name
+            elif isinstance(node, ast.ImportFrom) and node.module == 'subprocess':
+                self.names |= {a.asname or a.name for a in node.names}
+        self.visit(tree)
+
+    def visit_FunctionDef(self, node):
+        self.stack.append(node.name)
+        self.generic_visit(node)
+        self.stack.pop()
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Call(self, node):
+        f = node.func
+        mod = (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and
+               self.mods.get(f.value.id))
+        if mod:
+            if mod == 'subprocess' or OS_PROCESS.match(f.attr):
+                self.calls.add((self.rel, self.stack[-1], f'{mod}.{f.attr}'))
+        elif isinstance(f, ast.Name) and f.id in self.names:
+            self.calls.add((self.rel, self.stack[-1], f'subprocess.{f.id}'))
+        self.generic_visit(node)
+
+
+def python_inputs():
+    """(repository Python modules of the generator, its subprocess call sites): the modules a
+    fresh interpreter loads with gen_vectors, closed over every import statement (including ones
+    inside functions) resolved on the generator's sys.path."""
+    code = ('import json, sys; sys.path.insert(0, sys.argv[1]); import gen_vectors; '
+            'print(json.dumps([sys.path, [getattr(m, "__file__", None) or "" '
+            'for m in list(sys.modules.values())]]))')
+    with tempfile.TemporaryDirectory() as cwd:
+        p = subprocess.run([sys.executable, '-I', '-c', code, os.path.join(ROOT, 'tools')],
+                           cwd=cwd, capture_output=True, text=True, check=True)
+    spath, files = json.loads(p.stdout)
+    spath = [x for x in spath if x]
+    todo = [r for r in map(repo_rel, filter(None, files)) if r]
+    mods, calls = set(), set()
+    while todo:
+        rel = todo.pop()
+        if rel in mods:
+            continue
+        mods.add(rel)
+        tree = ast.parse(open(os.path.join(ROOT, rel)).read())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.name.split('.')[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module.split('.')[0]]
+            else:
+                continue
+            for n in names:
+                hit = next((c for x in spath for c in (os.path.join(x, n + '.py'),
+                                                       os.path.join(x, n, '__init__.py'))
+                            if os.path.isfile(c)), None)
+                if hit and repo_rel(hit):
+                    todo.append(repo_rel(hit))
+        calls |= CallSites(rel, tree).calls
+    return mods, calls
+
+
+def check_code_inputs(tmp):
+    """CODE_INPUTS and DATA_INPUTS are exactly what the generator imports, compiles, includes and
+    reads (docstring item 10)."""
+    mods, calls = python_inputs()
+    assert calls == SUBPROCESS_CALLS, (
+        'subprocess calls changed: check what they run and extend check_code_inputs',
+        calls ^ SUBPROCESS_CALLS)
+    reads, opened = Reads(), set()
+    real_read, real_sub = gen_vectors.read_inventory, gen_vectors.subprocess
+
+    def tracked_read(p):
+        rel = repo_rel(p)
+        v = real_read(p)
+        if isinstance(v, list):
+            return [reads.wrap(r, (rel,)) for r in v]
+        return reads.wrap(v, (rel,))
+
+    def tracked_open(p, *a, **kw):
+        opened.add(os.path.realpath(p))
+        return open(p, *a, **kw)
+
+    fake = FakeSubprocess()
+    work = os.path.join(tmp, 'fake-build')
+    env = {k: os.environ.get(k) for k in ('RJ', 'BUILD')}
+    patched = (gen_vectors, gen_vectors.gen_wrappers, gen_vectors.gen_probe)
+    try:
+        gen_vectors.read_inventory, gen_vectors.subprocess = tracked_read, fake
+        for m in patched:
+            m.open = tracked_open
+        os.environ.update(RJ=os.path.join(tmp, 'no-rj'), BUILD=os.path.join(tmp, 'no-build'))
+        exe = gen_vectors.build(work)
+        infos = gen_vectors.load_infos(None, None)
+        for info in infos:
+            gen_vectors.plan_text(info, 400, 1)
+        gen_vectors.upstream_commit()
+        gen_vectors.run_job(exe, '', os.path.join(tmp, 'fake-run.jsonl'))
+    finally:
+        gen_vectors.read_inventory, gen_vectors.subprocess = real_read, real_sub
+        for m in patched:
+            del m.open
+        for k, v in env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    # Code: the Python modules, the repository files the commands name, the #include closures of
+    # the compiled sources (the generated adapters in the work directory included).
+    files, external = set(mods), set()
+    for cmd in fake.commands:
+        idirs = [a[2:] for a in cmd if a.startswith('-I')]
+        for a in cmd:
+            rel = repo_rel(a[2:] if a.startswith('-I') else a)
+            if rel and os.path.isfile(os.path.join(ROOT, rel)):
+                files.add(rel)
+        if '-c' in cmd:
+            seen = set()
+            include_closure(cmd[cmd.index('-c') + 1], idirs, seen, external)
+            files |= {r for r in map(repo_rel, seen) if r}
+    assert fake.commands[-1] == [exe], fake.commands[-1]
+    assert all(n.startswith('rj_arith/') for n in external), external
+    assert files == set(gen_vectors.CODE_INPUTS), (
+        'CODE_INPUTS differs from what the generator imports, compiles and includes',
+        sorted(files ^ set(gen_vectors.CODE_INPUTS)))
+    # Data: every repository file opened is an input; every read lies on a DATA_INPUTS path of
+    # its file, and every DATA_INPUTS path is read.
+    stray = sorted(r for r in map(repo_rel, opened) if r and r not in gen_vectors.DATA_INPUTS)
+    assert not stray, ('the generator opens repository files outside DATA_INPUTS', stray)
+    specs = {f: [tuple(p.split('.')) for p in ps] for f, ps in gen_vectors.DATA_INPUTS.items()}
+    assert {p[0] for p in reads.paths} == set(specs), {p[0] for p in reads.paths}
+    outside = sorted({p for p in reads.paths
+                      if not any(path_matches(s, p[1:]) for s in specs[p[0]])})
+    assert not outside, ('reads outside DATA_INPUTS', outside[:10])
+    unread = [(f, '.'.join(s)) for f, ss in specs.items() for s in ss
+              if not any(p[0] == f and len(p) > len(s) and path_matches(s, p[1:])
+                         for p in reads.paths)]
+    assert not unread, ('DATA_INPUTS paths the generator does not read', unread)
+    print(f'test_gen_vectors: inputs: {len(gen_vectors.CODE_INPUTS)} code files = the import, '
+          f'subprocess and #include closure; {len(reads.paths):,} read paths of {len(infos):,} '
+          f'entries lie on the {sum(map(len, specs.values()))} DATA_INPUTS paths, each read')
+
+
 # ---- the full run --------------------------------------------------------------------------
 
 def scan_full(path):
@@ -547,7 +1009,14 @@ def check_full(sample_records):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--no-full', action='store_true')
+    ap.add_argument('--inputs-only', action='store_true')
     args = ap.parse_args()
+    if args.inputs_only:
+        with tempfile.TemporaryDirectory() as tmp:
+            check_code_inputs(tmp)
+            check_inputs(tmp)
+        print('test_gen_vectors: ok (inputs only)')
+        return
     entries = {}
     for e, (wave, _fam, desc) in V1.load_entries().items():
         if e in SAMPLE:
@@ -616,6 +1085,8 @@ def main():
         print('test_gen_vectors: --check accepts, regenerates and rejects as expected')
         check_outputs(tmp, dirs[1], man_b)
         print('test_gen_vectors: output directory handling as expected')
+        check_code_inputs(tmp)
+        check_inputs(tmp)
         if not args.no_full:
             check_full(by)
     print('test_gen_vectors: ok')

@@ -131,18 +131,21 @@ def nan_masks(rec):
     return loose, percall
 
 
-def load_db(db):
+def read_jsonl(p):
+    with open(p) as f:
+        return [json.loads(l) for l in f]
+
+
+def load_db(db, read=read_jsonl):
     """(arithmetic entry_points records, semantic_mapping by entry, entry_modes by entry and
-    mode) from DB_DIR."""
-    recs = [json.loads(l) for l in open(os.path.join(db, 'entry_points.jsonl'))]
-    recs = [r for r in recs if r['category'] == 'arithmetic']
+    mode) from DB_DIR; read(path) gives the records of a JSON-lines file."""
+    recs = [r for r in read(os.path.join(db, 'entry_points.jsonl'))
+            if r['category'] == 'arithmetic']
     mapping = {}
-    for l in open(os.path.join(db, 'semantic_mapping.jsonl')):
-        r = json.loads(l)
+    for r in read(os.path.join(db, 'semantic_mapping.jsonl')):
         mapping[r['entry']] = r
     modes = {}
-    for l in open(os.path.join(db, 'entry_modes.jsonl')):
-        r = json.loads(l)
+    for r in read(os.path.join(db, 'entry_modes.jsonl')):
         modes.setdefault(r['entry'], {})[r['mode']] = r
     return recs, mapping, modes
 
