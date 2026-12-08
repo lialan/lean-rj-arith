@@ -18,8 +18,10 @@ the index VGPR (INDEX_KEY picks the metadata set). The exact modes (best effort,
 with FP status; Compatibility resolves to strict) run the integer dot models in compressed K
 order: four `gfx12DotBits` DOT4 steps (packed accumulators narrowed after each) or two
 `fp8DotBits` DOT8 steps. Loose (mode 0, NaN-free per docs/SPEC.md §3) runs the shared
-`swmmac_float_accumulate` `fmaf` chain over the sixteen compressed positions in source order,
-then packs (BF16 truncates, FP16 rounds with `float_to_f16`, FP16_OVFL saturating).
+`swmmac_float_accumulate` `fmaf` chain over the sixteen compressed positions in source order
+(`fmaChain .f32 .ab`; the binary passes B first, which only a NaN-observable call could tell
+apart, `RjArith.Amdgpu.Dot` module doc), then packs (BF16 truncates, FP16 rounds with
+`float_to_f16`, FP16_OVFL saturating).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac16.cpp:20-284 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac8.cpp:18-262 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_float.cpp:16-32 @ e74d2436
@@ -89,7 +91,7 @@ def swmmac16 {n dr ar br ir : Nat} (bf16 packed : Bool) (flags inst : BitVec 64)
         (if packed then widen16 bf16 (BitVec.ofNat 16 old) else BitVec.ofNat 32 old) inst
       let flip (ck : Nat) : BitVec 32 :=
         if (if ck % 2 = 0 then negLoB else negHiB) then 0x80000000 else 0
-      let r := fmafChain 16 (fun ck => widen16 bf16 (BitVec.ofNat 16 (x ck)))
+      let r := fmaChain .f32 .ab 16 (fun ck => widen16 bf16 (BitVec.ofNat 16 (x ck)))
         (fun ck => widen16 bf16 (BitVec.ofNat 16 (y ck)) ^^^ flip ck) initial
       if packed then narrowLoose bf16 r ovfl else r.toNat
   if packed then
@@ -130,7 +132,7 @@ def swmmac8 {n dr ar br ir : Nat} (bf8A bf8B : Bool) (flags inst : BitVec 64)
           fp8DotBits bf8A bf8B (cks.map x) (cks.map y) acc)
         initial.toNat
     else
-      fmafChain 16 (fun ck => fp8ToF32 bf8A (BitVec.ofNat 8 (x ck)))
+      fmaChain .f32 .ab 16 (fun ck => fp8ToF32 bf8A (BitVec.ofNat 8 (x ck)))
         (fun ck => fp8ToF32 bf8B (BitVec.ofNat 8 (y ck))) initial
 
 end RjArith.Amdgpu.Matrix.Rdna

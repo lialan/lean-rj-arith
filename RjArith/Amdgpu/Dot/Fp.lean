@@ -27,10 +27,19 @@ The models are integer arithmetic on encodings (`Int`/`Nat`); every intermediate
 `int64_t`/`uint64_t` arithmetic stays in range for all inputs (group sums keep at most 28
 magnitude bits, alignment shifts are at most 26), so the unbounded arithmetic is faithful. Exact
 modes (best effort, strict, strict with FP status) run these models; Loose runs the host-float
-reference (`fmaf` chains, `fmafChain`, or rounded products and sums), and every Loose call of
-these entries is NaN-free (docs/SPEC.md §3, `inventory/db/semantic_mapping.jsonl` `nan_freedom`),
-so the NaN operand priority of the host operations is not observable and no binary-observed G4
-rule is needed: the host operations take their operands in source order.
+reference (`fmaf` chains through `fmaChain .f32 .ab`, or rounded products and sums), and every
+Loose call of these entries is NaN-free (docs/SPEC.md §3, `inventory/db/semantic_mapping.jsonl`
+`nan_freedom`), so the NaN operand priority of the host operations is not observable and no
+binary-observed G4 rule is needed: the host operations take their operands in source order
+(A, B, C).
+
+The compiled `fmaf` argument orders of the pinned binary (observed with an `fmaf` interposer)
+are not all source order: (B, A, C) for the `dot.cpp` FP16 forms, the gfx12 `wmma.cpp` FP16/BF16
+forms and `swmmac_float_accumulate` (the gfx12 FP16/BF16 SWMMAC); (A, B, C) for the BF16 DOT,
+the FP8 DOT, the gfx11 FP16 WMMA and the gfx12 FP8 WMMA; the gfx11 BF16 WMMA changes the order
+with k (e.g. `AAAAAAABAABBBBBB`, which factor comes first in each of the sixteen steps). If a
+re-pin ever makes these Loose calls NaN-observable, the first two groups are one `FmaOrder` per
+chain (`.ba`, `.ab`), but a single `FmaOrder` per chain cannot express the gfx11 BF16 WMMA.
 Upstream: emulation/rocjitsu/lib/arith/src/dot/dot.h:20-266 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/dot/gfx11_dot2.h:18-222 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/common/packed16.h:13-86 @ e74d2436
@@ -385,15 +394,6 @@ def gfx11Dot2Bits (bf16 packed : Bool) (a0 b0 a1 b1 acc : Nat) (ovfl : Bool := f
             (if bf16 then gfx11Pack total grid c.neg >>> 16 else packF16 total grid c.neg ovfl)
           else gfx11Pack total grid c.neg
 
-/-! ## Host-float reductions -/
-
-/-- `acc = fmaf(x(k), y(k), acc)` for `k = 0 … n - 1`: each step one host `fmaf` call in its
-source argument order (`Host.fma`). The Loose calls that use it are NaN-free, so the NaN operand
-priority of the host `fmaf` is not observable there.
-Upstream: emulation/rocjitsu/lib/arith/src/dot/dot.cpp:114-122 @ e74d2436 -/
-def fmafChain (n : Nat) (x y : Nat → BitVec 32) (init : BitVec 32) : BitVec 32 :=
-  loop n (fun k acc => Host.fma .f32 (x k) (y k) acc) init
-
 /-! ## Conversions -/
 
 /-- `float_to_bf16`: nearest-even FP32 → BF16; a NaN keeps its high half and is quieted.
@@ -462,7 +462,7 @@ def dot2F32Lane (bf16 gfx11 exact : Bool) (inst : BitVec 64) (a b c : BitVec 32)
       if gfx11 then gfx11Dot2Bits bf16 false left0.toNat right0.toNat left1.toNat right1.toNat acc.toNat
       else gfx12DotBits bf16 false [left0.toNat, left1.toNat] [right0.toNat, right1.toNat] acc.toNat
   else
-    fmafChain 2 (fun j => widen16 bf16 (if j = 0 then left0 else left1))
+    fmaChain .f32 .ab 2 (fun j => widen16 bf16 (if j = 0 then left0 else left1))
       (fun j => widen16 bf16 (if j = 0 then right0 else right1)) acc
 
 /-- `dot<Bf16, Gfx11>` on one Wave32: DPP routes A (bits 32..63, `Dpp.dispatch`); then
@@ -634,7 +634,7 @@ def fp8DotLane (bf8A bf8B exact : Bool) (inst : BitVec 64) (a b c : BitVec 32) :
     BitVec.ofNat 32 <| fp8DotBits bf8A bf8B ((List.range 4).map fun i => (byte a i).toNat)
       ((List.range 4).map fun i => (byte b i).toNat) acc.toNat
   else
-    fmafChain 4 (fun i => fp8ToF32 bf8A (byte a i)) (fun i => fp8ToF32 bf8B (byte b i)) acc
+    fmaChain .f32 .ab 4 (fun i => fp8ToF32 bf8A (byte a i)) (fun i => fp8ToF32 bf8B (byte b i)) acc
 
 /-- `dot<Bf8A, Bf8B>` on one Wave32: DPP routes A; the half selectors, NEG_C and ABS_C are the
 accepted controls (no guest FP control); an empty EXEC changes nothing; active lanes get

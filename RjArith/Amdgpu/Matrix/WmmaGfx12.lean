@@ -22,8 +22,10 @@ Every entry resolves Compatibility to strict. The exact modes (best effort, stri
 FP status) run the integer dot models of `RjArith.Amdgpu.Dot`: gfx11 eight DOT2 steps
 (`gfx11Dot2Bits`), gfx12 four DOT4 steps (`gfx12DotBits`; Wave32 visits the K blocks 0, 8, 4, 12)
 or two FP8 DOT8 steps (`fp8DotBits`), packed results narrowing after every step. Loose (mode 0)
-runs the host `fmaf` chain over K and is NaN-free (docs/SPEC.md §3), so the factor order of the
-compiled `fmaf` calls is not observable; the chains use source order. Integer forms give the same
+runs the host `fmaf` chain over K (`fmaChain .f32 .ab`) and is NaN-free (docs/SPEC.md §3), so the
+factor order of the compiled `fmaf` calls is not observable; the chains use source order. The
+binary's orders differ per form (gfx12 FP16/BF16 B first, gfx11 FP16 and gfx12 FP8 A first,
+gfx11 BF16 varying with k; `RjArith.Amdgpu.Dot` module doc). Integer forms give the same
 result in every mode. Inputs are decoded once into tables and each output word is computed from
 its own coordinates (`gather` over the inverse output layout).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma.cpp:19-251 @ e74d2436
@@ -133,7 +135,8 @@ def wmmaGfx11Half {n dr ar br cr : Nat} (bf16 packed : Bool) (flags inst : BitVe
           else gfx11Dot2Bits bf16 false (av % 0x10000) (bv % 0x10000) (av >>> 16) (bv >>> 16) acc)
           initial
       else
-        let loose := fmafChain 16 (fun k => widen16 bf16 (half16 (x (k / 2)) (16 * (k % 2))))
+        let loose := fmaChain .f32 .ab 16
+          (fun k => widen16 bf16 (half16 (x (k / 2)) (16 * (k % 2))))
           (fun k => widen16 bf16 (half16 (y (k / 2)) (16 * (k % 2))))
           (if packed then widen16 bf16 (BitVec.ofNat 16 initial) else BitVec.ofNat 32 initial)
         if packed then narrowLoose bf16 loose ovfl else loose.toNat
@@ -227,7 +230,7 @@ def wmmaGfx12Half {n ar br cr : Nat} (bf16 packed : Bool) (flags inst : BitVec 6
         initial
     else
       let kOf (step : Nat) : Nat := if packed then physical step else step
-      let r := fmafChain 16 (fun s => widen16 bf16 (BitVec.ofNat 16 (x (kOf s))))
+      let r := fmaChain .f32 .ab 16 (fun s => widen16 bf16 (BitVec.ofNat 16 (x (kOf s))))
         (fun s => widen16 bf16 (BitVec.ofNat 16 (y (kOf s))))
         (if packed then widen16 bf16 (BitVec.ofNat 16 initial) else BitVec.ofNat 32 initial)
       if packed then narrowLoose bf16 r ovfl else r.toNat
@@ -275,7 +278,7 @@ def wmmaGfx12Fp8 {n ar br cr : Nat} (bf8A bf8B : Bool) (flags inst : BitVec 64)
           fp8DotBits bf8A bf8B (ks.map x) (ks.map y) acc)
         initial.toNat
     else
-      fmafChain 16 (fun k => fp8ToF32 bf8A (BitVec.ofNat 8 (x k)))
+      fmaChain .f32 .ab 16 (fun k => fp8ToF32 bf8A (BitVec.ofNat 8 (x k)))
         (fun k => fp8ToF32 bf8B (BitVec.ofNat 8 (y k))) initial
 
 /-- `integer<Bits, K>`/`integer_wave64` with resolved flags and `integer_scalar`: SIGNED_A/B and
