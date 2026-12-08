@@ -12,7 +12,9 @@ convention"). `--list` prints the registered entry points; `--per-entry` prints
 `{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary
 `pass N, fail N, notTranslated N`; `--max-failures N` (default 5) bounds the failures printed. The
 exit code is 0 only when there were records and none failed or was untranslated.
-`scripts/run_vectors.sh` streams the compressed upstream and oracle files through it per entry.
+`scripts/run_vectors.sh` streams the compressed upstream and oracle files through it per entry,
+splitting large files into record shards replayed in parallel, and keeps each shard's output in a
+result cache (`build/vector_cache/`; the script's header comment has the shard rule and the key).
 
 ## Line
 

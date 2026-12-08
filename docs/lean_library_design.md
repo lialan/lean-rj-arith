@@ -162,6 +162,17 @@ lemmas plus the given terms; `_eq` theorems are `by frame_simp [mirror]` (an `ex
 - `.struct name fields`: a struct output (`rj_arith_image_footprint`), fields `OutField.word` and
   `OutField.elems` matched by name (`tools/tests/test_rjtest_outputs.py`).
 
+A status output takes one of two forms:
+
+- an entry that can report FP status always emits it: it reads the pre-call word with
+  `f.word name 32` and returns `.status name (old ||| causes)` (`RjArith.Api.fpBinaryOut`); a
+  record without status storage (modes 0..2) then runs with stand-in storage ("Test runner"
+  below), where the result must equal the stand-in's pre-call value;
+- an entry whose status is never written (every mode rejects FP status reporting, e.g. the basic
+  conversions, `RjArith.Api.ConversionBasic.out`) echoes the recorded word, `.status name old`,
+  only when the record has non-null storage for it (`f.has name && !f.isNull name`), and emits
+  no status output otherwise, so such records need no stand-in run.
+
 `MirrorOut.vgpr name fmt v` is the common single-VGPR result. Errors carry no outputs (the C
 contract leaves every output unchanged). The allowed relation has `Bool` and `Prop` forms with
 agreement lemmas (`Output.allowed_iff`, `MirrorOut.allowed_iff`), `allowed_refl` for outputs and
@@ -245,6 +256,17 @@ substitutes them in executables (`rjtest`): the BITOP3 Wave32 kernel went from 6
 per call. Definitions, proofs, `decide` and `bv_decide` are unaffected; there is no
 `implemented_by`, `extern` or axiom. Kernels are therefore written with ordinary `BitVec`
 operators; hoisting per-call constants out of per-lane functions still pays (BITOP3's table words).
+
+`Nat` powers and `BitVec` literals go through core instances (`instNatPowNat`, `BitVec.instOfNat`)
+that the compiler inlines into `Nat.pow` and the core `BitVec.ofNat` before any `@[csimp]` on
+those functions can apply (a `@[csimp]` on `Nat.pow` has no effect), so the instances themselves
+are replaced (`instNatPowNat_csimp`, `instOfNat_csimp`): every `2 ^ e` in compiled code reads the
+table (`e ≤ 1024`, else a shift) instead of GMP's `pow`, which took 66% of the instructions of an
+FP32 FMA replay. A `@[csimp]` only affects code compiled in modules that import it:
+`Core/Wave.lean` imports `BitVecRuntime`, so `Core/NaN.lean`, `Float/Format.lean` and everything
+after them are covered; a new module that imports neither `Core.Wave` nor `Core.Basic` must import
+it to get the replacements. `Float/Format.lean` likewise replaces `mag`, `expField` and `fracField`
+by division-free versions (`mag_csimp`, `expField_csimp`, `fracField_csimp`).
 
 ### Compiled output comparison (`RjArith/Core/NaN.lean`, "Executable fast path")
 
@@ -339,7 +361,13 @@ decodes it (`extend8`, an FP decoder).
   `Tab3.get_tabulate : Tab3.get (tabulate3 a b c f) f = f` removes tables from proofs. Tables must
   be `let`-bound data: a function that returns a closure over a table it builds itself (a
   "memo" combinator) is eta-expanded by the compiler and rebuilds the table on every call (733 ms
-  instead of 1 ms for one 32x32x4_2b call).
+  instead of 1 ms for one 32x32x4_2b call). The gfx1250 FP kernels also tabulate each input's
+  decoded `Option Exact` (`toExactF32`, proved equal to `Format.f32.toExact?`;
+  `exactProductFactor?`) and run a step with finite operands as one exact operation and one
+  rounding: `fmaChainDec_eq` and `nanFmaChainDec_eq` prove the fused chains equal to
+  `fmaChain`/`nanFmaChain`; the unfused `MulAddOrder.stepDec` is valid because
+  `exactProductFactor?` admits only factors whose products are exact in binary32, which is not
+  proved but checked by `check_wmma1250_fastpath`.
 - **CDNA dense MFMA (Wave64, `src/mfma/layout.h`).** `MfmaShape` (`m`, `k`, `batch`) with
   `multirows`, `blocksPerReg`, `perLane`, `outRegs`; `mfmaOutput` and its inverse
   `mfmaOutputCoord`; `mfmaSourceLane`/`mfmaSourceLocal`/`mfmaInputIndex` (`mfma_input_index`) for
@@ -357,7 +385,12 @@ decodes it (`extend8`, an FP decoder).
   Block>`: dense 8-bit WMMA is `perWord = 4, block = 16`, dense 16-bit `2, 8`
   (`gfx1250_half_index`), sparse B `K / 4`, compressed A `K / 8`), `gfx1250Output` (32-bit C/D)
   and its inverse, `gfx1250PackedOutput` (packed 16-bit C/D), `gfx1250SparseSelected` (2:4
-  metadata of compressed position `t`).
+  metadata of compressed position `t`). FP forms: `gfx1250F32Input` (FP32 A/B),
+  `gfx1250PackedOutputPair` (packed 16-bit C/D by row pair), the mixed-format layouts of
+  `src/wmma/gfx1250_mixed.h` (`gfx1250MixedInput`, `gfx1250MixedPiece`, `gfx1250MixedOutput`,
+  M 16 or 32) with `readPacked` (`matrix_read_packed`) and `matrixFormatBits`, the scale operand
+  byte `gfx1250ScaleField`, and the gfx1251 FP64 register pairs `gfx1251F64Input`/
+  `gfx1251F64Output` (`src/common/dense_f64.h`), each output with its bijection lemma.
 - **gfx11/gfx12 WMMA (`src/wmma/layout.h`).** `wmmaHalfInput`, `wmmaHalfOutput`, `wmmaGfx12W32K`,
   `wmmaGfx12PackedLocal`, `wmmaGfx12IntegerStageK`.
 - **gfx12 SWMMAC (`src/wmma/sparse_layout.h`).** `SwmmacIndex.bankBits`/`mask`/`shift`,
@@ -372,10 +405,14 @@ A layout fixes where an element is, never the order in which a kernel combines e
 accumulation order and grouping (the gfx942-exact even/odd grouping, `sparse_float_row`'s order,
 the two CLAMP stages of gfx12 integer SWMMAC) stay in the kernels.
 
+The element decoders are not layouts and sit with the kernels: FP8/BF8 (`fp8ToF32`), FP6/BF6/FP4
+(`matrixDecodeSubbyte`, `matrixDecode`, `src/mfma/mixed_formats.h`) in
+`RjArith/Amdgpu/Matrix/Accumulate.lean`; the gfx1250 scale decoders (`decodeScale`: E8M0, E5M3,
+E4M3) and the FP64 pair read (`f64Read`) in `RjArith/Amdgpu/Matrix/Wmma1250.lean`.
+
 Not covered yet (FP units add them beside the existing definitions): the gfx950 FP32 MFMA lane
-rules (`a_lane_f32_gfx950`, `b_lane_perm_gfx950`), 64-bit elements spread over two VGPRs (MFMA
-F64, gfx1251 WMMA F64), the gfx1250 mixed-format layouts (`src/wmma/gfx1250_mixed.h`), FP8/FP6/FP4
-decoders, scale operands, and `mfma_clamp_overflow`.
+rules (`a_lane_f32_gfx950`, `b_lane_perm_gfx950`), MFMA F64's 64-bit elements spread over two
+VGPRs, and `mfma_clamp_overflow`.
 
 The integer kernels state each output element over logical matrices (`MatrixI8.aElem`/`bElem`):
 `matrixI8Kernel_wrap` (`D[i][j] = C[i][j] + Σ_k A[i][k] * B[k][j]` modulo 2^32 for any output
@@ -436,7 +473,9 @@ examples check with `decide +kernel`) and free of `Float`. The FP32 binary famil
 | `Float/Exact` | `Exact`: `(-1)^neg * sig * 2^exp` (`Nat` significand, `Int` exponent, signed zeros). Exact `add`/`sub`/`mul`/`fma` with the IEEE zero-sign rule (needs the `RoundingMode`); `div`/`sqrt` return sticky proxies (at least `prec + 2` bits, last bit set iff inexact) that round like the true result to any precision up to `prec` (callers decide division by zero first); `cmp`/`cmpAbs`; `RoundingMode` (`nearestEven`, `towardPos`, `towardNeg`, `towardZero`, `nearestUp` = ties toward +∞) |
 | `Float/Unpacked` | `Class`, `Value` (finite `Exact`, `inf`, `nan neg quiet payload`), `Format.decode`/`classify`/`finiteValue`/`toExact?`, special encodings (`zeroBits`, `infBits`, `maxFiniteBits`, `nanBits`: the largest finite value on a format without a NaN), `quiet`, `negBits`/`absBits`, `flushSubnormal` (keep sign or `+0`), and `NaNRule f` (quiet or not, or a canonical encoding of the format's width) with `select`: the first NaN in a caller-given priority order |
 | `Float/Round` | `round f opts x : Rounded f` (encoding and `Status`), `RoundOpts`: `mode`; `tininess` = `beforeRounding` (the exact value; IEEE "before rounding"), `unboundedExponent` (rounded to the format's precision with an unbounded exponent; IEEE "after rounding" and upstream's `rounding_status.h` rule) or `deliveredResult` (the delivered, gradually underflowed result is subnormal or zero; upstream's host-result tests); `flushOutput` (tiny → zero of its sign, inexact and underflow; a format without a zero applies `noSubnormalTiny` with the flags it has without flushing); `overflow` = `ieee` (∞, or the format's NaN without ∞, for nearest and away-from-zero rounding; largest finite toward zero) or `saturate`; `underflowNeedsInexact`; `unsignedNegative` (`nan`, `magnitude`, `smallest`) and `noSubnormalTiny` (`nan`, `smallest`) for unsigned formats and formats without subnormals or zero (E8M0), both defaulting to the NaN with invalid so that no value is chosen silently (on a format without a NaN, `Format.hasNaN` false, that rule gives the distinct `Rounded.missingNaN` outcome, invalid with a non-NaN encoding, which no predefined format reaches). Overflow is judged on the unbounded-exponent rounding and inexact on the delivered value; tininess follows the `tininess` option (default `unboundedExponent`). Also `roundPrec` (unbounded exponent), `roundOdd` (round to odd, upstream's FP64 intermediates), `roundsUp`/`roundMag` (the increment rule of `round_increment.h`), `roundingCauses` (`rounding_causes`) |
-| `Float/Narrow` | the bit-level narrowings of FP32 encodings that upstream's FP8/BF8/FP6/BF6/FP4 conversions use, with nearest-even or stochastic rounding (`Rounding.nearestEven`, `Rounding.stochastic seed`): `narrowFinite` (`narrow_finite`, FP4/FP6/BF6), `narrowFp8` (`narrow_fp8`, policies gfx12, gfx950, FNUZ, OCP, E5M3, saturation, output flushing), `scaledNarrowFp8Gfx950`, `scaledNarrowEncode`, `nextSeed` (`narrow_next_seed`), `sigMask` (`scaled_sig_mask`) ("Stochastic rounding" below) |
+| `Float/Narrow` | the bit-level narrowings of FP32 encodings that upstream's FP8/BF8/FP6/BF6/FP4 conversions use, with nearest-even or stochastic rounding (`Rounding.nearestEven`, `Rounding.stochastic seed`): `narrowFinite` (`narrow_finite`, FP4/FP6/BF6), `narrowFp8` (`narrow_fp8`, policies gfx12, gfx950, FNUZ, OCP, E5M3, saturation, output flushing), `scaledNarrowFp8Gfx950`, `scaledNarrowEncode`, `nextSeed` (`narrow_next_seed`), `sigMask` (`scaled_sig_mask`) ("Stochastic rounding" below); the FP32 to BF16/FP16 rules of `float16_conversion_impl.h`: `narrowBf16`, `narrowF16Sr` (inherited), `narrowBf16Gfx950`, `narrowF16SrGfx950` |
+| `Float/Convert` | the format-generic conversion model of `conversion/model/conversion.h`: `FloatRounding` (direction, `flushTiny`, `saturate`, power-of-two `prescale`) and its `RoundOpts` (unbounded-exponent tininess); `narrow` and `widen` between formats (one rounding of the exact value; NaNs keep sign and top payload bits, quieted, `widen` optionally not), `fromInteger`, `f32ToInteger` (saturating, any `RoundingMode`, `NanResult` zero or saturate by sign) |
+| `Float/Half` | the FP16 encoders shared by many families (`common/float_encoding.h`, `common/half_conversion.h`), on encodings (FP16 as `BitVec 16`: sign bit 15, exponent bits 14-10, fraction bits 9-0): `floatToF16` (`float_to_f16`: nearest even, no flushing, optional saturation, NaN payload truncated but nonzero and unquieted) |
 | `Float/Status` | `Status`: invalid, input denormal, div0, overflow, underflow, inexact; `or`; `causes`/`ofCauses` convert to the `RJ_ARITH_EXCEPTION_*` bits |
 | `Float/Host` | the C++ `float`/`double` operations of loose and compatibility code at CPU level 0: `add`, `sub`, `mul`, `div`, `sqrt`, `fma` (glibc 2.35 `fmaf`), `convert` (`cvtss2sd`/`cvtsd2ss`), comparisons, `isFinite`, `fabs`; correctly rounded to nearest even with gradual underflow; NaNs by the x86 SSE rule (quiet copy of the first NaN operand in source order, else the second; invalid operations give the default NaN `0xffc00000`/`0xfff8000000000000`; conversions keep sign and top payload bits) |
 | `Amdgpu/Policy` | `GuestFp` (guest rounding as `RoundingMode`, input/output flushing, IEEE, DX10_CLAMP_OFF, FP16_OVFL, FP16 input-denormal override), decoded once per call by `GuestFp.ofFlags`; `Fp32Target` (`isRdna3`, `isGfx1250`; `gfx11`, `gfx942Legacy`, `gfx12`, `gfx1250`); `defaultNaNF32`; `fmaNaN t g : NaNRule .f32` (order A, B, C; quiet unless RDNA3 without IEEE; 0 × ∞ first); `SelectionNaN` (`number`, `propagate`, `legacy firstNaN`) |

@@ -23,3 +23,7 @@ root = "RjArithTest.Main"
 [[lean_exe]]
 name = "check_half_log_exp_digests"
 root = "RjArithTest.HalfLogExpDigests"
+
+[[lean_exe]]
+name = "check_wmma1250_fastpath"
+root = "RjArithTest.Wmma1250FastPath"

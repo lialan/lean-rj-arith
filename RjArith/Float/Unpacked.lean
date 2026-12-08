@@ -262,4 +262,30 @@ theorem Format.nanBits_without_nan :
     ({ expBits := 5, manBits := 0, bias := 15 } : Format).nanBits false = 0x1e := by
   decide +kernel
 
+/-! ## Binary32 decode -/
+
+/-- `Format.f32.toExact?` with the binary32 constants folded in (`toExactF32_eq`): the sign, the
+biased exponent and the fraction by literal divisions, `none` for the all-ones exponent
+(infinities and NaNs). The decode-once matrix kernels call it on every accumulator. -/
+def toExactF32 (x : BitVec 32) : Option Exact :=
+  let b := x.toNat
+  let e := b % 0x80000000 / 0x800000
+  let m := b % 0x800000
+  if e = 0xff then none
+  else if e = 0 then some ⟨decide (b ≥ 0x80000000), m, -149⟩
+  else some ⟨decide (b ≥ 0x80000000), 0x800000 + m, (e : Int) - 150⟩
+
+theorem toExactF32_eq (x : BitVec 32) : toExactF32 x = Format.f32.toExact? x := by
+  unfold Format.toExact? Format.isFinite Format.isNaN Format.isInf Format.finiteValue
+    Format.expField Format.fracField Format.mag Format.neg
+  generalize hb : @BitVec.toNat (Format.width Format.f32) x = b
+  have hb' : x.toNat = b := hb
+  simp only [toExactF32, hb', Format.expAllOnes, Format.hidden, Format.emin, Format.f32,
+    Nat.reduceAdd, Nat.reducePow, Nat.reduceSub, Bool.true_and, Bool.cond_true]
+  by_cases he : b % 2147483648 / 8388608 = 255
+  · by_cases hm : b % 8388608 = 0 <;> simp [he, hm]
+  · by_cases h0 : b % 2147483648 / 8388608 = 0
+    · simp only [h0, ↓reduceIte]; simp
+    · simp only [he, h0, ↓reduceIte]; simp [he]; omega
+
 end RjArith.Float
