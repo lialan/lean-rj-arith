@@ -383,6 +383,20 @@ def FmaOrder.stepDec (o : FmaOrder) (x y : BitVec 32) (a b : Option Exact) (acc 
   | some a, some b, some c => Host.roundRne .f32 (Exact.fma .nearestEven a b c)
   | _, _, _ => o.step .f32 x y acc
 
+/-- `FmaOrder.stepDec` as compiled (`FmaOrder.stepDec_csimp`): the sum through `Exact.addR`. -/
+def FmaOrder.stepDecImpl (o : FmaOrder) (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) :
+    BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c =>
+    Host.roundRne .f32 (Exact.addR (Format.f32.manBits + 1) .nearestEven (a.mul b) c)
+  | _, _, _ => o.step .f32 x y acc
+
+@[csimp] theorem FmaOrder.stepDec_csimp : @FmaOrder.stepDec = @FmaOrder.stepDecImpl := by
+  funext o x y a b acc
+  unfold FmaOrder.stepDec FmaOrder.stepDecImpl
+  cases a <;> cases b <;> cases toExactF32 acc <;>
+    simp only [Host.roundRne, round_fma_addR] <;> rfl
+
 theorem FmaOrder.stepDec_eq (o : FmaOrder) (x y acc : BitVec 32) (a b : Option Exact)
     (ha : ∀ v, a = some v → Format.f32.toExact? x = some v)
     (hb : ∀ v, b = some v → Format.f32.toExact? y = some v) :
@@ -428,6 +442,20 @@ def nanFmaStepDec (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) : Bit
     let r := Host.roundRne .f32 (Exact.fma .nearestEven a b c)
     if Fp.isNaNF32 r then matrixNanFma x y acc else r
   | _, _, _ => matrixNanFma x y acc
+
+/-- `nanFmaStepDec` as compiled (`nanFmaStepDec_csimp`): the sum through `Exact.addR`. -/
+def nanFmaStepDecImpl (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) : BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c =>
+    let r := Host.roundRne .f32 (Exact.addR (Format.f32.manBits + 1) .nearestEven (a.mul b) c)
+    if Fp.isNaNF32 r then matrixNanFma x y acc else r
+  | _, _, _ => matrixNanFma x y acc
+
+@[csimp] theorem nanFmaStepDec_csimp : @nanFmaStepDec = @nanFmaStepDecImpl := by
+  funext x y a b acc
+  unfold nanFmaStepDec nanFmaStepDecImpl
+  cases a <;> cases b <;> cases toExactF32 acc <;>
+    simp only [Host.roundRne, round_fma_addR] <;> rfl
 
 theorem nanFmaStepDec_eq (x y acc : BitVec 32) (a b : Option Exact)
     (ha : ∀ v, a = some v → Format.f32.toExact? x = some v)
@@ -476,6 +504,21 @@ def MulAddOrder.stepDec (o : MulAddOrder) (k : Nat) (x y : BitVec 32) (a b : Opt
   match a, b, toExactF32 acc with
   | some a, some b, some c => Host.roundRne .f32 (c.add .nearestEven (a.mul b))
   | _, _, _ => o.step .f32 k x y acc
+
+/-- `MulAddOrder.stepDec` as compiled (`MulAddOrder.stepDec_csimp`): the sum through
+`Exact.addR`. -/
+def MulAddOrder.stepDecImpl (o : MulAddOrder) (k : Nat) (x y : BitVec 32) (a b : Option Exact)
+    (acc : BitVec 32) : BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c =>
+    Host.roundRne .f32 (c.addR (Format.f32.manBits + 1) .nearestEven (a.mul b))
+  | _, _, _ => o.step .f32 k x y acc
+
+@[csimp] theorem MulAddOrder.stepDec_csimp : @MulAddOrder.stepDec = @MulAddOrder.stepDecImpl := by
+  funext o k x y a b acc
+  unfold MulAddOrder.stepDec MulAddOrder.stepDecImpl
+  cases a <;> cases b <;> cases toExactF32 acc <;>
+    simp only [Host.roundRne, round_add_addR] <;> rfl
 
 /-- `mulAddChain .f32` on factors decoded by `exactProductFactor?` (`MulAddOrder.stepDec`). -/
 def mulAddChainDec (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec 32)

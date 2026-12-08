@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import RjArith.Float.Round
+import RjArith.Float.RoundEq
 
 /-!
 # Host IEEE operations
@@ -59,6 +59,22 @@ def add (f : Format) (x y : BitVec f.width) : BitVec f.width :=
     | _, .inf _ => y
     | .finite a, .finite b => roundRne f (a.add .nearestEven b)
     | _, _ => defaultNaN f
+
+/-- `add` as compiled (`add_csimp`): the sum through `Exact.addR`. -/
+def addImpl (f : Format) (x y : BitVec f.width) : BitVec f.width :=
+  match (sse f).select [x, y] with
+  | some r => r
+  | none =>
+    match f.decode x, f.decode y with
+    | .inf s, .inf t => if s == t then x else defaultNaN f
+    | .inf _, _ => x
+    | _, .inf _ => y
+    | .finite a, .finite b => roundRne f (a.addR (f.manBits + 1) .nearestEven b)
+    | _, _ => defaultNaN f
+
+@[csimp] theorem add_csimp : @add = @addImpl := by
+  funext f x y
+  simp only [add, addImpl, roundRne, round_add_addR]
 
 /-- `x - y` (a NaN `y` is returned quieted, not negated). -/
 def sub (f : Format) (x y : BitVec f.width) : BitVec f.width :=
@@ -135,6 +151,28 @@ def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
         match f.toExact? x, f.toExact? y, f.toExact? z with
         | some a, some b, some c => roundRne f (Exact.fma .nearestEven a b c)
         | _, _, _ => defaultNaN f
+
+/-- `fma` as compiled (`fma_csimp`): the sum through `Exact.addR`. -/
+def fmaImpl (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
+  match (sse f).select [y, x, z] with
+  | some r => r
+  | none =>
+    let invalidProduct := (f.isInf x && f.isZero y) || (f.isZero x && f.isInf y)
+    if invalidProduct then defaultNaN f
+    else
+      let pInf := f.isInf x || f.isInf y
+      let pNeg := f.neg x != f.neg y
+      if pInf then
+        (if f.isInf z && f.neg z != pNeg then defaultNaN f else f.infBits pNeg)
+      else if f.isInf z then z
+      else
+        match f.toExact? x, f.toExact? y, f.toExact? z with
+        | some a, some b, some c => roundRne f (Exact.addR (f.manBits + 1) .nearestEven (a.mul b) c)
+        | _, _, _ => defaultNaN f
+
+@[csimp] theorem fma_csimp : @fma = @fmaImpl := by
+  funext f x y z
+  simp only [fma, fmaImpl, roundRne, round_fma_addR]
 
 /-- `ldexpf(x, e)`/`ldexp(x, e)` (`__builtin_ldexpf`/`__builtin_ldexp`, glibc `scalbnf`/`scalbn`
 on the oracle host): a NaN gives its quiet copy (glibc returns `x + x`), infinities and zeros are
