@@ -2,6 +2,7 @@
 import Std.Tactic.BVDecide
 import RjArith.Core.Dpp
 import RjArith.Int.ArithBits
+import RjArith.Float.Half
 
 /-!
 # 16-bit integer arithmetic (`integer16.cpp`)
@@ -23,6 +24,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:15-154 @ e74d24
 -/
 namespace RjArith.Int.Int16
 open RjArith RjArith.Int.ArithBits
+open RjArith.Float.Half (halfOf writeHalf)
 
 /-- The operation selector `Integer16`. `mul` ignores CLAMP; `mulClamp` (the gfx942 forms)
 saturates the full product.
@@ -43,11 +45,6 @@ operations (`x -= (x & 0x8000) ? 65536 : 0`).
 Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:66-71 @ e74d2436 -/
 def widen (signed : Bool) (x : BitVec 16) : BitVec 64 :=
   if signed then x.signExtend 64 else x.setWidth 64
-
-/-- The low (`high = false`) or high half of a 32-bit word: `uint16_t(word >> (16 * high))`.
-Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:66-67 @ e74d2436 -/
-def halfOf (w : BitVec 32) (high : Bool) : BitVec 16 :=
-  (w >>> (if high then 16 else 0)).setWidth 16
 
 /-- One element of `arithmetic<Op, Signed, Packed>` at CPU level 0, from the selected 16-bit
 halves of A and B. Shifts move `uint32_t(y)` by `uint32_t(x) & 15`; signed right shifts see the
@@ -96,12 +93,6 @@ def lane (op : Op) (signed packed : Bool) (am : BitVec 64) (a b : BitVec 32) : B
     hi ++ lo
   else lo.setWidth 32
 
-/-- The True16 destination write: the result's low 16 bits go to the half of `old` that
-`ALU_HIGH_D` selects (`shift`: 0 or 16), the other half is kept.
-Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:115-116 @ e74d2436 -/
-def writeHalf (old r : BitVec 32) (shift : Nat) : BitVec 32 :=
-  (old &&& ~~~((0xffff : BitVec 32) <<< shift)) ||| (r <<< shift)
-
 /-- The accepted low controls (`known`): the packed half selectors of A and B and `PK_CLAMP`, or
 `ALU_HIGH_A/B/D` and `ALU_CLAMP` for True16 forms.
 Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:33-36 @ e74d2436 -/
@@ -120,10 +111,10 @@ def arithmetic (op : Op) (signed packed : Bool) (flags mode : BitVec 64) (exec :
     validate flags (mode &&& ~~~accepted packed)
     if exec == 0 then return d
     let am := selectorMode packed mode
-    let shift : Nat := if mode &&& aluHighD != 0 then 16 else 0
+    let high := mode &&& aluHighD != 0
     return Vgpr.mapExec exec d fun i =>
       let r := lane op signed packed am a[i] b[i]
-      if packed then r else writeHalf d[i] r shift
+      if packed then r else writeHalf d[i] high (r.setWidth 16)
   if packed && mode >>> 32 != 0 then .error .invalidFlags
   else Dpp.dispatch exec mode a run
 
@@ -200,18 +191,8 @@ theorem lane_packed_default (op : Op) (s k : Bool) (a b : BitVec 32) :
   cases k <;> simp only [lane, halfOf, pkClamp, pkLoAHigh, pkLoBHigh, pkHiALow, pkHiBLow] <;>
     congr 2 <;> bv_decide
 
-/-- The True16 write keeps the half of the old word that `ALU_HIGH_D` does not select, and
-writes the low 16 bits of the result to the other. -/
-theorem writeHalf_halves (old r : BitVec 32) :
-    (writeHalf old (r &&& 0xffff) 0 >>> 16 = old >>> 16 ∧
-      writeHalf old (r &&& 0xffff) 0 &&& 0xffff = r &&& 0xffff) ∧
-    (writeHalf old (r &&& 0xffff) 16 &&& 0xffff = old &&& 0xffff ∧
-      writeHalf old (r &&& 0xffff) 16 >>> 16 = r &&& 0xffff) := by
-  simp only [writeHalf]
-  bv_decide
-
-/-- The True16 lane result is a zero-extended element, so `writeHalf` changes only the
-selected half. -/
+/-- The True16 lane result is a zero-extended element, so writing its low 16 bits
+(`writeHalf`, `RjArith.Float.Half.writeHalf_halves`) loses nothing. -/
 theorem lane_true16_low (op : Op) (s : Bool) (am : BitVec 64) (a b : BitVec 32) :
     lane op s false am a b &&& 0xffff = lane op s false am a b := by
   simp only [lane, Bool.false_eq_true, ↓reduceIte]
@@ -228,8 +209,8 @@ theorem arithmetic_lift (op : Op) (s p : Bool) (flags mode : BitVec 64) (exec : 
     arithmetic op s p flags mode exec d a b =
       .ok (Vgpr.mapExec exec d fun i =>
         if p then lane op s p (selectorMode p mode) a[i] b[i]
-        else writeHalf d[i] (lane op s p (selectorMode p mode) a[i] b[i])
-          (if mode &&& aluHighD != 0 then 16 else 0)) := by
+        else writeHalf d[i] (mode &&& aluHighD != 0)
+          ((lane op s p (selectorMode p mode) a[i] b[i]).setWidth 16)) := by
   unfold arithmetic
   rw [ite_eq_right (by simp [hdpp]), Dpp.dispatch_noDpp _ _ _ _ hdpp]
   simp only [hv]

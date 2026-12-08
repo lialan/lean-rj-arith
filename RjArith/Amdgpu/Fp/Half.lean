@@ -10,9 +10,9 @@ The kernels of `src/fp/half_binary.cpp`: FP16 ADD, SUB, SUBREV and MUL, the FP16
 gfx1030), gfx11 (`rdna3`), gfx12, CDNA (gfx908, gfx942, gfx950) and gfx1250, Wave32 and Wave64,
 at CPU level 0, with the FP16 helpers they share (`common/packed_alu.h`, `fp/half_fma_scalar.h`)
 and the inherited Compatibility FP-status classifiers (`fp/gfx942_half_status.h`,
-`fp/gfx10_half_status.h`). The FP16 encodings (`f16ToF32`, `floatToF16`) are
-`RjArith.Float.Half`'s, the narrowing `halfFmaNarrow` is `RjArith.Amdgpu.Math`'s, `halfOf` is
-`RjArith.Amdgpu.Fp.Select`'s and `halfFmaClamp` is `RjArith.Amdgpu.Fp.Exponent`'s.
+`fp/gfx10_half_status.h`). The FP16 encodings and register halves (`f16ToF32`, `floatToF16`,
+`halfOf`, `flushF16`) are `RjArith.Float.Half`'s, the narrowing `halfFmaNarrow` is
+`RjArith.Amdgpu.Math`'s and `halfFmaClamp` is `RjArith.Amdgpu.Fp.Exponent`'s.
 
 - `halfBinary` is the `half_binary<Op, Packed, Rdna3, ExactCapable>` template: DPP routing of A
   (ordinary forms), validation, the strict-semantics opt-out, the RDNA3 OMOD gate, then one of
@@ -34,9 +34,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:59-72 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Fp.Half
 open RjArith.Float
-open RjArith.Float.Half (f16ToF32 floatToF16)
+open RjArith.Float.Half (f16ToF32 floatToF16 halfOf flushF16)
 open RjArith.Amdgpu.Math (halfFmaNarrow)
-open RjArith.Amdgpu.Fp.Select (halfOf)
 open RjArith.Amdgpu.Fp.Exponent (halfFmaClamp)
 
 /-! ## FP16 encodings and FP64 intermediates -/
@@ -51,9 +50,6 @@ def isNaNF64 (x : BitVec 64) : Bool := x &&& 0x7fffffffffffffff > 0x7ff000000000
 
 /-- Whether FP16 bits are a NaN. -/
 def isNaNF16 (x : BitVec 16) : Bool := x &&& 0x7fff > 0x7c00
-
-/-- Replace an FP16 subnormal by the zero of its sign (guest input or output flushing). -/
-def flushF16 (x : BitVec 16) : BitVec 16 := if x &&& 0x7fff < 0x400 then x &&& 0x8000 else x
 
 /-- Whether an unrounded FP64 value, rounded to FP16 precision in the guest mode with an unbounded
 exponent range, lies below `2^limit` (`half_rounds_below`): `|v|` below `2^limit` less half a unit

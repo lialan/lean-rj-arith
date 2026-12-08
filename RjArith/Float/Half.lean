@@ -5,7 +5,8 @@ import RjArith.Float.Convert
 # FP16, BF16 and FP8 encodings
 
 The encoding conversions upstream shares between instruction families (`common/float_encoding.h`),
-as functions of encodings; every kernel calls these copies. An FP16 value is its 16-bit encoding
+as functions of encodings, and the 16-bit halves of a register word; every kernel calls these
+copies. An FP16 value is its 16-bit encoding
 `BitVec 16` (`Format.f16`): sign in bit 15, biased exponent (bias 15) in bits 14-10, fraction in
 bits 9-0. An FP32 value is its 32-bit encoding (`as_bits(value)` upstream). A caller holding an
 FP16 result in a 32-bit register widens it with `setWidth 32` (high half zero).
@@ -17,6 +18,8 @@ FP16 result in a 32-bit register widens it with `setWidth 32` (high half zero).
   payloads truncated to their top 10 bits (at least 1) and not quieted.
 - `floatToBf16`: `float_to_bf16`, FP32 to BF16 rounding to nearest even; NaNs quieted.
 - `fp8ToF32`: `fp8_to_float<Bf8>` (OCP, not FNUZ), exact FP8 E4M3 / BF8 E5M2 widening.
+- `halfOf`, `writeHalf`: read or replace the low or high 16-bit half of a register word.
+- `flushF16`: an FP16 subnormal replaced by the zero of its sign (guest flushing).
 
 The functions are upstream's integer code, translated bit for bit; `floatToF16` equals
 `Convert.narrow .f32 .f16 { saturate }` on every non-NaN input.
@@ -124,6 +127,22 @@ def fp8ToF32 (bf8 : Bool) (x : BitVec 8) : BitVec 32 :=
         sign ||| (e + 127 - bias).toNat <<< 23 ||| (f &&& (2 ^ fractionBits - 1)) <<< (23 - fractionBits)
     else sign ||| (exponent + 127 - bias) <<< 23 ||| fraction <<< (23 - fractionBits)
 
+/-! ## Halves of a register word -/
+
+/-- The 16-bit half of a word that `high` selects (`uint16_t(word >> (16 * high))`).
+Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:66-67 @ e74d2436 -/
+def halfOf (w : BitVec 32) (high : Bool) : BitVec 16 := (if high then w >>> 16 else w).setWidth 16
+
+/-- Replace the 16-bit half of `old` that `high` selects by `v`, keeping the other half
+(`(d & ~(0xffff << shift)) | (v << shift)`).
+Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16.cpp:115-116 @ e74d2436 -/
+def writeHalf (old : BitVec 32) (high : Bool) (v : BitVec 16) : BitVec 32 :=
+  if high then (old &&& 0x0000ffff) ||| (v.setWidth 32 <<< 16)
+  else (old &&& 0xffff0000) ||| v.setWidth 32
+
+/-- Replace an FP16 subnormal by the zero of its sign (guest input or output flushing). -/
+def flushF16 (x : BitVec 16) : BitVec 16 := if x &&& 0x7fff < 0x400 then x &&& 0x8000 else x
+
 /-! ## Examples -/
 
 /-- FP16 widening: one, the smallest subnormal, the largest subnormal, negative subnormals and
@@ -164,6 +183,28 @@ theorem fp8ToF32_examples :
     fp8ToF32 false 0x7e = 0x43e00000 ∧ fp8ToF32 false 0xff = 0xffc00000 ∧
     fp8ToF32 true 0x7c = 0x7f800000 ∧ fp8ToF32 true 0x7d = 0x7fc00000 ∧
     fp8ToF32 false 0x01 = 0x3b000000 := by
+  decide +kernel
+
+/-- `writeHalf` keeps the half of the old word that `high` does not select and writes `v` to the
+other, where `halfOf` reads it back. -/
+theorem writeHalf_halves (old : BitVec 32) (v : BitVec 16) :
+    (writeHalf old false v >>> 16 = old >>> 16 ∧ halfOf (writeHalf old false v) false = v) ∧
+    (writeHalf old true v &&& 0xffff = old &&& 0xffff ∧ halfOf (writeHalf old true v) true = v) := by
+  have lo : ∀ i, i < 32 → (0x0000ffff#32).getLsbD i = decide (i < 16) := by decide
+  have hi : ∀ i, i < 32 → (0xffff0000#32).getLsbD i = decide (16 ≤ i) := by decide
+  simp only [writeHalf, halfOf, Bool.false_eq_true, ↓reduceIte]
+  refine ⟨⟨?_, ?_⟩, ?_, ?_⟩ <;> ext i h <;>
+    simp [← BitVec.getLsbD_eq_getElem, BitVec.getLsbD_and, BitVec.getLsbD_or,
+      BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth] <;>
+    (try simp (disch := omega) only [lo]) <;> (try simp (disch := omega) only [hi]) <;>
+    by_cases h16 : i < 16 <;>
+    simp (disch := omega) [h16, show i < 32 by omega, show ¬ 16 + i < 16 by omega] <;>
+    simp_all <;> omega
+
+/-- Flushing keeps normals, infinities and NaNs and maps subnormals to the zero of their sign. -/
+theorem flushF16_examples :
+    flushF16 0x03ff = 0x0000 ∧ flushF16 0x8001 = 0x8000 ∧ flushF16 0x0400 = 0x0400 ∧
+    flushF16 0xfc00 = 0xfc00 ∧ flushF16 0x7e00 = 0x7e00 := by
   decide +kernel
 
 end RjArith.Float.Half

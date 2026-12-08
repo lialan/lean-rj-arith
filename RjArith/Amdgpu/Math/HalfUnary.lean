@@ -139,12 +139,11 @@ namespace HalfLane
 
 /-- Write a 16-bit result into the half of `old` that `ALU_HIGH_D` selects. -/
 def writeHalf (mode : BitVec 64) (old : BitVec 32) (r : BitVec 16) : BitVec 32 :=
-  let shift := if mode &&& aluHighD != 0 then 16 else 0
-  (old &&& ~~~((0xffff : BitVec 32) <<< shift)) ||| (r.setWidth 32 <<< shift)
+  RjArith.Float.Half.writeHalf old (mode &&& aluHighD != 0) r
 
 /-- The 16-bit half of `a` that `ALU_HIGH_A` selects. -/
 def readHalf (mode : BitVec 64) (a : BitVec 32) : BitVec 16 :=
-  (a >>> if mode &&& aluHighA != 0 then 16 else 0).setWidth 16
+  RjArith.Float.Half.halfOf a (mode &&& aluHighA != 0)
 
 end HalfLane
 

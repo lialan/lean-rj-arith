@@ -24,33 +24,13 @@ MIN3_NUM/MAX3_NUM of gfx1250 and gfx950, at CPU level 0.
   semantics reject an active selected NaN operand (`packedHasNaN`, the data-dependent strict
   rejection of `rj_arith_fp.h`).
 
-The FP16 register-half helpers live in `Select` (unit-local names) so they do not clash with other
-units' FP16 helpers in `RjArith.Amdgpu.Fp`.
+The FP16 register-half helpers (`halfOf`, `writeHalf`, `flushF16`) are `RjArith.Float.Half`'s.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/minmax.cpp:19-127 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_minmax.cpp:20-215 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Fp
 open RjArith.Float
-open RjArith.Float.Half (f16ToF32 floatToF16)
-
-/-! ## FP16 halves of a register word -/
-
-namespace Select
-
-/-- The FP16 half of a word that `high` selects (`uint16_t(word >> shift)`). -/
-def halfOf (w : BitVec 32) (high : Bool) : BitVec 16 := (if high then w >>> 16 else w).setWidth 16
-
-/-- Replace the FP16 half of `old` that `high` selects by `v`, keeping the other half
-(`(d & ~(0xffff << shift)) | (v << shift)`). -/
-def writeHalf (old : BitVec 32) (high : Bool) (v : BitVec 16) : BitVec 32 :=
-  if high then (old &&& 0x0000ffff) ||| (v.setWidth 32 <<< 16)
-  else (old &&& 0xffff0000) ||| v.setWidth 32
-
-/-- Guest input flushing of FP16 bits: a subnormal becomes the zero of its sign. -/
-def flushF16 (flushIn : Bool) (bits : BitVec 16) : BitVec 16 :=
-  if flushIn && bits &&& 0x7fff < 0x400 then bits &&& 0x8000 else bits
-
-end Select
+open RjArith.Float.Half (f16ToF32 floatToF16 halfOf writeHalf flushF16)
 
 /-! ## Ternary selection -/
 
@@ -236,9 +216,12 @@ ABS and NEG, the selection in FP32, nearest-even narrowing and `selectionOutput`
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_minmax.cpp:66-105 @ e74d2436 -/
 def minmax3LaneF16 (op : Minmax3) (g : GuestFp) (mode : BitVec 64) (a b c : BitVec 32) :
     BitVec 16 :=
-  let ab := Select.flushF16 g.flushIn (Select.halfOf a (mode &&& aluHighA != 0))
-  let bb := Select.flushF16 g.flushIn (Select.halfOf b (mode &&& aluHighB != 0))
-  let cb := Select.flushF16 g.flushIn (Select.halfOf c (mode &&& aluHighC != 0))
+  let ab := halfOf a (mode &&& aluHighA != 0)
+  let bb := halfOf b (mode &&& aluHighB != 0)
+  let cb := halfOf c (mode &&& aluHighC != 0)
+  let ab := if g.flushIn then flushF16 ab else ab
+  let bb := if g.flushIn then flushF16 bb else bb
+  let cb := if g.flushIn then flushF16 cb else cb
   let x := aluInputBits (f16ToF32 ab) mode
   let y := aluInputBits (f16ToF32 bb) (mode >>> 1)
   let z := aluInputBits (f16ToF32 cb) (mode >>> 2)
@@ -259,7 +242,7 @@ def minmax3F16 (op : Minmax3) (flags : BitVec 64) (exec : BitVec 32) (mode : Bit
     if exec == 0 then return .unchanged d
     let high := mode &&& aluHighD != 0
     return ⟨Vgpr.mapExec exec d fun i =>
-      Select.writeHalf d[i] high (minmax3LaneF16 op g mode a[i] b[i] c[i]), exec, 0⟩
+      writeHalf d[i] high (minmax3LaneF16 op g mode a[i] b[i] c[i]), exec, 0⟩
 
 /-- `minmax3_wave64<Op>` on FP16 (`Dpp.wave64Halves`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_minmax.cpp:116-141 @ e74d2436 -/
@@ -299,7 +282,7 @@ def packedHasNaN {n : Nat} (exec : BitVec n) (mode : BitVec 64) (a b c : Vgpr n)
     exec.getLsbD i.val && [false, true].any fun high =>
       let selected := packedHalfFlags mode high >>> 9
       let nanAt (w : BitVec 32) (k : Nat) : Bool :=
-        Select.halfOf w (selected.getLsbD k) &&& 0x7fff > 0x7c00
+        halfOf w (selected.getLsbD k) &&& 0x7fff > 0x7c00
       nanAt a[i] 0 || nanAt b[i] 1 || nanAt c[i] 2
 
 /-- The FP16 selection of a packed form: MINIMUM3/MAXIMUM3 when propagating, else
