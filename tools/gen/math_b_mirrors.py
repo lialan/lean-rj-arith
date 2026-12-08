@@ -135,8 +135,9 @@ def kernel(e):
     args = 'flags inst exec d a'
     if f in ('cdna_unary.cpp', 'cdna_half.cpp'):
         base = op.replace('_legacy', '')
+        cop = {'sin': '(.trig false)', 'cos': '(.trig true)'}.get(base, f'(.unary .{base})')
         k = ('cdnaEntry' if f == 'cdna_unary.cpp' else 'cdnaHalfEntry') + w64
-        call = f'{k} .{arch} .{base}'
+        call = f'{k} .{arch} {cop}'
         return 'unary', fmt, f'{call} {args}', call
     if f == 'rcp_iflag.cpp':
         target = {'': '(.rdna true)', 'gfx12': '(.rdna false)'}.get(arch, f'.{arch}')

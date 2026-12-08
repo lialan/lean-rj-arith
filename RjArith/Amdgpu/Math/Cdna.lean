@@ -84,15 +84,28 @@ def gfx950Math {n : Nat} (cfg : Gfx950MathCfg)
         return ← call ((core &&& ~~~semanticsMask) ||| semLoose) exec coreMode
     call core exec coreMode) MathResult.mapD
 
-/-- The FP32 operations of `cdna_unary.cpp`. -/
-inductive CdnaOp where
+/-- The inherited unary models of `cdna_unary.cpp` and `cdna_half.cpp`. -/
+inductive CdnaUnaryOp where
   | rcp
   | rsq
   | sqrt
   | exp
   | log
-  | sin
-  | cos
+  deriving DecidableEq, Repr
+
+/-- The `UnaryOp` of an inherited unary model. -/
+def CdnaUnaryOp.toUnaryOp : CdnaUnaryOp → UnaryOp
+  | .rcp => .rcp
+  | .rsq => .rsq
+  | .sqrt => .sqrt
+  | .exp => .exp
+  | .log => .log
+
+/-- The operations of `cdna_unary.cpp` and `cdna_half.cpp`: an inherited unary model (callee
+`unaryEntry`/`halfUnaryEntry`) or SIN/COS (callee `trigEntry`/`halfTrigEntry`). -/
+inductive CdnaOp where
+  | unary (op : CdnaUnaryOp)
+  | trig (cosine : Bool)
   deriving DecidableEq, Repr
 
 /-- The CDNA targets of `cdna_unary.cpp` and `cdna_half.cpp`. -/
@@ -105,39 +118,27 @@ inductive CdnaTarget where
 /-- The `gfx950_math` parameters of each FP32 operation.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:283-368 @ e74d2436 -/
 def CdnaOp.gfx950Cfg : CdnaOp → Gfx950MathCfg
-  | .rcp => { regOmodCaptured := true, sdwaOmodCaptured := true }
-  | .rsq => { sdwaOmodCaptured := true }
-  | .sqrt => { rejectExplicitStatus := true }
-  | .exp => { regOmodCaptured := true }
-  | .log => {}
-  | .sin => { denormGatesOmod := true }
-  | .cos => {}
-
-/-- The `UnaryOp` of a non-trigonometric operation; SIN and COS map to an unused `.rcp` (their
-callees are the trig entries). -/
-def CdnaOp.unaryOp : CdnaOp → UnaryOp
-  | .rcp => .rcp
-  | .rsq => .rsq
-  | .sqrt => .sqrt
-  | .exp => .exp
-  | .log => .log
-  | .sin | .cos => .rcp
+  | .unary .rcp => { regOmodCaptured := true, sdwaOmodCaptured := true }
+  | .unary .rsq => { sdwaOmodCaptured := true }
+  | .unary .sqrt => { rejectExplicitStatus := true }
+  | .unary .exp => { regOmodCaptured := true }
+  | .unary .log => {}
+  | .trig false => { denormGatesOmod := true }
+  | .trig true => {}
 
 /-- The inherited public entry of an operation: the gfx11 (`rdna3`) or gfx12 Wave32 entry. -/
 def cdnaCallee (op : CdnaOp) (rdna3 : Bool) (d a : Vgpr 32) :
     BitVec 64 → BitVec 32 → BitVec 64 → Except RjError (MathResult 32) :=
   fun flags exec mode => match op with
-    | .sin => trigEntry false rdna3 flags mode exec d a
-    | .cos => trigEntry true rdna3 flags mode exec d a
-    | op => unaryEntry (.rdna rdna3) op.unaryOp flags mode exec d a
+    | .trig cosine => trigEntry cosine rdna3 flags mode exec d a
+    | .unary op => unaryEntry (.rdna rdna3) op.toUnaryOp flags mode exec d a
 
 /-- The inherited public gfx11 Wave64 entry of an operation. -/
 def cdnaCalleeWave64 (op : CdnaOp) (d a : Vgpr 64) :
     BitVec 64 → BitVec 64 → BitVec 64 → Except RjError (MathResult 64) :=
   fun flags exec mode => match op with
-    | .sin => trigEntryWave64 false true flags mode exec d a
-    | .cos => trigEntryWave64 true true flags mode exec d a
-    | op => unaryEntryWave64 (.rdna true) op.unaryOp flags mode exec d a
+    | .trig cosine => trigEntryWave64 cosine true flags mode exec d a
+    | .unary op => unaryEntryWave64 (.rdna true) op.toUnaryOp flags mode exec d a
 
 /-- A Wave32 FP32 entry of `cdna_unary.cpp`: gfx942 `sdwaMath` over the gfx11 entry (SDWA output
 in the guest rounding for SIN, nearest otherwise), gfx1250 `inheritedMath` over the gfx12 entry,
@@ -147,7 +148,7 @@ def cdnaEntry (target : CdnaTarget) (op : CdnaOp) (flags inst : BitVec 64) (exec
     (d a : Vgpr 32) : Except RjError (MathResult 32) :=
   match target with
   | .gfx942 =>
-    sdwaMath (if op == .sin then .f32Mode else .f32Nearest)
+    sdwaMath (if op == .trig false then .f32Mode else .f32Nearest)
       (fun flags mode => cdnaCallee op true d a flags exec mode) flags inst exec
   | .gfx1250 => inheritedMath (fun flags mode => cdnaCallee op false d a flags exec mode) flags inst
   | .gfx950 => gfx950Math op.gfx950Cfg (cdnaCallee op true d a) flags inst exec
@@ -159,7 +160,7 @@ def cdnaEntryWave64 (target : CdnaTarget) (op : CdnaOp) (flags inst exec : BitVe
   match target with
   | .gfx950 => gfx950Math op.gfx950Cfg (cdnaCalleeWave64 op d a) flags inst exec
   | _ =>
-    sdwaMath (if op == .sin then .f32Mode else .f32Nearest)
+    sdwaMath (if op == .trig false then .f32Mode else .f32Nearest)
       (fun flags mode => cdnaCalleeWave64 op d a flags exec mode) flags inst exec
 
 /-! ## FP16 (`cdna_half.cpp`) -/
@@ -198,17 +199,15 @@ def gfx950HalfMath {n : Nat}
 def cdnaHalfCallee (op : CdnaOp) (rdna3 : Bool) (d a : Vgpr 32) :
     BitVec 64 → BitVec 32 → BitVec 64 → Except RjError (MathResult 32) :=
   fun flags exec mode => match op with
-    | .sin => halfTrigEntry false rdna3 flags mode exec d a
-    | .cos => halfTrigEntry true rdna3 flags mode exec d a
-    | op => halfUnaryEntry (.rdna rdna3) op.unaryOp flags mode exec d a
+    | .trig cosine => halfTrigEntry cosine rdna3 flags mode exec d a
+    | .unary op => halfUnaryEntry (.rdna rdna3) op.toUnaryOp flags mode exec d a
 
 /-- The inherited public gfx11 FP16 Wave64 entry of an operation. -/
 def cdnaHalfCalleeWave64 (op : CdnaOp) (d a : Vgpr 64) :
     BitVec 64 → BitVec 64 → BitVec 64 → Except RjError (MathResult 64) :=
   fun flags exec mode => match op with
-    | .sin => halfTrigEntryWave64 false true flags mode exec d a
-    | .cos => halfTrigEntryWave64 true true flags mode exec d a
-    | op => halfUnaryEntryWave64 (.rdna true) op.unaryOp flags mode exec d a
+    | .trig cosine => halfTrigEntryWave64 cosine true flags mode exec d a
+    | .unary op => halfUnaryEntryWave64 (.rdna true) op.toUnaryOp flags mode exec d a
 
 /-- A Wave32 FP16 entry of `cdna_half.cpp`: gfx942 `inheritedHalfMath` with SDWA over the gfx11
 entry, gfx1250 without SDWA over the gfx12 entry, gfx950 `gfx950HalfMath` over the gfx11 entry.

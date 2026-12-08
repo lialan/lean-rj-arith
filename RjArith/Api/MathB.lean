@@ -23,463 +23,465 @@ namespace RjArith.Api
 open RjArith RjArith.Amdgpu
 open RjArith.Amdgpu.Math (unaryMirror preopMirror halfTrigModeMirror)
 
-/-- `V_RCP_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .rcp`.
+/-- `V_RCP_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:100-104 @ e74d2436 -/
 def rj_arith_v_rcp_f32_w32_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx942 .rcp flags inst exec d a
+    Math.cdnaEntry .gfx942 (.unary .rcp) flags inst exec d a
 
-/-- `V_RCP_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 .rcp`.
+/-- `V_RCP_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:107-111 @ e74d2436 -/
 def rj_arith_v_rcp_f32_w64_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx942 .rcp flags inst exec d a
+    Math.cdnaEntryWave64 .gfx942 (.unary .rcp) flags inst exec d a
 
-/-- `V_RCP_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 .rcp`.
+/-- `V_RCP_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:114-119 @ e74d2436 -/
 def rj_arith_v_rcp_f32_w32_gfx1250 : Mirror :=
   unaryMirror .f32 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx1250 .rcp flags inst exec d a
+    Math.cdnaEntry .gfx1250 (.unary .rcp) flags inst exec d a
 
-/-- `V_RSQ_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .rsq`.
+/-- `V_RSQ_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:122-126 @ e74d2436 -/
 def rj_arith_v_rsq_f32_w32_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx942 .rsq flags inst exec d a
+    Math.cdnaEntry .gfx942 (.unary .rsq) flags inst exec d a
 
-/-- `V_RSQ_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 .rsq`.
+/-- `V_RSQ_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:129-133 @ e74d2436 -/
 def rj_arith_v_rsq_f32_w64_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx942 .rsq flags inst exec d a
+    Math.cdnaEntryWave64 .gfx942 (.unary .rsq) flags inst exec d a
 
-/-- `V_RSQ_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 .rsq`.
+/-- `V_RSQ_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:136-141 @ e74d2436 -/
 def rj_arith_v_rsq_f32_w32_gfx1250 : Mirror :=
   unaryMirror .f32 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx1250 .rsq flags inst exec d a
+    Math.cdnaEntry .gfx1250 (.unary .rsq) flags inst exec d a
 
-/-- `V_SQRT_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .sqrt`.
+/-- `V_SQRT_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:144-149 @ e74d2436 -/
 def rj_arith_v_sqrt_f32_w32_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx942 .sqrt flags inst exec d a
+    Math.cdnaEntry .gfx942 (.unary .sqrt) flags inst exec d a
 
-/-- `V_SQRT_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 .sqrt`.
+/-- `V_SQRT_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:152-157 @ e74d2436 -/
 def rj_arith_v_sqrt_f32_w64_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx942 .sqrt flags inst exec d a
+    Math.cdnaEntryWave64 .gfx942 (.unary .sqrt) flags inst exec d a
 
-/-- `V_SQRT_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 .sqrt`.
+/-- `V_SQRT_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:160-165 @ e74d2436 -/
 def rj_arith_v_sqrt_f32_w32_gfx1250 : Mirror :=
   unaryMirror .f32 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx1250 .sqrt flags inst exec d a
+    Math.cdnaEntry .gfx1250 (.unary .sqrt) flags inst exec d a
 
-/-- `V_EXP_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .exp`; G3 (`exp2f`) in mode 0.
+/-- `V_EXP_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.unary .exp)`; G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:168-172 @ e74d2436 -/
 def rj_arith_v_exp_f32_w32_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx942 .exp flags inst exec d a
+    Math.cdnaEntry .gfx942 (.unary .exp) flags inst exec d a
 
-/-- `V_EXP_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 .exp`; G3 (`exp2f`) in mode 0.
+/-- `V_EXP_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 (.unary .exp)`; G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:175-179 @ e74d2436 -/
 def rj_arith_v_exp_f32_w64_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx942 .exp flags inst exec d a
+    Math.cdnaEntryWave64 .gfx942 (.unary .exp) flags inst exec d a
 
-/-- `V_EXP_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 .exp`; G3 (`exp2f`) in mode 0.
+/-- `V_EXP_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 (.unary .exp)`; G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:182-187 @ e74d2436 -/
 def rj_arith_v_exp_f32_w32_gfx1250 : Mirror :=
   unaryMirror .f32 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx1250 .exp flags inst exec d a
+    Math.cdnaEntry .gfx1250 (.unary .exp) flags inst exec d a
 
-/-- `V_LOG_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .log`; G3 (`log2f`) in mode 0.
+/-- `V_LOG_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.unary .log)`; G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:190-194 @ e74d2436 -/
 def rj_arith_v_log_f32_w32_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx942 .log flags inst exec d a
+    Math.cdnaEntry .gfx942 (.unary .log) flags inst exec d a
 
-/-- `V_LOG_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 .log`; G3 (`log2f`) in mode 0.
+/-- `V_LOG_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 (.unary .log)`; G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:197-201 @ e74d2436 -/
 def rj_arith_v_log_f32_w64_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx942 .log flags inst exec d a
+    Math.cdnaEntryWave64 .gfx942 (.unary .log) flags inst exec d a
 
-/-- `V_LOG_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 .log`; G3 (`log2f`) in mode 0.
+/-- `V_LOG_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 (.unary .log)`; G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:204-209 @ e74d2436 -/
 def rj_arith_v_log_f32_w32_gfx1250 : Mirror :=
   unaryMirror .f32 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx1250 .log flags inst exec d a
+    Math.cdnaEntry .gfx1250 (.unary .log) flags inst exec d a
 
-/-- `V_SIN_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .sin`.
+/-- `V_SIN_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:212-216 @ e74d2436 -/
 def rj_arith_v_sin_f32_w32_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx942 .sin flags inst exec d a
+    Math.cdnaEntry .gfx942 (.trig false) flags inst exec d a
 
-/-- `V_SIN_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 .sin`.
+/-- `V_SIN_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:219-223 @ e74d2436 -/
 def rj_arith_v_sin_f32_w64_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx942 .sin flags inst exec d a
+    Math.cdnaEntryWave64 .gfx942 (.trig false) flags inst exec d a
 
-/-- `V_SIN_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 .sin`.
+/-- `V_SIN_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:226-231 @ e74d2436 -/
 def rj_arith_v_sin_f32_w32_gfx1250 : Mirror :=
   unaryMirror .f32 "excp_flag_user" ⟨.loose, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx1250 .sin flags inst exec d a
+    Math.cdnaEntry .gfx1250 (.trig false) flags inst exec d a
 
-/-- `V_COS_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .cos`.
+/-- `V_COS_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:234-238 @ e74d2436 -/
 def rj_arith_v_cos_f32_w32_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx942 .cos flags inst exec d a
+    Math.cdnaEntry .gfx942 (.trig true) flags inst exec d a
 
-/-- `V_COS_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 .cos`.
+/-- `V_COS_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:241-245 @ e74d2436 -/
 def rj_arith_v_cos_f32_w64_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx942 .cos flags inst exec d a
+    Math.cdnaEntryWave64 .gfx942 (.trig true) flags inst exec d a
 
-/-- `V_COS_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 .cos`.
+/-- `V_COS_F32`, gfx1250, Wave32: `cdnaEntry .gfx1250 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:248-253 @ e74d2436 -/
 def rj_arith_v_cos_f32_w32_gfx1250 : Mirror :=
   unaryMirror .f32 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx1250 .cos flags inst exec d a
+    Math.cdnaEntry .gfx1250 (.trig true) flags inst exec d a
 
-/-- `V_EXP_LEGACY_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .exp`; G3 (`exp2f`) in mode 0.
+/-- `V_EXP_LEGACY_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.unary .exp)`; G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:256-260 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:168-172 @ e74d2436 -/
 def rj_arith_v_exp_legacy_f32_w32_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx942 .exp flags inst exec d a
+    Math.cdnaEntry .gfx942 (.unary .exp) flags inst exec d a
 
-/-- `V_EXP_LEGACY_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 .exp`; G3 (`exp2f`) in mode 0.
+/-- `V_EXP_LEGACY_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 (.unary .exp)`; G3 (`exp2f`) in
+mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:263-267 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:175-179 @ e74d2436 -/
 def rj_arith_v_exp_legacy_f32_w64_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx942 .exp flags inst exec d a
+    Math.cdnaEntryWave64 .gfx942 (.unary .exp) flags inst exec d a
 
-/-- `V_LOG_LEGACY_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .log`; G3 (`log2f`) in mode 0.
+/-- `V_LOG_LEGACY_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.unary .log)`; G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:270-274 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:190-194 @ e74d2436 -/
 def rj_arith_v_log_legacy_f32_w32_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx942 .log flags inst exec d a
+    Math.cdnaEntry .gfx942 (.unary .log) flags inst exec d a
 
-/-- `V_LOG_LEGACY_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 .log`; G3 (`log2f`) in mode 0.
+/-- `V_LOG_LEGACY_F32`, gfx942, Wave64: `cdnaEntryWave64 .gfx942 (.unary .log)`; G3 (`log2f`) in
+mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:277-281 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:197-201 @ e74d2436 -/
 def rj_arith_v_log_legacy_f32_w64_gfx942 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx942 .log flags inst exec d a
+    Math.cdnaEntryWave64 .gfx942 (.unary .log) flags inst exec d a
 
-/-- `V_RCP_F32`, gfx950, Wave32: `cdnaEntry .gfx950 .rcp`.
+/-- `V_RCP_F32`, gfx950, Wave32: `cdnaEntry .gfx950 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:284-288 @ e74d2436 -/
 def rj_arith_v_rcp_f32_w32_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx950 .rcp flags inst exec d a
+    Math.cdnaEntry .gfx950 (.unary .rcp) flags inst exec d a
 
-/-- `V_RCP_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 .rcp`.
+/-- `V_RCP_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:290-294 @ e74d2436 -/
 def rj_arith_v_rcp_f32_w64_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx950 .rcp flags inst exec d a
+    Math.cdnaEntryWave64 .gfx950 (.unary .rcp) flags inst exec d a
 
-/-- `V_RSQ_F32`, gfx950, Wave32: `cdnaEntry .gfx950 .rsq`.
+/-- `V_RSQ_F32`, gfx950, Wave32: `cdnaEntry .gfx950 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:296-300 @ e74d2436 -/
 def rj_arith_v_rsq_f32_w32_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.perCall, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx950 .rsq flags inst exec d a
+    Math.cdnaEntry .gfx950 (.unary .rsq) flags inst exec d a
 
-/-- `V_RSQ_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 .rsq`.
+/-- `V_RSQ_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:302-306 @ e74d2436 -/
 def rj_arith_v_rsq_f32_w64_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.perCall, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx950 .rsq flags inst exec d a
+    Math.cdnaEntryWave64 .gfx950 (.unary .rsq) flags inst exec d a
 
-/-- `V_SQRT_F32`, gfx950, Wave32: `cdnaEntry .gfx950 .sqrt`.
+/-- `V_SQRT_F32`, gfx950, Wave32: `cdnaEntry .gfx950 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:308-313 @ e74d2436 -/
 def rj_arith_v_sqrt_f32_w32_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.perCall, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx950 .sqrt flags inst exec d a
+    Math.cdnaEntry .gfx950 (.unary .sqrt) flags inst exec d a
 
-/-- `V_SQRT_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 .sqrt`.
+/-- `V_SQRT_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:315-320 @ e74d2436 -/
 def rj_arith_v_sqrt_f32_w64_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.perCall, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx950 .sqrt flags inst exec d a
+    Math.cdnaEntryWave64 .gfx950 (.unary .sqrt) flags inst exec d a
 
-/-- `V_EXP_F32`, gfx950, Wave32: `cdnaEntry .gfx950 .exp`; G3 (`exp2f`) in mode 0.
+/-- `V_EXP_F32`, gfx950, Wave32: `cdnaEntry .gfx950 (.unary .exp)`; G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:322-326 @ e74d2436 -/
 def rj_arith_v_exp_f32_w32_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx950 .exp flags inst exec d a
+    Math.cdnaEntry .gfx950 (.unary .exp) flags inst exec d a
 
-/-- `V_EXP_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 .exp`; G3 (`exp2f`) in mode 0.
+/-- `V_EXP_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 (.unary .exp)`; G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:328-332 @ e74d2436 -/
 def rj_arith_v_exp_f32_w64_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx950 .exp flags inst exec d a
+    Math.cdnaEntryWave64 .gfx950 (.unary .exp) flags inst exec d a
 
-/-- `V_LOG_F32`, gfx950, Wave32: `cdnaEntry .gfx950 .log`; G3 (`log2f`) in mode 0.
+/-- `V_LOG_F32`, gfx950, Wave32: `cdnaEntry .gfx950 (.unary .log)`; G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:334-338 @ e74d2436 -/
 def rj_arith_v_log_f32_w32_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.perCall, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx950 .log flags inst exec d a
+    Math.cdnaEntry .gfx950 (.unary .log) flags inst exec d a
 
-/-- `V_LOG_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 .log`; G3 (`log2f`) in mode 0.
+/-- `V_LOG_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 (.unary .log)`; G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:340-344 @ e74d2436 -/
 def rj_arith_v_log_f32_w64_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.perCall, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx950 .log flags inst exec d a
+    Math.cdnaEntryWave64 .gfx950 (.unary .log) flags inst exec d a
 
-/-- `V_SIN_F32`, gfx950, Wave32: `cdnaEntry .gfx950 .sin`.
+/-- `V_SIN_F32`, gfx950, Wave32: `cdnaEntry .gfx950 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:346-350 @ e74d2436 -/
 def rj_arith_v_sin_f32_w32_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx950 .sin flags inst exec d a
+    Math.cdnaEntry .gfx950 (.trig false) flags inst exec d a
 
-/-- `V_SIN_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 .sin`.
+/-- `V_SIN_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:352-356 @ e74d2436 -/
 def rj_arith_v_sin_f32_w64_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx950 .sin flags inst exec d a
+    Math.cdnaEntryWave64 .gfx950 (.trig false) flags inst exec d a
 
-/-- `V_COS_F32`, gfx950, Wave32: `cdnaEntry .gfx950 .cos`.
+/-- `V_COS_F32`, gfx950, Wave32: `cdnaEntry .gfx950 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:358-362 @ e74d2436 -/
 def rj_arith_v_cos_f32_w32_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.perCall, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntry .gfx950 .cos flags inst exec d a
+    Math.cdnaEntry .gfx950 (.trig true) flags inst exec d a
 
-/-- `V_COS_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 .cos`.
+/-- `V_COS_F32`, gfx950, Wave64: `cdnaEntryWave64 .gfx950 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:364-368 @ e74d2436 -/
 def rj_arith_v_cos_f32_w64_gfx950 : Mirror :=
   unaryMirror .f32 "trapsts" ⟨.perCall, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaEntryWave64 .gfx950 .cos flags inst exec d a
+    Math.cdnaEntryWave64 .gfx950 (.trig true) flags inst exec d a
 
-/-- `V_RCP_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 .rcp`.
+/-- `V_RCP_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:68-72 @ e74d2436 -/
 def rj_arith_v_rcp_f16_w32_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx942 .rcp flags inst exec d a
+    Math.cdnaHalfEntry .gfx942 (.unary .rcp) flags inst exec d a
 
-/-- `V_RCP_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 .rcp`.
+/-- `V_RCP_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:75-79 @ e74d2436 -/
 def rj_arith_v_rcp_f16_w64_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx942 .rcp flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx942 (.unary .rcp) flags inst exec d a
 
-/-- `V_RCP_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 .rcp`.
+/-- `V_RCP_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:82-87 @ e74d2436 -/
 def rj_arith_v_rcp_f16_w32_gfx1250 : Mirror :=
   unaryMirror .f16 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx1250 .rcp flags inst exec d a
+    Math.cdnaHalfEntry .gfx1250 (.unary .rcp) flags inst exec d a
 
-/-- `V_RSQ_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 .rsq`.
+/-- `V_RSQ_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:90-94 @ e74d2436 -/
 def rj_arith_v_rsq_f16_w32_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx942 .rsq flags inst exec d a
+    Math.cdnaHalfEntry .gfx942 (.unary .rsq) flags inst exec d a
 
-/-- `V_RSQ_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 .rsq`.
+/-- `V_RSQ_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:97-101 @ e74d2436 -/
 def rj_arith_v_rsq_f16_w64_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx942 .rsq flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx942 (.unary .rsq) flags inst exec d a
 
-/-- `V_RSQ_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 .rsq`.
+/-- `V_RSQ_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:104-109 @ e74d2436 -/
 def rj_arith_v_rsq_f16_w32_gfx1250 : Mirror :=
   unaryMirror .f16 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx1250 .rsq flags inst exec d a
+    Math.cdnaHalfEntry .gfx1250 (.unary .rsq) flags inst exec d a
 
-/-- `V_SQRT_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 .sqrt`.
+/-- `V_SQRT_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:112-117 @ e74d2436 -/
 def rj_arith_v_sqrt_f16_w32_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx942 .sqrt flags inst exec d a
+    Math.cdnaHalfEntry .gfx942 (.unary .sqrt) flags inst exec d a
 
-/-- `V_SQRT_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 .sqrt`.
+/-- `V_SQRT_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:120-125 @ e74d2436 -/
 def rj_arith_v_sqrt_f16_w64_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx942 .sqrt flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx942 (.unary .sqrt) flags inst exec d a
 
-/-- `V_SQRT_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 .sqrt`.
+/-- `V_SQRT_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:128-133 @ e74d2436 -/
 def rj_arith_v_sqrt_f16_w32_gfx1250 : Mirror :=
   unaryMirror .f16 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx1250 .sqrt flags inst exec d a
+    Math.cdnaHalfEntry .gfx1250 (.unary .sqrt) flags inst exec d a
 
-/-- `V_EXP_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 .exp`; G2 (`exp2`) in modes 1, 7; G3
-(`exp2f`) in mode 0.
+/-- `V_EXP_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 (.unary .exp)`; G2 (`exp2`) in modes 1, 7;
+G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:136-140 @ e74d2436 -/
 def rj_arith_v_exp_f16_w32_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx942 .exp flags inst exec d a
+    Math.cdnaHalfEntry .gfx942 (.unary .exp) flags inst exec d a
 
-/-- `V_EXP_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 .exp`; G2 (`exp2`) in modes 1, 7; G3
-(`exp2f`) in mode 0.
+/-- `V_EXP_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 (.unary .exp)`; G2 (`exp2`) in modes
+1, 7; G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:143-147 @ e74d2436 -/
 def rj_arith_v_exp_f16_w64_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx942 .exp flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx942 (.unary .exp) flags inst exec d a
 
-/-- `V_EXP_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 .exp`; G2 (`exp2`) in modes 1, 7; G3
-(`exp2f`) in mode 0.
+/-- `V_EXP_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 (.unary .exp)`; G2 (`exp2`) in modes 1, 7;
+G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:150-155 @ e74d2436 -/
 def rj_arith_v_exp_f16_w32_gfx1250 : Mirror :=
   unaryMirror .f16 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx1250 .exp flags inst exec d a
+    Math.cdnaHalfEntry .gfx1250 (.unary .exp) flags inst exec d a
 
-/-- `V_LOG_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 .log`; G2 (`log2`) in modes 1, 7; G3
-(`log2f`) in mode 0.
+/-- `V_LOG_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 (.unary .log)`; G2 (`log2`) in modes 1, 7;
+G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:158-162 @ e74d2436 -/
 def rj_arith_v_log_f16_w32_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx942 .log flags inst exec d a
+    Math.cdnaHalfEntry .gfx942 (.unary .log) flags inst exec d a
 
-/-- `V_LOG_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 .log`; G2 (`log2`) in modes 1, 7; G3
-(`log2f`) in mode 0.
+/-- `V_LOG_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 (.unary .log)`; G2 (`log2`) in modes
+1, 7; G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:165-169 @ e74d2436 -/
 def rj_arith_v_log_f16_w64_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx942 .log flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx942 (.unary .log) flags inst exec d a
 
-/-- `V_LOG_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 .log`; G2 (`log2`) in modes 1, 7; G3
-(`log2f`) in mode 0.
+/-- `V_LOG_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 (.unary .log)`; G2 (`log2`) in modes 1, 7;
+G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:172-177 @ e74d2436 -/
 def rj_arith_v_log_f16_w32_gfx1250 : Mirror :=
   unaryMirror .f16 "excp_flag_user" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx1250 .log flags inst exec d a
+    Math.cdnaHalfEntry .gfx1250 (.unary .log) flags inst exec d a
 
-/-- `V_SIN_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 .sin`.
+/-- `V_SIN_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:180-184 @ e74d2436 -/
 def rj_arith_v_sin_f16_w32_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx942 .sin flags inst exec d a
+    Math.cdnaHalfEntry .gfx942 (.trig false) flags inst exec d a
 
-/-- `V_SIN_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 .sin`.
+/-- `V_SIN_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:187-191 @ e74d2436 -/
 def rj_arith_v_sin_f16_w64_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx942 .sin flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx942 (.trig false) flags inst exec d a
 
-/-- `V_SIN_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 .sin`.
+/-- `V_SIN_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:194-199 @ e74d2436 -/
 def rj_arith_v_sin_f16_w32_gfx1250 : Mirror :=
   unaryMirror .f16 "excp_flag_user" ⟨.loose, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx1250 .sin flags inst exec d a
+    Math.cdnaHalfEntry .gfx1250 (.trig false) flags inst exec d a
 
-/-- `V_COS_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 .cos`.
+/-- `V_COS_F16`, gfx942, Wave32: `cdnaHalfEntry .gfx942 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:202-206 @ e74d2436 -/
 def rj_arith_v_cos_f16_w32_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx942 .cos flags inst exec d a
+    Math.cdnaHalfEntry .gfx942 (.trig true) flags inst exec d a
 
-/-- `V_COS_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 .cos`.
+/-- `V_COS_F16`, gfx942, Wave64: `cdnaHalfEntryWave64 .gfx942 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:209-213 @ e74d2436 -/
 def rj_arith_v_cos_f16_w64_gfx942 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx942 .cos flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx942 (.trig true) flags inst exec d a
 
-/-- `V_COS_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 .cos`.
+/-- `V_COS_F16`, gfx1250, Wave32: `cdnaHalfEntry .gfx1250 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:216-221 @ e74d2436 -/
 def rj_arith_v_cos_f16_w32_gfx1250 : Mirror :=
   unaryMirror .f16 "excp_flag_user" ⟨.loose, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx1250 .cos flags inst exec d a
+    Math.cdnaHalfEntry .gfx1250 (.trig true) flags inst exec d a
 
-/-- `V_RCP_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 .rcp`.
+/-- `V_RCP_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:224-228 @ e74d2436 -/
 def rj_arith_v_rcp_f16_w32_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx950 .rcp flags inst exec d a
+    Math.cdnaHalfEntry .gfx950 (.unary .rcp) flags inst exec d a
 
-/-- `V_RCP_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 .rcp`.
+/-- `V_RCP_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 (.unary .rcp)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:230-234 @ e74d2436 -/
 def rj_arith_v_rcp_f16_w64_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx950 .rcp flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx950 (.unary .rcp) flags inst exec d a
 
-/-- `V_RSQ_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 .rsq`.
+/-- `V_RSQ_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:236-240 @ e74d2436 -/
 def rj_arith_v_rsq_f16_w32_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx950 .rsq flags inst exec d a
+    Math.cdnaHalfEntry .gfx950 (.unary .rsq) flags inst exec d a
 
-/-- `V_RSQ_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 .rsq`.
+/-- `V_RSQ_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 (.unary .rsq)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:242-246 @ e74d2436 -/
 def rj_arith_v_rsq_f16_w64_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx950 .rsq flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx950 (.unary .rsq) flags inst exec d a
 
-/-- `V_SQRT_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 .sqrt`.
+/-- `V_SQRT_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:248-253 @ e74d2436 -/
 def rj_arith_v_sqrt_f16_w32_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx950 .sqrt flags inst exec d a
+    Math.cdnaHalfEntry .gfx950 (.unary .sqrt) flags inst exec d a
 
-/-- `V_SQRT_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 .sqrt`.
+/-- `V_SQRT_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 (.unary .sqrt)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:255-260 @ e74d2436 -/
 def rj_arith_v_sqrt_f16_w64_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx950 .sqrt flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx950 (.unary .sqrt) flags inst exec d a
 
-/-- `V_EXP_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 .exp`; G2 (`exp2`) in modes 1, 2, 7; G3
-(`exp2f`) in mode 0.
+/-- `V_EXP_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 (.unary .exp)`; G2 (`exp2`) in modes 1, 2,
+7; G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:262-266 @ e74d2436 -/
 def rj_arith_v_exp_f16_w32_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx950 .exp flags inst exec d a
+    Math.cdnaHalfEntry .gfx950 (.unary .exp) flags inst exec d a
 
-/-- `V_EXP_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 .exp`; G2 (`exp2`) in modes 1, 2, 7;
-G3 (`exp2f`) in mode 0.
+/-- `V_EXP_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 (.unary .exp)`; G2 (`exp2`) in modes
+1, 2, 7; G3 (`exp2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:268-272 @ e74d2436 -/
 def rj_arith_v_exp_f16_w64_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx950 .exp flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx950 (.unary .exp) flags inst exec d a
 
-/-- `V_LOG_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 .log`; G2 (`log2`) in modes 1, 2, 7; G3
-(`log2f`) in mode 0.
+/-- `V_LOG_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 (.unary .log)`; G2 (`log2`) in modes 1, 2,
+7; G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:274-278 @ e74d2436 -/
 def rj_arith_v_log_f16_w32_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx950 .log flags inst exec d a
+    Math.cdnaHalfEntry .gfx950 (.unary .log) flags inst exec d a
 
-/-- `V_LOG_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 .log`; G2 (`log2`) in modes 1, 2, 7;
-G3 (`log2f`) in mode 0.
+/-- `V_LOG_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 (.unary .log)`; G2 (`log2`) in modes
+1, 2, 7; G3 (`log2f`) in mode 0.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:280-284 @ e74d2436 -/
 def rj_arith_v_log_f16_w64_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx950 .log flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx950 (.unary .log) flags inst exec d a
 
-/-- `V_SIN_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 .sin`.
+/-- `V_SIN_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:286-290 @ e74d2436 -/
 def rj_arith_v_sin_f16_w32_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx950 .sin flags inst exec d a
+    Math.cdnaHalfEntry .gfx950 (.trig false) flags inst exec d a
 
-/-- `V_SIN_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 .sin`.
+/-- `V_SIN_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 (.trig false)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:292-296 @ e74d2436 -/
 def rj_arith_v_sin_f16_w64_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx950 .sin flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx950 (.trig false) flags inst exec d a
 
-/-- `V_COS_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 .cos`.
+/-- `V_COS_F16`, gfx950, Wave32: `cdnaHalfEntry .gfx950 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:298-302 @ e74d2436 -/
 def rj_arith_v_cos_f16_w32_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntry .gfx950 .cos flags inst exec d a
+    Math.cdnaHalfEntry .gfx950 (.trig true) flags inst exec d a
 
-/-- `V_COS_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 .cos`.
+/-- `V_COS_F16`, gfx950, Wave64: `cdnaHalfEntryWave64 .gfx950 (.trig true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:304-308 @ e74d2436 -/
 def rj_arith_v_cos_f16_w64_gfx950 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
-    Math.cdnaHalfEntryWave64 .gfx950 .cos flags inst exec d a
+    Math.cdnaHalfEntryWave64 .gfx950 (.trig true) flags inst exec d a
 
 /-- `V_RCP_IFLAG_F32`, gfx11, Wave32: `rcpIflagEntry (.rdna true)`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/rcp_iflag.cpp:295-303 @ e74d2436 -/

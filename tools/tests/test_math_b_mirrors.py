@@ -39,10 +39,10 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # A changed line is a difference, shown as a unified diff.
     with open(lean, 'w') as f:
-        f.write(committed.replace('gfx942, Wave32: `cdnaEntry .gfx942 .rcp`.',
-                                  'gfx942, Wave32: `cdnaEntry .gfx942 .rsq`.', 1))
+        f.write(committed.replace('gfx942, Wave32: `cdnaEntry .gfx942 (.unary .rcp)`.',
+                                  'gfx942, Wave32: `cdnaEntry .gfx942 (.unary .rsq)`.', 1))
     rc, out = run('--check', '--root', tmp)
-    assert rc == 1 and '-/-- `V_RCP_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .rsq`.' in out, out
+    assert rc == 1 and '-/-- `V_RCP_F32`, gfx942, Wave32: `cdnaEntry .gfx942 (.unary .rsq)`.' in out, out
 
     # Writing restores it byte for byte.
     rc, out = run('--root', tmp)
