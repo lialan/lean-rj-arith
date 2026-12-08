@@ -6,7 +6,7 @@ Lean compiles `BitVec n` to its `Nat` value, and the core definitions of `BitVec
 `-`, `+`, `*`, `<<<`, `setWidth`, `extractLsb'`, `allOnes` and the signed views `toInt`, `ofInt`
 (`IntCast`), `signExtend`, `slt`, `sle` and `sshiftRight` compute `2 ^ n` at run time, which allocates a
 big number for `n ≥ 32` (about 50 ns per operation). This module gives the compiler equivalent
-definitions that read `2 ^ n` from a table for `n ≤ 64`, through `@[csimp]` theorems: each states
+definitions that read `2 ^ n` from a table for `n ≤ 1024`, through `@[csimp]` theorems: each states
 that the core function or instance *equals* the faster one, and the compiler substitutes it in
 code compiled after this module (executables such as `rjtest`). `BitVec` literals and `Nat`
 powers `b ^ e` (`2 ^ e` from the table, else a shift) are replaced too. `RjArith.Core.Wave` and
@@ -16,16 +16,32 @@ compiled with these replacements. Nothing changes for the logic: definitions, `d
 -/
 namespace RjArith.BitVecRuntime
 
-/-- `2 ^ i` for `i ≤ 64`, computed once. -/
-def pow2Table : Array Nat := Array.ofFn (n := 65) fun i => 2 ^ i.val
+/-- `2 ^ i` for `i < m`. -/
+def pow2TableOf (m : Nat) : Array Nat := Array.ofFn (n := m) fun i => 2 ^ i.val
 
-/-- `2 ^ n`, from the table when `n ≤ 64`, else a shift. -/
-def pow2 (n : Nat) : Nat := if h : n < pow2Table.size then pow2Table[n] else 1 <<< n
+theorem size_pow2TableOf (m : Nat) : (pow2TableOf m).size = m := by simp [pow2TableOf]
+
+theorem getElem_pow2TableOf (m i : Nat) (h : i < (pow2TableOf m).size) :
+    (pow2TableOf m)[i] = 2 ^ i := by
+  simp [pow2TableOf]
+
+/-- Entries of `pow2Table`. Irreducible, so that no elaboration or proof step evaluates the
+table. -/
+@[irreducible] def pow2TableSize : Nat := 1025
+
+/-- `2 ^ i` for `i ≤ 1024`, computed once (about 64 KiB): the rounding shifts of exact sums and
+the 128-bit division models stay below it, so no lookup allocates. -/
+def pow2Table : Array Nat := pow2TableOf pow2TableSize
+
+/-- `2 ^ n`, from the table when `n ≤ 1024`, else a shift. -/
+def pow2 (n : Nat) : Nat :=
+  if h : n < pow2TableSize then pow2Table[n]'(by rw [pow2Table, size_pow2TableOf]; exact h)
+  else 1 <<< n
 
 theorem pow2_eq (n : Nat) : pow2 n = 2 ^ n := by
   unfold pow2
   split
-  · simp [pow2Table]
+  · exact getElem_pow2TableOf _ n _
   · exact Nat.one_shiftLeft n
 
 theorem lt_pow2 (n i : Nat) : i % pow2 n < 2 ^ n := by
