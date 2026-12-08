@@ -30,7 +30,7 @@ code), so mirrors free NaNs only as the inventory's NaN freedom says.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_conversion.cpp:1-147 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:1-143 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Conversion.Fp8
+namespace RjArith.Amdgpu.Conversion.Lowp.Fp8
 open RjArith RjArith.Float RjArith.Float.Narrow
 
 /-! ## Widening -/
@@ -50,7 +50,7 @@ inductive WidenPolicy where
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_conversion.cpp:70-88 @ e74d2436 -/
 def WidenPolicy.format (p : WidenPolicy) (bf8 : Bool) : Format :=
   match p with
-  | .e5m3 => Conversion.e5m3
+  | .e5m3 => Lowp.e5m3
   | .gfx942 => if bf8 then .bf8E5M2Fnuz else .fp8E4M3Fnuz
   | _ => if bf8 then .bf8E5M2 else .fp8E4M3
 
@@ -80,9 +80,9 @@ def widenLane (r : Nat) (bf8 packed half ovfl : Bool) (p : WidenPolicy) (shift d
     (old a : BitVec 32) : Vector (BitVec 32) r :=
   let raw := a >>> shift
   if half then
-    let value := (floatToF16 (widenCode p bf8 raw) ovfl).setWidth 32
+    let value := (floatToF16Bits (widenCode p bf8 raw) ovfl).setWidth 32
     let word :=
-      if packed then value ||| ((floatToF16 (widenCode p bf8 (raw >>> 8)) ovfl).setWidth 32 <<< 16)
+      if packed then value ||| ((floatToF16Bits (widenCode p bf8 (raw >>> 8)) ovfl).setWidth 32 <<< 16)
       else (old &&& ~~~((0xffff : BitVec 32) <<< dShift)) ||| (value <<< dShift)
     Vector.replicate r word
   else Vector.ofFn fun k => widenCode p bf8 (raw >>> (8 * k.val))
@@ -280,4 +280,4 @@ theorem widenCode_narrow_e5m3 : ∀ c, c < 255 → let x : BitVec 32 := BitVec.o
     narrowFp8 false .nearestEven (widenCode .e5m3 false x) false .e5m3 = x := by
   decide +kernel
 
-end RjArith.Amdgpu.Conversion.Fp8
+end RjArith.Amdgpu.Conversion.Lowp.Fp8

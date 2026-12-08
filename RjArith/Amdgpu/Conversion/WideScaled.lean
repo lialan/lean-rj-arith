@@ -24,8 +24,8 @@ resolve to strict. No instruction controls are accepted except the gfx1250 widen
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_narrow.cpp:1-143 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_widen.cpp:1-118 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Conversion.WideScaled
-open RjArith RjArith.Float RjArith.Float.Narrow RjArith.Amdgpu.Conversion.Scaled
+namespace RjArith.Amdgpu.Conversion.Lowp.WideScaled
+open RjArith RjArith.Float RjArith.Float.Narrow RjArith.Amdgpu.Conversion.Lowp.Scaled
 
 /-- Field width of a narrowing destination.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_narrow.cpp:56-58 @ e74d2436 -/
@@ -157,4 +157,4 @@ theorem wide_examples :
     := by
   decide +kernel
 
-end RjArith.Amdgpu.Conversion.WideScaled
+end RjArith.Amdgpu.Conversion.Lowp.WideScaled

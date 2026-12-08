@@ -17,7 +17,7 @@ target's with the resolved flags.
 operands, so the operands cannot matter) and its outputs are discarded.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/older_cdna.cpp:1-26 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Conversion.OlderCdna
+namespace RjArith.Amdgpu.Conversion.Lowp.OlderCdna
 open RjArith
 
 /-- The `_gfx9` wrapper of `target` (the `_gfx942` entry's mirror): `loose_only(flags,
@@ -65,4 +65,4 @@ example :
       .inl .unsupportedSemantics := by
   decide +kernel
 
-end RjArith.Amdgpu.Conversion.OlderCdna
+end RjArith.Amdgpu.Conversion.Lowp.OlderCdna

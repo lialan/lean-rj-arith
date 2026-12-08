@@ -6,7 +6,7 @@ import RjArith.Float.Host
 # Encodings and results shared by the low-precision conversions
 
 The FP32/FP16/BF16 and FP8/BF8/FP6/FP4 encoding conversions of `common/float_encoding.h` that the
-low-precision conversion kernels (`RjArith.Amdgpu.Conversion.Fp8`, `.Scaled`, `.WideScaled`) use,
+low-precision conversion kernels (`RjArith.Amdgpu.Conversion.Lowp.Fp8`, `.Scaled`, `.WideScaled`) use,
 in specification form on the Float layer:
 
 - widening is exact: a finite source value is decoded (`Format.decode`) and rounded to the wider
@@ -14,16 +14,19 @@ in specification form on the Float layer:
   encodings (`toF32`: `fp8_to_float`, the FP4/FP6 tables and the E5M3 path; `f16ToF32`:
   `f16_to_float`, whose NaN keeps its payload unquieted);
 - narrowing to FP16 is `round .f16` to nearest even with upstream's overflow choice
-  (`floatToF16`: `float_to_f16`, NaN payload truncated and kept nonzero, unquieted); narrowing to
+  (`floatToF16Bits`: `float_to_f16`, NaN payload truncated and kept nonzero, unquieted); narrowing to
   BF16 is the host conversion (`floatToBf16` = `Host.convert .f32 .bf16`: `float_to_bf16` rounds to
   nearest even and quiets NaNs keeping sign and top payload bits).
 
 The FP8/BF8/FP6/FP4 *narrowing* procedures are bit-level translations in `RjArith.Float.Narrow`.
 This module also holds the result type of the conversion kernels (`Out`: destination VGPRs and
 the lanes written, for NaN freedom) and the EXEC-masked write of per-lane results (`writeExec`).
+The helpers and the kernels live under `RjArith.Amdgpu.Conversion.Lowp`, not in the parent
+namespace of the basic conversions: Lean resolves a name of an enclosing namespace before one of
+an opened namespace, so a parent definition of the same name would capture these.
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:18-125 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Conversion
+namespace RjArith.Amdgpu.Conversion.Lowp
 open RjArith RjArith.Float
 
 /-- `RJ_ARITH_CVT_BYTE_3`: the byte-select field (bits 16..17) of single-byte conversions
@@ -78,7 +81,7 @@ underflow; finite overflow gives infinity, or the largest finite value when `sat
 (FP16_OVFL); infinities stay infinite; a NaN keeps its sign and the top 10 payload bits, forced
 nonzero, without being quieted.
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:43-77 @ e74d2436 -/
-def floatToF16 (x : BitVec 32) (saturate : Bool) : BitVec 16 :=
+def floatToF16Bits (x : BitVec 32) (saturate : Bool) : BitVec 16 :=
   match Format.f32.decode x with
   | .nan neg _ payload =>
     let p := payload / 2 ^ 13
@@ -152,12 +155,12 @@ theorem encoding_examples :
     toF32 e5m3 (0x01 : BitVec 8) = 0x37000000 ∧ toF32 e5m3 (0xff : BitVec 8) = 0x7fc00000 ∧
     toF32 .fp4E2M1 (0x7 : BitVec 4) = 0x40c00000 ∧ toF32 .fp6E2M3 (0x20 : BitVec 6) = 0x80000000 ∧
     f16ToF32 0x7c01 = 0x7f802000 ∧ f16ToF32 0x0001 = 0x33800000 ∧
-    floatToF16 0x3f801000 false = 0x3c00 ∧ floatToF16 0x3f803000 false = 0x3c02 ∧
-    floatToF16 0x47800000 false = 0x7c00 ∧ floatToF16 0x47800000 true = 0x7bff ∧
-    floatToF16 0x7f800000 true = 0x7c00 ∧ floatToF16 0xff800001 false = 0xfc01 ∧
-    floatToF16 0x33000000 false = 0x0000 ∧ floatToF16 0x33000001 false = 0x0001 ∧
+    floatToF16Bits 0x3f801000 false = 0x3c00 ∧ floatToF16Bits 0x3f803000 false = 0x3c02 ∧
+    floatToF16Bits 0x47800000 false = 0x7c00 ∧ floatToF16Bits 0x47800000 true = 0x7bff ∧
+    floatToF16Bits 0x7f800000 true = 0x7c00 ∧ floatToF16Bits 0xff800001 false = 0xfc01 ∧
+    floatToF16Bits 0x33000000 false = 0x0000 ∧ floatToF16Bits 0x33000001 false = 0x0001 ∧
     floatToBf16 0x3f808000 = 0x3f80 ∧ floatToBf16 0x3f818000 = 0x3f82 ∧
     floatToBf16 0x7f800001 = 0x7fc0 := by
   decide +kernel
 
-end RjArith.Amdgpu.Conversion
+end RjArith.Amdgpu.Conversion.Lowp

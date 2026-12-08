@@ -27,7 +27,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_narrow.cpp:1-129 @ 
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen.cpp:1-119 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen_impl.h:12-30 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Conversion.Scaled
+namespace RjArith.Amdgpu.Conversion.Lowp.Scaled
 open RjArith RjArith.Float RjArith.Float.Narrow
 
 /-! ## Scales -/
@@ -179,7 +179,7 @@ def encodeScaledWiden (dst : WDest) (value : BitVec 32) (saturate flushOutput : 
   match dst with
   | .f32 => if flushOutput && value &&& 0x7f800000 == 0 then value &&& 0x80000000 else value
   | .f16 =>
-    let r := floatToF16 value saturate
+    let r := floatToF16Bits value saturate
     (if flushOutput && r &&& 0x7c00 == 0 then r &&& 0x8000 else r).setWidth 32
   | .bf16 =>
     let r := floatToBf16 value
@@ -276,4 +276,4 @@ theorem decodeGfx950_narrow : ∀ c, c < 256 → let x : BitVec 32 := BitVec.ofN
       scaledNarrowEncode .bf8 true .nearestEven (decodeGfx950 .bf8 x) false = x) := by
   decide +kernel
 
-end RjArith.Amdgpu.Conversion.Scaled
+end RjArith.Amdgpu.Conversion.Lowp.Scaled
