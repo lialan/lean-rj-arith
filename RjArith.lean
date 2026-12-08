@@ -23,6 +23,9 @@ import RjArith.Amdgpu.Fp.Binary
 import RjArith.Amdgpu.Fp.Select
 import RjArith.Amdgpu.Fp.Exponent
 import RjArith.Amdgpu.Fp.Legacy
+import RjArith.Amdgpu.Fp.FmaFamily
+import RjArith.Amdgpu.Fp.Mixed
+import RjArith.Amdgpu.Fp.Div
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
@@ -100,6 +103,7 @@ import RjArith.Api.MathUnary
 import RjArith.Api.FpMisc
 import RjArith.Api.MathBMirror
 import RjArith.Api.MathB
+import RjArith.Api.FpFmaDiv
 import RjArith.Amdgpu.Dual
 import RjArith.Api.DualMirror
 import RjArith.Api.Dual
