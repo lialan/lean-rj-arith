@@ -530,7 +530,9 @@ not model.
    (the specification form the prover wants); when an intermediate has fewer bits, or upstream
    observes the intermediate itself, use `Exact.roundOdd`/`roundPrec` explicitly. The FP32 FMA
    (`fmaValueF32` = `round .f32 { mode, tininess := .unboundedExponent, flushOutput }` of
-   `a * b + c`) is validated this way against every FP32 binary vector.
+   `a * b + c`) is validated this way against every FP32 binary vector. `Float/FmaInteger`
+   transliterates `fma_finite_round_odd` and proves it returns the binary64 encoding of
+   `Exact.roundOdd 53` of the exact sum for every nonzero result (`fmaFiniteRoundOdd_eq`).
 6. Host-float code (loose loops, inherited status classifiers) translates operation by
    operation with `Float/Host`, in source order: `x + y` is `Host.add f x y` (the NaN of a
    two-NaN call is `x`'s). Those NaNs matter only on bit-exact paths (gap G4); in this unit they

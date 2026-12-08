@@ -17,7 +17,9 @@ keeps a value that rounds up to the smallest normal. Upstream computes the same 
 integer round-to-odd FP64 intermediate (`fma_finite_round_odd`, 53 ≥ 24 + 2 bits) narrowed by
 `fma_narrow_f32`; rounding the exact value directly is the specification form of that pipeline:
 narrowing the binary64 encoding of `RjArith.Float.Exact.roundOdd 53` of the exact value equals
-rounding the exact value, in every mode and option (`RjArith.Float.round_f64_roundOdd_fma_f32`).
+rounding the exact value, in every mode and option (`RjArith.Float.round_f64_roundOdd_fma_f32`),
+and the integer algorithm computes exactly that encoding for nonzero results
+(`RjArith.Float.fmaFiniteRoundOdd_eq`).
 
 The loose branch of `fma` (host `fmaf`) is modelled with `RjArith.Float.Host.fma`; the binary
 family never reaches it (it always passes exact semantics).
