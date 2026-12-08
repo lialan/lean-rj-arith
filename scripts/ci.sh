@@ -44,6 +44,7 @@ python3 -I tools/tests/test_rjtest_scalar_int.py
 python3 -I tools/tests/test_gen_integer_matrix.py
 python3 -I tools/tests/test_fp_misc_mirrors.py
 python3 -I tools/tests/test_dual_mirrors.py
+python3 -I tools/tests/test_fp64_mirrors.py
 python3 -I tools/tests/test_check_lean_citations.py
 python3 -I tools/check_lean_citations.py "$RJ"
 python3 -I tools/tests/test_run_vectors.py

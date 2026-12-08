@@ -230,6 +230,16 @@ for e in ('rj_arith_v_mfma_f32_32x32x2_f32_w64_gfx950', 'rj_arith_v_mfma_f64_16x
     m7 = mapping[e]['modes']['7']
     assert m7['compat']['static'] == 'loose' and m7['compat']['consistent'] is True, e
     assert (free(e, 7), m7['nan_freedom_rule']) == ('loose', 'static-loose'), e
+# fp64.cpp:1596-1615: gfx950 V_RCP_F64 rejects an active OMOD (OMOD with output flushing outside
+# IEEE mode) in strict mode and reruns best effort as Loose. The default-control probe never
+# activates OMOD (no strict-only control), so the fallback is read from the source.
+for e in ('rj_arith_v_rcp_f64_w32_gfx950', 'rj_arith_v_sqrt_f64_w64_gfx950'):
+    m1 = mapping[e]['modes']['1']
+    assert free(e, 1) == 'per-call' and m1['nan_freedom_rule'] == 'strict-fallback', e
+    assert [x['at'].split('arith/')[1] for x in m1['nan_freedom_evidence']] == \
+        ['src/fp/fp64.cpp:1608', 'src/fp/fp64.cpp:1611'], e
+# The unsuffixed (gfx11) entry it calls has no fallback: mode 1 stays bit-exact.
+assert free('rj_arith_v_rcp_f64_w32', 1) == 'none'
 # scalar_fp.cpp:182: gfx1250 S_ADD_F32 Compatibility resolves to Loose (probe and closure agree).
 assert free('rj_arith_s_add_f32_gfx1250', 7) == 'loose'
 assert layout('rj_arith_s_add_f32_gfx1250', 'd') == {'format': 'f32', 'width': 32}

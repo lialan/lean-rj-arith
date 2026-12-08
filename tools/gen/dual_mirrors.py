@@ -60,11 +60,6 @@ DEFERRED = {
     'rj_arith_v_dual_dot2acc_f32_bf16_w32': 'b4-matrix-older',
     'rj_arith_v_dual_dot2acc_f32_f16_w32_gfx12': 'b4-matrix-older',
     'rj_arith_v_dual_dot2acc_f32_bf16_w32_gfx12': 'b4-matrix-older',
-    'rj_arith_v_dual_add_f64_w32_gfx1250': 'b2-fp64',
-    'rj_arith_v_dual_mul_f64_w32_gfx1250': 'b2-fp64',
-    'rj_arith_v_dual_min_num_f64_w32_gfx1250': 'b2-fp64',
-    'rj_arith_v_dual_max_num_f64_w32_gfx1250': 'b2-fp64',
-    'rj_arith_v_dual_fma_f64_w32_gfx1250': 'b2-fp64',
 }
 
 # Upstream mask names of the gfx1250 `execute` calls and their Lean constants.
