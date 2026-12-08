@@ -257,6 +257,20 @@ for e in ('rj_arith_v_rcp_f64_w32_gfx950', 'rj_arith_v_sqrt_f64_w64_gfx950'):
         ['src/fp/fp64.cpp:1608', 'src/fp/fp64.cpp:1611'], e
 # The unsuffixed (gfx11) entry it calls has no fallback: mode 1 stays bit-exact.
 assert free('rj_arith_v_rcp_f64_w32', 1) == 'none'
+# div_fixup.cpp:246: the Wave64 CDNA FP16 DIV_FIXUP resolves Compatibility only to decide status
+# reporting, so it is as loose in mode 7 as its Wave32 half.
+for e in ('rj_arith_v_div_fixup_legacy_f16_w32', 'rj_arith_v_div_fixup_legacy_f16_w64',
+          'rj_arith_v_div_fixup_f16_w32_gfx942', 'rj_arith_v_div_fixup_f16_w64_gfx942'):
+    assert (free(e, 7), mapping[e]['modes']['7']['nan_freedom_rule']) == ('loose', 'probe-loose'), e
+# div_fixup.cpp:641-663: gfx950 FP16 DIV_FIXUP hands an active-OMOD call without DPP to the gfx942
+# entry (loose in mode 7) with Compatibility unresolved, so its helper-level strict sites do not
+# make mode 7 bit-exact.
+for e, site in (('rj_arith_v_div_fixup_f16_w32_gfx950', 'src/fp/div_fixup.cpp:741'),
+                ('rj_arith_v_div_fixup_legacy_f16_w64_gfx950', 'src/fp/div_fixup.cpp:749')):
+    m7 = mapping[e]['modes']['7']
+    assert (free(e, 7), m7['nan_freedom_rule']) == ('unknown', 'reaches-loose'), e
+    assert [x['at'].split('arith/')[1] for x in m7['nan_freedom_evidence']] == [site], e
+assert free('rj_arith_v_div_fixup_f32_w32_gfx950', 7) == 'none'
 # scalar_fp.cpp:182: gfx1250 S_ADD_F32 Compatibility resolves to Loose (probe and closure agree).
 assert free('rj_arith_s_add_f32_gfx1250', 7) == 'loose'
 assert layout('rj_arith_s_add_f32_gfx1250', 'd') == {'format': 'f32', 'width': 32}

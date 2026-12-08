@@ -3358,13 +3358,13 @@
   {
    "name": "host_dependency_audit:free.m7.none",
    "report": "host_dependency_audit",
-   "numerator": 3457,
+   "numerator": 3453,
    "denominator": 4064
   },
   {
    "name": "host_dependency_audit:free.m7.unknown",
    "report": "host_dependency_audit",
-   "numerator": 101,
+   "numerator": 105,
    "denominator": 4064
   },
   {
@@ -3424,7 +3424,7 @@
   {
    "name": "host_dependency_audit:free.rule.m7.none.helper-strict",
    "report": "host_dependency_audit",
-   "numerator": 329,
+   "numerator": 325,
    "denominator": 4064
   },
   {
@@ -3449,6 +3449,12 @@
    "name": "host_dependency_audit:free.rule.m7.unknown.dedicated",
    "report": "host_dependency_audit",
    "numerator": 30,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.unknown.reaches-loose",
+   "report": "host_dependency_audit",
+   "numerator": 4,
    "denominator": 4064
   },
   {

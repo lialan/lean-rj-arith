@@ -263,6 +263,9 @@ compat_resolution):
              (conservative); comments above and inside the functions of the mode-7 closure,
              skipping pieces that name only other architectures (shared templates). The gap
              report lists the promised entries whose data shows NaN-only differences (U4).
+             An exact value without an M4 static resolution or a promise is unknown
+             (reaches-loose) when a public entry the entry reaches is loose in mode 7, since
+             controls the probe did not set may hand it the unresolved Compatibility.
 nan_layout (operands.outputs[*]; SPEC 3 "Element formats"): {format, width} of the elements an
 output's lane bits split into (its VGPR words for one lane concatenated, VGPR 0 lowest; a pointer
 output's bytes little-endian), plus why when unknown:
@@ -1393,6 +1396,20 @@ class SourceIndex:
         found = {(x['at'], x['quote']): x for x in sites}
         return [found[k] for k in sorted(found)]
 
+    def name_sites(self, fids, name):
+        """[{at, quote: name}] of the body lines of the given functions whose code names `name`
+        (a whole identifier; validation.h excluded)."""
+        word = re.compile(r'(?<![A-Za-z0-9_])' + re.escape(name) + r'(?![A-Za-z0-9_])')
+        out = []
+        for fid in sorted(fids):
+            if self.functions[fid]['defined_file'].endswith('common/validation.h'):
+                continue
+            at, body, _ = self.function(fid)
+            out += [{'at': f'{at}:{line}', 'quote': name} for line, code, _ in body
+                    if word.search(code)]
+        found = {x['at']: x for x in out}
+        return [found[k] for k in sorted(found)]
+
     def comment_passages(self, fids):
         """Passages of the comment blocks above and inside the given functions."""
         out = []
@@ -1483,7 +1500,12 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs):
     Then a loose or unknown value becomes none (upstream-nan-priority, the sentences as evidence)
     when an upstream header or source comment attached to the entry promises Compatibility NaN
     behaviour (entry_promises: Compatibility with NaN priority, selection, policy, payload,
-    quieting or canonical NaNs)."""
+    quieting or canonical NaNs). Finally (nan_freedoms, reaches_loose) a successful none without
+    an M4 static value or a promise becomes unknown (reaches-loose, the closure lines naming the
+    callee as evidence) when a public entry it reaches (M4 public_callees, transitively) is loose
+    in mode 7: the helper-level or probed exact resolution covers default controls, while other
+    controls may hand the unresolved Compatibility to that entry (gfx950 FP16 DIV_FIXUP passes an
+    active-OMOD call without DPP to the gfx942 entry, div_fixup.cpp:641-663, :741)."""
     if not success(db, e, 7):
         return 'none', None, None
     p = set(db.probe[e]['mode7_matches'])
@@ -1531,17 +1553,47 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs):
     return out[0], out[1], evidence
 
 
+def public_reach(db, e):
+    """The public entries e reaches through M4 public_callees, transitively."""
+    seen, todo = set(), list(db.impl[e]['public_callees'])
+    while todo:
+        x = todo.pop()
+        if x in seen or x not in db.impl:
+            continue
+        seen.add(x)
+        todo += db.impl[x]['public_callees']
+    return seen
+
+
+def reaches_loose(db, src, e, f7s):
+    """(unknown, reaches-loose, evidence) when mode 7 of e is none without an M4 static value
+    or a promise and a public entry e reaches is loose in mode 7; else None. Evidence: the lines
+    of the mode-7 closure's functions that name such an entry."""
+    f, rule, _ = f7s[e]
+    if f != 'none' or rule == 'upstream-nan-priority' or db.impl[e]['compat_resolution'] or \
+            not success(db, e, 7):
+        return None
+    loose = sorted(x for x in public_reach(db, e) if f7s.get(x, ('none',))[0] == 'loose')
+    if not loose:
+        return None
+    fids = db.dyn[(e, 7)]['functions']
+    cite = [x for name in loose for x in src.name_sites(fids, name)]
+    return 'unknown', 'reaches-loose', cite or None
+
+
 def nan_freedoms(db, text, src):
     """{(entry, mode): (freedom, rule, controls, evidence)} for every arithmetic entry and mode
     0..7."""
-    out = {}
+    out, f1s, f7s = {}, {}, {}
     reach = {x for g in db.gfx for x in g['rj_wave32_reachable']}
-    for e in db.order:
-        if db.ep[e]['category'] != 'arithmetic':
-            continue
-        f1 = nan_freedom_mode1(db, src, e)
+    arith = [e for e in db.order if db.ep[e]['category'] == 'arithmetic']
+    for e in arith:
+        f1s[e] = nan_freedom_mode1(db, src, e)
         archs = {db.ep[e]['arch_suffix']} | ({'gfx1250'} if e in reach else set())
-        f7 = nan_freedom_mode7(db, text, src, e, f1[0], archs)
+        f7s[e] = nan_freedom_mode7(db, text, src, e, f1s[e][0], archs)
+    f7s.update({e: x for e in arith for x in [reaches_loose(db, src, e, f7s)] if x})
+    for e in arith:
+        f1, f7 = f1s[e], f7s[e]
         for m in MODES:
             if m == 1:
                 out[(e, m)] = f1
