@@ -257,7 +257,8 @@ theorem scaled_examples :
       #v[(0x3f000000 : BitVec 32), 0xffc00000] ∧
     widenLane 1 .fp4 .bf16 true false 0 0 0 0x77 0x7f000000 = #v[(0x7f807f80 : BitVec 32)] ∧
     encodeScaledWiden .bf16 0x7f7ff000 true false = 0x7f7f ∧
-    widenLane 1 .fp8 .f16 false false 0 16 0x1234 0x38 0x7f800000 = #v[(0xfe001234 : BitVec 32)] := by
+    widenLane 1 .fp8 .f16 false false 0 16 0x1234 0x38 0x7f800000 =
+      #v[(0xfe001234 : BitVec 32)] := by
   decide +kernel
 
 /-! ## Lemmas -/

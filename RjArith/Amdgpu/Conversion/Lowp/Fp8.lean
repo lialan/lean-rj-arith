@@ -83,7 +83,8 @@ def widenLane (r : Nat) (bf8 packed half ovfl : Bool) (p : WidenPolicy) (shift d
   if half then
     let value := (floatToF16Bits (widenCode p bf8 raw) ovfl).setWidth 32
     let word :=
-      if packed then value ||| ((floatToF16Bits (widenCode p bf8 (raw >>> 8)) ovfl).setWidth 32 <<< 16)
+      if packed then
+        value ||| ((floatToF16Bits (widenCode p bf8 (raw >>> 8)) ovfl).setWidth 32 <<< 16)
       else (old &&& ~~~((0xffff : BitVec 32) <<< dShift)) ||| (value <<< dShift)
     Vector.replicate r word
   else Vector.ofFn fun k => widenCode p bf8 (raw >>> (8 * k.val))
@@ -156,11 +157,12 @@ def narrowLane (bf8 stochastic half saturate flushOut : Bool) (policy : Fp8Polic
     (mode : BitVec 64) (shift : Nat) (old a b : BitVec 32) : BitVec 32 :=
   let bv := if half && !stochastic then f16ToF32 ((a >>> 16).setWidth 16) else b
   let av :=
-    if half then f16ToF32 ((a >>> (if stochastic && mode &&& aluHighA != 0 then 16 else 0)).setWidth 16)
+    if half then
+      f16ToF32 ((a >>> (if stochastic && mode &&& aluHighA != 0 then 16 else 0)).setWidth 16)
     else a
   let av := absNeg (mode &&& aluAbsA != 0) (mode &&& aluNegA != 0) av
-  let value := narrowFp8 bf8 (if stochastic then .stochastic bv else .nearestEven) av saturate policy
-    flushOut
+  let value :=
+    narrowFp8 bf8 (if stochastic then .stochastic bv else .nearestEven) av saturate policy flushOut
   let value :=
     if stochastic then value
     else value ||| (narrowFp8 bf8 .nearestEven (absNeg (mode &&& aluAbsB != 0)
@@ -187,8 +189,8 @@ def narrowWave32 (bf8 stochastic half : Bool) (policy : Fp8Policy) (flags : BitV
     let shift :=
       if stochastic then 8 * cvtByte mode else if mode &&& aluHighD != 0 then 16 else 0
     return ⟨writeExec exec #v[d] fun lane =>
-      #v[narrowLane bf8 stochastic half saturate flushOut policy mode shift d[lane] a[lane] b[lane]],
-      exec⟩
+      #v[narrowLane bf8 stochastic half saturate flushOut policy mode shift d[lane] a[lane]
+        b[lane]], exec⟩
   if mode >>> 32 != 0 then Dpp.execute exec mode a (body (mode &&& 0xffffffff))
   else body mode exec a
 
@@ -198,7 +200,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:104-128 @ e
 def narrowWave64 (bf8 stochastic half : Bool) (policy : Fp8Policy) (flags : BitVec 64)
     (exec : BitVec 64) (mode : BitVec 64) (d a b : Vgpr 64) : Except RjError (Out 64 1) :=
   Dpp.wave64Halves exec mode (Out.unchanged #v[d])
-    (fun h m e => narrowWave32 bf8 stochastic half policy flags e m (d.half h) (a.half h) (b.half h))
+    (fun h m e =>
+      narrowWave32 bf8 stochastic half policy flags e m (d.half h) (a.half h) (b.half h))
     Out.ofHalves
 
 /-- `cdna_narrow_mode<Stochastic>`: CLAMP and OMOD are ignored; stochastic forms and the raw E5M3

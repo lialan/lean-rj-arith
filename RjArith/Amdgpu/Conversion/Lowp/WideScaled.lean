@@ -148,7 +148,8 @@ def widen {n ra : Nat} (r : Nat) (src : WSource) (dst : WDest) (byteScale : Bool
 /-! ## Examples -/
 
 /-- Packing FP6 fields across a word boundary; a gfx1250 FP8 PK8 narrowing of 1.0, 2.0, ...
-with scale 1; FP6 field 5 (bits 30..35) spans two words; the exponent-255 NaN of gfx1250; FP4 widening of `0x7` to FP16 with scale 2^-1 (3.0 = `0x4200`). -/
+with scale 1; FP6 field 5 (bits 30..35) spans two words; the exponent-255 NaN of gfx1250; FP4
+widening of `0x7` to FP16 with scale 2^-1 (3.0 = `0x4200`). -/
 theorem wide_examples :
     pack 2 6 [0x3f, 0, 0, 0, 0, 0x3f] = #v[(0xc000003f : BitVec 32), 0xf] ∧
     narrowLane 2 .f32 .fp8 false true false false (fun e => if e < 2 then 0x3f800000 else 0)

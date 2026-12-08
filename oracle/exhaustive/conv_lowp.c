@@ -15,7 +15,8 @@
 //   wide     V_CVT_SCALEF32_PK32_* (gfx950) and V_CVT_SCALE_PK8/PK16_* (gfx1250) widening: every
 //            code in each field x every scale exponent (byte), both FLUSH_OUTPUT/FP16_OVFL
 //            settings; mode 0 complete, modes 1, 2, 3, 7 on every 8th scale
-//   sr       stochastic packed narrowing (SCALEF32_SR_PK_FP4, SR_PK32 FP6/BF6, gfx1250 SR_PK8/PK16):
+//   sr       stochastic packed narrowing (SCALEF32_SR_PK_FP4, SR_PK32 FP6/BF6, gfx1250
+//            SR_PK8/PK16):
 //            random seeds and sources near rounding boundaries, every scale exponent, random
 //            FP16_OVFL and FLUSH_INPUT, modes 0, 1, 2, 3, 7 (the per-element seed advance)
 //   narrow16 16-bit sources (beyond the 8-bit candidates): V_CVT_PK_{FP8,BF8}_F16 every value in
@@ -83,7 +84,8 @@ W_DA(v_cvt_pk_f16_fp8_w32, uint32_t) W_DA(v_cvt_pk_f16_fp8_w64, uint64_t)
 W_DA(v_cvt_pk_f16_bf8_w32, uint32_t) W_DA(v_cvt_pk_f16_bf8_w64, uint64_t)
 
 // Scaled widening (single and pair).
-#define SW(X, n) X(v_cvt_scalef32_##n##_w32_gfx950, uint32_t) X(v_cvt_scalef32_##n##_w64_gfx950, uint64_t)
+#define SW(X, n)                                                                                   \
+  X(v_cvt_scalef32_##n##_w32_gfx950, uint32_t) X(v_cvt_scalef32_##n##_w64_gfx950, uint64_t)
 SW(W_DAB, f32_fp8) SW(W_DAB, f32_bf8) SW(W_DAB, f16_fp8) SW(W_DAB, f16_bf8)
 SW(W_DAB, pk_f32_fp8) SW(W_DAB, pk_f32_bf8) SW(W_DAB, pk_f32_fp4)
 SW(W_DAB, pk_f16_fp8) SW(W_DAB, pk_f16_bf8) SW(W_DAB, pk_f16_fp4)
@@ -116,7 +118,8 @@ W_DAB(v_cvt_sr_fp8_f16_w32, uint32_t) W_DAB(v_cvt_sr_bf8_f16_w32, uint32_t)
 #define S950(X, n) X(v_cvt_scalef32_##n##_w32_gfx950, uint32_t)
 S950(W_DAB, pk_fp8_f16) S950(W_DAB, pk_bf8_f16) S950(W_DAB, pk_fp4_f16)
 S950(W_DAB, pk_fp8_bf16) S950(W_DAB, pk_bf8_bf16) S950(W_DAB, pk_fp4_bf16)
-S950(W_DABC, sr_fp8_f16) S950(W_DABC, sr_bf8_f16) S950(W_DABC, sr_fp8_bf16) S950(W_DABC, sr_bf8_bf16)
+S950(W_DABC, sr_fp8_f16) S950(W_DABC, sr_bf8_f16)
+S950(W_DABC, sr_fp8_bf16) S950(W_DABC, sr_bf8_bf16)
 
 // One call: operand shapes, inputs and controls.
 typedef struct {
@@ -207,7 +210,8 @@ static void fp8(const char *entry, Fn fn, int lanes, int half, int clamp_policy)
           X.flags = (kModes[m] << 16) | (ovfl ? RJ_ARITH_FP16_OVFL : 0);
           X.inst = ((uint64_t)sel << 16) | (clamp ? RJ_ARITH_ALU_CLAMP : 0) |
                    (high_d ? RJ_ARITH_ALU_HIGH_D : 0);
-          if (half) X.inst |= next32() & (RJ_ARITH_ALU_ABS_A | RJ_ARITH_ALU_NEG_A | RJ_ARITH_ALU_OMOD_MASK);
+          if (half)
+            X.inst |= next32() & (RJ_ARITH_ALU_ABS_A | RJ_ARITH_ALU_NEG_A | RJ_ARITH_ALU_OMOD_MASK);
           call(&X);
         }
       }
@@ -287,7 +291,8 @@ static void wide(const char *entry, Fn fn, int lanes, int rd, int ra, int bits, 
         if (kModes[m] != 0 && (e0 & 7) != 0) continue;
         int sel = byte_scale ? n & 3 : 0;
         for (int i = 0; i < lanes; ++i) {
-          uint32_t k = (uint32_t)(base + i) % (uint32_t)codes, e = (uint32_t)(base + i) / (uint32_t)codes;
+          uint32_t k = (uint32_t)(base + i) % (uint32_t)codes;
+          uint32_t e = (uint32_t)(base + i) / (uint32_t)codes;
           for (int w = 0; w < ra; ++w) X.a[w][i] = 0;
           for (int f = 0; f < fields; ++f) {
             uint64_t code = (k + (uint32_t)(step * f)) & (uint32_t)(codes - 1);
@@ -299,8 +304,8 @@ static void wide(const char *entry, Fn fn, int lanes, int rd, int ra, int bits, 
           X.b[0][i] = byte_scale ? (r & ~(0xffu << (8 * sel))) | (e << (8 * sel))
                                  : (r & 0x807fffffu) | (e << 23);
         }
-        X.flags = (kModes[m] << 16) |
-                  (ctl ? (byte_scale ? RJ_ARITH_FP16_OVFL : RJ_ARITH_FP_FLUSH_OUTPUT_DENORMALS) : 0);
+        uint64_t ctl_flag = byte_scale ? RJ_ARITH_FP16_OVFL : RJ_ARITH_FP_FLUSH_OUTPUT_DENORMALS;
+        X.flags = (kModes[m] << 16) | (ctl ? ctl_flag : 0);
         X.inst = (uint64_t)sel << 16;
         call(&X);
       }
@@ -386,7 +391,8 @@ static void scaled16(const char *entry, Fn fn, int stochastic, int fp4) {
         for (int i = 0; i < 32; ++i) {
           uint32_t v = (base + (uint32_t)i) & 0xffff, e = (base + (uint32_t)i) >> 16;
           uint32_t scale = (next32() & 0x807fffffu) | (e << 23);
-          X.a[0][i] = stochastic ? (next32() & 0xffff0000) | v : v | (((v * 40503u + 1) & 0xffff) << 16);
+          X.a[0][i] = stochastic ? (next32() & 0xffff0000) | v
+                                 : v | (((v * 40503u + 1) & 0xffff) << 16);
           if (stochastic) {
             X.b[0][i] = next32();
             X.c[0][i] = scale;
@@ -405,7 +411,8 @@ static void scaled16(const char *entry, Fn fn, int stochastic, int fp4) {
 
 int main(int argc, char **argv) {
   if (argc < 2) {
-    fprintf(stderr, "usage: conv_lowp fp8|fp8pk|scaled|scaledpk|wide|sr|narrow16 [w32|w64|all] [SUBSTRING]\n");
+    fprintf(stderr, "usage: conv_lowp fp8|fp8pk|scaled|scaledpk|wide|sr|narrow16 "
+                    "[w32|w64|all] [SUBSTRING]\n");
     return 2;
   }
   const char *g = argv[1], *which = argc > 2 ? argv[2] : "all";
@@ -439,7 +446,8 @@ int main(int argc, char **argv) {
     L(fp8pk(FN(v_cvt_pk_f16_bf8_w32), 32, 1, 1), fp8pk(FN(v_cvt_pk_f16_bf8_w64), 64, 1, 1));
   } else if (!strcmp(g, "scaled")) {
 #define SC(n, h) \
-  L(scaled(FN(v_cvt_scalef32_##n##_w32_gfx950), 32, h), scaled(FN(v_cvt_scalef32_##n##_w64_gfx950), 64, h))
+  L(scaled(FN(v_cvt_scalef32_##n##_w32_gfx950), 32, h),                                            \
+    scaled(FN(v_cvt_scalef32_##n##_w64_gfx950), 64, h))
     SC(f32_fp8, 0);
     SC(f32_bf8, 0);
     SC(f16_fp8, 1);

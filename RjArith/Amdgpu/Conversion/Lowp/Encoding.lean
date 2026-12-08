@@ -6,8 +6,8 @@ import RjArith.Float.Host
 # Encodings and results shared by the low-precision conversions
 
 The FP32/FP16/BF16 and FP8/BF8/FP6/FP4 encoding conversions of `common/float_encoding.h` that the
-low-precision conversion kernels (`RjArith.Amdgpu.Conversion.Lowp.Fp8`, `.Scaled`, `.WideScaled`) use,
-in specification form on the Float layer:
+low-precision conversion kernels (`RjArith.Amdgpu.Conversion.Lowp.Fp8`, `.Scaled`,
+`.WideScaled`) use, in specification form on the Float layer:
 
 - widening is exact: a finite source value is decoded (`Format.decode`) and rounded to the wider
   format (`round`, which is exact there, `widenFinite`); infinities and NaNs get upstream's
