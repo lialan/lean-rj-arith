@@ -169,20 +169,23 @@ Spec: docs/SPEC.md §3 "Observable result" -/
 def zero (n : Nat) : Vgpr n := Vector.replicate n 0
 
 /-- The result of a conversion entry: `d` (`regs` VGPRs of format `fmt`) from `run` at the
-call's flags, free on the `written` elements of written lanes when the call is NaN-free (its mode
-in `loose`, or mode 1 with `perCall` and `run` failing at strict semantics), and the status word
+call's flags and `exec`, free on the `written` elements of written lanes when the call is NaN-free
+(its mode in `loose`, or mode 1 with `perCall` and `run` failing at strict semantics; that test
+runs with EXEC 0, since every check of these kernels precedes their EXEC tests and reads no
+operand, so it fails exactly when the call with `exec` does), and the status word
 `status` unchanged when the record has it (inactive lanes and every output on error are
 unchanged; modes 0 to 2 do not access status storage, and no entry here reports FP status).
 Upstream: @COMMON@:97-99 @ @SHA@
 Upstream: @COMMON@:103-116 @ @SHA@
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
-def out {n r : Nat} (f : Frame) (fmt : ElemFormat) (loose : List Nat) (perCall : Bool)
-    (written : Nat → Bool) (status : Option String)
-    (run : BitVec 64 → Except RjError (Conversion.Result n r)) : Except RjError MirrorOut := do
-  let res ← run f.flags
+def out {n r : Nat} (f : Frame) (exec : BitVec n) (fmt : ElemFormat) (loose : List Nat)
+    (perCall : Bool) (written : Nat → Bool) (status : Option String)
+    (run : BitVec 64 → BitVec n → Except RjError (Conversion.Result n r)) :
+    Except RjError MirrorOut := do
+  let res ← run f.flags exec
   let m := semMode f.flags
   let free := loose.contains m ||
-    (perCall && m == 1 && match run (asStrict f.flags) with | .ok _ => false | .error _ => true)
+    (perCall && m == 1 && match run (asStrict f.flags) 0 with | .ok _ => false | .error _ => true)
   let d : OutOperand n := { name := "d", layout := ⟨fmt, r⟩, rep := res.d,
                             free := if free then Freedom.written res.written written else .exact }
   let st ← match status with
@@ -358,14 +361,14 @@ def mirror(name, inv, defs, sha):
         else:
             lines.append(f'  let {s} ← f.vgprs "{s}" {wave} {r}')
     if fmt == 'int':
-        lead = f'  ConversionBasic.out f .int [] false (fun _ => false)'
+        lead = f'  ConversionBasic.out f exec .int [] false (fun _ => false)'
     else:
         written = '(ConversionBasic.highHalf inst)' if single else '(fun _ => true)'
-        lead = (f'  ConversionBasic.out f {fdesc} [{", ".join(str(x) for x in loose)}] '
+        lead = (f'  ConversionBasic.out f exec {fdesc} [{", ".join(str(x) for x in loose)}] '
                 f'{"true" if per_call else "false"} {written}')
     lead += f' {"(some " + chr(34) + status[0] + chr(34) + ")" if status else "none"}'
     lines.append(lead)
-    lines.append(f'    fun flags => {kernel} flags inst exec d {" ".join(args)}')
+    lines.append(f'    fun flags exec => {kernel} flags inst exec d {" ".join(args)}')
     return '\n'.join(lines)
 
 

@@ -53,20 +53,23 @@ Spec: docs/SPEC.md §3 "Observable result" -/
 def zero (n : Nat) : Vgpr n := Vector.replicate n 0
 
 /-- The result of a conversion entry: `d` (`regs` VGPRs of format `fmt`) from `run` at the
-call's flags, free on the `written` elements of written lanes when the call is NaN-free (its mode
-in `loose`, or mode 1 with `perCall` and `run` failing at strict semantics), and the status word
+call's flags and `exec`, free on the `written` elements of written lanes when the call is NaN-free
+(its mode in `loose`, or mode 1 with `perCall` and `run` failing at strict semantics; that test
+runs with EXEC 0, since every check of these kernels precedes their EXEC tests and reads no
+operand, so it fails exactly when the call with `exec` does), and the status word
 `status` unchanged when the record has it (inactive lanes and every output on error are
 unchanged; modes 0 to 2 do not access status storage, and no entry here reports FP status).
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:97-99 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:103-116 @ e74d2436
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
-def out {n r : Nat} (f : Frame) (fmt : ElemFormat) (loose : List Nat) (perCall : Bool)
-    (written : Nat → Bool) (status : Option String)
-    (run : BitVec 64 → Except RjError (Conversion.Result n r)) : Except RjError MirrorOut := do
-  let res ← run f.flags
+def out {n r : Nat} (f : Frame) (exec : BitVec n) (fmt : ElemFormat) (loose : List Nat)
+    (perCall : Bool) (written : Nat → Bool) (status : Option String)
+    (run : BitVec 64 → BitVec n → Except RjError (Conversion.Result n r)) :
+    Except RjError MirrorOut := do
+  let res ← run f.flags exec
   let m := semMode f.flags
   let free := loose.contains m ||
-    (perCall && m == 1 && match run (asStrict f.flags) with | .ok _ => false | .error _ => true)
+    (perCall && m == 1 && match run (asStrict f.flags) 0 with | .ok _ => false | .error _ => true)
   let d : OutOperand n := { name := "d", layout := ⟨fmt, r⟩, rep := res.d,
                             free := if free then Freedom.written res.written written else .exact }
   let st ← match status with
@@ -85,8 +88,8 @@ def rj_arith_v_cvt_f16_i16_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx12 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx12 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx12, Wave32: `Conversion.cvt16W32 .gfx12 .unsignedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -96,8 +99,8 @@ def rj_arith_v_cvt_f16_u16_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx12 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx12 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx12, Wave32: `Conversion.cvt16W32 .gfx12 .halfToSigned`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -107,8 +110,8 @@ def rj_arith_v_cvt_i16_f16_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx12 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx12 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx12, Wave32: `Conversion.cvt16W32 .gfx12 .halfToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -118,8 +121,8 @@ def rj_arith_v_cvt_u16_f16_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx12 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx12 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx12, Wave32: `Conversion.cvt16W32 .gfx12 .floatToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -129,8 +132,8 @@ def rj_arith_v_cvt_f16_f32_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx12 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx12 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx12, Wave32: `Conversion.cvt16W32 .gfx12 .halfToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -140,8 +143,8 @@ def rj_arith_v_cvt_f32_f16_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx12 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx12 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx12, Wave64: `Conversion.cvt16W64 .gfx12 .signedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -151,8 +154,8 @@ def rj_arith_v_cvt_f16_i16_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx12 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx12 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx12, Wave64: `Conversion.cvt16W64 .gfx12 .unsignedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -162,8 +165,8 @@ def rj_arith_v_cvt_f16_u16_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx12 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx12 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx12, Wave64: `Conversion.cvt16W64 .gfx12 .halfToSigned`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -173,8 +176,8 @@ def rj_arith_v_cvt_i16_f16_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx12 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx12 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx12, Wave64: `Conversion.cvt16W64 .gfx12 .halfToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -184,8 +187,8 @@ def rj_arith_v_cvt_u16_f16_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx12 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx12 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx12, Wave64: `Conversion.cvt16W64 .gfx12 .floatToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -195,8 +198,8 @@ def rj_arith_v_cvt_f16_f32_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx12 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx12 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx12, Wave64: `Conversion.cvt16W64 .gfx12 .halfToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -206,8 +209,8 @@ def rj_arith_v_cvt_f32_f16_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx12 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx12 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F16_I16`, unsuffixed, Wave32: `Conversion.cvt16W32 .rdna3 .signedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
@@ -217,8 +220,8 @@ def rj_arith_v_cvt_f16_i16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .rdna3 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .rdna3 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_I16`, unsuffixed, Wave64: `Conversion.cvt16W64 .rdna3 .signedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
@@ -228,8 +231,8 @@ def rj_arith_v_cvt_f16_i16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .rdna3 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .rdna3 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, unsuffixed, Wave32: `Conversion.cvt16W32 .rdna3 .unsignedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
@@ -239,8 +242,8 @@ def rj_arith_v_cvt_f16_u16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .rdna3 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .rdna3 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, unsuffixed, Wave64: `Conversion.cvt16W64 .rdna3 .unsignedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
@@ -250,8 +253,8 @@ def rj_arith_v_cvt_f16_u16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .rdna3 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .rdna3 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_I16_F16`, unsuffixed, Wave32: `Conversion.cvt16W32 .rdna3 .halfToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -261,8 +264,8 @@ def rj_arith_v_cvt_i16_f16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .rdna3 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .rdna3 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_I16_F16`, unsuffixed, Wave64: `Conversion.cvt16W64 .rdna3 .halfToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -272,8 +275,8 @@ def rj_arith_v_cvt_i16_f16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .rdna3 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .rdna3 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, unsuffixed, Wave32: `Conversion.cvt16W32 .rdna3 .halfToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -283,8 +286,8 @@ def rj_arith_v_cvt_u16_f16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .rdna3 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .rdna3 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, unsuffixed, Wave64: `Conversion.cvt16W64 .rdna3 .halfToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -294,8 +297,8 @@ def rj_arith_v_cvt_u16_f16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .rdna3 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .rdna3 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_F16_F32`, unsuffixed, Wave32: `Conversion.cvt16W32 .rdna3 .floatToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
@@ -305,8 +308,8 @@ def rj_arith_v_cvt_f16_f32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .rdna3 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .rdna3 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_F32`, unsuffixed, Wave64: `Conversion.cvt16W64 .rdna3 .floatToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
@@ -316,8 +319,8 @@ def rj_arith_v_cvt_f16_f32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .rdna3 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .rdna3 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F32_F16`, unsuffixed, Wave32: `Conversion.cvt16W32 .rdna3 .halfToFloat`; `d` FP32 (one
 element), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts` unchanged.
@@ -327,8 +330,8 @@ def rj_arith_v_cvt_f32_f16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] true (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .rdna3 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .rdna3 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F16`, unsuffixed, Wave64: `Conversion.cvt16W64 .rdna3 .halfToFloat`; `d` FP32 (one
 element), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts` unchanged.
@@ -338,8 +341,8 @@ def rj_arith_v_cvt_f32_f16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] true (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .rdna3 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .rdna3 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx942, Wave32: `Conversion.cvt16W32 .gfx942 .signedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -350,8 +353,8 @@ def rj_arith_v_cvt_f16_i16_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx942 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx942 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx942, Wave64: `Conversion.cvt16W64 .gfx942 .signedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -362,8 +365,8 @@ def rj_arith_v_cvt_f16_i16_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx942 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx942 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx942, Wave32: `Conversion.cvt16W32 .gfx942 .unsignedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -374,8 +377,8 @@ def rj_arith_v_cvt_f16_u16_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx942 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx942 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx942, Wave64: `Conversion.cvt16W64 .gfx942 .unsignedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -386,8 +389,8 @@ def rj_arith_v_cvt_f16_u16_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx942 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx942 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx942, Wave32: `Conversion.cvt16W32 .gfx942 .halfToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -397,8 +400,8 @@ def rj_arith_v_cvt_i16_f16_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx942 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx942 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx942, Wave64: `Conversion.cvt16W64 .gfx942 .halfToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -408,8 +411,8 @@ def rj_arith_v_cvt_i16_f16_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx942 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx942 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx942, Wave32: `Conversion.cvt16W32 .gfx942 .halfToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -419,8 +422,8 @@ def rj_arith_v_cvt_u16_f16_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx942 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx942 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx942, Wave64: `Conversion.cvt16W64 .gfx942 .halfToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -430,8 +433,8 @@ def rj_arith_v_cvt_u16_f16_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx942 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx942 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx942, Wave32: `Conversion.cvt16W32 .gfx942 .floatToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -442,8 +445,8 @@ def rj_arith_v_cvt_f16_f32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx942 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx942 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx942, Wave64: `Conversion.cvt16W64 .gfx942 .floatToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -454,8 +457,8 @@ def rj_arith_v_cvt_f16_f32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx942 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx942 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx950, Wave32: `Conversion.cvt16W32 .gfx950 .signedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -467,8 +470,8 @@ def rj_arith_v_cvt_f16_i16_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx950 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx950 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx950, Wave64: `Conversion.cvt16W64 .gfx950 .signedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -480,8 +483,8 @@ def rj_arith_v_cvt_f16_i16_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx950 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx950 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx950, Wave32: `Conversion.cvt16W32 .gfx950 .unsignedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -493,8 +496,8 @@ def rj_arith_v_cvt_f16_u16_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx950 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx950 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx950, Wave64: `Conversion.cvt16W64 .gfx950 .unsignedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
@@ -506,8 +509,8 @@ def rj_arith_v_cvt_f16_u16_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx950 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx950 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx950, Wave32: `Conversion.cvt16W32 .gfx950 .halfToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -518,8 +521,8 @@ def rj_arith_v_cvt_i16_f16_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx950 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx950 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx950, Wave64: `Conversion.cvt16W64 .gfx950 .halfToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -530,8 +533,8 @@ def rj_arith_v_cvt_i16_f16_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx950 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx950 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx950, Wave32: `Conversion.cvt16W32 .gfx950 .halfToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -542,8 +545,8 @@ def rj_arith_v_cvt_u16_f16_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx950 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx950 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx950, Wave64: `Conversion.cvt16W64 .gfx950 .halfToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -554,8 +557,8 @@ def rj_arith_v_cvt_u16_f16_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx950 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx950 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx950, Wave32: `Conversion.cvt16W32 .gfx950 .floatToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
@@ -565,8 +568,8 @@ def rj_arith_v_cvt_f16_f32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx950 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx950 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx950, Wave64: `Conversion.cvt16W64 .gfx950 .floatToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
@@ -576,8 +579,8 @@ def rj_arith_v_cvt_f16_f32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx950 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx950 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx1250, Wave32: `Conversion.cvt16W32 .gfx1250 .floatToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -588,8 +591,8 @@ def rj_arith_v_cvt_f16_f32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx1250 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx1250 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx1250, Wave64: `Conversion.cvt16W64 .gfx1250 .floatToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -600,8 +603,8 @@ def rj_arith_v_cvt_f16_f32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx1250 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx1250 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx1250, Wave32: `Conversion.cvt16W32 .gfx1250 .signedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -612,8 +615,8 @@ def rj_arith_v_cvt_f16_i16_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx1250 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx1250 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx1250, Wave64: `Conversion.cvt16W64 .gfx1250 .signedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -624,8 +627,8 @@ def rj_arith_v_cvt_f16_i16_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx1250 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx1250 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx1250, Wave32: `Conversion.cvt16W32 .gfx1250 .unsignedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -636,8 +639,8 @@ def rj_arith_v_cvt_f16_u16_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx1250 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx1250 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx1250, Wave64: `Conversion.cvt16W64 .gfx1250 .unsignedToHalf`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -648,8 +651,8 @@ def rj_arith_v_cvt_f16_u16_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx1250 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx1250 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx1250, Wave32: `Conversion.cvt16W32 .gfx1250 .halfToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -660,8 +663,8 @@ def rj_arith_v_cvt_f32_f16_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx1250 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx1250 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx1250, Wave64: `Conversion.cvt16W64 .gfx1250 .halfToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -672,8 +675,8 @@ def rj_arith_v_cvt_f32_f16_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx1250 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx1250 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx1250, Wave32: `Conversion.cvt16W32 .gfx1250 .halfToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -684,8 +687,8 @@ def rj_arith_v_cvt_i16_f16_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx1250 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx1250 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx1250, Wave64: `Conversion.cvt16W64 .gfx1250 .halfToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -696,8 +699,8 @@ def rj_arith_v_cvt_i16_f16_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx1250 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx1250 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx1250, Wave32: `Conversion.cvt16W32 .gfx1250 .halfToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -708,8 +711,8 @@ def rj_arith_v_cvt_u16_f16_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W32 .gfx1250 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W32 .gfx1250 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx1250, Wave64: `Conversion.cvt16W64 .gfx1250 .halfToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -720,8 +723,8 @@ def rj_arith_v_cvt_u16_f16_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt16W64 .gfx1250 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt16W64 .gfx1250 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx942, Wave32: `Conversion.cvt16W32 .gfx942 .halfToFloat`; `d` FP32 (one
 element), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts` unchanged.
@@ -732,8 +735,8 @@ def rj_arith_v_cvt_f32_f16_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] true (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx942 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx942 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx942, Wave64: `Conversion.cvt16W64 .gfx942 .halfToFloat`; `d` FP32 (one
 element), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts` unchanged.
@@ -744,8 +747,8 @@ def rj_arith_v_cvt_f32_f16_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] true (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx942 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx942 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx950, Wave32: `Conversion.cvt16W32 .gfx950 .halfToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -755,8 +758,8 @@ def rj_arith_v_cvt_f32_f16_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx950 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx950 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx950, Wave64: `Conversion.cvt16W64 .gfx950 .halfToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -766,8 +769,8 @@ def rj_arith_v_cvt_f32_f16_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx950 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx950 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx10, Wave32: `Conversion.cvt16W32 .gfx10 .signedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -778,8 +781,8 @@ def rj_arith_v_cvt_f16_i16_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx10 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx10 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx10, Wave64: `Conversion.cvt16W64 .gfx10 .signedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -790,8 +793,8 @@ def rj_arith_v_cvt_f16_i16_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx10 .signedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx10 .signedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx10, Wave32: `Conversion.cvt16W32 .gfx10 .unsignedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -802,8 +805,8 @@ def rj_arith_v_cvt_f16_u16_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx10 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx10 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_F16_U16`, gfx10, Wave64: `Conversion.cvt16W64 .gfx10 .unsignedToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -814,8 +817,8 @@ def rj_arith_v_cvt_f16_u16_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx10 .unsignedToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx10 .unsignedToHalf flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx10, Wave32: `Conversion.cvt16W32 .gfx10 .halfToSigned`; `d` integer (exact);
 `trapsts` unchanged.
@@ -826,8 +829,8 @@ def rj_arith_v_cvt_i16_f16_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx10 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx10 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_I16_F16`, gfx10, Wave64: `Conversion.cvt16W64 .gfx10 .halfToSigned`; `d` integer (exact);
 `trapsts` unchanged.
@@ -838,8 +841,8 @@ def rj_arith_v_cvt_i16_f16_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx10 .halfToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx10 .halfToSigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx10, Wave32: `Conversion.cvt16W32 .gfx10 .halfToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -850,8 +853,8 @@ def rj_arith_v_cvt_u16_f16_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx10 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx10 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_U16_F16`, gfx10, Wave64: `Conversion.cvt16W64 .gfx10 .halfToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -862,8 +865,8 @@ def rj_arith_v_cvt_u16_f16_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx10 .halfToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx10 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx10, Wave32: `Conversion.cvt16W32 .gfx10 .floatToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -874,8 +877,8 @@ def rj_arith_v_cvt_f16_f32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx10 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx10 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx10, Wave64: `Conversion.cvt16W64 .gfx10 .floatToHalf`; `d` FP16 (the half
 `ALU_HIGH_D` selects), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -886,8 +889,8 @@ def rj_arith_v_cvt_f16_f32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx10 .floatToHalf flags inst exec d a
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (ConversionBasic.highHalf inst) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx10 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx10, Wave32: `Conversion.cvt16W32 .gfx10 .halfToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -898,8 +901,8 @@ def rj_arith_v_cvt_f32_f16_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt16W32 .gfx10 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt16W32 .gfx10 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx10, Wave64: `Conversion.cvt16W64 .gfx10 .halfToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -910,8 +913,8 @@ def rj_arith_v_cvt_f32_f16_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt16W64 .gfx10 .halfToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt16W64 .gfx10 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx12, Wave32: `Conversion.cvt32W32 .gfx12 .signedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -921,8 +924,8 @@ def rj_arith_v_cvt_f32_i32_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx12 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx12 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx12, Wave32: `Conversion.cvt32W32 .gfx12 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -932,8 +935,8 @@ def rj_arith_v_cvt_f32_u32_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx12 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx12 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx12, Wave32: `Conversion.cvt32W32 .gfx12 .floatToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -943,8 +946,8 @@ def rj_arith_v_cvt_i32_f32_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt32W32 .gfx12 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt32W32 .gfx12 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx12, Wave32: `Conversion.cvt32W32 .gfx12 .floatToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -954,8 +957,8 @@ def rj_arith_v_cvt_u32_f32_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt32W32 .gfx12 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt32W32 .gfx12 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, unsuffixed, Wave32: `Conversion.cvt32W32 .rdna3 .nearest`; `d` integer
 (exact).
@@ -965,8 +968,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .rdna3 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .rdna3 .nearest flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, unsuffixed, Wave32: `Conversion.cvt32W32 .rdna3 .floor`; `d` integer
 (exact).
@@ -976,8 +979,8 @@ def rj_arith_v_cvt_floor_i32_f32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .rdna3 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .rdna3 .floor flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx12, Wave64: `Conversion.cvt32W64 .gfx12 .signedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -987,8 +990,8 @@ def rj_arith_v_cvt_f32_i32_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx12 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx12 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx12, Wave64: `Conversion.cvt32W64 .gfx12 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -998,8 +1001,8 @@ def rj_arith_v_cvt_f32_u32_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx12 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx12 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx12, Wave64: `Conversion.cvt32W64 .gfx12 .floatToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1009,8 +1012,8 @@ def rj_arith_v_cvt_i32_f32_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt32W64 .gfx12 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt32W64 .gfx12 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx12, Wave64: `Conversion.cvt32W64 .gfx12 .floatToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1020,8 +1023,8 @@ def rj_arith_v_cvt_u32_f32_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt32W64 .gfx12 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt32W64 .gfx12 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, unsuffixed, Wave64: `Conversion.cvt32W64 .rdna3 .nearest`; `d` integer
 (exact).
@@ -1031,8 +1034,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .rdna3 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .rdna3 .nearest flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, unsuffixed, Wave64: `Conversion.cvt32W64 .rdna3 .floor`; `d` integer
 (exact).
@@ -1042,8 +1045,8 @@ def rj_arith_v_cvt_floor_i32_f32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .rdna3 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .rdna3 .floor flags inst exec d a
 
 /-- `V_CVT_F32_I32`, unsuffixed, Wave32: `Conversion.cvt32W32 .rdna3 .signedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1053,8 +1056,8 @@ def rj_arith_v_cvt_f32_i32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .rdna3 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .rdna3 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_I32`, unsuffixed, Wave64: `Conversion.cvt32W64 .rdna3 .signedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1064,8 +1067,8 @@ def rj_arith_v_cvt_f32_i32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .rdna3 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .rdna3 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, unsuffixed, Wave32: `Conversion.cvt32W32 .rdna3 .unsignedToFloat`; `d` FP32
 (one element), NaN-free in mode 0.
@@ -1075,8 +1078,8 @@ def rj_arith_v_cvt_f32_u32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .rdna3 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .rdna3 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, unsuffixed, Wave64: `Conversion.cvt32W64 .rdna3 .unsignedToFloat`; `d` FP32
 (one element), NaN-free in mode 0.
@@ -1086,8 +1089,8 @@ def rj_arith_v_cvt_f32_u32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .rdna3 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .rdna3 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_I32_F32`, unsuffixed, Wave32: `Conversion.cvt32W32 .rdna3 .floatToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1097,8 +1100,8 @@ def rj_arith_v_cvt_i32_f32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W32 .rdna3 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W32 .rdna3 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F32`, unsuffixed, Wave64: `Conversion.cvt32W64 .rdna3 .floatToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1108,8 +1111,8 @@ def rj_arith_v_cvt_i32_f32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W64 .rdna3 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W64 .rdna3 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, unsuffixed, Wave32: `Conversion.cvt32W32 .rdna3 .floatToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1119,8 +1122,8 @@ def rj_arith_v_cvt_u32_f32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W32 .rdna3 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W32 .rdna3 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, unsuffixed, Wave64: `Conversion.cvt32W64 .rdna3 .floatToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1130,8 +1133,8 @@ def rj_arith_v_cvt_u32_f32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W64 .rdna3 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W64 .rdna3 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx1250, Wave32: `Conversion.cvt32W32 .gfx1250 .signedToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7.
@@ -1142,8 +1145,8 @@ def rj_arith_v_cvt_f32_i32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx1250 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx1250 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx1250, Wave64: `Conversion.cvt32W64 .gfx1250 .signedToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7.
@@ -1154,8 +1157,8 @@ def rj_arith_v_cvt_f32_i32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx1250 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx1250 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx1250, Wave32: `Conversion.cvt32W32 .gfx1250 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7.
@@ -1166,8 +1169,8 @@ def rj_arith_v_cvt_f32_u32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx1250 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx1250 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx1250, Wave64: `Conversion.cvt32W64 .gfx1250 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7.
@@ -1178,8 +1181,8 @@ def rj_arith_v_cvt_f32_u32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx1250 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx1250 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx1250, Wave32: `Conversion.cvt32W32 .gfx1250 .floatToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1190,8 +1193,8 @@ def rj_arith_v_cvt_i32_f32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt32W32 .gfx1250 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt32W32 .gfx1250 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx1250, Wave64: `Conversion.cvt32W64 .gfx1250 .floatToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1202,8 +1205,8 @@ def rj_arith_v_cvt_i32_f32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt32W64 .gfx1250 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt32W64 .gfx1250 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx1250, Wave32: `Conversion.cvt32W32 .gfx1250 .floatToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1214,8 +1217,8 @@ def rj_arith_v_cvt_u32_f32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt32W32 .gfx1250 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt32W32 .gfx1250 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx1250, Wave64: `Conversion.cvt32W64 .gfx1250 .floatToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1226,8 +1229,8 @@ def rj_arith_v_cvt_u32_f32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt32W64 .gfx1250 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt32W64 .gfx1250 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, gfx1250, Wave32: `Conversion.cvt32W32 .gfx1250 .floor`; `d` integer
 (exact).
@@ -1238,8 +1241,8 @@ def rj_arith_v_cvt_floor_i32_f32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .gfx1250 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .gfx1250 .floor flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, gfx1250, Wave64: `Conversion.cvt32W64 .gfx1250 .floor`; `d` integer
 (exact).
@@ -1250,8 +1253,8 @@ def rj_arith_v_cvt_floor_i32_f32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .gfx1250 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .gfx1250 .floor flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, gfx1250, Wave32: `Conversion.cvt32W32 .gfx1250 .nearest`; `d` integer
 (exact).
@@ -1262,8 +1265,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .gfx1250 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .gfx1250 .nearest flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, gfx1250, Wave64: `Conversion.cvt32W64 .gfx1250 .nearest`; `d` integer
 (exact).
@@ -1274,8 +1277,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .gfx1250 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .gfx1250 .nearest flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx942, Wave32: `Conversion.cvt32W32 .gfx942 .signedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1286,8 +1289,8 @@ def rj_arith_v_cvt_f32_i32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx942 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx942 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx942, Wave64: `Conversion.cvt32W64 .gfx942 .signedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1298,8 +1301,8 @@ def rj_arith_v_cvt_f32_i32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx942 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx942 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx942, Wave32: `Conversion.cvt32W32 .gfx942 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1310,8 +1313,8 @@ def rj_arith_v_cvt_f32_u32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx942 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx942 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx942, Wave64: `Conversion.cvt32W64 .gfx942 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1322,8 +1325,8 @@ def rj_arith_v_cvt_f32_u32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx942 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx942 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx942, Wave32: `Conversion.cvt32W32 .gfx942 .floatToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1334,8 +1337,8 @@ def rj_arith_v_cvt_i32_f32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W32 .gfx942 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W32 .gfx942 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx942, Wave64: `Conversion.cvt32W64 .gfx942 .floatToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1346,8 +1349,8 @@ def rj_arith_v_cvt_i32_f32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W64 .gfx942 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W64 .gfx942 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx942, Wave32: `Conversion.cvt32W32 .gfx942 .floatToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1358,8 +1361,8 @@ def rj_arith_v_cvt_u32_f32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W32 .gfx942 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W32 .gfx942 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx942, Wave64: `Conversion.cvt32W64 .gfx942 .floatToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1370,8 +1373,8 @@ def rj_arith_v_cvt_u32_f32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W64 .gfx942 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W64 .gfx942 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, gfx942, Wave32: `Conversion.cvt32W32 .gfx942 .floor`; `d` integer
 (exact).
@@ -1382,8 +1385,8 @@ def rj_arith_v_cvt_floor_i32_f32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .gfx942 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .gfx942 .floor flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, gfx942, Wave64: `Conversion.cvt32W64 .gfx942 .floor`; `d` integer
 (exact).
@@ -1394,8 +1397,8 @@ def rj_arith_v_cvt_floor_i32_f32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .gfx942 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .gfx942 .floor flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, gfx942, Wave32: `Conversion.cvt32W32 .gfx942 .nearest`; `d` integer
 (exact).
@@ -1406,8 +1409,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .gfx942 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .gfx942 .nearest flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, gfx942, Wave64: `Conversion.cvt32W64 .gfx942 .nearest`; `d` integer
 (exact).
@@ -1418,8 +1421,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .gfx942 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .gfx942 .nearest flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx950, Wave32: `Conversion.cvt32W32 .gfx950 .signedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1430,8 +1433,8 @@ def rj_arith_v_cvt_f32_i32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx950 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx950 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx950, Wave64: `Conversion.cvt32W64 .gfx950 .signedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1442,8 +1445,8 @@ def rj_arith_v_cvt_f32_i32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx950 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx950 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx950, Wave32: `Conversion.cvt32W32 .gfx950 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1454,8 +1457,8 @@ def rj_arith_v_cvt_f32_u32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx950 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx950 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx950, Wave64: `Conversion.cvt32W64 .gfx950 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -1466,8 +1469,8 @@ def rj_arith_v_cvt_f32_u32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx950 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx950 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx950, Wave32: `Conversion.cvt32W32 .gfx950 .floatToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1478,8 +1481,8 @@ def rj_arith_v_cvt_i32_f32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W32 .gfx950 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W32 .gfx950 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx950, Wave64: `Conversion.cvt32W64 .gfx950 .floatToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1490,8 +1493,8 @@ def rj_arith_v_cvt_i32_f32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W64 .gfx950 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W64 .gfx950 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx950, Wave32: `Conversion.cvt32W32 .gfx950 .floatToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1502,8 +1505,8 @@ def rj_arith_v_cvt_u32_f32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W32 .gfx950 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W32 .gfx950 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx950, Wave64: `Conversion.cvt32W64 .gfx950 .floatToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1514,8 +1517,8 @@ def rj_arith_v_cvt_u32_f32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W64 .gfx950 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W64 .gfx950 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, gfx950, Wave32: `Conversion.cvt32W32 .gfx950 .floor`; `d` integer
 (exact).
@@ -1526,8 +1529,8 @@ def rj_arith_v_cvt_floor_i32_f32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .gfx950 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .gfx950 .floor flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, gfx950, Wave64: `Conversion.cvt32W64 .gfx950 .floor`; `d` integer
 (exact).
@@ -1538,8 +1541,8 @@ def rj_arith_v_cvt_floor_i32_f32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .gfx950 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .gfx950 .floor flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, gfx950, Wave32: `Conversion.cvt32W32 .gfx950 .nearest`; `d` integer
 (exact).
@@ -1550,8 +1553,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .gfx950 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .gfx950 .nearest flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, gfx950, Wave64: `Conversion.cvt32W64 .gfx950 .nearest`; `d` integer
 (exact).
@@ -1562,8 +1565,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .gfx950 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .gfx950 .nearest flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx10, Wave32: `Conversion.cvt32W32 .gfx10 .signedToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7.
@@ -1574,8 +1577,8 @@ def rj_arith_v_cvt_f32_i32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx10 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx10 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_I32`, gfx10, Wave64: `Conversion.cvt32W64 .gfx10 .signedToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7.
@@ -1586,8 +1589,8 @@ def rj_arith_v_cvt_f32_i32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx10 .signedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx10 .signedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx10, Wave32: `Conversion.cvt32W32 .gfx10 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7.
@@ -1598,8 +1601,8 @@ def rj_arith_v_cvt_f32_u32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt32W32 .gfx10 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W32 .gfx10 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_F32_U32`, gfx10, Wave64: `Conversion.cvt32W64 .gfx10 .unsignedToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7.
@@ -1610,8 +1613,8 @@ def rj_arith_v_cvt_f32_u32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt32W64 .gfx10 .unsignedToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt32W64 .gfx10 .unsignedToFloat flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx10, Wave32: `Conversion.cvt32W32 .gfx10 .floatToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1622,8 +1625,8 @@ def rj_arith_v_cvt_i32_f32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W32 .gfx10 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W32 .gfx10 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F32`, gfx10, Wave64: `Conversion.cvt32W64 .gfx10 .floatToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1634,8 +1637,8 @@ def rj_arith_v_cvt_i32_f32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W64 .gfx10 .floatToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W64 .gfx10 .floatToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx10, Wave32: `Conversion.cvt32W32 .gfx10 .floatToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1646,8 +1649,8 @@ def rj_arith_v_cvt_u32_f32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W32 .gfx10 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W32 .gfx10 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F32`, gfx10, Wave64: `Conversion.cvt32W64 .gfx10 .floatToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1658,8 +1661,8 @@ def rj_arith_v_cvt_u32_f32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt32W64 .gfx10 .floatToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt32W64 .gfx10 .floatToUnsigned flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, gfx10, Wave32: `Conversion.cvt32W32 .gfx10 .floor`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/conversion32.cpp:731-738 @ e74d2436
@@ -1669,8 +1672,8 @@ def rj_arith_v_cvt_floor_i32_f32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .gfx10 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .gfx10 .floor flags inst exec d a
 
 /-- `V_CVT_FLOOR_I32_F32`, gfx10, Wave64: `Conversion.cvt32W64 .gfx10 .floor`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/conversion32.cpp:740-747 @ e74d2436
@@ -1680,8 +1683,8 @@ def rj_arith_v_cvt_floor_i32_f32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .gfx10 .floor flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .gfx10 .floor flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, gfx10, Wave32: `Conversion.cvt32W32 .gfx10 .nearest`; `d` integer
 (exact).
@@ -1692,8 +1695,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W32 .gfx10 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W32 .gfx10 .nearest flags inst exec d a
 
 /-- `V_CVT_NEAREST_I32_F32`, gfx10, Wave64: `Conversion.cvt32W64 .gfx10 .nearest`; `d` integer
 (exact).
@@ -1704,8 +1707,8 @@ def rj_arith_v_cvt_nearest_i32_f32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvt32W64 .gfx10 .nearest flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvt32W64 .gfx10 .nearest flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx12, Wave32: `Conversion.cvt64W32 .gfx12 .signedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -1715,8 +1718,8 @@ def rj_arith_v_cvt_f64_i32_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx12 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx12 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx12, Wave32: `Conversion.cvt64W32 .gfx12 .unsignedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -1726,8 +1729,8 @@ def rj_arith_v_cvt_f64_u32_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx12 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx12 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx12, Wave32: `Conversion.cvt64W32 .gfx12 .doubleToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1737,8 +1740,8 @@ def rj_arith_v_cvt_i32_f64_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W32 .gfx12 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W32 .gfx12 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx12, Wave32: `Conversion.cvt64W32 .gfx12 .doubleToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1748,8 +1751,8 @@ def rj_arith_v_cvt_u32_f64_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W32 .gfx12 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W32 .gfx12 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx12, Wave32: `Conversion.cvt64W32 .gfx12 .floatToDouble`; `d` FP64 (one
 element), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -1759,8 +1762,8 @@ def rj_arith_v_cvt_f64_f32_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W32 .gfx12 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W32 .gfx12 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx12, Wave32: `Conversion.cvt64W32 .gfx12 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -1770,8 +1773,8 @@ def rj_arith_v_cvt_f32_f64_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W32 .gfx12 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W32 .gfx12 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx12, Wave64: `Conversion.cvt64W64 .gfx12 .signedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -1781,8 +1784,8 @@ def rj_arith_v_cvt_f64_i32_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx12 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx12 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx12, Wave64: `Conversion.cvt64W64 .gfx12 .unsignedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -1792,8 +1795,8 @@ def rj_arith_v_cvt_f64_u32_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx12 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx12 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx12, Wave64: `Conversion.cvt64W64 .gfx12 .doubleToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1803,8 +1806,8 @@ def rj_arith_v_cvt_i32_f64_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W64 .gfx12 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W64 .gfx12 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx12, Wave64: `Conversion.cvt64W64 .gfx12 .doubleToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -1814,8 +1817,8 @@ def rj_arith_v_cvt_u32_f64_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W64 .gfx12 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W64 .gfx12 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx12, Wave64: `Conversion.cvt64W64 .gfx12 .floatToDouble`; `d` FP64 (one
 element), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -1825,8 +1828,8 @@ def rj_arith_v_cvt_f64_f32_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W64 .gfx12 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W64 .gfx12 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx12, Wave64: `Conversion.cvt64W64 .gfx12 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -1836,8 +1839,8 @@ def rj_arith_v_cvt_f32_f64_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W64 .gfx12 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W64 .gfx12 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F64_I32`, unsuffixed, Wave32: `Conversion.cvt64W32 .rdna3 .signedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -1847,8 +1850,8 @@ def rj_arith_v_cvt_f64_i32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .rdna3 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .rdna3 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_I32`, unsuffixed, Wave64: `Conversion.cvt64W64 .rdna3 .signedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -1858,8 +1861,8 @@ def rj_arith_v_cvt_f64_i32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .rdna3 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .rdna3 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, unsuffixed, Wave32: `Conversion.cvt64W32 .rdna3 .unsignedToDouble`; `d` FP64
 (one element), NaN-free in mode 0.
@@ -1869,8 +1872,8 @@ def rj_arith_v_cvt_f64_u32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .rdna3 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .rdna3 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, unsuffixed, Wave64: `Conversion.cvt64W64 .rdna3 .unsignedToDouble`; `d` FP64
 (one element), NaN-free in mode 0.
@@ -1880,8 +1883,8 @@ def rj_arith_v_cvt_f64_u32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .rdna3 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .rdna3 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_I32_F64`, unsuffixed, Wave32: `Conversion.cvt64W32 .rdna3 .doubleToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1891,8 +1894,8 @@ def rj_arith_v_cvt_i32_f64_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .rdna3 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .rdna3 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F64`, unsuffixed, Wave64: `Conversion.cvt64W64 .rdna3 .doubleToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1902,8 +1905,8 @@ def rj_arith_v_cvt_i32_f64_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .rdna3 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .rdna3 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, unsuffixed, Wave32: `Conversion.cvt64W32 .rdna3 .doubleToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1913,8 +1916,8 @@ def rj_arith_v_cvt_u32_f64_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .rdna3 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .rdna3 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, unsuffixed, Wave64: `Conversion.cvt64W64 .rdna3 .doubleToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -1924,8 +1927,8 @@ def rj_arith_v_cvt_u32_f64_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .rdna3 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .rdna3 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_F64_F32`, unsuffixed, Wave32: `Conversion.cvt64W32 .rdna3 .floatToDouble`; `d` FP64 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -1935,8 +1938,8 @@ def rj_arith_v_cvt_f64_f32_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .rdna3 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .rdna3 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F64_F32`, unsuffixed, Wave64: `Conversion.cvt64W64 .rdna3 .floatToDouble`; `d` FP64 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -1946,8 +1949,8 @@ def rj_arith_v_cvt_f64_f32_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .rdna3 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .rdna3 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F32_F64`, unsuffixed, Wave32: `Conversion.cvt64W32 .rdna3 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -1957,8 +1960,8 @@ def rj_arith_v_cvt_f32_f64_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .rdna3 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .rdna3 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F64`, unsuffixed, Wave64: `Conversion.cvt64W64 .rdna3 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -1968,8 +1971,8 @@ def rj_arith_v_cvt_f32_f64_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .rdna3 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .rdna3 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx1250, Wave32: `Conversion.cvt64W32 .gfx1250 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -1980,8 +1983,8 @@ def rj_arith_v_cvt_f32_f64_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W32 .gfx1250 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W32 .gfx1250 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx1250, Wave64: `Conversion.cvt64W64 .gfx1250 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -1992,8 +1995,8 @@ def rj_arith_v_cvt_f32_f64_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W64 .gfx1250 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W64 .gfx1250 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx1250, Wave32: `Conversion.cvt64W32 .gfx1250 .floatToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -2004,8 +2007,8 @@ def rj_arith_v_cvt_f64_f32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W32 .gfx1250 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W32 .gfx1250 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx1250, Wave64: `Conversion.cvt64W64 .gfx1250 .floatToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -2016,8 +2019,8 @@ def rj_arith_v_cvt_f64_f32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W64 .gfx1250 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W64 .gfx1250 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx1250, Wave32: `Conversion.cvt64W32 .gfx1250 .signedToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7.
@@ -2028,8 +2031,8 @@ def rj_arith_v_cvt_f64_i32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx1250 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx1250 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx1250, Wave64: `Conversion.cvt64W64 .gfx1250 .signedToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7.
@@ -2040,8 +2043,8 @@ def rj_arith_v_cvt_f64_i32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx1250 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx1250 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx1250, Wave32: `Conversion.cvt64W32 .gfx1250 .unsignedToDouble`; `d` FP64
 (one element), NaN-free in modes 0, 1, 7.
@@ -2052,8 +2055,8 @@ def rj_arith_v_cvt_f64_u32_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx1250 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx1250 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx1250, Wave64: `Conversion.cvt64W64 .gfx1250 .unsignedToDouble`; `d` FP64
 (one element), NaN-free in modes 0, 1, 7.
@@ -2064,8 +2067,8 @@ def rj_arith_v_cvt_f64_u32_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx1250 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx1250 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx1250, Wave32: `Conversion.cvt64W32 .gfx1250 .doubleToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -2076,8 +2079,8 @@ def rj_arith_v_cvt_i32_f64_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W32 .gfx1250 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W32 .gfx1250 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx1250, Wave64: `Conversion.cvt64W64 .gfx1250 .doubleToSigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -2088,8 +2091,8 @@ def rj_arith_v_cvt_i32_f64_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W64 .gfx1250 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W64 .gfx1250 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx1250, Wave32: `Conversion.cvt64W32 .gfx1250 .doubleToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -2100,8 +2103,8 @@ def rj_arith_v_cvt_u32_f64_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W32 .gfx1250 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W32 .gfx1250 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx1250, Wave64: `Conversion.cvt64W64 .gfx1250 .doubleToUnsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -2112,8 +2115,8 @@ def rj_arith_v_cvt_u32_f64_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvt64W64 .gfx1250 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvt64W64 .gfx1250 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx942, Wave32: `Conversion.cvt64W32 .gfx942 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -2124,8 +2127,8 @@ def rj_arith_v_cvt_f32_f64_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx942 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx942 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx942, Wave64: `Conversion.cvt64W64 .gfx942 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -2136,8 +2139,8 @@ def rj_arith_v_cvt_f32_f64_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx942 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx942 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx942, Wave32: `Conversion.cvt64W32 .gfx942 .floatToDouble`; `d` FP64 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -2148,8 +2151,8 @@ def rj_arith_v_cvt_f64_f32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx942 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx942 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx942, Wave64: `Conversion.cvt64W64 .gfx942 .floatToDouble`; `d` FP64 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -2160,8 +2163,8 @@ def rj_arith_v_cvt_f64_f32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx942 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx942 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx942, Wave32: `Conversion.cvt64W32 .gfx942 .signedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -2172,8 +2175,8 @@ def rj_arith_v_cvt_f64_i32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx942 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx942 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx942, Wave64: `Conversion.cvt64W64 .gfx942 .signedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -2184,8 +2187,8 @@ def rj_arith_v_cvt_f64_i32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx942 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx942 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx942, Wave32: `Conversion.cvt64W32 .gfx942 .unsignedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -2196,8 +2199,8 @@ def rj_arith_v_cvt_f64_u32_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx942 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx942 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx942, Wave64: `Conversion.cvt64W64 .gfx942 .unsignedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -2208,8 +2211,8 @@ def rj_arith_v_cvt_f64_u32_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx942 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx942 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx942, Wave32: `Conversion.cvt64W32 .gfx942 .doubleToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2220,8 +2223,8 @@ def rj_arith_v_cvt_i32_f64_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx942 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx942 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx942, Wave64: `Conversion.cvt64W64 .gfx942 .doubleToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2232,8 +2235,8 @@ def rj_arith_v_cvt_i32_f64_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx942 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx942 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx942, Wave32: `Conversion.cvt64W32 .gfx942 .doubleToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2244,8 +2247,8 @@ def rj_arith_v_cvt_u32_f64_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx942 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx942 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx942, Wave64: `Conversion.cvt64W64 .gfx942 .doubleToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2256,8 +2259,8 @@ def rj_arith_v_cvt_u32_f64_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx942 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx942 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx950, Wave32: `Conversion.cvt64W32 .gfx950 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -2268,8 +2271,8 @@ def rj_arith_v_cvt_f32_f64_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx950 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx950 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx950, Wave64: `Conversion.cvt64W64 .gfx950 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -2280,8 +2283,8 @@ def rj_arith_v_cvt_f32_f64_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .f32 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx950 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx950 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx950, Wave32: `Conversion.cvt64W32 .gfx950 .floatToDouble`; `d` FP64 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -2292,8 +2295,8 @@ def rj_arith_v_cvt_f64_f32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx950 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx950 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx950, Wave64: `Conversion.cvt64W64 .gfx950 .floatToDouble`; `d` FP64 (one
 element), NaN-free in mode 0; `trapsts` unchanged.
@@ -2304,8 +2307,8 @@ def rj_arith_v_cvt_f64_f32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx950 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx950 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx950, Wave32: `Conversion.cvt64W32 .gfx950 .signedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -2316,8 +2319,8 @@ def rj_arith_v_cvt_f64_i32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx950 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx950 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx950, Wave64: `Conversion.cvt64W64 .gfx950 .signedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -2328,8 +2331,8 @@ def rj_arith_v_cvt_f64_i32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx950 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx950 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx950, Wave32: `Conversion.cvt64W32 .gfx950 .unsignedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -2340,8 +2343,8 @@ def rj_arith_v_cvt_f64_u32_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx950 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx950 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx950, Wave64: `Conversion.cvt64W64 .gfx950 .unsignedToDouble`; `d` FP64 (one
 element), NaN-free in mode 0.
@@ -2352,8 +2355,8 @@ def rj_arith_v_cvt_f64_u32_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx950 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx950 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx950, Wave32: `Conversion.cvt64W32 .gfx950 .doubleToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2364,8 +2367,8 @@ def rj_arith_v_cvt_i32_f64_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx950 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx950 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx950, Wave64: `Conversion.cvt64W64 .gfx950 .doubleToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2376,8 +2379,8 @@ def rj_arith_v_cvt_i32_f64_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx950 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx950 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx950, Wave32: `Conversion.cvt64W32 .gfx950 .doubleToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2388,8 +2391,8 @@ def rj_arith_v_cvt_u32_f64_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx950 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx950 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx950, Wave64: `Conversion.cvt64W64 .gfx950 .doubleToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2400,8 +2403,8 @@ def rj_arith_v_cvt_u32_f64_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx950 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx950 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx10, Wave32: `Conversion.cvt64W32 .gfx10 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -2412,8 +2415,8 @@ def rj_arith_v_cvt_f32_f64_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx10 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx10 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F64`, gfx10, Wave64: `Conversion.cvt64W64 .gfx10 .doubleToFloat`; `d` FP32 (one
 element), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -2424,8 +2427,8 @@ def rj_arith_v_cvt_f32_f64_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .f32 [0, 1, 7] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx10 .doubleToFloat flags inst exec d a
+  ConversionBasic.out f exec .f32 [0, 1, 7] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx10 .doubleToFloat flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx10, Wave32: `Conversion.cvt64W32 .gfx10 .floatToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -2436,8 +2439,8 @@ def rj_arith_v_cvt_f64_f32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx10 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx10 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F64_F32`, gfx10, Wave64: `Conversion.cvt64W64 .gfx10 .floatToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -2448,8 +2451,8 @@ def rj_arith_v_cvt_f64_f32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx10 .floatToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx10 .floatToDouble flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx10, Wave32: `Conversion.cvt64W32 .gfx10 .signedToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7.
@@ -2460,8 +2463,8 @@ def rj_arith_v_cvt_f64_i32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx10 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx10 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_I32`, gfx10, Wave64: `Conversion.cvt64W64 .gfx10 .signedToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7.
@@ -2472,8 +2475,8 @@ def rj_arith_v_cvt_f64_i32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx10 .signedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx10 .signedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx10, Wave32: `Conversion.cvt64W32 .gfx10 .unsignedToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7.
@@ -2484,8 +2487,8 @@ def rj_arith_v_cvt_f64_u32_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 2
   let a ← f.vgprs "a" 32 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt64W32 .gfx10 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W32 .gfx10 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_F64_U32`, gfx10, Wave64: `Conversion.cvt64W64 .gfx10 .unsignedToDouble`; `d` FP64 (one
 element), NaN-free in modes 0, 1, 7.
@@ -2496,8 +2499,8 @@ def rj_arith_v_cvt_f64_u32_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 2
   let a ← f.vgprs "a" 64 1
-  ConversionBasic.out f .f64 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvt64W64 .gfx10 .unsignedToDouble flags inst exec d a
+  ConversionBasic.out f exec .f64 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvt64W64 .gfx10 .unsignedToDouble flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx10, Wave32: `Conversion.cvt64W32 .gfx10 .doubleToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2508,8 +2511,8 @@ def rj_arith_v_cvt_i32_f64_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx10 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx10 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_I32_F64`, gfx10, Wave64: `Conversion.cvt64W64 .gfx10 .doubleToSigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2520,8 +2523,8 @@ def rj_arith_v_cvt_i32_f64_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx10 .doubleToSigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx10 .doubleToSigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx10, Wave32: `Conversion.cvt64W32 .gfx10 .doubleToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2532,8 +2535,8 @@ def rj_arith_v_cvt_u32_f64_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgprs "d" 32 1
   let a ← f.vgprs "a" 32 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W32 .gfx10 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W32 .gfx10 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_U32_F64`, gfx10, Wave64: `Conversion.cvt64W64 .gfx10 .doubleToUnsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -2544,8 +2547,8 @@ def rj_arith_v_cvt_u32_f64_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgprs "d" 64 1
   let a ← f.vgprs "a" 64 2
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvt64W64 .gfx10 .doubleToUnsigned flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvt64W64 .gfx10 .doubleToUnsigned flags inst exec d a
 
 /-- `V_CVT_PK_NORM_I16_F32`, unsuffixed, Wave32: `Conversion.cvtNormW32 .rdna3 false .packedFloat`;
 `d` integer (exact).
@@ -2556,8 +2559,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .rdna3 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .rdna3 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, unsuffixed, Wave32: `Conversion.cvtNormW32 .rdna3 true .packedFloat`;
 `d` integer (exact).
@@ -2568,8 +2571,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .rdna3 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .rdna3 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx12, Wave32: `Conversion.cvtNormW32 .gfx12 false .packedHalf`; `d`
 integer (exact); `excp_flag_user` unchanged.
@@ -2580,8 +2583,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w32_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtNormW32 .gfx12 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtNormW32 .gfx12 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx12, Wave32: `Conversion.cvtNormW32 .gfx12 true .packedHalf`; `d`
 integer (exact); `excp_flag_user` unchanged.
@@ -2592,8 +2595,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w32_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtNormW32 .gfx12 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtNormW32 .gfx12 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_NORM_I16_F16`, unsuffixed, Wave32: `Conversion.cvtNormW32 .rdna3 false .half`; `d`
 integer (exact).
@@ -2603,8 +2606,8 @@ def rj_arith_v_cvt_norm_i16_f16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .rdna3 false .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .rdna3 false .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_NORM_U16_F16`, unsuffixed, Wave32: `Conversion.cvtNormW32 .rdna3 true .half`; `d` integer
 (exact).
@@ -2614,8 +2617,8 @@ def rj_arith_v_cvt_norm_u16_f16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .rdna3 true .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .rdna3 true .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_PK_NORM_I16_F32`, unsuffixed, Wave64: `Conversion.cvtNormW64 .rdna3 false .packedFloat`;
 `d` integer (exact).
@@ -2626,8 +2629,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .rdna3 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .rdna3 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, unsuffixed, Wave64: `Conversion.cvtNormW64 .rdna3 true .packedFloat`;
 `d` integer (exact).
@@ -2638,8 +2641,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .rdna3 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .rdna3 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx12, Wave64: `Conversion.cvtNormW64 .gfx12 false .packedHalf`; `d`
 integer (exact); `excp_flag_user` unchanged.
@@ -2650,8 +2653,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w64_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtNormW64 .gfx12 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtNormW64 .gfx12 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx12, Wave64: `Conversion.cvtNormW64 .gfx12 true .packedHalf`; `d`
 integer (exact); `excp_flag_user` unchanged.
@@ -2662,8 +2665,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w64_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtNormW64 .gfx12 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtNormW64 .gfx12 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_NORM_I16_F16`, unsuffixed, Wave64: `Conversion.cvtNormW64 .rdna3 false .half`; `d`
 integer (exact).
@@ -2673,8 +2676,8 @@ def rj_arith_v_cvt_norm_i16_f16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .rdna3 false .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .rdna3 false .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_NORM_U16_F16`, unsuffixed, Wave64: `Conversion.cvtNormW64 .rdna3 true .half`; `d` integer
 (exact).
@@ -2684,8 +2687,8 @@ def rj_arith_v_cvt_norm_u16_f16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .rdna3 true .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .rdna3 true .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_PK_NORM_I16_F16`, unsuffixed, Wave32: `Conversion.cvtNormW32 .rdna3 false .packedHalf`;
 `d` integer (exact); `trapsts` unchanged.
@@ -2696,8 +2699,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW32 .rdna3 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW32 .rdna3 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, unsuffixed, Wave64: `Conversion.cvtNormW64 .rdna3 false .packedHalf`;
 `d` integer (exact); `trapsts` unchanged.
@@ -2708,8 +2711,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW64 .rdna3 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW64 .rdna3 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, unsuffixed, Wave32: `Conversion.cvtNormW32 .rdna3 true .packedHalf`;
 `d` integer (exact); `trapsts` unchanged.
@@ -2720,8 +2723,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW32 .rdna3 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW32 .rdna3 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, unsuffixed, Wave64: `Conversion.cvtNormW64 .rdna3 true .packedHalf`;
 `d` integer (exact); `trapsts` unchanged.
@@ -2732,8 +2735,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW64 .rdna3 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW64 .rdna3 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_NORM_I16_F16`, gfx942, Wave32: `Conversion.cvtNormW32 .gfx942 false .half`; `d` integer
 (exact).
@@ -2743,8 +2746,8 @@ def rj_arith_v_cvt_norm_i16_f16_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx942 false .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx942 false .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_NORM_I16_F16`, gfx942, Wave64: `Conversion.cvtNormW64 .gfx942 false .half`; `d` integer
 (exact).
@@ -2754,8 +2757,8 @@ def rj_arith_v_cvt_norm_i16_f16_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx942 false .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx942 false .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_NORM_U16_F16`, gfx942, Wave32: `Conversion.cvtNormW32 .gfx942 true .half`; `d` integer
 (exact).
@@ -2765,8 +2768,8 @@ def rj_arith_v_cvt_norm_u16_f16_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx942 true .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx942 true .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_NORM_U16_F16`, gfx942, Wave64: `Conversion.cvtNormW64 .gfx942 true .half`; `d` integer
 (exact).
@@ -2776,8 +2779,8 @@ def rj_arith_v_cvt_norm_u16_f16_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx942 true .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx942 true .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_NORM_I16_F16`, gfx950, Wave32: `Conversion.cvtNormW32 .gfx950 false .half`; `d` integer
 (exact).
@@ -2788,8 +2791,8 @@ def rj_arith_v_cvt_norm_i16_f16_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx950 false .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx950 false .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_NORM_I16_F16`, gfx950, Wave64: `Conversion.cvtNormW64 .gfx950 false .half`; `d` integer
 (exact).
@@ -2800,8 +2803,8 @@ def rj_arith_v_cvt_norm_i16_f16_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx950 false .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx950 false .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_NORM_U16_F16`, gfx950, Wave32: `Conversion.cvtNormW32 .gfx950 true .half`; `d` integer
 (exact).
@@ -2812,8 +2815,8 @@ def rj_arith_v_cvt_norm_u16_f16_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx950 true .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx950 true .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_NORM_U16_F16`, gfx950, Wave64: `Conversion.cvtNormW64 .gfx950 true .half`; `d` integer
 (exact).
@@ -2824,8 +2827,8 @@ def rj_arith_v_cvt_norm_u16_f16_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx950 true .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx950 true .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_NORM_I16_F16`, gfx10, Wave32: `Conversion.cvtNormW32 .gfx10 false .half`; `d` integer
 (exact).
@@ -2836,8 +2839,8 @@ def rj_arith_v_cvt_norm_i16_f16_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx10 false .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx10 false .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_NORM_I16_F16`, gfx10, Wave64: `Conversion.cvtNormW64 .gfx10 false .half`; `d` integer
 (exact).
@@ -2848,8 +2851,8 @@ def rj_arith_v_cvt_norm_i16_f16_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx10 false .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx10 false .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_NORM_U16_F16`, gfx10, Wave32: `Conversion.cvtNormW32 .gfx10 true .half`; `d` integer
 (exact).
@@ -2860,8 +2863,8 @@ def rj_arith_v_cvt_norm_u16_f16_w32_gfx10 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx10 true .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx10 true .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_NORM_U16_F16`, gfx10, Wave64: `Conversion.cvtNormW64 .gfx10 true .half`; `d` integer
 (exact).
@@ -2872,8 +2875,8 @@ def rj_arith_v_cvt_norm_u16_f16_w64_gfx10 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx10 true .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx10 true .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx1250, Wave32: `Conversion.cvtNormW32 .gfx1250 false .packedHalf`;
 `d` integer (exact); `excp_flag_user` unchanged.
@@ -2885,8 +2888,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w32_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtNormW32 .gfx1250 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtNormW32 .gfx1250 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx1250, Wave64: `Conversion.cvtNormW64 .gfx1250 false .packedHalf`;
 `d` integer (exact); `excp_flag_user` unchanged.
@@ -2898,8 +2901,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w64_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtNormW64 .gfx1250 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtNormW64 .gfx1250 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx1250, Wave32: `Conversion.cvtNormW32 .gfx1250 true .packedHalf`; `d`
 integer (exact); `excp_flag_user` unchanged.
@@ -2911,8 +2914,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w32_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtNormW32 .gfx1250 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtNormW32 .gfx1250 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx1250, Wave64: `Conversion.cvtNormW64 .gfx1250 true .packedHalf`; `d`
 integer (exact); `excp_flag_user` unchanged.
@@ -2924,8 +2927,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w64_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtNormW64 .gfx1250 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtNormW64 .gfx1250 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_NORM_I16_F16`, gfx1250, Wave32: `Conversion.cvtNormW32 .gfx1250 false .half`; `d` integer
 (exact).
@@ -2936,8 +2939,8 @@ def rj_arith_v_cvt_norm_i16_f16_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx1250 false .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx1250 false .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_NORM_I16_F16`, gfx1250, Wave64: `Conversion.cvtNormW64 .gfx1250 false .half`; `d` integer
 (exact).
@@ -2948,8 +2951,8 @@ def rj_arith_v_cvt_norm_i16_f16_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx1250 false .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx1250 false .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_NORM_U16_F16`, gfx1250, Wave32: `Conversion.cvtNormW32 .gfx1250 true .half`; `d` integer
 (exact).
@@ -2960,8 +2963,8 @@ def rj_arith_v_cvt_norm_u16_f16_w32_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx1250 true .half flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx1250 true .half flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_NORM_U16_F16`, gfx1250, Wave64: `Conversion.cvtNormW64 .gfx1250 true .half`; `d` integer
 (exact).
@@ -2972,8 +2975,8 @@ def rj_arith_v_cvt_norm_u16_f16_w64_gfx1250 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx1250 true .half flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx1250 true .half flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_PK_NORM_I16_F32`, gfx1250, Wave32: `Conversion.cvtNormW32 .gfx1250 false .packedFloat`;
 `d` integer (exact).
@@ -2985,8 +2988,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w32_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx1250 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx1250 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F32`, gfx1250, Wave64: `Conversion.cvtNormW64 .gfx1250 false .packedFloat`;
 `d` integer (exact).
@@ -2998,8 +3001,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w64_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx1250 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx1250 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, gfx1250, Wave32: `Conversion.cvtNormW32 .gfx1250 true .packedFloat`;
 `d` integer (exact).
@@ -3011,8 +3014,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w32_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx1250 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx1250 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, gfx1250, Wave64: `Conversion.cvtNormW64 .gfx1250 true .packedFloat`;
 `d` integer (exact).
@@ -3024,8 +3027,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w64_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx1250 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx1250 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx942, Wave32: `Conversion.cvtNormW32 .gfx942 false .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3037,8 +3040,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w32_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW32 .gfx942 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW32 .gfx942 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx942, Wave64: `Conversion.cvtNormW64 .gfx942 false .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3050,8 +3053,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w64_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW64 .gfx942 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW64 .gfx942 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx942, Wave32: `Conversion.cvtNormW32 .gfx942 true .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3063,8 +3066,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w32_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW32 .gfx942 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW32 .gfx942 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx942, Wave64: `Conversion.cvtNormW64 .gfx942 true .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3076,8 +3079,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w64_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW64 .gfx942 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW64 .gfx942 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F32`, gfx942, Wave32: `Conversion.cvtNormW32 .gfx942 false .packedFloat`; `d`
 integer (exact).
@@ -3089,8 +3092,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w32_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx942 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx942 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F32`, gfx942, Wave64: `Conversion.cvtNormW64 .gfx942 false .packedFloat`; `d`
 integer (exact).
@@ -3102,8 +3105,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w64_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx942 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx942 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, gfx942, Wave32: `Conversion.cvtNormW32 .gfx942 true .packedFloat`; `d`
 integer (exact).
@@ -3115,8 +3118,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w32_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx942 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx942 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, gfx942, Wave64: `Conversion.cvtNormW64 .gfx942 true .packedFloat`; `d`
 integer (exact).
@@ -3128,8 +3131,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w64_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx942 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx942 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx950, Wave32: `Conversion.cvtNormW32 .gfx950 false .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3141,8 +3144,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW32 .gfx950 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW32 .gfx950 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx950, Wave64: `Conversion.cvtNormW64 .gfx950 false .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3154,8 +3157,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW64 .gfx950 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW64 .gfx950 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx950, Wave32: `Conversion.cvtNormW32 .gfx950 true .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3167,8 +3170,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW32 .gfx950 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW32 .gfx950 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx950, Wave64: `Conversion.cvtNormW64 .gfx950 true .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3180,8 +3183,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW64 .gfx950 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW64 .gfx950 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F32`, gfx950, Wave32: `Conversion.cvtNormW32 .gfx950 false .packedFloat`; `d`
 integer (exact).
@@ -3193,8 +3196,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx950 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx950 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F32`, gfx950, Wave64: `Conversion.cvtNormW64 .gfx950 false .packedFloat`; `d`
 integer (exact).
@@ -3206,8 +3209,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx950 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx950 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, gfx950, Wave32: `Conversion.cvtNormW32 .gfx950 true .packedFloat`; `d`
 integer (exact).
@@ -3219,8 +3222,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx950 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx950 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, gfx950, Wave64: `Conversion.cvtNormW64 .gfx950 true .packedFloat`; `d`
 integer (exact).
@@ -3232,8 +3235,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx950 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx950 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx10, Wave32: `Conversion.cvtNormW32 .gfx10 false .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3245,8 +3248,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w32_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW32 .gfx10 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW32 .gfx10 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F16`, gfx10, Wave64: `Conversion.cvtNormW64 .gfx10 false .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3258,8 +3261,8 @@ def rj_arith_v_cvt_pk_norm_i16_f16_w64_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW64 .gfx10 false .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW64 .gfx10 false .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx10, Wave32: `Conversion.cvtNormW32 .gfx10 true .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3271,8 +3274,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w32_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW32 .gfx10 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW32 .gfx10 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F16`, gfx10, Wave64: `Conversion.cvtNormW64 .gfx10 true .packedHalf`; `d`
 integer (exact); `trapsts` unchanged.
@@ -3284,8 +3287,8 @@ def rj_arith_v_cvt_pk_norm_u16_f16_w64_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtNormW64 .gfx10 true .packedHalf flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtNormW64 .gfx10 true .packedHalf flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F32`, gfx10, Wave32: `Conversion.cvtNormW32 .gfx10 false .packedFloat`; `d`
 integer (exact).
@@ -3297,8 +3300,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w32_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx10 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx10 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_I16_F32`, gfx10, Wave64: `Conversion.cvtNormW64 .gfx10 false .packedFloat`; `d`
 integer (exact).
@@ -3310,8 +3313,8 @@ def rj_arith_v_cvt_pk_norm_i16_f32_w64_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx10 false .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx10 false .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, gfx10, Wave32: `Conversion.cvtNormW32 .gfx10 true .packedFloat`; `d`
 integer (exact).
@@ -3323,8 +3326,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w32_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW32 .gfx10 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW32 .gfx10 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_PK_NORM_U16_F32`, gfx10, Wave64: `Conversion.cvtNormW64 .gfx10 true .packedFloat`; `d`
 integer (exact).
@@ -3336,8 +3339,8 @@ def rj_arith_v_cvt_pk_norm_u16_f32_w64_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtNormW64 .gfx10 true .packedFloat flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtNormW64 .gfx10 true .packedFloat flags inst exec d a b
 
 /-- `V_CVT_F32_UBYTE0`, gfx12, Wave32: `Conversion.cvtByteW32 .gfx12 (.ubyte 0)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3347,8 +3350,8 @@ def rj_arith_v_cvt_f32_ubyte0_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .gfx12 (.ubyte 0) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .gfx12 (.ubyte 0) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE1`, gfx12, Wave32: `Conversion.cvtByteW32 .gfx12 (.ubyte 1)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3358,8 +3361,8 @@ def rj_arith_v_cvt_f32_ubyte1_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .gfx12 (.ubyte 1) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .gfx12 (.ubyte 1) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE2`, gfx12, Wave32: `Conversion.cvtByteW32 .gfx12 (.ubyte 2)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3369,8 +3372,8 @@ def rj_arith_v_cvt_f32_ubyte2_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .gfx12 (.ubyte 2) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .gfx12 (.ubyte 2) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE3`, gfx12, Wave32: `Conversion.cvtByteW32 .gfx12 (.ubyte 3)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3380,8 +3383,8 @@ def rj_arith_v_cvt_f32_ubyte3_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .gfx12 (.ubyte 3) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .gfx12 (.ubyte 3) flags inst exec d a
 
 /-- `V_CVT_OFF_F32_I4`, gfx12, Wave32: `Conversion.cvtByteW32 .gfx12 .offI4`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3391,8 +3394,8 @@ def rj_arith_v_cvt_off_f32_i4_w32_gfx12 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .gfx12 .offI4 flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .gfx12 .offI4 flags inst exec d a
 
 /-- `V_CVT_PK_U8_F32`, gfx12, Wave32: `Conversion.cvtPkU8W32 .gfx12 false`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -3404,8 +3407,8 @@ def rj_arith_v_cvt_pk_u8_f32_w32_gfx12 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPkU8W32 .gfx12 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPkU8W32 .gfx12 false flags inst exec d a b c
 
 /-- `V_CVT_F32_UBYTE0`, gfx12, Wave64: `Conversion.cvtByteW64 .gfx12 (.ubyte 0)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3415,8 +3418,8 @@ def rj_arith_v_cvt_f32_ubyte0_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .gfx12 (.ubyte 0) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .gfx12 (.ubyte 0) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE1`, gfx12, Wave64: `Conversion.cvtByteW64 .gfx12 (.ubyte 1)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3426,8 +3429,8 @@ def rj_arith_v_cvt_f32_ubyte1_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .gfx12 (.ubyte 1) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .gfx12 (.ubyte 1) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE2`, gfx12, Wave64: `Conversion.cvtByteW64 .gfx12 (.ubyte 2)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3437,8 +3440,8 @@ def rj_arith_v_cvt_f32_ubyte2_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .gfx12 (.ubyte 2) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .gfx12 (.ubyte 2) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE3`, gfx12, Wave64: `Conversion.cvtByteW64 .gfx12 (.ubyte 3)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3448,8 +3451,8 @@ def rj_arith_v_cvt_f32_ubyte3_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .gfx12 (.ubyte 3) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .gfx12 (.ubyte 3) flags inst exec d a
 
 /-- `V_CVT_OFF_F32_I4`, gfx12, Wave64: `Conversion.cvtByteW64 .gfx12 .offI4`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3459,8 +3462,8 @@ def rj_arith_v_cvt_off_f32_i4_w64_gfx12 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .gfx12 .offI4 flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .gfx12 .offI4 flags inst exec d a
 
 /-- `V_CVT_PK_U8_F32`, gfx12, Wave64: `Conversion.cvtPkU8W64 .gfx12 false`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -3472,8 +3475,8 @@ def rj_arith_v_cvt_pk_u8_f32_w64_gfx12 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPkU8W64 .gfx12 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPkU8W64 .gfx12 false flags inst exec d a b c
 
 /-- `V_CVT_F32_UBYTE0`, unsuffixed, Wave32: `Conversion.cvtByteW32 .rdna3 (.ubyte 0)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3483,8 +3486,8 @@ def rj_arith_v_cvt_f32_ubyte0_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .rdna3 (.ubyte 0) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .rdna3 (.ubyte 0) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE0`, unsuffixed, Wave64: `Conversion.cvtByteW64 .rdna3 (.ubyte 0)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3494,8 +3497,8 @@ def rj_arith_v_cvt_f32_ubyte0_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .rdna3 (.ubyte 0) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .rdna3 (.ubyte 0) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE1`, unsuffixed, Wave32: `Conversion.cvtByteW32 .rdna3 (.ubyte 1)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3505,8 +3508,8 @@ def rj_arith_v_cvt_f32_ubyte1_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .rdna3 (.ubyte 1) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .rdna3 (.ubyte 1) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE1`, unsuffixed, Wave64: `Conversion.cvtByteW64 .rdna3 (.ubyte 1)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3516,8 +3519,8 @@ def rj_arith_v_cvt_f32_ubyte1_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .rdna3 (.ubyte 1) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .rdna3 (.ubyte 1) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE2`, unsuffixed, Wave32: `Conversion.cvtByteW32 .rdna3 (.ubyte 2)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3527,8 +3530,8 @@ def rj_arith_v_cvt_f32_ubyte2_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .rdna3 (.ubyte 2) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .rdna3 (.ubyte 2) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE2`, unsuffixed, Wave64: `Conversion.cvtByteW64 .rdna3 (.ubyte 2)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3538,8 +3541,8 @@ def rj_arith_v_cvt_f32_ubyte2_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .rdna3 (.ubyte 2) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .rdna3 (.ubyte 2) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE3`, unsuffixed, Wave32: `Conversion.cvtByteW32 .rdna3 (.ubyte 3)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3549,8 +3552,8 @@ def rj_arith_v_cvt_f32_ubyte3_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .rdna3 (.ubyte 3) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .rdna3 (.ubyte 3) flags inst exec d a
 
 /-- `V_CVT_F32_UBYTE3`, unsuffixed, Wave64: `Conversion.cvtByteW64 .rdna3 (.ubyte 3)`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3560,8 +3563,8 @@ def rj_arith_v_cvt_f32_ubyte3_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .rdna3 (.ubyte 3) flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .rdna3 (.ubyte 3) flags inst exec d a
 
 /-- `V_CVT_OFF_F32_I4`, unsuffixed, Wave32: `Conversion.cvtByteW32 .rdna3 .offI4`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3571,8 +3574,8 @@ def rj_arith_v_cvt_off_f32_i4_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW32 .rdna3 .offI4 flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW32 .rdna3 .offI4 flags inst exec d a
 
 /-- `V_CVT_OFF_F32_I4`, unsuffixed, Wave64: `Conversion.cvtByteW64 .rdna3 .offI4`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -3582,8 +3585,8 @@ def rj_arith_v_cvt_off_f32_i4_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtByteW64 .rdna3 .offI4 flags inst exec d a
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtByteW64 .rdna3 .offI4 flags inst exec d a
 
 /-- `V_CVT_PK_U8_F32`, unsuffixed, Wave32: `Conversion.cvtPkU8W32 .rdna3 false`; `d` integer
 (exact); `trapsts` unchanged.
@@ -3595,8 +3598,8 @@ def rj_arith_v_cvt_pk_u8_f32_w32 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W32 .rdna3 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W32 .rdna3 false flags inst exec d a b c
 
 /-- `V_CVT_PK_U8_F32`, unsuffixed, Wave64: `Conversion.cvtPkU8W64 .rdna3 false`; `d` integer
 (exact); `trapsts` unchanged.
@@ -3608,8 +3611,8 @@ def rj_arith_v_cvt_pk_u8_f32_w64 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W64 .rdna3 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W64 .rdna3 false flags inst exec d a b c
 
 /-- `V_CVT_PKACCUM_U8_F32`, unsuffixed, Wave32: `Conversion.cvtPkU8W32 .rdna3 true`; `d` integer
 (exact); `trapsts` unchanged.
@@ -3621,8 +3624,8 @@ def rj_arith_v_cvt_pkaccum_u8_f32_w32 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W32 .rdna3 true flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W32 .rdna3 true flags inst exec d a b c
 
 /-- `V_CVT_PKACCUM_U8_F32`, unsuffixed, Wave64: `Conversion.cvtPkU8W64 .rdna3 true`; `d` integer
 (exact); `trapsts` unchanged.
@@ -3634,8 +3637,8 @@ def rj_arith_v_cvt_pkaccum_u8_f32_w64 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W64 .rdna3 true flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W64 .rdna3 true flags inst exec d a b c
 
 /-- `V_CVT_PK_U8_F32`, gfx1250, Wave32: `Conversion.cvtPkU8W32 .gfx1250 false`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -3648,8 +3651,8 @@ def rj_arith_v_cvt_pk_u8_f32_w32_gfx1250 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPkU8W32 .gfx1250 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPkU8W32 .gfx1250 false flags inst exec d a b c
 
 /-- `V_CVT_PK_U8_F32`, gfx1250, Wave64: `Conversion.cvtPkU8W64 .gfx1250 false`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -3662,8 +3665,8 @@ def rj_arith_v_cvt_pk_u8_f32_w64_gfx1250 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPkU8W64 .gfx1250 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPkU8W64 .gfx1250 false flags inst exec d a b c
 
 /-- `V_CVT_PK_U8_F32`, gfx942, Wave32: `Conversion.cvtPkU8W32 .gfx942 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3676,8 +3679,8 @@ def rj_arith_v_cvt_pk_u8_f32_w32_gfx942 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W32 .gfx942 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W32 .gfx942 false flags inst exec d a b c
 
 /-- `V_CVT_PK_U8_F32`, gfx942, Wave64: `Conversion.cvtPkU8W64 .gfx942 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3690,8 +3693,8 @@ def rj_arith_v_cvt_pk_u8_f32_w64_gfx942 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W64 .gfx942 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W64 .gfx942 false flags inst exec d a b c
 
 /-- `V_CVT_PK_U8_F32`, gfx950, Wave32: `Conversion.cvtPkU8W32 .gfx950 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3704,8 +3707,8 @@ def rj_arith_v_cvt_pk_u8_f32_w32_gfx950 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W32 .gfx950 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W32 .gfx950 false flags inst exec d a b c
 
 /-- `V_CVT_PK_U8_F32`, gfx950, Wave64: `Conversion.cvtPkU8W64 .gfx950 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3718,8 +3721,8 @@ def rj_arith_v_cvt_pk_u8_f32_w64_gfx950 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W64 .gfx950 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W64 .gfx950 false flags inst exec d a b c
 
 /-- `V_CVT_PK_U8_F32`, gfx10, Wave32: `Conversion.cvtPkU8W32 .gfx10 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3732,8 +3735,8 @@ def rj_arith_v_cvt_pk_u8_f32_w32_gfx10 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W32 .gfx10 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W32 .gfx10 false flags inst exec d a b c
 
 /-- `V_CVT_PK_U8_F32`, gfx10, Wave64: `Conversion.cvtPkU8W64 .gfx10 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3746,8 +3749,8 @@ def rj_arith_v_cvt_pk_u8_f32_w64_gfx10 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W64 .gfx10 false flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W64 .gfx10 false flags inst exec d a b c
 
 /-- `V_CVT_PKACCUM_U8_F32`, gfx942, Wave32: `Conversion.cvtPkU8W32 .gfx942 true`; `d` integer
 (exact); `trapsts` unchanged.
@@ -3759,8 +3762,8 @@ def rj_arith_v_cvt_pkaccum_u8_f32_w32_gfx942 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W32 .gfx942 true flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W32 .gfx942 true flags inst exec d a b c
 
 /-- `V_CVT_PKACCUM_U8_F32`, gfx942, Wave64: `Conversion.cvtPkU8W64 .gfx942 true`; `d` integer
 (exact); `trapsts` unchanged.
@@ -3772,8 +3775,8 @@ def rj_arith_v_cvt_pkaccum_u8_f32_w64_gfx942 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W64 .gfx942 true flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W64 .gfx942 true flags inst exec d a b c
 
 /-- `V_CVT_PKACCUM_U8_F32`, gfx950, Wave32: `Conversion.cvtPkU8W32 .gfx950 true`; `d` integer
 (exact); `trapsts` unchanged.
@@ -3786,8 +3789,8 @@ def rj_arith_v_cvt_pkaccum_u8_f32_w32_gfx950 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W32 .gfx950 true flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W32 .gfx950 true flags inst exec d a b c
 
 /-- `V_CVT_PKACCUM_U8_F32`, gfx950, Wave64: `Conversion.cvtPkU8W64 .gfx950 true`; `d` integer
 (exact); `trapsts` unchanged.
@@ -3800,8 +3803,8 @@ def rj_arith_v_cvt_pkaccum_u8_f32_w64_gfx950 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPkU8W64 .gfx950 true flags inst exec d a b c
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPkU8W64 .gfx950 true flags inst exec d a b c
 
 /-- `V_CVT_I32_I16`, unsuffixed, Wave32: `Conversion.cvtIntW32 false false`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/integer_conversion.cpp:112-119 @ e74d2436 -/
@@ -3810,8 +3813,8 @@ def rj_arith_v_cvt_i32_i16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtIntW32 false false flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtIntW32 false false flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_U32_U16`, unsuffixed, Wave32: `Conversion.cvtIntW32 true false`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/integer_conversion.cpp:123-130 @ e74d2436 -/
@@ -3820,8 +3823,8 @@ def rj_arith_v_cvt_u32_u16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtIntW32 true false flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtIntW32 true false flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_CVT_PK_I16_I32`, unsuffixed, Wave32: `Conversion.cvtIntW32 false true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/integer_conversion.cpp:134-142 @ e74d2436 -/
@@ -3831,8 +3834,8 @@ def rj_arith_v_cvt_pk_i16_i32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtIntW32 false true flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtIntW32 false true flags inst exec d a b
 
 /-- `V_CVT_PK_U16_U32`, unsuffixed, Wave32: `Conversion.cvtIntW32 true true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/integer_conversion.cpp:146-154 @ e74d2436 -/
@@ -3842,8 +3845,8 @@ def rj_arith_v_cvt_pk_u16_u32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtIntW32 true true flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtIntW32 true true flags inst exec d a b
 
 /-- `V_CVT_I32_I16`, unsuffixed, Wave64: `Conversion.cvtIntW64 false false`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/integer_conversion.cpp:158-165 @ e74d2436 -/
@@ -3852,8 +3855,8 @@ def rj_arith_v_cvt_i32_i16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtIntW64 false false flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtIntW64 false false flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_U32_U16`, unsuffixed, Wave64: `Conversion.cvtIntW64 true false`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/integer_conversion.cpp:169-176 @ e74d2436 -/
@@ -3862,8 +3865,8 @@ def rj_arith_v_cvt_u32_u16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtIntW64 true false flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtIntW64 true false flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_CVT_PK_I16_I32`, unsuffixed, Wave64: `Conversion.cvtIntW64 false true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/integer_conversion.cpp:180-188 @ e74d2436 -/
@@ -3873,8 +3876,8 @@ def rj_arith_v_cvt_pk_i16_i32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtIntW64 false true flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtIntW64 false true flags inst exec d a b
 
 /-- `V_CVT_PK_U16_U32`, unsuffixed, Wave64: `Conversion.cvtIntW64 true true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/integer_conversion.cpp:192-200 @ e74d2436 -/
@@ -3884,8 +3887,8 @@ def rj_arith_v_cvt_pk_u16_u32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtIntW64 true true flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtIntW64 true true flags inst exec d a b
 
 /-- `V_SAT_PK_U8_I16`, unsuffixed, Wave32: `Conversion.cvtPackW32 .rdna3 true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/pack.cpp:151-158 @ e74d2436 -/
@@ -3894,8 +3897,8 @@ def rj_arith_v_sat_pk_u8_i16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtPackW32 .rdna3 true flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtPackW32 .rdna3 true flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_PACK_B32_F16`, gfx12, Wave32: `Conversion.cvtPackW32 .gfx12 false`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -3906,8 +3909,8 @@ def rj_arith_v_pack_b32_f16_w32_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackW32 .gfx12 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackW32 .gfx12 false flags inst exec d a b
 
 /-- `V_SAT_PK_U8_I16`, unsuffixed, Wave64: `Conversion.cvtPackW64 .rdna3 true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/pack.cpp:179-186 @ e74d2436 -/
@@ -3916,8 +3919,8 @@ def rj_arith_v_sat_pk_u8_i16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtPackW64 .rdna3 true flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtPackW64 .rdna3 true flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_PACK_B32_F16`, gfx12, Wave64: `Conversion.cvtPackW64 .gfx12 false`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -3928,8 +3931,8 @@ def rj_arith_v_pack_b32_f16_w64_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackW64 .gfx12 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackW64 .gfx12 false flags inst exec d a b
 
 /-- `V_PACK_B32_F16`, unsuffixed, Wave32: `Conversion.cvtPackW32 .rdna3 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3940,8 +3943,8 @@ def rj_arith_v_pack_b32_f16_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackW32 .rdna3 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackW32 .rdna3 false flags inst exec d a b
 
 /-- `V_PACK_B32_F16`, unsuffixed, Wave64: `Conversion.cvtPackW64 .rdna3 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3952,8 +3955,8 @@ def rj_arith_v_pack_b32_f16_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackW64 .rdna3 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackW64 .rdna3 false flags inst exec d a b
 
 /-- `V_SAT_PK_U8_I16`, gfx942, Wave32: `Conversion.cvtPackW32 .gfx942 true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/pack.cpp:253-261 @ e74d2436 -/
@@ -3962,8 +3965,8 @@ def rj_arith_v_sat_pk_u8_i16_w32_gfx942 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtPackW32 .gfx942 true flags inst exec d a (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtPackW32 .gfx942 true flags inst exec d a (ConversionBasic.zero 32)
 
 /-- `V_SAT_PK_U8_I16`, gfx942, Wave64: `Conversion.cvtPackW64 .gfx942 true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/pack.cpp:265-273 @ e74d2436 -/
@@ -3972,8 +3975,8 @@ def rj_arith_v_sat_pk_u8_i16_w64_gfx942 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.cvtPackW64 .gfx942 true flags inst exec d a (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.cvtPackW64 .gfx942 true flags inst exec d a (ConversionBasic.zero 64)
 
 /-- `V_PACK_B32_F16`, gfx942, Wave32: `Conversion.cvtPackW32 .gfx942 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3985,8 +3988,8 @@ def rj_arith_v_pack_b32_f16_w32_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackW32 .gfx942 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackW32 .gfx942 false flags inst exec d a b
 
 /-- `V_PACK_B32_F16`, gfx942, Wave64: `Conversion.cvtPackW64 .gfx942 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -3998,8 +4001,8 @@ def rj_arith_v_pack_b32_f16_w64_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackW64 .gfx942 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackW64 .gfx942 false flags inst exec d a b
 
 /-- `V_PACK_B32_F16`, gfx950, Wave32: `Conversion.cvtPackW32 .gfx950 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -4011,8 +4014,8 @@ def rj_arith_v_pack_b32_f16_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackW32 .gfx950 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackW32 .gfx950 false flags inst exec d a b
 
 /-- `V_PACK_B32_F16`, gfx950, Wave64: `Conversion.cvtPackW64 .gfx950 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -4024,8 +4027,8 @@ def rj_arith_v_pack_b32_f16_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackW64 .gfx950 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackW64 .gfx950 false flags inst exec d a b
 
 /-- `V_PACK_B32_F16`, gfx10, Wave32: `Conversion.cvtPackW32 .gfx10 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -4037,8 +4040,8 @@ def rj_arith_v_pack_b32_f16_w32_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackW32 .gfx10 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackW32 .gfx10 false flags inst exec d a b
 
 /-- `V_PACK_B32_F16`, gfx10, Wave64: `Conversion.cvtPackW64 .gfx10 false`; `d` integer (exact);
 `trapsts` unchanged.
@@ -4050,8 +4053,8 @@ def rj_arith_v_pack_b32_f16_w64_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackW64 .gfx10 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackW64 .gfx10 false flags inst exec d a b
 
 /-- `V_PACK_B32_F16`, gfx1250, Wave32: `Conversion.cvtPackW32 .gfx1250 false`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -4063,8 +4066,8 @@ def rj_arith_v_pack_b32_f16_w32_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackW32 .gfx1250 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackW32 .gfx1250 false flags inst exec d a b
 
 /-- `V_PACK_B32_F16`, gfx1250, Wave64: `Conversion.cvtPackW64 .gfx1250 false`; `d` integer (exact);
 `excp_flag_user` unchanged.
@@ -4076,8 +4079,8 @@ def rj_arith_v_pack_b32_f16_w64_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackW64 .gfx1250 false flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackW64 .gfx1250 false flags inst exec d a b
 
 /-- `V_SAT_PK4_I4_I8`, unsuffixed, Wave32: `Conversion.nibbleW32 true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/nibble_pack.cpp:84-87 @ e74d2436 -/
@@ -4086,8 +4089,8 @@ def rj_arith_v_sat_pk4_i4_i8_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.nibbleW32 true flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.nibbleW32 true flags inst exec d a
 
 /-- `V_SAT_PK4_U4_U8`, unsuffixed, Wave32: `Conversion.nibbleW32 false`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/nibble_pack.cpp:90-93 @ e74d2436 -/
@@ -4096,8 +4099,8 @@ def rj_arith_v_sat_pk4_u4_u8_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.nibbleW32 false flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.nibbleW32 false flags inst exec d a
 
 /-- `V_SAT_PK4_I4_I8`, unsuffixed, Wave64: `Conversion.nibbleW64 true`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/nibble_pack.cpp:96-99 @ e74d2436 -/
@@ -4106,8 +4109,8 @@ def rj_arith_v_sat_pk4_i4_i8_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.nibbleW64 true flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.nibbleW64 true flags inst exec d a
 
 /-- `V_SAT_PK4_U4_U8`, unsuffixed, Wave64: `Conversion.nibbleW64 false`; `d` integer (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/nibble_pack.cpp:102-105 @ e74d2436 -/
@@ -4116,8 +4119,8 @@ def rj_arith_v_sat_pk4_u4_u8_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .int [] false (fun _ => false) none
-    fun flags => Conversion.nibbleW64 false flags inst exec d a
+  ConversionBasic.out f exec .int [] false (fun _ => false) none
+    fun flags exec => Conversion.nibbleW64 false flags inst exec d a
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx12, Wave32: `Conversion.cvtPackedW32 .gfx12 .halfRtz`; `d` FP16 (both
 halves), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -4128,8 +4131,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW32 .gfx12 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW32 .gfx12 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_I16_F32`, gfx12, Wave32: `Conversion.cvtPackedW32 .gfx12 .signed`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -4140,8 +4143,8 @@ def rj_arith_v_cvt_pk_i16_f32_w32_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW32 .gfx12 .signed flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW32 .gfx12 .signed flags inst exec d a b
 
 /-- `V_CVT_PK_U16_F32`, gfx12, Wave32: `Conversion.cvtPackedW32 .gfx12 .unsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -4152,8 +4155,8 @@ def rj_arith_v_cvt_pk_u16_f32_w32_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW32 .gfx12 .unsigned flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW32 .gfx12 .unsigned flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx12, Wave64: `Conversion.cvtPackedW64 .gfx12 .halfRtz`; `d` FP16 (both
 halves), NaN-free in mode 0; `excp_flag_user` unchanged.
@@ -4164,8 +4167,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w64_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW64 .gfx12 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW64 .gfx12 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_I16_F32`, gfx12, Wave64: `Conversion.cvtPackedW64 .gfx12 .signed`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -4176,8 +4179,8 @@ def rj_arith_v_cvt_pk_i16_f32_w64_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW64 .gfx12 .signed flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW64 .gfx12 .signed flags inst exec d a b
 
 /-- `V_CVT_PK_U16_F32`, gfx12, Wave64: `Conversion.cvtPackedW64 .gfx12 .unsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -4188,8 +4191,8 @@ def rj_arith_v_cvt_pk_u16_f32_w64_gfx12 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW64 .gfx12 .unsigned flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW64 .gfx12 .unsigned flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, unsuffixed, Wave32: `Conversion.cvtPackedW32 .rdna3 .halfRtz`; `d` FP16
 (both halves), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts` unchanged.
@@ -4200,8 +4203,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0] true (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvtPackedW32 .rdna3 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0] true (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW32 .rdna3 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, unsuffixed, Wave64: `Conversion.cvtPackedW64 .rdna3 .halfRtz`; `d` FP16
 (both halves), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts` unchanged.
@@ -4212,8 +4215,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0] true (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvtPackedW64 .rdna3 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0] true (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW64 .rdna3 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_I16_F32`, unsuffixed, Wave32: `Conversion.cvtPackedW32 .rdna3 .signed`; `d` integer
 (exact); `trapsts` unchanged.
@@ -4224,8 +4227,8 @@ def rj_arith_v_cvt_pk_i16_f32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackedW32 .rdna3 .signed flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW32 .rdna3 .signed flags inst exec d a b
 
 /-- `V_CVT_PK_I16_F32`, unsuffixed, Wave64: `Conversion.cvtPackedW64 .rdna3 .signed`; `d` integer
 (exact); `trapsts` unchanged.
@@ -4236,8 +4239,8 @@ def rj_arith_v_cvt_pk_i16_f32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackedW64 .rdna3 .signed flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW64 .rdna3 .signed flags inst exec d a b
 
 /-- `V_CVT_PK_U16_F32`, unsuffixed, Wave32: `Conversion.cvtPackedW32 .rdna3 .unsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -4248,8 +4251,8 @@ def rj_arith_v_cvt_pk_u16_f32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackedW32 .rdna3 .unsigned flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW32 .rdna3 .unsigned flags inst exec d a b
 
 /-- `V_CVT_PK_U16_F32`, unsuffixed, Wave64: `Conversion.cvtPackedW64 .rdna3 .unsigned`; `d` integer
 (exact); `trapsts` unchanged.
@@ -4260,8 +4263,8 @@ def rj_arith_v_cvt_pk_u16_f32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "trapsts")
-    fun flags => Conversion.cvtPackedW64 .rdna3 .unsigned flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW64 .rdna3 .unsigned flags inst exec d a b
 
 /-- `V_CVT_PK_I16_F32`, gfx1250, Wave32: `Conversion.cvtPackedW32 .gfx1250 .signed`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -4273,8 +4276,8 @@ def rj_arith_v_cvt_pk_i16_f32_w32_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW32 .gfx1250 .signed flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW32 .gfx1250 .signed flags inst exec d a b
 
 /-- `V_CVT_PK_I16_F32`, gfx1250, Wave64: `Conversion.cvtPackedW64 .gfx1250 .signed`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -4286,8 +4289,8 @@ def rj_arith_v_cvt_pk_i16_f32_w64_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW64 .gfx1250 .signed flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW64 .gfx1250 .signed flags inst exec d a b
 
 /-- `V_CVT_PK_U16_F32`, gfx1250, Wave32: `Conversion.cvtPackedW32 .gfx1250 .unsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -4299,8 +4302,8 @@ def rj_arith_v_cvt_pk_u16_f32_w32_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW32 .gfx1250 .unsigned flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW32 .gfx1250 .unsigned flags inst exec d a b
 
 /-- `V_CVT_PK_U16_F32`, gfx1250, Wave64: `Conversion.cvtPackedW64 .gfx1250 .unsigned`; `d` integer
 (exact); `excp_flag_user` unchanged.
@@ -4312,8 +4315,8 @@ def rj_arith_v_cvt_pk_u16_f32_w64_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .int [] false (fun _ => false) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW64 .gfx1250 .unsigned flags inst exec d a b
+  ConversionBasic.out f exec .int [] false (fun _ => false) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW64 .gfx1250 .unsigned flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx1250, Wave32: `Conversion.cvtPackedW32 .gfx1250 .halfRtz`; `d` FP16
 (both halves), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -4325,8 +4328,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW32 .gfx1250 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW32 .gfx1250 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx1250, Wave64: `Conversion.cvtPackedW64 .gfx1250 .halfRtz`; `d` FP16
 (both halves), NaN-free in modes 0, 1, 7; `excp_flag_user` unchanged.
@@ -4338,8 +4341,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w64_gfx1250 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
-    fun flags => Conversion.cvtPackedW64 .gfx1250 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (fun _ => true) (some "excp_flag_user")
+    fun flags exec => Conversion.cvtPackedW64 .gfx1250 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx942, Wave32: `Conversion.cvtPackedW32 .gfx942 .halfRtz`; `d` FP16
 (both halves), NaN-free in mode 0; `trapsts` unchanged.
@@ -4350,8 +4353,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvtPackedW32 .gfx942 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW32 .gfx942 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx942, Wave64: `Conversion.cvtPackedW64 .gfx942 .halfRtz`; `d` FP16
 (both halves), NaN-free in mode 0; `trapsts` unchanged.
@@ -4362,8 +4365,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w64_gfx942 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvtPackedW64 .gfx942 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW64 .gfx942 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx950, Wave32: `Conversion.cvtPackedW32 .gfx950 .halfRtz`; `d` FP16
 (both halves), NaN-free in mode 0; `trapsts` unchanged.
@@ -4375,8 +4378,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvtPackedW32 .gfx950 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW32 .gfx950 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx950, Wave64: `Conversion.cvtPackedW64 .gfx950 .halfRtz`; `d` FP16
 (both halves), NaN-free in mode 0; `trapsts` unchanged.
@@ -4388,8 +4391,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvtPackedW64 .gfx950 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW64 .gfx950 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx10, Wave32: `Conversion.cvtPackedW32 .gfx10 .halfRtz`; `d` FP16 (both
 halves), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -4401,8 +4404,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvtPackedW32 .gfx10 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW32 .gfx10 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_PK_RTZ_F16_F32`, gfx10, Wave64: `Conversion.cvtPackedW64 .gfx10 .halfRtz`; `d` FP16 (both
 halves), NaN-free in modes 0, 1, 7; `trapsts` unchanged.
@@ -4414,8 +4417,8 @@ def rj_arith_v_cvt_pk_rtz_f16_f32_w64_gfx10 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (fun _ => true) (some "trapsts")
-    fun flags => Conversion.cvtPackedW64 .gfx10 .halfRtz flags inst exec d a b
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (fun _ => true) (some "trapsts")
+    fun flags exec => Conversion.cvtPackedW64 .gfx10 .halfRtz flags inst exec d a b
 
 /-- `V_CVT_F32_BF16`, unsuffixed, Wave32: `Conversion.cvtF16W32 .bf16 .widen false`; `d` FP32 (one
 element), NaN-free in mode 0, in mode 1 when strict rejects the call.
@@ -4425,8 +4428,8 @@ def rj_arith_v_cvt_f32_bf16_w32 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] true (fun _ => true) none
-    fun flags => Conversion.cvtF16W32 .bf16 .widen false flags inst exec d a (ConversionBasic.zero 32) (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W32 .bf16 .widen false flags inst exec d a (ConversionBasic.zero 32) (ConversionBasic.zero 32)
 
 /-- `V_CVT_F32_BF16`, unsuffixed, Wave64: `Conversion.cvtF16W64 .bf16 .widen false`; `d` FP32 (one
 element), NaN-free in mode 0, in mode 1 when strict rejects the call.
@@ -4436,8 +4439,8 @@ def rj_arith_v_cvt_f32_bf16_w64 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] true (fun _ => true) none
-    fun flags => Conversion.cvtF16W64 .bf16 .widen false flags inst exec d a (ConversionBasic.zero 64) (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W64 .bf16 .widen false flags inst exec d a (ConversionBasic.zero 64) (ConversionBasic.zero 64)
 
 /-- `V_CVT_PK_BF16_F32`, unsuffixed, Wave32: `Conversion.cvtF16W32 .bf16 .pack false`; `d` BF16
 (both halves), NaN-free in mode 0.
@@ -4448,8 +4451,8 @@ def rj_arith_v_cvt_pk_bf16_f32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .bf16 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W32 .bf16 .pack false flags inst exec d a b (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .bf16 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W32 .bf16 .pack false flags inst exec d a b (ConversionBasic.zero 32)
 
 /-- `V_CVT_PK_BF16_F32`, unsuffixed, Wave64: `Conversion.cvtF16W64 .bf16 .pack false`; `d` BF16
 (both halves), NaN-free in mode 0.
@@ -4460,8 +4463,8 @@ def rj_arith_v_cvt_pk_bf16_f32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .bf16 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W64 .bf16 .pack false flags inst exec d a b (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .bf16 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W64 .bf16 .pack false flags inst exec d a b (ConversionBasic.zero 64)
 
 /-- `V_CVT_SR_BF16_F32`, unsuffixed, Wave32: `Conversion.cvtF16W32 .bf16 .stochastic false`; `d`
 BF16 (the half `ALU_HIGH_D` selects), NaN-free in mode 0.
@@ -4472,8 +4475,8 @@ def rj_arith_v_cvt_sr_bf16_f32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .bf16 [0] false (ConversionBasic.highHalf inst) none
-    fun flags => Conversion.cvtF16W32 .bf16 .stochastic false flags inst exec d a b (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .bf16 [0] false (ConversionBasic.highHalf inst) none
+    fun flags exec => Conversion.cvtF16W32 .bf16 .stochastic false flags inst exec d a b (ConversionBasic.zero 32)
 
 /-- `V_CVT_SR_BF16_F32`, unsuffixed, Wave64: `Conversion.cvtF16W64 .bf16 .stochastic false`; `d`
 BF16 (the half `ALU_HIGH_D` selects), NaN-free in mode 0.
@@ -4484,8 +4487,8 @@ def rj_arith_v_cvt_sr_bf16_f32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .bf16 [0] false (ConversionBasic.highHalf inst) none
-    fun flags => Conversion.cvtF16W64 .bf16 .stochastic false flags inst exec d a b (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .bf16 [0] false (ConversionBasic.highHalf inst) none
+    fun flags exec => Conversion.cvtF16W64 .bf16 .stochastic false flags inst exec d a b (ConversionBasic.zero 64)
 
 /-- `V_CVT_SR_PK_BF16_F32`, unsuffixed, Wave32: `Conversion.cvtF16W32 .bf16 .stochasticPack false`;
 `d` BF16 (both halves), NaN-free in mode 0.
@@ -4497,8 +4500,8 @@ def rj_arith_v_cvt_sr_pk_bf16_f32_w32 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .bf16 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W32 .bf16 .stochasticPack false flags inst exec d a b c
+  ConversionBasic.out f exec .bf16 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W32 .bf16 .stochasticPack false flags inst exec d a b c
 
 /-- `V_CVT_SR_PK_BF16_F32`, unsuffixed, Wave64: `Conversion.cvtF16W64 .bf16 .stochasticPack false`;
 `d` BF16 (both halves), NaN-free in mode 0.
@@ -4510,8 +4513,8 @@ def rj_arith_v_cvt_sr_pk_bf16_f32_w64 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .bf16 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W64 .bf16 .stochasticPack false flags inst exec d a b c
+  ConversionBasic.out f exec .bf16 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W64 .bf16 .stochasticPack false flags inst exec d a b c
 
 /-- `V_CVT_PK_F16_F32`, unsuffixed, Wave32: `Conversion.cvtF16W32 .f16 .pack false`; `d` FP16 (both
 halves), NaN-free in modes 0, 1, 7.
@@ -4522,8 +4525,8 @@ def rj_arith_v_cvt_pk_f16_f32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W32 .f16 .pack false flags inst exec d a b (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W32 .f16 .pack false flags inst exec d a b (ConversionBasic.zero 32)
 
 /-- `V_CVT_PK_F16_F32`, unsuffixed, Wave64: `Conversion.cvtF16W64 .f16 .pack false`; `d` FP16 (both
 halves), NaN-free in modes 0, 1, 7.
@@ -4534,8 +4537,8 @@ def rj_arith_v_cvt_pk_f16_f32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W64 .f16 .pack false flags inst exec d a b (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W64 .f16 .pack false flags inst exec d a b (ConversionBasic.zero 64)
 
 /-- `V_CVT_SR_F16_F32`, unsuffixed, Wave32: `Conversion.cvtF16W32 .f16 .stochastic false`; `d` FP16
 (the half `ALU_HIGH_D` selects), NaN-free in mode 0.
@@ -4546,8 +4549,8 @@ def rj_arith_v_cvt_sr_f16_f32_w32 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) none
-    fun flags => Conversion.cvtF16W32 .f16 .stochastic false flags inst exec d a b (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) none
+    fun flags exec => Conversion.cvtF16W32 .f16 .stochastic false flags inst exec d a b (ConversionBasic.zero 32)
 
 /-- `V_CVT_SR_F16_F32`, unsuffixed, Wave64: `Conversion.cvtF16W64 .f16 .stochastic false`; `d` FP16
 (the half `ALU_HIGH_D` selects), NaN-free in mode 0.
@@ -4558,8 +4561,8 @@ def rj_arith_v_cvt_sr_f16_f32_w64 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) none
-    fun flags => Conversion.cvtF16W64 .f16 .stochastic false flags inst exec d a b (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) none
+    fun flags exec => Conversion.cvtF16W64 .f16 .stochastic false flags inst exec d a b (ConversionBasic.zero 64)
 
 /-- `V_CVT_SR_PK_F16_F32`, unsuffixed, Wave32: `Conversion.cvtF16W32 .f16 .stochasticPack false`;
 `d` FP16 (both halves), NaN-free in modes 0, 1, 7.
@@ -4571,8 +4574,8 @@ def rj_arith_v_cvt_sr_pk_f16_f32_w32 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let c ← f.vgpr "c" 32
-  ConversionBasic.out f .f16 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W32 .f16 .stochasticPack false flags inst exec d a b c
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W32 .f16 .stochasticPack false flags inst exec d a b c
 
 /-- `V_CVT_SR_PK_F16_F32`, unsuffixed, Wave64: `Conversion.cvtF16W64 .f16 .stochasticPack false`;
 `d` FP16 (both halves), NaN-free in modes 0, 1, 7.
@@ -4584,8 +4587,8 @@ def rj_arith_v_cvt_sr_pk_f16_f32_w64 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let c ← f.vgpr "c" 64
-  ConversionBasic.out f .f16 [0, 1, 7] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W64 .f16 .stochasticPack false flags inst exec d a b c
+  ConversionBasic.out f exec .f16 [0, 1, 7] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W64 .f16 .stochasticPack false flags inst exec d a b c
 
 /-- `V_CVT_F32_BF16`, gfx950, Wave32: `Conversion.cvtF16W32 .bf16 .widen true`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -4595,8 +4598,8 @@ def rj_arith_v_cvt_f32_bf16_w32_gfx950 : Mirror := fun f => do
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W32 .bf16 .widen true flags inst exec d a (ConversionBasic.zero 32) (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W32 .bf16 .widen true flags inst exec d a (ConversionBasic.zero 32) (ConversionBasic.zero 32)
 
 /-- `V_CVT_F32_BF16`, gfx950, Wave64: `Conversion.cvtF16W64 .bf16 .widen true`; `d` FP32 (one
 element), NaN-free in mode 0.
@@ -4606,8 +4609,8 @@ def rj_arith_v_cvt_f32_bf16_w64_gfx950 : Mirror := fun f => do
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f .f32 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W64 .bf16 .widen true flags inst exec d a (ConversionBasic.zero 64) (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W64 .bf16 .widen true flags inst exec d a (ConversionBasic.zero 64) (ConversionBasic.zero 64)
 
 /-- `V_CVT_PK_BF16_F32`, gfx950, Wave32: `Conversion.cvtF16W32 .bf16 .pack true`; `d` BF16 (both
 halves), NaN-free in mode 0.
@@ -4618,8 +4621,8 @@ def rj_arith_v_cvt_pk_bf16_f32_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .bf16 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W32 .bf16 .pack true flags inst exec d a b (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .bf16 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W32 .bf16 .pack true flags inst exec d a b (ConversionBasic.zero 32)
 
 /-- `V_CVT_PK_BF16_F32`, gfx950, Wave64: `Conversion.cvtF16W64 .bf16 .pack true`; `d` BF16 (both
 halves), NaN-free in mode 0.
@@ -4630,8 +4633,8 @@ def rj_arith_v_cvt_pk_bf16_f32_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .bf16 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W64 .bf16 .pack true flags inst exec d a b (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .bf16 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W64 .bf16 .pack true flags inst exec d a b (ConversionBasic.zero 64)
 
 /-- `V_CVT_SR_BF16_F32`, gfx950, Wave32: `Conversion.cvtF16W32 .bf16 .stochastic true`; `d` BF16
 (the half `ALU_HIGH_D` selects), NaN-free in mode 0.
@@ -4642,8 +4645,8 @@ def rj_arith_v_cvt_sr_bf16_f32_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .bf16 [0] false (ConversionBasic.highHalf inst) none
-    fun flags => Conversion.cvtF16W32 .bf16 .stochastic true flags inst exec d a b (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .bf16 [0] false (ConversionBasic.highHalf inst) none
+    fun flags exec => Conversion.cvtF16W32 .bf16 .stochastic true flags inst exec d a b (ConversionBasic.zero 32)
 
 /-- `V_CVT_SR_BF16_F32`, gfx950, Wave64: `Conversion.cvtF16W64 .bf16 .stochastic true`; `d` BF16
 (the half `ALU_HIGH_D` selects), NaN-free in mode 0.
@@ -4654,8 +4657,8 @@ def rj_arith_v_cvt_sr_bf16_f32_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .bf16 [0] false (ConversionBasic.highHalf inst) none
-    fun flags => Conversion.cvtF16W64 .bf16 .stochastic true flags inst exec d a b (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .bf16 [0] false (ConversionBasic.highHalf inst) none
+    fun flags exec => Conversion.cvtF16W64 .bf16 .stochastic true flags inst exec d a b (ConversionBasic.zero 64)
 
 /-- `V_CVT_PK_F16_F32`, gfx950, Wave32: `Conversion.cvtF16W32 .f16 .pack true`; `d` FP16 (both
 halves), NaN-free in mode 0.
@@ -4666,8 +4669,8 @@ def rj_arith_v_cvt_pk_f16_f32_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W32 .f16 .pack true flags inst exec d a b (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .f16 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W32 .f16 .pack true flags inst exec d a b (ConversionBasic.zero 32)
 
 /-- `V_CVT_PK_F16_F32`, gfx950, Wave64: `Conversion.cvtF16W64 .f16 .pack true`; `d` FP16 (both
 halves), NaN-free in mode 0.
@@ -4678,8 +4681,8 @@ def rj_arith_v_cvt_pk_f16_f32_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0] false (fun _ => true) none
-    fun flags => Conversion.cvtF16W64 .f16 .pack true flags inst exec d a b (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .f16 [0] false (fun _ => true) none
+    fun flags exec => Conversion.cvtF16W64 .f16 .pack true flags inst exec d a b (ConversionBasic.zero 64)
 
 /-- `V_CVT_SR_F16_F32`, gfx950, Wave32: `Conversion.cvtF16W32 .f16 .stochastic true`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0.
@@ -4690,8 +4693,8 @@ def rj_arith_v_cvt_sr_f16_f32_w32_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) none
-    fun flags => Conversion.cvtF16W32 .f16 .stochastic true flags inst exec d a b (ConversionBasic.zero 32)
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) none
+    fun flags exec => Conversion.cvtF16W32 .f16 .stochastic true flags inst exec d a b (ConversionBasic.zero 32)
 
 /-- `V_CVT_SR_F16_F32`, gfx950, Wave64: `Conversion.cvtF16W64 .f16 .stochastic true`; `d` FP16 (the
 half `ALU_HIGH_D` selects), NaN-free in mode 0.
@@ -4702,8 +4705,8 @@ def rj_arith_v_cvt_sr_f16_f32_w64_gfx950 : Mirror := fun f => do
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
-  ConversionBasic.out f .f16 [0] false (ConversionBasic.highHalf inst) none
-    fun flags => Conversion.cvtF16W64 .f16 .stochastic true flags inst exec d a b (ConversionBasic.zero 64)
+  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) none
+    fun flags exec => Conversion.cvtF16W64 .f16 .stochastic true flags inst exec d a b (ConversionBasic.zero 64)
 
 namespace ConversionBasic
 

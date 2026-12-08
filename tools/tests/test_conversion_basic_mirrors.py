@@ -56,10 +56,10 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # A hand edit is reported with a diff.
     with open(target, 'w') as f:
-        f.write(committed.replace('fun flags => Conversion.cvt16W32 .gfx12 .signedToHalf',
-                                  'fun flags => Conversion.cvt16W32 .gfx12 .unsignedToHalf', 1))
+        f.write(committed.replace('fun flags exec => Conversion.cvt16W32 .gfx12 .signedToHalf',
+                                  'fun flags exec => Conversion.cvt16W32 .gfx12 .unsignedToHalf', 1))
     rc, out = run('--check', '--root', tmp)
-    assert rc == 1 and '+    fun flags => Conversion.cvt16W32 .gfx12 .signedToHalf' in out, out
+    assert rc == 1 and '+    fun flags exec => Conversion.cvt16W32 .gfx12 .signedToHalf' in out, out
     assert 'differs' in out, out
 
     # The NaN freedom follows the inventory: dropping mode 0's loose freedom of an entry changes
@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory() as tmp:
     with open(os.path.join(tmp, MAPPING), 'w') as f:
         f.writelines(json.dumps(e) + '\n' for e in rows)
     rc, out = run('--check', '--root', tmp)
-    assert rc == 1 and '+  ConversionBasic.out f .f16 [] false' in out, out
+    assert rc == 1 and '+  ConversionBasic.out f exec .f16 [] false' in out, out
 
     # NaN freedom the mirrors cannot state is an input error: loose freedom in a strict mode, a
     # per-call freedom outside mode 1, and any value other than loose, per-call or none.
