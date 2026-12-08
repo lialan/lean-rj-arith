@@ -601,7 +601,8 @@ def looseOnlyPrologue (op : BinaryOp) (rdna3 : Bool) (flags : BitVec 64) :
 are invalid; FP-status semantics refused; `half_binary` on RDNA3 rules without an exact model
 (gfx1010 quiets signaling NaNs and judges tininess after rounding in Compatibility). In
 Compatibility, gfx1030 and gfx1010 ADD classify the routed sources (`gfx10HalfCauses`, OMOD gated)
-before running on the DPP-written lanes, and report on success.
+before running on the DPP-written lanes (DPP16 writes only those: `written`), and report on
+success.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:635-688 @ e74d2436 -/
 def gfx10BinaryPolicy (op : BinaryOp) (gfx1010 : Bool) (flags : BitVec 64) (exec : BitVec 32)
     (mode : BitVec 64) (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
@@ -621,11 +622,11 @@ def gfx10BinaryPolicy (op : BinaryOp) (gfx1010 : Bool) (flags : BitVec 64) (exec
   let g := GuestFp.ofFlags flags
   let causes := gfx10HalfCauses op gfx1010 g writeMask
     (rdna3OutputModifiers g (mode &&& 0xffffffff)) source b
-  return ⟨← halfBinary h flags writeMask (mode &&& 0xffffffff) d source b, exec, causes⟩
+  return ⟨← halfBinary h flags writeMask (mode &&& 0xffffffff) d source b, writeMask, causes⟩
 
 /-- `gfx10_binary_wave64<Op, Gfx1010>`: validate with EXEC 0, keep D for an empty EXEC, run both
-halves (their own DPP16 rows) and report the accumulated causes in Compatibility (gfx1030, and
-gfx1010 ADD).
+halves (their own DPP16 rows; `written` is the halves') and report the accumulated causes in
+Compatibility (gfx1030, and gfx1010 ADD).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:690-717 @ e74d2436 -/
 def gfx10BinaryWave64 (op : BinaryOp) (gfx1010 : Bool) (flags exec mode : BitVec 64)
     (d a b : Vgpr 64) : Except RjError (BinaryResult 64) := do
@@ -634,7 +635,7 @@ def gfx10BinaryWave64 (op : BinaryOp) (gfx1010 : Bool) (flags exec mode : BitVec
       gfx10BinaryPolicy op gfx1010 flags exec mode (d.half k) (a.half k) (b.half k))
     BinaryResult.ofHalves
   let report := (!gfx1010 || op == .add) && flags &&& semanticsMask == semCompatibility
-  return { r with written := exec, causes := if report then r.causes else 0 }
+  return { r with causes := if report then r.causes else 0 }
 
 /-- The prologue of `gfx950_binary<Op, Packed>`. Packed: Compatibility resolves to loose (and
 runs the hardware stages), FP-status semantics and DPP refused, fresh invalid results are the
