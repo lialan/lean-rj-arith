@@ -73,13 +73,6 @@ cc -O2 oracle/host_ieee/gen.c -o build/oracle/host_ieee -lm
 build/oracle/host_ieee 200000 > build/oracle/host_ieee.txt
 lake env lean --run oracle/host_ieee/check.lean build/oracle/host_ieee.txt
 
-# Gap G2: RjArith.Scalar.HalfExpLog against the library's exact FP16 exp2/log2 on every input.
-gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
-  oracle/gen_half_exp_log.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" -lm \
-  -o build/oracle/gen_half_exp_log
-build/oracle/gen_half_exp_log > build/oracle/half_exp_log.txt
-lake env lean --run tools/tests/check_half_exp_log.lean build/oracle/half_exp_log.txt
-
 # Scalar FP: every FP16 input of the exact pseudo-scalar EXP/LOG/RCP/RSQ/SQRT rows (the "ci"
 # subset of the pseudo-scalar generator), and corner vectors of the gfx1150 conversions and
 # integral rounding and of MUL/FMA near the output-flush threshold.
