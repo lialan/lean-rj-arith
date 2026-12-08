@@ -14,7 +14,8 @@ reuse by the MFMA, older WMMA and FP DOT kernels):
   final FP32 → FP16 narrowing (`f32ToF16`);
 * `matrixNanFma`, the inherited deterministic NaN priority of the compatibility reductions;
 * ordered reductions over `k = 0, 1, …, n - 1` with the host operations of `RjArith.Float.Host`
-  (`fmaChain`, `mulAddChain`, `nanFmaChain`, `Nat.fold` loops).
+  (`fmaChain`, `mulAddChain`, `nanFmaChain`, `Nat.fold` loops), and their decode-once forms on
+  tabulated `Option Exact` inputs (`fmaChainDec`, `nanFmaChainDec`, `mulAddChainDec`).
 
 Gap G4 (docs/SPEC.md §10): when two NaNs meet in a host `float` operation, the x86 SSE rule
 returns the operation's first source, and which C++ operand the compiler makes the first source is
@@ -322,6 +323,164 @@ theorem MulAddOrder.step_comm (o o' : MulAddOrder) (k : Nat) (x y acc : BitVec F
   have ha := host_add_swap_f32 (Host.mul .f32 x y) acc hpa
   unfold MulAddOrder.step
   simp only [hm, ha, ite_self]
+
+/-! ## Decode-once fast paths
+
+The kernels decode every A/B element once into a table of `Option Exact` and run a step with
+finite operands as one exact multiply-add and one rounding, skipping `Host`'s classification of
+each operand (`toExactF32` decodes the accumulator). The fused chains are proved equal to their
+reference chains (`fmaChainDec_eq`, `nanFmaChainDec_eq`). The unfused fast step
+(`MulAddOrder.stepDec`) rounds the exact `acc + x * y` once, which equals `MulAddOrder.step` when
+the rounded product is exact: its factors come from `exactProductFactor?`, which accepts only
+values whose pairwise products are exact in binary32. That equality is not proved; the compiled
+check `check_wmma1250_fastpath` (`RjArithTest/Wmma1250FastPath.lean`, run by scripts/ci.sh)
+compares it with `MulAddOrder.step` on boundary and random operands. -/
+
+/-- `Host.fma` on three finite operands is its finite case: one rounding of the exact
+`x * y + z`. -/
+theorem host_fma_finite {f : Format} {x y z : BitVec f.width} {a b c : Exact}
+    (hx : f.toExact? x = some a) (hy : f.toExact? y = some b) (hz : f.toExact? z = some c) :
+    Host.fma f x y z = Host.roundRne f (Exact.fma .nearestEven a b c) := by
+  have fin : ∀ {w : BitVec f.width} {v : Exact}, f.toExact? w = some v →
+      f.isNaN w = false ∧ f.isInf w = false := by
+    intro w v h
+    unfold Format.toExact? Format.isFinite at h
+    cases hn : f.isNaN w <;> cases hi : f.isInf w <;> simp_all
+  obtain ⟨nx, ix⟩ := fin hx
+  obtain ⟨ny, iy⟩ := fin hy
+  obtain ⟨nz, iz⟩ := fin hz
+  unfold Host.fma NaNRule.select
+  simp [List.find?, nx, ny, nz, ix, iy, iz, hx, hy, hz]
+
+/-- The finite value of an FP32 factor whose products with every other such factor are exact in
+binary32: a zero, or a normal of at most 11 significant bits (fraction bits 12..0 clear) with
+`2^-24 ≤ |x| < 2^16`; such products have at most 22 significant bits and `2^-48 ≤ |p| < 2^32`.
+Every FP16, FP8/BF8, FP6 and FP4 value widened to FP32 qualifies; BF16 values outside that range
+and FP32 subnormals give `none`, the reference step. -/
+def exactProductFactor? (x : BitVec 32) : Option Exact :=
+  let mag := x.toNat % 0x80000000
+  if mag = 0 then toExactF32 x
+  else
+    let e := mag / 0x800000
+    if 103 ≤ e ∧ e < 143 ∧ mag % 0x2000 = 0 then toExactF32 x else none
+
+theorem exactProductFactor?_some {x : BitVec 32} {v : Exact} (h : exactProductFactor? x = some v) :
+    Format.f32.toExact? x = some v := by
+  rw [← toExactF32_eq]
+  unfold exactProductFactor? at h
+  dsimp only at h
+  split at h
+  · exact h
+  · split at h
+    · exact h
+    · cases h
+
+/-- One `fmaChain` step on pre-decoded factors (`a`, `b`): with a finite accumulator too,
+`Host.fma`'s finite case, symmetric in the factors (`FmaOrder.stepDec_eq`); else `o.step`. -/
+def FmaOrder.stepDec (o : FmaOrder) (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) :
+    BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c => Host.roundRne .f32 (Exact.fma .nearestEven a b c)
+  | _, _, _ => o.step .f32 x y acc
+
+theorem FmaOrder.stepDec_eq (o : FmaOrder) (x y acc : BitVec 32) (a b : Option Exact)
+    (ha : ∀ v, a = some v → Format.f32.toExact? x = some v)
+    (hb : ∀ v, b = some v → Format.f32.toExact? y = some v) :
+    o.stepDec x y a b acc = o.step .f32 x y acc := by
+  unfold FmaOrder.stepDec
+  cases a with
+  | none => rfl
+  | some a =>
+    cases b with
+    | none => rfl
+    | some b =>
+      cases hc : toExactF32 acc with
+      | none => rfl
+      | some c =>
+        rw [toExactF32_eq] at hc
+        have hx := ha a rfl
+        have hy := hb b rfl
+        cases o
+        · exact (host_fma_finite hx hy hc).symm
+        · show Host.roundRne .f32 (Exact.fma .nearestEven a b c) = Host.fma .f32 y x acc
+          rw [host_fma_finite hy hx hc, Exact.fma, Exact.fma, exact_mul_comm a b]
+
+/-- `fmaChain .f32` on pre-decoded factors (`xe`, `ye`: the finite values of `x`, `y` or `none`). -/
+def fmaChainDec (o : FmaOrder) (n : Nat) (x y : Nat → BitVec 32) (xe ye : Nat → Option Exact)
+    (init : BitVec 32) : BitVec 32 :=
+  Nat.fold n (fun k _ acc => o.stepDec (x k) (y k) (xe k) (ye k) acc) init
+
+theorem fmaChainDec_eq (o : FmaOrder) (n : Nat) (x y : Nat → BitVec 32)
+    (xe ye : Nat → Option Exact) (init : BitVec 32)
+    (hx : ∀ k v, xe k = some v → Format.f32.toExact? (x k) = some v)
+    (hy : ∀ k v, ye k = some v → Format.f32.toExact? (y k) = some v) :
+    fmaChainDec o n x y xe ye init = fmaChain .f32 o n x y init := by
+  unfold fmaChainDec fmaChain
+  congr 1
+  funext k _ acc
+  exact FmaOrder.stepDec_eq o _ _ _ _ _ (hx k) (hy k)
+
+/-- One `nanFmaChain` step on pre-decoded factors: with a finite accumulator too, the rounded
+exact `a * b + acc` unless it is a NaN (`nanFmaStepDec_eq`); else `matrixNanFma`. -/
+def nanFmaStepDec (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) : BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c =>
+    let r := Host.roundRne .f32 (Exact.fma .nearestEven a b c)
+    if Fp.isNaNF32 r then matrixNanFma x y acc else r
+  | _, _, _ => matrixNanFma x y acc
+
+theorem nanFmaStepDec_eq (x y acc : BitVec 32) (a b : Option Exact)
+    (ha : ∀ v, a = some v → Format.f32.toExact? x = some v)
+    (hb : ∀ v, b = some v → Format.f32.toExact? y = some v) :
+    nanFmaStepDec x y a b acc = matrixNanFma x y acc := by
+  unfold nanFmaStepDec
+  cases a with
+  | none => rfl
+  | some a =>
+    cases b with
+    | none => rfl
+    | some b =>
+      cases hc : toExactF32 acc with
+      | none => rfl
+      | some c =>
+        rw [toExactF32_eq] at hc
+        have hf := host_fma_finite (ha a rfl) (hb b rfl) hc
+        show (if Fp.isNaNF32 (Host.roundRne .f32 (Exact.fma .nearestEven a b c)) then
+            matrixNanFma x y acc else Host.roundRne .f32 (Exact.fma .nearestEven a b c)) =
+          matrixNanFma x y acc
+        rw [← hf]
+        cases hn : Fp.isNaNF32 (Host.fma .f32 x y acc)
+        · simp [matrixNanFma, hn] <;> rfl
+        · rfl
+
+/-- `nanFmaChain` on pre-decoded factors. -/
+def nanFmaChainDec (n : Nat) (x y : Nat → BitVec 32) (xe ye : Nat → Option Exact)
+    (init : BitVec 32) : BitVec 32 :=
+  Nat.fold n (fun k _ acc => nanFmaStepDec (x k) (y k) (xe k) (ye k) acc) init
+
+theorem nanFmaChainDec_eq (n : Nat) (x y : Nat → BitVec 32) (xe ye : Nat → Option Exact)
+    (init : BitVec 32) (hx : ∀ k v, xe k = some v → Format.f32.toExact? (x k) = some v)
+    (hy : ∀ k v, ye k = some v → Format.f32.toExact? (y k) = some v) :
+    nanFmaChainDec n x y xe ye init = nanFmaChain n x y init := by
+  unfold nanFmaChainDec nanFmaChain
+  congr 1
+  funext k _ acc
+  exact nanFmaStepDec_eq _ _ _ _ _ (hx k) (hy k)
+
+/-- One `mulAddChain .f32` step on factors decoded by `exactProductFactor?`: with a finite
+accumulator, the exact `acc + a * b` rounded once (the product needs no rounding, and the sum is
+symmetric); else `o.step`. Unproved equal to `o.step` (see above); checked by
+`check_wmma1250_fastpath`. -/
+def MulAddOrder.stepDec (o : MulAddOrder) (k : Nat) (x y : BitVec 32) (a b : Option Exact)
+    (acc : BitVec 32) : BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c => Host.roundRne .f32 (c.add .nearestEven (a.mul b))
+  | _, _, _ => o.step .f32 k x y acc
+
+/-- `mulAddChain .f32` on factors decoded by `exactProductFactor?` (`MulAddOrder.stepDec`). -/
+def mulAddChainDec (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec 32)
+    (xe ye : Nat → Option Exact) (init : BitVec 32) : BitVec 32 :=
+  Nat.fold n (fun k _ acc => o.stepDec k (x k) (y k) (xe k) (ye k) acc) init
 
 /-! ## Checks -/
 

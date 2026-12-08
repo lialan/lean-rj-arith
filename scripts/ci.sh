@@ -67,6 +67,9 @@ build/oracle/gen_register_sweeps swap_b16_alias > vectors/register_swap_b16_alia
 lake env lean --run tools/tests/check_swap_alias.lean vectors/register_swap_b16_alias.jsonl
 # FP16 LOG/EXP (gap G2) against the upstream FNV digests of hardware captures.
 lake exe check_half_log_exp_digests
+# The decode-once multiply-add step of the gfx1250 WMMA kernels (unproved) against the reference
+# step.
+lake exe check_wmma1250_fastpath
 python3 -I tools/tests/test_check_lean_tables.py
 python3 -I tools/check_lean_tables.py "$RJ"
 # host IEEE reference (RjArith.Float.Host) against the oracle host libm: a fixed, deterministic

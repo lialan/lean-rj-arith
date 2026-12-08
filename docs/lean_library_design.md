@@ -339,7 +339,13 @@ decodes it (`extend8`, an FP decoder).
   `Tab3.get_tabulate : Tab3.get (tabulate3 a b c f) f = f` removes tables from proofs. Tables must
   be `let`-bound data: a function that returns a closure over a table it builds itself (a
   "memo" combinator) is eta-expanded by the compiler and rebuilds the table on every call (733 ms
-  instead of 1 ms for one 32x32x4_2b call).
+  instead of 1 ms for one 32x32x4_2b call). The gfx1250 FP kernels also tabulate each input's
+  decoded `Option Exact` (`toExactF32`, proved equal to `Format.f32.toExact?`;
+  `exactProductFactor?`) and run a step with finite operands as one exact operation and one
+  rounding: `fmaChainDec_eq` and `nanFmaChainDec_eq` prove the fused chains equal to
+  `fmaChain`/`nanFmaChain`; the unfused `MulAddOrder.stepDec` is valid because
+  `exactProductFactor?` admits only factors whose products are exact in binary32, which is not
+  proved but checked by `check_wmma1250_fastpath`.
 - **CDNA dense MFMA (Wave64, `src/mfma/layout.h`).** `MfmaShape` (`m`, `k`, `batch`) with
   `multirows`, `blocksPerReg`, `perLane`, `outRegs`; `mfmaOutput` and its inverse
   `mfmaOutputCoord`; `mfmaSourceLane`/`mfmaSourceLocal`/`mfmaInputIndex` (`mfma_input_index`) for

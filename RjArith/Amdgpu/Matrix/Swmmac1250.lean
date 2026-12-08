@@ -117,7 +117,8 @@ def swmmacInitial {r : Nat} (result : SwmmacResult) (d : Vector (Vgpr 32) r) (ro
 (only INDEX_KEY_1 accepted), the metadata shift, A/B decoded once (`values[row][t]` at
 `swmmac1250_input_index<Bits, K / 8>`, `right[k][col]` at `<Bits, K / 4>`), the selected B rows,
 and per element the ordered reduction of `sparse_float_row` (`swmmacFmaOrder` in Loose,
-`nanFmaChain` in raw Compatibility) from D. Forms 0 stores FP32; forms 1..3 pack rows `2g`,
+`nanFmaChain` in raw Compatibility; their decode-once forms `fmaChainDec`, `nanFmaChainDec` on the
+`toExactF32` tables) from D. Forms 0 stores FP32; forms 1..3 pack rows `2g`,
 `2g + 1` (`swmmacNarrow`, BF16 for forms 2 and 3, saturating under FP16_OVFL) into VGPRs 0..3;
 form 3 leaves VGPRs 4..7 of D unchanged.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_gfx1250_float.cpp:12-52 @ e74d2436
@@ -138,12 +139,18 @@ def swmmacFloat {dr ar br ir : Nat} (s : SwmmacFloat) (flags controls : BitVec 6
   let values := tabulate2 16 (kSize / 2) valueF
   let right := tabulate2 kSize 16 rightF
   let selected := tabulate2 16 (kSize / 2) selectedF
+  let valueEF row t := toExactF32 (Tab2.get values valueF row t)
+  let rightEF k col := toExactF32 (Tab2.get right rightF k col)
+  let valuesE := tabulate2 16 (kSize / 2) valueEF
+  let rightE := tabulate2 kSize 16 rightEF
   let elem row col :=
     let x t := Tab2.get values valueF row t
     let y t := Tab2.get right rightF (Tab2.get selected selectedF row t) col
+    let xe t := Tab2.get valuesE valueEF row t
+    let ye t := Tab2.get rightE rightEF (Tab2.get selected selectedF row t) col
     let initial := swmmacInitial s.result d row col
-    if compat then nanFmaChain (kSize / 2) x y initial
-    else fmaChain .f32 swmmacFmaOrder (kSize / 2) x y initial
+    if compat then nanFmaChainDec (kSize / 2) x y xe ye initial
+    else fmaChainDec swmmacFmaOrder (kSize / 2) x y xe ye initial
   let saturate := flags &&& fp16Ovfl != 0
   return gather dr 32 id fun w =>
     if s.result = .f32 then

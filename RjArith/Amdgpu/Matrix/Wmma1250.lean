@@ -196,6 +196,11 @@ Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_wmma.h:5
 def cRegs (form : HalfForm) (controls : BitVec 64) : Nat :=
   if form.packedC then (if controls &&& wmmaInlineC != 0 then 1 else 4) else 8
 
+/-- The decode-once table entry of an FP32-widened input: BF16 forms (fused `fmaf` chains)
+`toExactF32`, FP16 forms (rounded products) `exactProductFactor?`. -/
+def decode (form : HalfForm) : BitVec 32 → Option Exact :=
+  if form.bf16Inputs then toExactF32 else exactProductFactor?
+
 end HalfForm
 
 /-- `gfx1250_read_c<Form>` after the packed-C adjustments of `evaluate` (`compat`: raw
@@ -238,17 +243,19 @@ def halfRepairNan (value : BitVec 32) (x y : Nat → BitVec 32) (initial : BitVe
 /-- Element (`row`, `col`) of a half form before narrowing: FP16 forms start at C and add rounded
 products (`gfx1250AddOrderP` for FP32 results, `gfx1250AddOrderQ` for packed FP16); BF16 forms
 chain `fmaf` (`wmmaBf16FmaOrder`), the FP32-C ones from +0 and adding C last
-(`halfDotThenC`); BF16F32 in Compatibility repairs NaN results (`halfRepairNan`).
+(`halfDotThenC`); BF16F32 in Compatibility repairs NaN results (`halfRepairNan`). `xe`/`ye` are
+the decoded inputs (`HalfForm.decode`): the chains are the decode-once forms of `mulAddChain` and
+`fmaChain .f32` (`fmaChainDec_eq`).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:76-100 @ e74d2436 -/
-def halfElem (form : HalfForm) (compat : Bool) (x y : Nat → BitVec 32) (initial : BitVec 32) :
-    BitVec 32 :=
+def halfElem (form : HalfForm) (compat : Bool) (x y : Nat → BitVec 32)
+    (xe ye : Nat → Option Exact) (initial : BitVec 32) : BitVec 32 :=
   match form with
-  | .f32F16 => mulAddChain .f32 gfx1250AddOrderP 32 x y initial
-  | .f16 => mulAddChain .f32 gfx1250AddOrderQ 32 x y initial
-  | .bf16 => fmaChain .f32 wmmaBf16FmaOrder 32 x y initial
-  | .f32Bf16 => halfDotThenC (fmaChain .f32 wmmaBf16FmaOrder 32 x y 0) initial
+  | .f32F16 => mulAddChainDec gfx1250AddOrderP 32 x y xe ye initial
+  | .f16 => mulAddChainDec gfx1250AddOrderQ 32 x y xe ye initial
+  | .bf16 => fmaChainDec wmmaBf16FmaOrder 32 x y xe ye initial
+  | .f32Bf16 => halfDotThenC (fmaChainDec wmmaBf16FmaOrder 32 x y xe ye 0) initial
   | .bf16F32 =>
-    let acc := halfDotThenC (fmaChain .f32 wmmaBf16FmaOrder 32 x y 0) initial
+    let acc := halfDotThenC (fmaChainDec wmmaBf16FmaOrder 32 x y xe ye 0) initial
     if compat then halfRepairNan acc x y initial else acc
 
 /-- The packed FP16 narrowing of `gfx1250_write_result<F16>`: nearest even, and with `saturate`
@@ -289,8 +296,13 @@ def wmmaHalfF32 {ar br cr : Nat} (form : HalfForm) (flags controls : BitVec 64)
   let (left, right) ← halfTables form flags controls a b
   let x row k := Tab2.get left (halfInput form.bf16Inputs a) row k
   let y col k := Tab2.get right (halfInput form.bf16Inputs b) col k
+  let xeF row k := form.decode (x row k)
+  let yeF col k := form.decode (y col k)
+  let leftE := tabulate2 16 32 xeF
+  let rightE := tabulate2 16 32 yeF
   return gather 8 32 gfx1250OutputCoord fun p =>
-    halfElem form compat (x p.1) (y p.2) (halfInitial form compat controls c p.1 p.2)
+    halfElem form compat (x p.1) (y p.2) (Tab2.get leftE xeF p.1) (Tab2.get rightE yeF p.2)
+      (halfInitial form compat controls c p.1 p.2)
 
 /-- `evaluate<F16>`, `<Bf16>` and `<Bf16F32>`: four packed D VGPRs. FP16 rounds to nearest even,
 BF16 truncates; FP16_OVFL saturates outside Compatibility (`gfx1250_write_result` with the raw
@@ -304,10 +316,15 @@ def wmmaHalfPacked {ar br cr : Nat} (form : HalfForm) (flags controls : BitVec 6
   let (left, right) ← halfTables form flags controls a b
   let x row k := Tab2.get left (halfInput form.bf16Inputs a) row k
   let y col k := Tab2.get right (halfInput form.bf16Inputs b) col k
+  let xeF row k := form.decode (x row k)
+  let yeF col k := form.decode (y col k)
+  let leftE := tabulate2 16 32 xeF
+  let rightE := tabulate2 16 32 yeF
   let saturate := !compat && flags &&& fp16Ovfl != 0
   let narrow (v : BitVec 32) : BitVec 16 :=
     if form == .f16 then narrowF16 v saturate else narrowBf16Trunc v saturate
-  let elem row col := halfElem form compat (x row) (y col) (halfInitial form compat controls c row col)
+  let elem row col := halfElem form compat (x row) (y col) (Tab2.get leftE xeF row)
+    (Tab2.get rightE yeF col) (halfInitial form compat controls c row col)
   return gather 4 32 gfx1250PackedOutputPairCoord fun p =>
     packPair narrow (elem (2 * p.1) p.2) (elem (2 * p.1 + 1) p.2)
 
@@ -344,9 +361,13 @@ def wmmaFp8F32 {ar br cr : Nat} (kSize : Nat) (bf8A bf8B : Bool) (flags controls
   let (left, right) ← fp8Tables kSize bf8A bf8B false flags controls a b
   let x row k := Tab2.get left (fp8Input bf8A a) row k
   let y col k := Tab2.get right (fp8Input bf8B b) col k
+  let xeF row k := exactProductFactor? (x row k)
+  let yeF col k := exactProductFactor? (y col k)
+  let leftE := tabulate2 16 kSize xeF
+  let rightE := tabulate2 16 kSize yeF
   return gather 8 32 gfx1250OutputCoord fun p =>
-    mulAddChain .f32 (fp8AddOrder kSize false) kSize (x p.1) (y p.2)
-      (halfInitial .f32F16 false controls c p.1 p.2)
+    mulAddChainDec (fp8AddOrder kSize false) kSize (x p.1) (y p.2) (Tab2.get leftE xeF p.1)
+      (Tab2.get rightE yeF p.2) (halfInitial .f32F16 false controls c p.1 p.2)
 
 /-- `evaluate<K, Bf8A, Bf8B, true>`: packed FP16 C and D (four VGPRs) with the packed-C rules of
 the FP16 half form (`halfInitial .f16`); FP16_OVFL saturates in every mode (the resolved flags
@@ -359,9 +380,13 @@ def wmmaFp8F16 {ar br cr : Nat} (kSize : Nat) (bf8A bf8B : Bool) (flags controls
   let (left, right) ← fp8Tables kSize bf8A bf8B true flags controls a b
   let x row k := Tab2.get left (fp8Input bf8A a) row k
   let y col k := Tab2.get right (fp8Input bf8B b) col k
+  let xeF row k := exactProductFactor? (x row k)
+  let yeF col k := exactProductFactor? (y col k)
+  let leftE := tabulate2 16 kSize xeF
+  let rightE := tabulate2 16 kSize yeF
   let saturate := flags &&& fp16Ovfl != 0
-  let elem row col := mulAddChain .f32 (fp8AddOrder kSize true) kSize (x row) (y col)
-    (halfInitial .f16 compat controls c row col)
+  let elem row col := mulAddChainDec (fp8AddOrder kSize true) kSize (x row) (y col)
+    (Tab2.get leftE xeF row) (Tab2.get rightE yeF col) (halfInitial .f16 compat controls c row col)
   return gather 4 32 gfx1250PackedOutputPairCoord fun p =>
     packPair (narrowF16 · saturate) (elem (2 * p.1) p.2) (elem (2 * p.1 + 1) p.2)
 
@@ -494,13 +519,15 @@ def mixedInitial {r : Nat} (controls : BitVec 64) (c : Vector (Vgpr 32) r) (row 
 
 /-- One element of the scaled reduction: per block, the `fmaf` dot from +0
 (`gfx1250ScaledFmaOrder`), multiplied by the A then the B scale (two rounded products, in source
-order), added to the running result (`gfx1250ScaledAddFirst`).
+order), added to the running result (`gfx1250ScaledAddFirst`). `xe`/`ye` are the decoded inputs
+(`fmaChainDec_eq`).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:77-95 @ e74d2436 -/
-def mixedScaledElem (block : Nat) (x y : Nat → BitVec 32) (aScale bScale : Nat → BitVec 32)
-    (initial : BitVec 32) : BitVec 32 :=
+def mixedScaledElem (block : Nat) (x y : Nat → BitVec 32) (xe ye : Nat → Option Exact)
+    (aScale bScale : Nat → BitVec 32) (initial : BitVec 32) : BitVec 32 :=
   Nat.fold (128 / block) (fun blk _ result =>
-    let sums := fmaChain .f32 gfx1250ScaledFmaOrder block (fun j => x (blk * block + j))
-      (fun j => y (blk * block + j)) 0
+    let sums := fmaChainDec gfx1250ScaledFmaOrder block (fun j => x (blk * block + j))
+      (fun j => y (blk * block + j)) (fun j => xe (blk * block + j)) (fun j => ye (blk * block + j))
+      0
     let scaled := Host.mul .f32 (Host.mul .f32 sums (aScale blk)) (bScale blk)
     if gfx1250ScaledAddFirst then Host.add .f32 scaled result else Host.add .f32 result scaled)
     initial
@@ -521,17 +548,24 @@ def wmmaMixed {ar br cr sar sbr : Nat} (s : MixedShape) (flags controls : BitVec
   let rightF col k := mixedInput b mc.b mc.a scaled col k
   let left := tabulate2 s.m 128 leftF
   let right := tabulate2 16 128 rightF
+  let dec : BitVec 32 → Option Exact := if scaled then toExactF32 else exactProductFactor?
+  let leftEF row k := dec (Tab2.get left leftF row k)
+  let rightEF col k := dec (Tab2.get right rightF col k)
+  let leftE := tabulate2 s.m 128 leftEF
+  let rightE := tabulate2 16 128 rightEF
   let ctl := controls.toNat
   let aLane row := if s.m = 32 then row else row + 16 * (ctl >>> 12 % 2)
   let bLane col := col + 16 * (ctl >>> 13 % 2)
   return gather (s.m / 2) 32 gfx1250MixedOutputCoord fun p =>
     let x := Tab2.get left leftF p.1
     let y := Tab2.get right rightF p.2
+    let xe := Tab2.get leftE leftEF p.1
+    let ye := Tab2.get rightE rightEF p.2
     let initial := mixedInitial controls c p.1 p.2
     match mc.scales with
-    | none => mulAddChain .f32 gfx1250MixedAddOrder 128 x y initial
+    | none => mulAddChainDec gfx1250MixedAddOrder 128 x y xe ye initial
     | some (sa, sb) =>
-      mixedScaledElem s.block x y (fun blk => mixedScale scaleA (aLane p.1) blk sa)
+      mixedScaledElem s.block x y xe ye (fun blk => mixedScale scaleA (aLane p.1) blk sa)
         (fun blk => mixedScale scaleB (bLane p.2) blk sb) initial
 
 /-! ## FP64 (gfx1251) -/
