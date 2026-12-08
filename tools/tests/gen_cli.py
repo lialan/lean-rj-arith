@@ -51,7 +51,7 @@ class Generator:
             src, dst = os.path.join(ROOT, rel), os.path.join(root, rel)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             if os.path.isdir(src):
-                shutil.copytree(src, dst)
+                shutil.copytree(src, dst, dirs_exist_ok=True)
             else:
                 shutil.copy(src, dst)
         with open(os.path.join(ROOT, MAPPING)) as f:

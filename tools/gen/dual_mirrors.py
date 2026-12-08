@@ -26,6 +26,10 @@ the builders of RjArith/Api/DualMirror.lean, so they are generated from the upst
 - each `Upstream:` citation is the line range of the entry's definition in the pinned upstream
   source, found by name; the entry set must equal the inventory's: every arithmetic entry of
   inventory/db/semantic_mapping.jsonl defined in one of those files, at the line found upstream;
+- a mirror inherits the NaN freedom of the ordinary entry's mirror, so the entry's inventory
+  `nan_freedom` must be one this generator expects (NAN_FREEDOM: exactly the modes 0, 1, 2, 3
+  and 7; mode 0 `loose`; mode 1 `loose`, `unknown`, `none` or absent; modes 2, 3 and 7 exact),
+  and mode 1 must be `loose` exactly when the ordinary entry's is; anything else is an error;
 - the module that defines each ordinary entry's mirror (`def <entry> : Mirror` in
   RjArith/Api/*.lean) is imported; a missing one is an error unless the entry is in DEFERRED,
   whose entries wait for a translation unit that has not landed and are left unregistered
@@ -37,7 +41,8 @@ Usage: dual_mirrors.py RJ_DIR [--check] [--root REPO]
   --check  regenerate in memory and compare with the committed file instead of writing it;
            print a unified diff and exit 1 when they differ
   --root   repository root (default: this repository)
-Exit status: 0 written or identical, 1 different (--check), 2 usage or input errors.
+Exit status: 0 written or identical, 1 different (--check), 2 usage or input errors (any
+unreadable or malformed input).
 """
 import argparse
 import difflib
@@ -61,6 +66,13 @@ DEFERRED = {
     'rj_arith_v_dual_dot2acc_f32_f16_w32_gfx12': 'b4-matrix-older',
     'rj_arith_v_dual_dot2acc_f32_bf16_w32_gfx12': 'b4-matrix-older',
 }
+
+# The `nan_freedom` values each mode of a dual entry may have (None: absent). Mode 7 is exact:
+# no dual entry's Compatibility runs the loose model at the pin (the RDNA bodies resolve it to
+# strict), and per-call freedom would need the ordinary entry's rule; either needs a review of the
+# builders.
+NAN_FREEDOM = {'0': ('loose',), '1': ('loose', 'unknown', 'none', None), '2': ('none', None),
+               '3': ('none', None), '7': ('unknown', 'none', None)}
 
 # Upstream mask names of the gfx1250 `execute` calls and their Lean constants.
 MASKS = {'RJ_ARITH_ALU_NEG_A': 'aluNegA', 'RJ_ARITH_ALU_NEG_B': 'aluNegB',
@@ -238,9 +250,10 @@ def load_rows(root, rj):
     for f in FILES:
         for name, d in definitions(rj, f).items():
             defs[name] = (f,) + d
-    mapping = {}
+    mapping, rows = {}, {}
     for row in jsonl(os.path.join(db, 'semantic_mapping.jsonl')):
-        at = row.get('defined_at') or ''
+        rows[row['entry']] = row
+        at = row['defined_at']
         if row.get('category') == 'arithmetic' and any(f'src/dual/{f}:' in at for f in FILES):
             mapping[row['entry']] = row
     missing = sorted(set(defs) - set(mapping))
@@ -270,8 +283,31 @@ def load_rows(root, rj):
             e['ctl'], e['args'] = bindings(name, params[name]['params'],
                                            params[e['target']]['params'], e)
             e['params'] = [(ctype, p, role) for ctype, p, role in params[name]['params'][3:]]
+            if e['target'] not in rows:
+                raise Error(f'{name}: forwards to {e["target"]}, which is not in '
+                            'semantic_mapping.jsonl')
+            nan_freedom(name, mapping[name], rows[e['target']])
             entries.append(e)
     return entries, check_execute(rj), sha
+
+
+def nan_freedom(name, row, target):
+    """Check the inventory NaN freedom of a dual entry against NAN_FREEDOM and, in mode 1, the
+    ordinary entry's (the mirror is that entry's mirror)."""
+    modes = row['modes']
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        raise Error(f'{name}: inventory modes '
+                    f'{sorted(modes) if isinstance(modes, dict) else modes!r}, expected '
+                    f'{", ".join(sorted(NAN_FREEDOM))}')
+    for m, allowed in NAN_FREEDOM.items():
+        value = modes[m].get('nan_freedom') if isinstance(modes[m], dict) else modes[m]
+        if not isinstance(modes[m], dict) or value not in allowed:
+            raise Error(f'{name}: mode {m} nan_freedom {value!r}, expected one of '
+                        f'{", ".join(str(a) for a in allowed)}')
+    theirs = target['modes']['1'].get('nan_freedom')
+    if (modes['1'].get('nan_freedom') == 'loose') != (theirs == 'loose'):
+        raise Error(f'{name}: mode 1 nan_freedom {modes["1"].get("nan_freedom")!r}, but '
+                    f'{target["entry"]} (whose mirror it runs) has {theirs!r}')
 
 
 def shape(name, f, body):
@@ -709,4 +745,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as err:  # fail closed: exit 1 only means that --check found a difference
+        print(f'dual_mirrors: {type(err).__name__}: {err}', file=sys.stderr)
+        sys.exit(2)
