@@ -20,6 +20,8 @@ import RjArith.Amdgpu.Modifiers
 import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.Binary
 import RjArith.Amdgpu.Fp.Half
+import RjArith.Amdgpu.Fp.HalfFma
+import RjArith.Amdgpu.Fp.Packed
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean

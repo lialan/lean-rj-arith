@@ -1,20 +1,30 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.Frame
 import RjArith.Amdgpu.Fp.Half
+import RjArith.Amdgpu.Fp.HalfFma
+import RjArith.Amdgpu.Fp.Packed
 
 /-!
 # FP16 and packed arithmetic mirrors
 
-Entry-point mirrors of `src/fp/half_binary.cpp` (declared in `rj_arith_fp.h`): FP16 ADD, SUB,
-SUBREV and MUL, the FP16 selections, ordinary and packed, for gfx10 (gfx1010, gfx1030), gfx11,
-gfx12, CDNA (gfx908, gfx942, gfx950) and gfx1250, Wave32 and Wave64. The kernels are in
-`RjArith.Amdgpu.Fp` (`RjArith.Amdgpu.Fp.Half`).
+Entry-point mirrors (declared in `rj_arith_fp.h`) of
+- `src/fp/half_binary.cpp`: FP16 ADD, SUB, SUBREV and MUL, the FP16 selections, ordinary and
+  packed, for gfx10 (gfx1010, gfx1030), gfx11, gfx12, CDNA (gfx908, gfx942, gfx950) and gfx1250;
+- `src/fp/half_fma.cpp`: FP16 FMA, FMAC, FMAMK and FMAAK for gfx11 and gfx12;
+- `src/fp/half_mad.cpp`: half MAD and MAD_LEGACY (gfx9 legacy, gfx90a, gfx950);
+- `src/fp/packed_fma.cpp`: packed FP16 FMA and FMAC for gfx11, gfx12, gfx942 and gfx950;
+- `src/fp/packed_bf16.cpp`: packed BF16 FMA, ADD, MUL, MIN_NUM and MAX_NUM (gfx1250);
+- `src/fp/packed_f32.cpp`: packed FP32 FMA, ADD and MUL for gfx942, gfx950 and gfx1250.
 
-Every mirror returns `d` (FP16 elements, one VGPR) and its status word (`trapsts` or
-`excp_flag_user`), ORed with the causes the call reports. NaN freedom follows the inventory
-(`inventory/db/semantic_mapping.jsonl`, `modes[m].nan_freedom`, docs/SPEC.md §3): the written
-elements of active lanes are free in the entry's loose modes, and in its per-call modes when
-strict semantics (mode 2) reject the call; every other call is bit-exact.
+Each in Wave32 and, where upstream has one, Wave64. The kernels are in `RjArith.Amdgpu.Fp`
+(`RjArith.Amdgpu.Fp.Half`, `RjArith.Amdgpu.Fp.HalfFma`, `RjArith.Amdgpu.Fp.Packed`).
+
+Every mirror returns `d` (FP16 or BF16 elements in one VGPR, or FP32 elements in two VGPRs for
+packed FP32) and its status word (`trapsts` or `excp_flag_user`), ORed with the causes the call
+reports. NaN freedom follows the inventory (`inventory/db/semantic_mapping.jsonl`,
+`modes[m].nan_freedom`, docs/SPEC.md §3): the written elements of active lanes are free in the
+entry's loose modes, and in its per-call modes when strict semantics (mode 2) reject the call;
+every other call is bit-exact.
 -/
 namespace RjArith.Api
 open RjArith RjArith.Amdgpu
@@ -34,15 +44,16 @@ def nanFree (loose perCall : List Nat) (flags : BitVec 64) (strictRejects : Unit
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:17-23 @ e74d2436 -/
 def strictFlags (flags : BitVec 64) : BitVec 64 := (flags &&& ~~~semanticsMask) ||| semStrict
 
-/-- The result of an FP16 entry: `d` as FP16 elements (element 0 the low half), the elements
+/-- The result of an FP16 (or BF16, `fmt`) entry: `d` as 16-bit elements (element 0 the low half),
+the elements
 `written` of the written lanes free when the call is NaN-free, and the status word `old` ORed
 with the call's causes (the C entry ORs into `*trapsts`/`*excp_flag_user`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:604-610 @ e74d2436
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
 def halfOut {n : Nat} (free : Bool) (written : Nat → Bool) (statusName : String) (old : BitVec 32)
-    (r : Amdgpu.Fp.BinaryResult n) : MirrorOut :=
+    (r : Amdgpu.Fp.BinaryResult n) (fmt : ElemFormat := .f16) : MirrorOut :=
   let fr : Freedom n := if free then Freedom.written r.written written else Freedom.exact
-  let d : OutOperand n := { name := "d", layout := ⟨.f16, 1⟩, rep := #v[r.d], free := fr }
+  let d : OutOperand n := { name := "d", layout := ⟨fmt, 1⟩, rep := #v[r.d], free := fr }
   ⟨n, [.vgprs d, .status statusName (old ||| r.causes)]⟩
 
 /-- The FP16 elements an entry writes: both halves (packed), or the half `ALU_HIGH_D` selects.
@@ -50,12 +61,13 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:394-403 @ e74d2436
 def halfWritten (packed : Bool) (inst : BitVec 64) (e : Nat) : Bool :=
   packed || e == (if inst &&& aluHighD != 0 then 1 else 0)
 
-/-- A two-source FP16 entry on `n` lanes (`d`, `a`, `b` and the status word `statusName`):
-run `kernel` on the frame, then `halfOut` with the entry's NaN-freedom modes.
+/-- A two-source 16-bit entry on `n` lanes (`d`, `a`, `b` and the status word `statusName`;
+FMAC forms read `d` as the accumulator): run `kernel` on the frame, then `halfOut` with the entry's
+NaN-freedom modes.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:784-798 @ e74d2436 -/
 def halfMirror2 (n : Nat) (statusName : String) (packed : Bool) (loose perCall : List Nat)
     (kernel : BitVec 64 → BitVec n → BitVec 64 → Vgpr n → Vgpr n → Vgpr n →
-      Except RjError (Amdgpu.Fp.BinaryResult n)) : Mirror := fun f => do
+      Except RjError (Amdgpu.Fp.BinaryResult n)) (fmt : ElemFormat := .f16) : Mirror := fun f => do
   let status ← f.word statusName 32
   let inst ← f.instructionFlags
   let exec ← f.exec n
@@ -65,7 +77,66 @@ def halfMirror2 (n : Nat) (statusName : String) (packed : Bool) (loose perCall :
   let r ← kernel f.flags exec inst d a b
   let free := nanFree loose perCall f.flags fun _ =>
     kernel (strictFlags f.flags) exec inst d a b matches .error _
-  return halfOut free (halfWritten packed inst) statusName status r
+  return halfOut free (halfWritten packed inst) statusName status r fmt
+
+/-- A three-source 16-bit entry on `n` lanes (`d`, `a`, `b`, `c` and the status word): as
+`halfMirror2`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:204-213 @ e74d2436 -/
+def halfMirror3 (n : Nat) (statusName : String) (packed : Bool) (loose perCall : List Nat)
+    (kernel : BitVec 64 → BitVec n → BitVec 64 → Vgpr n → Vgpr n → Vgpr n → Vgpr n →
+      Except RjError (Amdgpu.Fp.BinaryResult n)) (fmt : ElemFormat := .f16) : Mirror := fun f => do
+  let status ← f.word statusName 32
+  let inst ← f.instructionFlags
+  let exec ← f.exec n
+  let d ← f.vgpr "d" n
+  let a ← f.vgpr "a" n
+  let b ← f.vgpr "b" n
+  let c ← f.vgpr "c" n
+  let r ← kernel f.flags exec inst d a b c
+  let free := nanFree loose perCall f.flags fun _ =>
+    kernel (strictFlags f.flags) exec inst d a b c matches .error _
+  return halfOut free (halfWritten packed inst) statusName status r fmt
+
+/-- An FP16 FMAMK/FMAAK entry on `n` lanes (`d`, `a`, `b`, the 16-bit `literal` and the status
+word): as `halfMirror2`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:245-272 @ e74d2436 -/
+def halfMirrorLiteral (n : Nat) (statusName : String) (loose perCall : List Nat)
+    (kernel : BitVec 64 → BitVec n → BitVec 64 → Vgpr n → Vgpr n → Vgpr n → BitVec 16 →
+      Except RjError (Amdgpu.Fp.BinaryResult n)) : Mirror := fun f => do
+  let status ← f.word statusName 32
+  let inst ← f.instructionFlags
+  let exec ← f.exec n
+  let d ← f.vgpr "d" n
+  let a ← f.vgpr "a" n
+  let b ← f.vgpr "b" n
+  let literal ← f.word "literal" 16
+  let r ← kernel f.flags exec inst d a b literal
+  let free := nanFree loose perCall f.flags fun _ =>
+    kernel (strictFlags f.flags) exec inst d a b literal matches .error _
+  return halfOut free (halfWritten false inst) statusName status r
+
+/-- A packed FP32 entry on `n` lanes: `d`, `a`, `b` (and `c` when `three`) are two VGPRs; run
+`kernel` (a two-source kernel gets `d` as its unused C), then return `d` as FP32 elements with
+both elements of active lanes free when the call is NaN-free, and the unchanged status word
+(packed FP32 entries never write it).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:141-166 @ e74d2436 -/
+def f32PairMirror (n : Nat) (statusName : String) (three : Bool) (loose : List Nat)
+    (kernel : BitVec 64 → BitVec n → BitVec 64 → Vector (Vgpr n) 2 → Vector (Vgpr n) 2 →
+      Vector (Vgpr n) 2 → Vector (Vgpr n) 2 → Except RjError (Vector (Vgpr n) 2)) :
+    Mirror := fun f => do
+  let status ← f.word statusName 32
+  let inst ← f.instructionFlags
+  let exec ← f.exec n
+  let d ← f.vgprs "d" n 2
+  let a ← f.vgprs "a" n 2
+  let b ← f.vgprs "b" n 2
+  let c ← if three then f.vgprs "c" n 2 else pure d
+  let r ← kernel f.flags exec inst d a b c
+  let fr : Freedom n := if nanFree loose [] f.flags (fun _ => false) then
+      Freedom.written exec fun _ => true
+    else Freedom.exact
+  let out : OutOperand n := { name := "d", layout := ⟨.f32, 2⟩, rep := r, free := fr }
+  return ⟨n, [.vgprs out, .status statusName status]⟩
 
 end FpHalf
 
@@ -997,10 +1068,427 @@ def rj_arith_v_mul_f16_w64_gfx1030 : Mirror :=
   halfMirror2 64 "trapsts" false [0, 1] []
     (Fp.gfx10BinaryWave64 .mul false)
 
+/-- `V_FMA_F16`, gfx12, Wave32: resolve Compatibility to strict, then `run` (DPP routes A);
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:207-213 @ e74d2436 -/
+def rj_arith_v_fma_f16_w32_gfx12 : Mirror :=
+  halfMirror3 32 "excp_flag_user" false [0] []
+    (Fp.halfFmaEntry false)
+
+/-- `V_FMAC_F16`, gfx12, Wave32: resolve Compatibility to strict, FMAC validation, then `run` with C
+= D; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:218-243 @ e74d2436 -/
+def rj_arith_v_fmac_f16_w32_gfx12 : Mirror :=
+  halfMirror2 32 "excp_flag_user" false [0] []
+    (Fp.halfFmacEntry false)
+
+/-- `V_FMAMK_F16`, gfx12, Wave32: resolve Compatibility to strict, no DPP, then `run` on `A*K+B`;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:248-257 @ e74d2436 -/
+def rj_arith_v_fmamk_f16_w32_gfx12 : Mirror :=
+  halfMirrorLiteral 32 "excp_flag_user" [0] []
+    (Fp.halfFmaLiteralEntry true false)
+
+/-- `V_FMAAK_F16`, gfx12, Wave32: resolve Compatibility to strict, no DPP, then `run` on `A*B+K`;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:262-272 @ e74d2436 -/
+def rj_arith_v_fmaak_f16_w32_gfx12 : Mirror :=
+  halfMirrorLiteral 32 "excp_flag_user" [0] []
+    (Fp.halfFmaLiteralEntry false false)
+
+/-- `V_FMA_F16`, gfx12, Wave64: resolve Compatibility to strict, then `run` (DPP routes A);
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:277-283 @ e74d2436 -/
+def rj_arith_v_fma_f16_w64_gfx12 : Mirror :=
+  halfMirror3 64 "excp_flag_user" false [0] []
+    (Fp.halfFmaEntryWave64 false)
+
+/-- `V_FMAC_F16`, gfx12, Wave64: resolve Compatibility to strict, FMAC validation, then `run` with C
+= D; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:288-308 @ e74d2436 -/
+def rj_arith_v_fmac_f16_w64_gfx12 : Mirror :=
+  halfMirror2 64 "excp_flag_user" false [0] []
+    (Fp.halfFmacEntryWave64 false)
+
+/-- `V_FMAMK_F16`, gfx12, Wave64: resolve Compatibility to strict, no DPP, then `run` on `A*K+B`;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:313-322 @ e74d2436 -/
+def rj_arith_v_fmamk_f16_w64_gfx12 : Mirror :=
+  halfMirrorLiteral 64 "excp_flag_user" [0] []
+    (Fp.halfFmaLiteralEntryWave64 true false)
+
+/-- `V_FMAAK_F16`, gfx12, Wave64: resolve Compatibility to strict, no DPP, then `run` on `A*B+K`;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:327-337 @ e74d2436 -/
+def rj_arith_v_fmaak_f16_w64_gfx12 : Mirror :=
+  halfMirrorLiteral 64 "excp_flag_user" [0] []
+    (Fp.halfFmaLiteralEntryWave64 false false)
+
+/-- `V_FMA_F16`, gfx11, Wave32: resolve Compatibility to strict, then `run` (DPP routes A);
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:341-347 @ e74d2436 -/
+def rj_arith_v_fma_f16_w32 : Mirror :=
+  halfMirror3 32 "trapsts" false [0] []
+    (Fp.halfFmaEntry true)
+
+/-- `V_FMA_F16`, gfx11, Wave64: resolve Compatibility to strict, then `run` (DPP routes A);
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:351-357 @ e74d2436 -/
+def rj_arith_v_fma_f16_w64 : Mirror :=
+  halfMirror3 64 "trapsts" false [0] []
+    (Fp.halfFmaEntryWave64 true)
+
+/-- `V_FMAC_F16`, gfx11, Wave32: resolve Compatibility to strict, FMAC validation, then `run` with C
+= D; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:361-388 @ e74d2436 -/
+def rj_arith_v_fmac_f16_w32 : Mirror :=
+  halfMirror2 32 "trapsts" false [0] []
+    (Fp.halfFmacEntry true)
+
+/-- `V_FMAC_F16`, gfx11, Wave64: resolve Compatibility to strict, FMAC validation, then `run` with C
+= D; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:392-414 @ e74d2436 -/
+def rj_arith_v_fmac_f16_w64 : Mirror :=
+  halfMirror2 64 "trapsts" false [0] []
+    (Fp.halfFmacEntryWave64 true)
+
+/-- `V_FMAMK_F16`, gfx11, Wave32: resolve Compatibility to strict, no DPP, then `run` on `A*K+B`;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:418-427 @ e74d2436 -/
+def rj_arith_v_fmamk_f16_w32 : Mirror :=
+  halfMirrorLiteral 32 "trapsts" [0] []
+    (Fp.halfFmaLiteralEntry true true)
+
+/-- `V_FMAMK_F16`, gfx11, Wave64: resolve Compatibility to strict, no DPP, then `run` on `A*K+B`;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:431-440 @ e74d2436 -/
+def rj_arith_v_fmamk_f16_w64 : Mirror :=
+  halfMirrorLiteral 64 "trapsts" [0] []
+    (Fp.halfFmaLiteralEntryWave64 true true)
+
+/-- `V_FMAAK_F16`, gfx11, Wave32: resolve Compatibility to strict, no DPP, then `run` on `A*B+K`;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:444-453 @ e74d2436 -/
+def rj_arith_v_fmaak_f16_w32 : Mirror :=
+  halfMirrorLiteral 32 "trapsts" [0] []
+    (Fp.halfFmaLiteralEntry false true)
+
+/-- `V_FMAAK_F16`, gfx11, Wave64: resolve Compatibility to strict, no DPP, then `run` on `A*B+K`;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:457-466 @ e74d2436 -/
+def rj_arith_v_fmaak_f16_w64 : Mirror :=
+  halfMirrorLiteral 64 "trapsts" [0] []
+    (Fp.halfFmaLiteralEntryWave64 false true)
+
+/-- `V_MAD_F16`, gfx11, Wave32: `run` (rounded FP32 intermediate); NaN-free: loose in modes 0, 1, 7.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:183-187 @ e74d2436 -/
+def rj_arith_v_mad_f16_w32 : Mirror :=
+  halfMirror3 32 "trapsts" false [0, 1, 7] []
+    (Fp.halfMad false)
+
+/-- `V_MAD_F16`, gfx11, Wave64: `run` (rounded FP32 intermediate); NaN-free: loose in modes 0, 1, 7.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:190-194 @ e74d2436 -/
+def rj_arith_v_mad_f16_w64 : Mirror :=
+  halfMirror3 64 "trapsts" false [0, 1, 7] []
+    (Fp.halfMadWave64 false)
+
+/-- `V_MAD_LEGACY_F16`, gfx11, Wave32: `run` (rounded FP32 intermediate); NaN-free: loose in modes
+0, 1, 7.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:197-202 @ e74d2436 -/
+def rj_arith_v_mad_legacy_f16_w32 : Mirror :=
+  halfMirror3 32 "trapsts" false [0, 1, 7] []
+    (Fp.halfMad false)
+
+/-- `V_MAD_LEGACY_F16`, gfx11, Wave64: `run` (rounded FP32 intermediate); NaN-free: loose in modes
+0, 1, 7.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:205-210 @ e74d2436 -/
+def rj_arith_v_mad_legacy_f16_w64 : Mirror :=
+  halfMirror3 64 "trapsts" false [0, 1, 7] []
+    (Fp.halfMadWave64 false)
+
+/-- `V_MAD_F16`, gfx90a, Wave32: `run<true>` (two separately rounded FP16 steps in Compatibility);
+NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:213-218 @ e74d2436 -/
+def rj_arith_v_mad_f16_w32_gfx90a : Mirror :=
+  halfMirror3 32 "trapsts" false [0, 1] []
+    (Fp.halfMad true)
+
+/-- `V_MAD_F16`, gfx90a, Wave64: `run<true>` (two separately rounded FP16 steps in Compatibility);
+NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:221-226 @ e74d2436 -/
+def rj_arith_v_mad_f16_w64_gfx90a : Mirror :=
+  halfMirror3 64 "trapsts" false [0, 1] []
+    (Fp.halfMadWave64 true)
+
+/-- `V_MAD_LEGACY_F16`, gfx90a, Wave32: `run<true>` (two separately rounded FP16 steps in
+Compatibility); NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:229-235 @ e74d2436 -/
+def rj_arith_v_mad_legacy_f16_w32_gfx90a : Mirror :=
+  halfMirror3 32 "trapsts" false [0, 1] []
+    (Fp.halfMad true)
+
+/-- `V_MAD_LEGACY_F16`, gfx90a, Wave64: `run<true>` (two separately rounded FP16 steps in
+Compatibility); NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:238-244 @ e74d2436 -/
+def rj_arith_v_mad_legacy_f16_w64_gfx90a : Mirror :=
+  halfMirror3 64 "trapsts" false [0, 1] []
+    (Fp.halfMadWave64 true)
+
+/-- `V_MAD_F16`, gfx950, Wave32: `run_gfx950` (two separately rounded FP16 steps in the exact modes
+or with a guest rounding); NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:246-251 @ e74d2436 -/
+def rj_arith_v_mad_f16_w32_gfx950 : Mirror :=
+  halfMirror3 32 "trapsts" false [0] []
+    (Fp.halfMadGfx950)
+
+/-- `V_MAD_F16`, gfx950, Wave64: `run_gfx950` (two separately rounded FP16 steps in the exact modes
+or with a guest rounding); NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:253-258 @ e74d2436 -/
+def rj_arith_v_mad_f16_w64_gfx950 : Mirror :=
+  halfMirror3 64 "trapsts" false [0] []
+    (Fp.halfMadGfx950Wave64)
+
+/-- `V_MAD_LEGACY_F16`, gfx950, Wave32: `run_gfx950` (two separately rounded FP16 steps in the exact
+modes or with a guest rounding); NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:260-266 @ e74d2436 -/
+def rj_arith_v_mad_legacy_f16_w32_gfx950 : Mirror :=
+  halfMirror3 32 "trapsts" false [0] []
+    (Fp.halfMadGfx950)
+
+/-- `V_MAD_LEGACY_F16`, gfx950, Wave64: `run_gfx950` (two separately rounded FP16 steps in the exact
+modes or with a guest rounding); NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:268-274 @ e74d2436 -/
+def rj_arith_v_mad_legacy_f16_w64_gfx950 : Mirror :=
+  halfMirror3 64 "trapsts" false [0] []
+    (Fp.halfMadGfx950Wave64)
+
+/-- `V_PK_FMA_F16`, gfx12, Wave32: resolve Compatibility to strict, then packed `run`; NaN-free:
+loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:166-178 @ e74d2436 -/
+def rj_arith_v_pk_fma_f16_w32_gfx12 : Mirror :=
+  halfMirror3 32 "excp_flag_user" true [0] []
+    (Fp.packedFmaEntry { rdna3 := false } false)
+
+/-- `V_PK_FMAC_F16`, gfx12, Wave32: resolve Compatibility to strict, then packed `run` with C = D;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:183-194 @ e74d2436 -/
+def rj_arith_v_pk_fmac_f16_w32_gfx12 : Mirror :=
+  halfMirror2 32 "excp_flag_user" true [0] []
+    (Fp.packedFmacEntry { rdna3 := false, accumulate := true } false)
+
+/-- `V_PK_FMA_F16`, gfx12, Wave64: resolve Compatibility to strict, then packed `run`; NaN-free:
+loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:199-211 @ e74d2436 -/
+def rj_arith_v_pk_fma_f16_w64_gfx12 : Mirror :=
+  halfMirror3 64 "excp_flag_user" true [0] []
+    (Fp.packedFmaEntryWave64 { rdna3 := false } false)
+
+/-- `V_PK_FMAC_F16`, gfx12, Wave64: resolve Compatibility to strict, then packed `run` with C = D;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:216-227 @ e74d2436 -/
+def rj_arith_v_pk_fmac_f16_w64_gfx12 : Mirror :=
+  halfMirror2 64 "excp_flag_user" true [0] []
+    (Fp.packedFmacEntryWave64 { rdna3 := false, accumulate := true } false)
+
+/-- `V_PK_FMA_F16`, gfx11, Wave32: resolve Compatibility to strict, then packed `run`; NaN-free:
+loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:231-243 @ e74d2436 -/
+def rj_arith_v_pk_fma_f16_w32 : Mirror :=
+  halfMirror3 32 "trapsts" true [0] []
+    (Fp.packedFmaEntry { rdna3 := true } false)
+
+/-- `V_PK_FMAC_F16`, gfx11, Wave32: resolve Compatibility to strict, then packed `run` with C = D;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:247-258 @ e74d2436 -/
+def rj_arith_v_pk_fmac_f16_w32 : Mirror :=
+  halfMirror2 32 "trapsts" true [0] []
+    (Fp.packedFmacEntry { rdna3 := true, accumulate := true } false)
+
+/-- `V_PK_FMA_F16`, gfx11, Wave64: resolve Compatibility to strict, then packed `run`; NaN-free:
+loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:262-274 @ e74d2436 -/
+def rj_arith_v_pk_fma_f16_w64 : Mirror :=
+  halfMirror3 64 "trapsts" true [0] []
+    (Fp.packedFmaEntryWave64 { rdna3 := true } false)
+
+/-- `V_PK_FMAC_F16`, gfx11, Wave64: resolve Compatibility to strict, then packed `run` with C = D;
+NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:278-289 @ e74d2436 -/
+def rj_arith_v_pk_fmac_f16_w64 : Mirror :=
+  halfMirror2 64 "trapsts" true [0] []
+    (Fp.packedFmacEntryWave64 { rdna3 := true, accumulate := true } false)
+
+/-- `V_PK_FMAC_F16`, gfx942, Wave32: CDNA FMAC; a requested strict mode is refused; NaN-free: loose
+in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:293-309 @ e74d2436 -/
+def rj_arith_v_pk_fmac_f16_w32_gfx942 : Mirror :=
+  halfMirror2 32 "trapsts" true [0, 1] []
+    (Fp.packedFmacEntry { rdna3 := true, accumulate := true, cdna := true } true)
+
+/-- `V_PK_FMAC_F16`, gfx942, Wave64: CDNA FMAC; a requested strict mode is refused; NaN-free: loose
+in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:313-329 @ e74d2436 -/
+def rj_arith_v_pk_fmac_f16_w64_gfx942 : Mirror :=
+  halfMirror2 64 "trapsts" true [0, 1] []
+    (Fp.packedFmacEntryWave64 { rdna3 := true, accumulate := true, cdna := true } true)
+
+/-- `V_PK_FMA_F16`, gfx950, Wave32: resolve Compatibility to strict, then packed `run` (forwards to
+the unsuffixed entry); NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:331-336 @ e74d2436 -/
+def rj_arith_v_pk_fma_f16_w32_gfx950 : Mirror :=
+  halfMirror3 32 "trapsts" true [0] []
+    (Fp.packedFmaEntry { rdna3 := true } false)
+
+/-- `V_PK_FMA_F16`, gfx950, Wave64: resolve Compatibility to strict, then packed `run` (forwards to
+the unsuffixed entry); NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:338-343 @ e74d2436 -/
+def rj_arith_v_pk_fma_f16_w64_gfx950 : Mirror :=
+  halfMirror3 64 "trapsts" true [0] []
+    (Fp.packedFmaEntryWave64 { rdna3 := true } false)
+
+/-- `V_PK_FMAC_F16`, gfx950, Wave32: CDNA FMAC; a requested strict mode refuses SDWA; NaN-free:
+loose in mode 0; per call in mode 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:345-366 @ e74d2436 -/
+def rj_arith_v_pk_fmac_f16_w32_gfx950 : Mirror :=
+  halfMirror2 32 "trapsts" true [0] [1]
+    (Fp.pkFmacGfx950)
+
+/-- `V_PK_FMAC_F16`, gfx950, Wave64: CDNA FMAC; a requested strict mode refuses SDWA; NaN-free:
+loose in mode 0; per call in mode 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:368-390 @ e74d2436 -/
+def rj_arith_v_pk_fmac_f16_w64_gfx950 : Mirror :=
+  halfMirror2 64 "trapsts" true [0] [1]
+    (Fp.pkFmacGfx950Wave64)
+
+/-- `V_PK_FMA_BF16`, gfx1250, Wave32: packed BF16 `run<Fma>`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:143-148 @ e74d2436 -/
+def rj_arith_v_pk_fma_bf16_w32 : Mirror :=
+  halfMirror3 32 "excp_flag_user" true [0, 1] []
+    (Fp.packedBf16 .fma) (fmt := .bf16)
+
+/-- `V_PK_ADD_BF16`, gfx1250, Wave32: packed BF16 `run`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:151-156 @ e74d2436 -/
+def rj_arith_v_pk_add_bf16_w32 : Mirror :=
+  halfMirror2 32 "excp_flag_user" true [0, 1] []
+    (Fp.packedBf16Binary .add) (fmt := .bf16)
+
+/-- `V_PK_MUL_BF16`, gfx1250, Wave32: packed BF16 `run`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:159-164 @ e74d2436 -/
+def rj_arith_v_pk_mul_bf16_w32 : Mirror :=
+  halfMirror2 32 "excp_flag_user" true [0, 1] []
+    (Fp.packedBf16Binary .mul) (fmt := .bf16)
+
+/-- `V_PK_MIN_NUM_BF16`, gfx1250, Wave32: packed BF16 `run`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:167-172 @ e74d2436 -/
+def rj_arith_v_pk_min_num_bf16_w32 : Mirror :=
+  halfMirror2 32 "excp_flag_user" true [0, 1] []
+    (Fp.packedBf16Binary .min) (fmt := .bf16)
+
+/-- `V_PK_MAX_NUM_BF16`, gfx1250, Wave32: packed BF16 `run`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:175-180 @ e74d2436 -/
+def rj_arith_v_pk_max_num_bf16_w32 : Mirror :=
+  halfMirror2 32 "excp_flag_user" true [0, 1] []
+    (Fp.packedBf16Binary .max) (fmt := .bf16)
+
+/-- `V_PK_FMA_F32`, gfx942, Wave32: `packed_arithmetic`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:161-166 @ e74d2436 -/
+def rj_arith_v_pk_fma_f32_w32_gfx942 : Mirror :=
+  f32PairMirror 32 "trapsts" true [0, 1]
+    (Fp.packedF32 .fma true false)
+
+/-- `V_PK_FMA_F32`, gfx942, Wave64: `packed_arithmetic`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:169-174 @ e74d2436 -/
+def rj_arith_v_pk_fma_f32_w64_gfx942 : Mirror :=
+  f32PairMirror 64 "trapsts" true [0, 1]
+    (Fp.packedF32Wave64 .fma true false)
+
+/-- `V_PK_FMA_F32`, gfx1250, Wave32: `packed_arithmetic`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:177-183 @ e74d2436 -/
+def rj_arith_v_pk_fma_f32_w32_gfx1250 : Mirror :=
+  f32PairMirror 32 "excp_flag_user" true [0, 1]
+    (Fp.packedF32 .fma false false)
+
+/-- `V_PK_ADD_F32`, gfx942, Wave32: `packed_arithmetic`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:186-191 @ e74d2436 -/
+def rj_arith_v_pk_add_f32_w32_gfx942 : Mirror :=
+  f32PairMirror 32 "trapsts" false [0, 1]
+    (Fp.packedF32 .add true false)
+
+/-- `V_PK_ADD_F32`, gfx942, Wave64: `packed_arithmetic`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:194-199 @ e74d2436 -/
+def rj_arith_v_pk_add_f32_w64_gfx942 : Mirror :=
+  f32PairMirror 64 "trapsts" false [0, 1]
+    (Fp.packedF32Wave64 .add true false)
+
+/-- `V_PK_ADD_F32`, gfx1250, Wave32: `packed_arithmetic`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:202-208 @ e74d2436 -/
+def rj_arith_v_pk_add_f32_w32_gfx1250 : Mirror :=
+  f32PairMirror 32 "excp_flag_user" false [0, 1]
+    (Fp.packedF32 .add false false)
+
+/-- `V_PK_MUL_F32`, gfx942, Wave32: `packed_arithmetic`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:211-216 @ e74d2436 -/
+def rj_arith_v_pk_mul_f32_w32_gfx942 : Mirror :=
+  f32PairMirror 32 "trapsts" false [0, 1]
+    (Fp.packedF32 .mul true false)
+
+/-- `V_PK_MUL_F32`, gfx942, Wave64: `packed_arithmetic`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:219-224 @ e74d2436 -/
+def rj_arith_v_pk_mul_f32_w64_gfx942 : Mirror :=
+  f32PairMirror 64 "trapsts" false [0, 1]
+    (Fp.packedF32Wave64 .mul true false)
+
+/-- `V_PK_MUL_F32`, gfx1250, Wave32: `packed_arithmetic`; NaN-free: loose in modes 0, 1.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:227-233 @ e74d2436 -/
+def rj_arith_v_pk_mul_f32_w32_gfx1250 : Mirror :=
+  f32PairMirror 32 "excp_flag_user" false [0, 1]
+    (Fp.packedF32 .mul false false)
+
+/-- `V_PK_FMA_F32`, gfx950, Wave32: `packed_arithmetic`; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:235-241 @ e74d2436 -/
+def rj_arith_v_pk_fma_f32_w32_gfx950 : Mirror :=
+  f32PairMirror 32 "trapsts" true [0]
+    (Fp.packedF32 .fma true true)
+
+/-- `V_PK_FMA_F32`, gfx950, Wave64: `packed_arithmetic`; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:243-249 @ e74d2436 -/
+def rj_arith_v_pk_fma_f32_w64_gfx950 : Mirror :=
+  f32PairMirror 64 "trapsts" true [0]
+    (Fp.packedF32Wave64 .fma true true)
+
+/-- `V_PK_ADD_F32`, gfx950, Wave32: `packed_arithmetic`; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:251-256 @ e74d2436 -/
+def rj_arith_v_pk_add_f32_w32_gfx950 : Mirror :=
+  f32PairMirror 32 "trapsts" false [0]
+    (Fp.packedF32 .add true true)
+
+/-- `V_PK_ADD_F32`, gfx950, Wave64: `packed_arithmetic`; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:258-263 @ e74d2436 -/
+def rj_arith_v_pk_add_f32_w64_gfx950 : Mirror :=
+  f32PairMirror 64 "trapsts" false [0]
+    (Fp.packedF32Wave64 .add true true)
+
+/-- `V_PK_MUL_F32`, gfx950, Wave32: `packed_arithmetic`; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:265-270 @ e74d2436 -/
+def rj_arith_v_pk_mul_f32_w32_gfx950 : Mirror :=
+  f32PairMirror 32 "trapsts" false [0]
+    (Fp.packedF32 .mul true true)
+
+/-- `V_PK_MUL_F32`, gfx950, Wave64: `packed_arithmetic`; NaN-free: loose in mode 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:272-277 @ e74d2436 -/
+def rj_arith_v_pk_mul_f32_w64_gfx950 : Mirror :=
+  f32PairMirror 64 "trapsts" false [0]
+    (Fp.packedF32Wave64 .mul true true)
+
 namespace FpHalf
 
 /-- Every FP16 and packed arithmetic mirror, by upstream name.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:779-2466 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:779-2464 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:204-466 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:181-274 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:163-390 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:142-180 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:160-277 @ e74d2436 -/
 def registry : List (String × Mirror) := mirrors% [
     rj_arith_v_add_f16_w32,
     rj_arith_v_add_f16_w32_gfx12,
@@ -1135,7 +1623,69 @@ def registry : List (String × Mirror) := mirrors% [
     rj_arith_v_subrev_f16_w32_gfx1030,
     rj_arith_v_subrev_f16_w64_gfx1030,
     rj_arith_v_mul_f16_w32_gfx1030,
-    rj_arith_v_mul_f16_w64_gfx1030]
+    rj_arith_v_mul_f16_w64_gfx1030,
+    rj_arith_v_fma_f16_w32_gfx12,
+    rj_arith_v_fmac_f16_w32_gfx12,
+    rj_arith_v_fmamk_f16_w32_gfx12,
+    rj_arith_v_fmaak_f16_w32_gfx12,
+    rj_arith_v_fma_f16_w64_gfx12,
+    rj_arith_v_fmac_f16_w64_gfx12,
+    rj_arith_v_fmamk_f16_w64_gfx12,
+    rj_arith_v_fmaak_f16_w64_gfx12,
+    rj_arith_v_fma_f16_w32,
+    rj_arith_v_fma_f16_w64,
+    rj_arith_v_fmac_f16_w32,
+    rj_arith_v_fmac_f16_w64,
+    rj_arith_v_fmamk_f16_w32,
+    rj_arith_v_fmamk_f16_w64,
+    rj_arith_v_fmaak_f16_w32,
+    rj_arith_v_fmaak_f16_w64,
+    rj_arith_v_mad_f16_w32,
+    rj_arith_v_mad_f16_w64,
+    rj_arith_v_mad_legacy_f16_w32,
+    rj_arith_v_mad_legacy_f16_w64,
+    rj_arith_v_mad_f16_w32_gfx90a,
+    rj_arith_v_mad_f16_w64_gfx90a,
+    rj_arith_v_mad_legacy_f16_w32_gfx90a,
+    rj_arith_v_mad_legacy_f16_w64_gfx90a,
+    rj_arith_v_mad_f16_w32_gfx950,
+    rj_arith_v_mad_f16_w64_gfx950,
+    rj_arith_v_mad_legacy_f16_w32_gfx950,
+    rj_arith_v_mad_legacy_f16_w64_gfx950,
+    rj_arith_v_pk_fma_f16_w32_gfx12,
+    rj_arith_v_pk_fmac_f16_w32_gfx12,
+    rj_arith_v_pk_fma_f16_w64_gfx12,
+    rj_arith_v_pk_fmac_f16_w64_gfx12,
+    rj_arith_v_pk_fma_f16_w32,
+    rj_arith_v_pk_fmac_f16_w32,
+    rj_arith_v_pk_fma_f16_w64,
+    rj_arith_v_pk_fmac_f16_w64,
+    rj_arith_v_pk_fmac_f16_w32_gfx942,
+    rj_arith_v_pk_fmac_f16_w64_gfx942,
+    rj_arith_v_pk_fma_f16_w32_gfx950,
+    rj_arith_v_pk_fma_f16_w64_gfx950,
+    rj_arith_v_pk_fmac_f16_w32_gfx950,
+    rj_arith_v_pk_fmac_f16_w64_gfx950,
+    rj_arith_v_pk_fma_bf16_w32,
+    rj_arith_v_pk_add_bf16_w32,
+    rj_arith_v_pk_mul_bf16_w32,
+    rj_arith_v_pk_min_num_bf16_w32,
+    rj_arith_v_pk_max_num_bf16_w32,
+    rj_arith_v_pk_fma_f32_w32_gfx942,
+    rj_arith_v_pk_fma_f32_w64_gfx942,
+    rj_arith_v_pk_fma_f32_w32_gfx1250,
+    rj_arith_v_pk_add_f32_w32_gfx942,
+    rj_arith_v_pk_add_f32_w64_gfx942,
+    rj_arith_v_pk_add_f32_w32_gfx1250,
+    rj_arith_v_pk_mul_f32_w32_gfx942,
+    rj_arith_v_pk_mul_f32_w64_gfx942,
+    rj_arith_v_pk_mul_f32_w32_gfx1250,
+    rj_arith_v_pk_fma_f32_w32_gfx950,
+    rj_arith_v_pk_fma_f32_w64_gfx950,
+    rj_arith_v_pk_add_f32_w32_gfx950,
+    rj_arith_v_pk_add_f32_w64_gfx950,
+    rj_arith_v_pk_mul_f32_w32_gfx950,
+    rj_arith_v_pk_mul_f32_w64_gfx950]
 
 end FpHalf
 
