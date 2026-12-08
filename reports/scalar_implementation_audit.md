@@ -126,6 +126,5 @@ Module declaring the registered mirror of each entry (`lean.mirror_module`; none
 | Lean status | Entries |
 |---|---|
 | passing | 4,009 / 4,067 (98.6%) |
-| partial | 47 / 4,067 (1.2%) |
-| failing | 8 / 4,067 (0.2%) |
+| partial | 55 / 4,067 (1.4%) |
 | not-started | 3 / 4,067 (0.1%) |

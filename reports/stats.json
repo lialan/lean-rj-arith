@@ -1120,13 +1120,7 @@
   {
    "name": "scalar_implementation_audit:lean_status.partial",
    "report": "scalar_implementation_audit",
-   "numerator": 47,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:lean_status.failing",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
+   "numerator": 55,
    "denominator": 4067
   },
   {
@@ -8404,13 +8398,13 @@
   {
    "name": "translation_progress:all.partial",
    "report": "translation_progress",
-   "numerator": 47,
+   "numerator": 55,
    "denominator": 4064
   },
   {
    "name": "translation_progress:all.failing",
    "report": "translation_progress",
-   "numerator": 8,
+   "numerator": 0,
    "denominator": 4064
   },
   {
@@ -8596,13 +8590,13 @@
   {
    "name": "translation_progress:fam.math.partial",
    "report": "translation_progress",
-   "numerator": 39,
+   "numerator": 47,
    "denominator": 292
   },
   {
    "name": "translation_progress:fam.math.failing",
    "report": "translation_progress",
-   "numerator": 8,
+   "numerator": 0,
    "denominator": 292
   },
   {
@@ -8854,7 +8848,7 @@
   {
    "name": "translation_progress:vec.upstream.notTranslatedDecided",
    "report": "translation_progress",
-   "numerator": 5557,
+   "numerator": 5565,
    "denominator": 1231686
   },
   {
@@ -8878,7 +8872,7 @@
   {
    "name": "translation_progress:vec.oracle.notTranslatedDecided",
    "report": "translation_progress",
-   "numerator": 4554,
+   "numerator": 4583,
    "denominator": 1592375
   }
  ]
