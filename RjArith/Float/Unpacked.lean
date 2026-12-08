@@ -76,20 +76,20 @@ theorem isNaN_bf16 (x : BitVec Format.bf16.width) :
 
 /-- `isNaN` as compiled (`isNaN_csimp`): one mask and compare for FP32, FP16 and BF16. -/
 def isNaNImpl (f : Format) (x : BitVec f.width) : Bool :=
-  if f = .f32 then x.toNat &&& (2 ^ 31 - 1) > 0x7f800000
-  else if f = .f16 then x.toNat &&& (2 ^ 15 - 1) > 0x7c00
-  else if f = .bf16 then x.toNat &&& (2 ^ 15 - 1) > 0x7f80
+  if f.isIeee 8 23 127 then x.toNat &&& (2 ^ 31 - 1) > 0x7f800000
+  else if f.isIeee 5 10 15 then x.toNat &&& (2 ^ 15 - 1) > 0x7c00
+  else if f.isIeee 8 7 127 then x.toNat &&& (2 ^ 15 - 1) > 0x7f80
   else f.isNaN x
 
 @[csimp] theorem isNaN_csimp : @isNaN = @isNaNImpl := by
   funext f x
   unfold isNaNImpl
   split
-  · subst_vars; exact isNaN_f32 x
+  · rename_i h; cases eq_of_isIeee h; exact isNaN_f32 x
   · split
-    · subst_vars; exact isNaN_f16 x
+    · rename_i h; cases eq_of_isIeee h; exact isNaN_f16 x
     · split
-      · subst_vars; exact isNaN_bf16 x
+      · rename_i h; cases eq_of_isIeee h; exact isNaN_bf16 x
       · rfl
 
 /-- Whether an encoding is an infinity. -/
@@ -120,20 +120,20 @@ theorem isInf_bf16 (x : BitVec Format.bf16.width) :
 
 /-- `isInf` as compiled (`isInf_csimp`): one mask and compare for FP32, FP16 and BF16. -/
 def isInfImpl (f : Format) (x : BitVec f.width) : Bool :=
-  if f = .f32 then x.toNat &&& (2 ^ 31 - 1) == 0x7f800000
-  else if f = .f16 then x.toNat &&& (2 ^ 15 - 1) == 0x7c00
-  else if f = .bf16 then x.toNat &&& (2 ^ 15 - 1) == 0x7f80
+  if f.isIeee 8 23 127 then x.toNat &&& (2 ^ 31 - 1) == 0x7f800000
+  else if f.isIeee 5 10 15 then x.toNat &&& (2 ^ 15 - 1) == 0x7c00
+  else if f.isIeee 8 7 127 then x.toNat &&& (2 ^ 15 - 1) == 0x7f80
   else f.isInf x
 
 @[csimp] theorem isInf_csimp : @isInf = @isInfImpl := by
   funext f x
   unfold isInfImpl
   split
-  · subst_vars; exact isInf_f32 x
+  · rename_i h; cases eq_of_isIeee h; exact isInf_f32 x
   · split
-    · subst_vars; exact isInf_f16 x
+    · rename_i h; cases eq_of_isIeee h; exact isInf_f16 x
     · split
-      · subst_vars; exact isInf_bf16 x
+      · rename_i h; cases eq_of_isIeee h; exact isInf_bf16 x
       · rfl
 
 /-- Whether an encoding is a zero. -/
@@ -169,20 +169,20 @@ theorem isZero_bf16 (x : BitVec Format.bf16.width) :
 
 /-- `isZero` as compiled (`isZero_csimp`): one mask for FP32, FP16 and BF16. -/
 def isZeroImpl (f : Format) (x : BitVec f.width) : Bool :=
-  if f = .f32 then x.toNat &&& (2 ^ 31 - 1) == 0
-  else if f = .f16 then x.toNat &&& (2 ^ 15 - 1) == 0
-  else if f = .bf16 then x.toNat &&& (2 ^ 15 - 1) == 0
+  if f.isIeee 8 23 127 then x.toNat &&& (2 ^ 31 - 1) == 0
+  else if f.isIeee 5 10 15 then x.toNat &&& (2 ^ 15 - 1) == 0
+  else if f.isIeee 8 7 127 then x.toNat &&& (2 ^ 15 - 1) == 0
   else f.isZero x
 
 @[csimp] theorem isZero_csimp : @isZero = @isZeroImpl := by
   funext f x
   unfold isZeroImpl
   split
-  · subst_vars; exact isZero_f32 x
+  · rename_i h; cases eq_of_isIeee h; exact isZero_f32 x
   · split
-    · subst_vars; exact isZero_f16 x
+    · rename_i h; cases eq_of_isIeee h; exact isZero_f16 x
     · split
-      · subst_vars; exact isZero_bf16 x
+      · rename_i h; cases eq_of_isIeee h; exact isZero_bf16 x
       · rfl
 
 /-- Whether an encoding is subnormal (nonzero with a zero exponent field). -/
@@ -280,20 +280,20 @@ theorem finiteValue_bf16 (x : BitVec Format.bf16.width) :
 
 /-- `finiteValue` as compiled (`finiteValue_csimp`): shifts and masks for FP32, FP16 and BF16. -/
 def finiteValueImpl (f : Format) (x : BitVec f.width) : Exact :=
-  if f = .f32 then finiteValueF32 x.toNat
-  else if f = .f16 then finiteValueF16 x.toNat
-  else if f = .bf16 then finiteValueBF16 x.toNat
+  if f.isIeee 8 23 127 then finiteValueF32 x.toNat
+  else if f.isIeee 5 10 15 then finiteValueF16 x.toNat
+  else if f.isIeee 8 7 127 then finiteValueBF16 x.toNat
   else f.finiteValue x
 
 @[csimp] theorem finiteValue_csimp : @finiteValue = @finiteValueImpl := by
   funext f x
   unfold finiteValueImpl
   split
-  · subst_vars; exact finiteValue_f32 x
+  · rename_i h; cases eq_of_isIeee h; exact finiteValue_f32 x
   · split
-    · subst_vars; exact finiteValue_f16 x
+    · rename_i h; cases eq_of_isIeee h; exact finiteValue_f16 x
     · split
-      · subst_vars; exact finiteValue_bf16 x
+      · rename_i h; cases eq_of_isIeee h; exact finiteValue_bf16 x
       · rfl
 
 /-- Decode an encoding. A NaN's quiet flag agrees with `classify` (`!isSignaling`): IEEE NaNs are
@@ -325,17 +325,17 @@ def maxFinite (f : Format) : Exact := f.finiteValue (f.maxFiniteBits false)
 
 /-- `maxFinite` as compiled (`maxFinite_csimp`): constants for FP32, FP64, FP16 and BF16. -/
 def maxFiniteImpl (f : Format) : Exact :=
-  if f = .f32 then ⟨false, 0xffffff, 104⟩
-  else if f = .f64 then ⟨false, 0x1fffffffffffff, 971⟩
-  else if f = .f16 then ⟨false, 0x7ff, 5⟩
-  else if f = .bf16 then ⟨false, 0xff, 120⟩
+  if f.isIeee 8 23 127 then ⟨false, 0xffffff, 104⟩
+  else if f.isIeee 11 52 1023 then ⟨false, 0x1fffffffffffff, 971⟩
+  else if f.isIeee 5 10 15 then ⟨false, 0x7ff, 5⟩
+  else if f.isIeee 8 7 127 then ⟨false, 0xff, 120⟩
   else f.maxFinite
 
 @[csimp] theorem maxFinite_csimp : @maxFinite = @maxFiniteImpl := by
   funext f
   unfold maxFiniteImpl
   repeat' split
-  all_goals first | rfl | (subst_vars; decide +kernel)
+  all_goals first | rfl | (rename_i h; cases eq_of_isIeee h; decide +kernel)
 
 /-- The smallest normal magnitude `2^emin`. -/
 def minNormal (f : Format) : Exact := .pow2 f.emin
