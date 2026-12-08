@@ -108,9 +108,11 @@ def sqrt (f : Format) (x : BitVec f.width) : BitVec f.width :=
 /-- `fma(x, y, z)` (C `fmaf`/`fma`, glibc 2.35 on the oracle host, whose
 `__fmaf_ifunc`/`__fma_ifunc` select the fma3 path `__fmaf_fma3`/`__fma_fma3`, one FMA instruction,
 whenever FMA is usable: the CPU `fma` bit alone, no AVX2 check): the correctly rounded
-`x * y + z`; a NaN operand gives a quiet copy of the first NaN of `x`, `y`, `z`; otherwise an
-invalid product (0 × ∞) or ∞ − ∞ gives the default NaN. The NaN choice was observed on the oracle
-host (all combinations of quiet, signaling, infinite, zero and finite operands). glibc's software
+`x * y + z`; a NaN operand gives a quiet copy of the first NaN of `y`, `x`, `z` (glibc's
+`__fmaf_fma3` computes `vfmadd213ss`, whose first NaN source is `y`); otherwise an invalid product
+(0 × ∞) or ∞ − ∞ gives the default NaN. The NaN choice is checked on the oracle host by
+`oracle/host_ieee` (CI replays a fixed case set, including both multiplicands NaN):
+`fmaf(qNaN 1, qNaN 2, qNaN 3)` gives `0x7fc00002`, `fmaf(qNaN 1, 2, qNaN 3)` gives `0x7fc00001`. glibc's software
 path, selected when FMA is not usable (and FMA4 neither) or with
 `GLIBC_TUNABLES=glibc.cpu.hwcaps=-FMA`, chooses differently: software `fmaf` evaluates in
 `double` and can return another NaN operand (`fmaf(1, qNaN 0x7fc00009, sNaN 0x7f800005)` gives
@@ -118,7 +120,7 @@ path, selected when FMA is not usable (and FMA4 neither) or with
 addend for 0 × ∞ + qNaN; software `fma` returns the default NaN for 0 × ∞ + qNaN. Values agree
 on every path (correctly rounded). -/
 def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
-  match (sse f).select [x, y, z] with
+  match (sse f).select [y, x, z] with
   | some r => r
   | none =>
     let invalidProduct := (f.isInf x && f.isZero y) || (f.isZero x && f.isInf y)
