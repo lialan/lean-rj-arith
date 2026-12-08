@@ -271,8 +271,9 @@ packed FP16 narrowing is `RjArith.Float.Convert.narrow` with the guest rounding.
 
 /-- The inherited BF16 narrowing (`narrow_bf16`). Stochastic: a NaN gets all payload bits set,
 zeros and infinities truncate, otherwise the seed's high half is added below the kept bits
-(FP32 subnormals keep their exponent). Nearest even: NaNs and infinities truncate, a NaN whose
-payload is only in the low half keeping bit 0. With `saturate` a finite result rounding to
+(FP32 subnormals keep their exponent). Nearest even: NaNs and infinities truncate to the high
+half, ORed with 1 when any low-half bit is set (`0x7fc00001` gives `0x7fc1`); finite values add
+`0x7fff` plus the lowest kept bit, then truncate. With `saturate` a finite result rounding to
 infinity becomes the largest finite value.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion_impl.h:17-40 @ e74d2436 -/
 def narrowBf16 (r : Rounding) (raw : BitVec 32) (saturate : Bool) : BitVec 16 :=
