@@ -136,7 +136,7 @@ def entries(rj):
         path, lo, hi = def_range(rj, r['defined_at'])
         out.append(dict(entry=e, file=file, fn=fn, t=t, targs=fw['template_args'], ctl=sig[1],
                         sig=sig, ins=ins, dregs=dregs, fmt=fmt, nf7=nf7, path=path, lo=lo, hi=hi,
-                        mnemonic=r['mnemonic']))
+                        mnemonic=r['mnemonic'], declared_at=r['declared_at']))
     return out
 
 
@@ -283,7 +283,8 @@ def out {r : Nat} (fmt : ElemFormat) (flags : BitVec 64) (compatLoose : Bool) (o
   let x : OutOperand 64 := { name := "d", layout := ⟨fmt, r⟩, rep := o.d, free := free }
   ⟨64, [.vgprs x]⟩
 
-/-- The scale operands of the unscaled mixed-format forms (unread). -/
+/-- The scale operands of the unscaled mixed-format forms (unread; upstream passes `nullptr`).
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_mixed.cpp:22-26 @ e74d2436 -/
 def noScale : Vector (BitVec 32) 64 := Vector.replicate 64 0
 
 end MfmaFp
@@ -342,6 +343,32 @@ theorem {e}_eq (flags ctl : BitVec 64) {binders} :
 '''
 
 
+def declarations(rj, xs):
+    """The header and line ranges of the entries' declarations (each from its `declared_at` line
+    to the line ending in `;`), merged across blank and comment lines."""
+    paths = {x['declared_at'].rsplit(':', 1)[0] for x in xs}
+    if len(paths) != 1:
+        raise GenError(f'declarations in {sorted(paths)}')
+    path = paths.pop()
+    src = read_lines(rj, path)
+    spans = []
+    for x in xs:
+        start = end = int(x['declared_at'].rsplit(':', 1)[1])
+        while end <= len(src) and not src[end - 1].rstrip().endswith(';'):
+            end += 1
+        if end > len(src):
+            raise GenError(f"no end of the declaration at {x['declared_at']}")
+        spans.append((start, end))
+    merged = []
+    for start, end in sorted(spans):
+        if merged and all(not src[i - 1].strip() or src[i - 1].lstrip().startswith('//')
+                          for i in range(merged[-1][1] + 1, start)):
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return path, ','.join(f'{a}-{b}' for a, b in merged)
+
+
 def wrap_registry(names):
     lines, cur = [], '  mirrors% ['
     for i, n in enumerate(names):
@@ -360,9 +387,11 @@ def render(rj):
     for x in xs:
         body.append(mirror(x))
     names = [x['entry'] for x in xs]
+    path, ranges = declarations(rj, xs)
     body.append(f'''namespace MfmaFp
 
-/-- The registry of the CDNA floating-point MFMA/SMFMAC entry points ({len(names)} mirrors). -/
+/-- The registry of the CDNA floating-point MFMA/SMFMAC entry points ({len(names)} mirrors).
+Upstream: {path}:{ranges} @ {SHA} -/
 def registry : List (String × Mirror) :=
 {wrap_registry(names)}
 

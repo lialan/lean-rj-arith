@@ -47,7 +47,8 @@ def out {r : Nat} (fmt : ElemFormat) (flags : BitVec 64) (compatLoose : Bool) (o
   let x : OutOperand 64 := { name := "d", layout := ⟨fmt, r⟩, rep := o.d, free := free }
   ⟨64, [.vgprs x]⟩
 
-/-- The scale operands of the unscaled mixed-format forms (unread). -/
+/-- The scale operands of the unscaled mixed-format forms (unread; upstream passes `nullptr`).
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_mixed.cpp:22-26 @ e74d2436 -/
 def noScale : Vector (BitVec 32) 64 := Vector.replicate 64 0
 
 end MfmaFp
@@ -1783,7 +1784,8 @@ theorem rj_arith_v_smfmac_f32_32x32x64_bf8_bf8_w64_eq (flags ctl : BitVec 64) (d
 
 namespace MfmaFp
 
-/-- The registry of the CDNA floating-point MFMA/SMFMAC entry points (133 mirrors). -/
+/-- The registry of the CDNA floating-point MFMA/SMFMAC entry points (133 mirrors).
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_mfma.h:138-328,386-516,535-540,559-809 @ e74d2436 -/
 def registry : List (String × Mirror) :=
   mirrors% [rj_arith_v_mfma_f32_16x16x8_xf32_w64, rj_arith_v_mfma_f32_32x32x4_xf32_w64,
     rj_arith_v_mfma_f32_32x32x1_2b_f32_w64, rj_arith_v_mfma_f32_16x16x1_4b_f32_w64,
