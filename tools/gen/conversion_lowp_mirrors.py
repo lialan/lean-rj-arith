@@ -19,7 +19,7 @@ writes one mirror per entry (a builder of the generated module at those argument
 
 The `_gfx9` wrappers of older_cdna.cpp are not generated: they forward to basic-conversion entry
 points (30 to `_gfx942` ones, 24 to unsuffixed RDNA ones), which are not translated on this branch
-(see `RjArith.Amdgpu.Conversion.Lowp.OlderCdna.wrap`).
+(see `RjArith.Amdgpu.Conversion.OlderCdna.wrap`).
 
 Usage: conversion_lowp_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -44,9 +44,9 @@ ENTRIES = 223
 # Everything before the per-entry mirrors. @SHA@ and @SRC_DIR@ are filled in by generate().
 HEADER = '''-- SPDX-License-Identifier: MIT
 import RjArith.Core.Frame
-import RjArith.Amdgpu.Conversion.Fp8
-import RjArith.Amdgpu.Conversion.Scaled
-import RjArith.Amdgpu.Conversion.WideScaled
+import RjArith.Amdgpu.Conversion.Lowp.Fp8
+import RjArith.Amdgpu.Conversion.Lowp.Scaled
+import RjArith.Amdgpu.Conversion.Lowp.WideScaled
 
 /-!
 # Low-precision conversion mirrors

@@ -80,10 +80,10 @@ import RjArith.Scalar.Pack
 import RjArith.Scalar.GuestMode
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
-import RjArith.Amdgpu.Conversion.LowpEncoding
-import RjArith.Amdgpu.Conversion.Fp8
-import RjArith.Amdgpu.Conversion.Scaled
-import RjArith.Amdgpu.Conversion.WideScaled
+import RjArith.Amdgpu.Conversion.Lowp.Encoding
+import RjArith.Amdgpu.Conversion.Lowp.Fp8
+import RjArith.Amdgpu.Conversion.Lowp.Scaled
+import RjArith.Amdgpu.Conversion.Lowp.WideScaled
 import RjArith.Amdgpu.Conversion.OlderCdna
 import RjArith.Api.ConversionLowp
 import RjArith.Api.Registry

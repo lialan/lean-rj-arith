@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import RjArith.Amdgpu.Conversion.Scaled
+import RjArith.Amdgpu.Conversion.Lowp.Scaled
 
 /-!
 # Wide scaled conversions (gfx950 PK32/2XPK16, gfx1250 PK8/PK16)

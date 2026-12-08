@@ -2,7 +2,7 @@
 import RjArith.Core.Dpp
 import RjArith.Float.Narrow
 import RjArith.Amdgpu.Policy
-import RjArith.Amdgpu.Conversion.LowpEncoding
+import RjArith.Amdgpu.Conversion.Lowp.Encoding
 
 /-!
 # FP8/BF8 conversions (unscaled)

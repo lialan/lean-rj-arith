@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Float.Narrow
 import RjArith.Amdgpu.Policy
-import RjArith.Amdgpu.Conversion.LowpEncoding
+import RjArith.Amdgpu.Conversion.Lowp.Encoding
 
 /-!
 # Scaled FP8/BF8/FP4 conversions (gfx950 SCALEF32, single and pair)

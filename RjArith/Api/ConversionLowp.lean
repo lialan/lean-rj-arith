@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.Frame
-import RjArith.Amdgpu.Conversion.Fp8
-import RjArith.Amdgpu.Conversion.Scaled
-import RjArith.Amdgpu.Conversion.WideScaled
+import RjArith.Amdgpu.Conversion.Lowp.Fp8
+import RjArith.Amdgpu.Conversion.Lowp.Scaled
+import RjArith.Amdgpu.Conversion.Lowp.WideScaled
 
 /-!
 # Low-precision conversion mirrors

@@ -24,7 +24,7 @@ contract (the inventory's `loose` in modes 0, 1 and 7), whatever the target's fr
 Loose call of the same frame (same EXEC and instruction flags, so the same written elements).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/older_cdna.cpp:1-26 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Conversion.Lowp.OlderCdna
+namespace RjArith.Amdgpu.Conversion.OlderCdna
 open RjArith
 
 /-- The freedom map of `o` (an operand on `m` lanes) on `n` lanes; lanes past `m` exact.
@@ -129,4 +129,4 @@ example :
     freeBits (wrap true probeNaN (frameAt 0)) = [true, false, false, false] := by
   decide +kernel
 
-end RjArith.Amdgpu.Conversion.Lowp.OlderCdna
+end RjArith.Amdgpu.Conversion.OlderCdna
