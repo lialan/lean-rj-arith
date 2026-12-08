@@ -3,7 +3,7 @@
 # Build and lint; run the runner, registry and citation tests; replay the BITOP3 smoke vectors
 # (default and DPP); check the oracle vectors and run
 # the generator tests; then replay the upstream (V1) and oracle vectors of every entry rjtest
-# registers.
+# registers, and check the G4 NaN-input verification derived from that replay.
 #
 # Oracle vectors (vectors/oracle): `tools/gen_vectors.py --check` regenerates them when a file is
 # missing or its records differ from inventory/oracle_vectors.manifest.json, or the generator
@@ -176,4 +176,8 @@ python3 -I tools/tests/test_alias_check.py --harness build/oracle/alias/alias_ch
 scripts/run_vectors.sh --registered
 python3 -I tools/lean_status.py
 git diff --exit-code -- inventory/lean_status.json
+# The bit-exact G4 rows (modes 2 and 3) verified by NaN-input oracle records of this replay must
+# equal the committed inventory/g4_verification.json (which the inventory reads).
+python3 -I tools/tests/test_g4_verification.py
+python3 -I tools/g4_verification.py --check
 scripts/check_inventory.sh
