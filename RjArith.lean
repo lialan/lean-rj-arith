@@ -82,4 +82,6 @@ import RjArith.Amdgpu.Dot.Fp
 import RjArith.Amdgpu.Matrix.WmmaGfx12
 import RjArith.Amdgpu.Matrix.SwmmacGfx12
 import RjArith.Api.Wmma1250
+import RjArith.Api.DotFp
+import RjArith.Api.MatrixOlder
 import RjArith.Api.Registry
