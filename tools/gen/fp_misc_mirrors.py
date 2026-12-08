@@ -118,11 +118,31 @@ def out2 {n : Nat} (free : Bool) (statusName : String) (old : BitVec 32)
       free := if free then Freedom.written r.written allElems else Freedom.exact }
   ⟨n, [.vgprs d, .status statusName old]⟩
 
-/-- Bit-exact modes are never NaN-free. -/
-theorem nanFree_exact (flags : BitVec 64) (mode1 mode7 : Bool)
-    (h : flags &&& semanticsMask = semStrict ∨ flags &&& semanticsMask = semStrictWithFpStatus) :
-    nanFree flags mode1 mode7 = false := by
-  rcases h with h | h <;> simp only [nanFree, h] <;> cases mode1 <;> cases mode7 <;> decide
+/-! The NaN-freedom rule per semantics mode: each mirror passes its inventory rules as `mode1`
+and `mode7`, so a call is NaN-free exactly as docs/SPEC.md §3 states for its mode. -/
+
+/-- Mode 0 (loose): every call is NaN-free. -/
+theorem nanFree_loose (flags : BitVec 64) (mode1 mode7 : Bool)
+    (h : flags &&& semanticsMask = semLoose) : nanFree flags mode1 mode7 = true := by
+  simp [nanFree, h]
+
+/-- Mode 1 (best effort): NaN-free exactly when the entry's mode-1 rule holds for the call. -/
+theorem nanFree_bestEffort (flags : BitVec 64) (mode1 mode7 : Bool)
+    (h : flags &&& semanticsMask = semBestEffort) : nanFree flags mode1 mode7 = mode1 := by
+  cases mode1 <;> cases mode7 <;> simp only [nanFree, h] <;> decide
+
+/-- Mode 7 (Compatibility): NaN-free exactly when the entry's Compatibility runs the loose model;
+an entry whose mode-7 rule is not `loose` is exact. -/
+theorem nanFree_compatibility (flags : BitVec 64) (mode1 mode7 : Bool)
+    (h : flags &&& semanticsMask = semCompatibility) : nanFree flags mode1 mode7 = mode7 := by
+  cases mode1 <;> cases mode7 <;> simp only [nanFree, h] <;> decide
+
+/-- Bit-exact modes 2 and 3 (and the reserved modes) are never NaN-free, whatever the entry's
+rules. -/
+theorem nanFree_other (flags : BitVec 64) (mode1 mode7 : Bool)
+    (h0 : flags &&& semanticsMask ≠ semLoose) (h1 : flags &&& semanticsMask ≠ semBestEffort)
+    (h7 : flags &&& semanticsMask ≠ semCompatibility) : nanFree flags mode1 mode7 = false := by
+  simp [nanFree, h0, h1, h7]
 
 end FpMisc
 '''
