@@ -6,12 +6,12 @@ Gaps G1-G6 come from `docs/SPEC.md` section 10. Generated rows are (entry, mode)
 
 | Gap | Title | (entry, mode) rows by kind | Entries | Decision | Source |
 |---|---|---|---|---|---|
-| G1 | glibc `tanhf` is the semantics | libm-noncr 9 / 20,320 (0.0%) | 3 / 4,064 (0.1%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:583` |
-| G2 | double `exp2`/`log2` narrowed to FP16 | libm-noncr 64 / 20,320 (0.3%) | 26 / 4,064 (0.6%) |  | `docs/SPEC.md:584` |
-| G3 | glibc `exp2f`/`log2f` | libm-noncr 64 / 20,320 (0.3%) | 52 / 4,064 (1.3%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:585` |
-| G4 | host NaN selection without repair | nan-candidate 4,566 / 20,320 (22.5%), nan-observed 241 / 20,320 (1.2%) | 1,334 / 4,064 (32.8%) |  | `docs/SPEC.md:586` |
-| G5 | oracle depends on runtime glibc | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:587` |
-| G6 | latent UB guarded by callers | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:588` |
+| G1 | glibc `tanhf` is the semantics | libm-noncr 9 / 20,320 (0.0%) | 3 / 4,064 (0.1%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:590` |
+| G2 | double `exp2`/`log2` narrowed to FP16 | libm-noncr 64 / 20,320 (0.3%) | 26 / 4,064 (0.6%) |  | `docs/SPEC.md:591` |
+| G3 | glibc `exp2f`/`log2f` | libm-noncr 64 / 20,320 (0.3%) | 52 / 4,064 (1.3%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:592` |
+| G4 | host NaN selection without repair | nan-candidate 4,566 / 20,320 (22.5%), nan-observed 241 / 20,320 (1.2%) | 1,334 / 4,064 (32.8%) |  | `docs/SPEC.md:593` |
+| G5 | oracle depends on runtime glibc | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:594` |
+| G6 | latent UB guarded by callers | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:595` |
 
 **Note:** the data has no mode-7 G3 rows: no dynamic closure calls `exp2f` or `log2f` in Compatibility (they occur in modes 0 and 1 only). SPEC 10 G3 names gfx1250 pseudo-scalar `S_EXP/S_LOG_F32` in Compatibility; that text is to be updated in the next task (default controls only, so this is a lower bound).
 
@@ -21,7 +21,7 @@ Gaps G1-G6 come from `docs/SPEC.md` section 10. Generated rows are (entry, mode)
 - Where: `src/math/tanh_gfx1250.cpp:25,33,49,55`; `src/math/bf16_gfx1250.cpp:44,122`
 - Affects: gfx1250 `V_TANH_{F32,F16,BF16}` in loose **and compatibility** (rocjitsu default); strict is rejected, no hardware model exists
 - Resolution path: F16/BF16: test whether correctly-rounded tanh matches all 65,536 oracle outputs; if so define it mathematically. F32: `notTranslated` (decision 3 in §11)
-- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:623`)
+- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:630`)
 
 ### G1 libm-noncr
 
@@ -58,7 +58,7 @@ Other entries: `rj_arith_v_exp_f16_w32` (1 exp2; 2 exp2; 7 exp2), `rj_arith_v_ex
 - Where: `src/math/unary_impl.h:71-87`; `src/scalar/pseudo_scalar.cpp:99-113`
 - Affects: loose `V_EXP/LOG_F32` and pseudo-scalar `S_EXP/S_LOG` (modes 0 and 1 only; Phase 0 found no compatibility-mode call: gfx1250 compatibility uses `unary_exact_value`)
 - Resolution path: `notTranslated` (decision 3 in §11; glibc 2.35 is not correctly rounded for these)
-- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:623`)
+- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:630`)
 
 ### G3 libm-noncr
 

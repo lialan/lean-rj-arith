@@ -387,6 +387,11 @@ void run_config_call(const Entry &e, const Block &b, const Config &c, const Call
   ++st.calls;
   seed_call(b.seed, call.index);
   int density = call.density;
+  GE.set = 0;
+  if (graphics_edge_set(density)) {
+    graphics_edge_begin(density);
+    density = 0;
+  }
   if (density >= 4) {
     FILLING = 1;
     FILLVAL = CONSTANT_SETS[density - 4];
@@ -672,7 +677,7 @@ int main(int argc, char **) {
       if (p.block.id < 0 ||
           sscanf(line, "C %" SCNu64 " %" SCNx64 " %" SCNx64 " %" SCNx64 " %d", &c.index, &c.flags,
                  &c.ctrl, &c.exec, &c.density) != 5 ||
-          c.density < 0 || c.density > 8) {
+          c.density < 0 || (c.density > 8 && !graphics_edge_set(c.density))) {
         die("bad call line", line);
       }
       if (c.flags & rec::CPU_MASK) die("plan flags carry a CPU level", line);

@@ -204,11 +204,18 @@ that contract.
 
 - **Where it applies.** A call is *NaN-free* when it executes the loose model:
   mode 0; mode 1 when strict semantics would reject that call (best-effort
-  fallback); mode 7 when the entry's compatibility resolves to the loose model
-  (its probe match set contains mode 0, or its static resolution is LOOSE through
-  `resolve_compatibility(..., LOOSE)` or `loose_only`). Bit-exact paths (modes 2
-  and 3, mode 1 when strict accepts the call, mode 7 resolving to an exact mode)
-  are not NaN-free.
+  fallback); mode 7 when the code that runs in mode 7 is the loose model's (its
+  probe match set contains mode 0, or its static resolution is LOOSE through
+  `resolve_compatibility(..., LOOSE)` or `loose_only` and nothing on the path
+  reads the semantics before that resolution). The resolution that counts is the
+  one the code executes, not the resolver call: the unqualified gfx10
+  `V_INTERP_P1_F32`/`V_INTERP_P2_F32` entries compute `loose` from the
+  unresolved flags before `loose_only` resolves Compatibility to LOOSE
+  (`interp_gfx10.cpp:92-93`), so mode 7 never takes their loose path (the native
+  mixed FMA, `:165`, `:242-254`) and runs the deterministic
+  `graphics_rounding::fma_f32` path (`:297-301`): their mode 7 is bit-exact.
+  Bit-exact paths (modes 2 and 3, mode 1 when strict accepts the call, mode 7
+  resolving to or executing an exact path) are not NaN-free.
 - **What it frees.** Only written elements of floating-point outputs of a
   NaN-free call. Inactive lanes, preserved halves, integer outputs, lane masks,
   SCC and status registers stay exact. Infinities keep their sign, and non-NaN
