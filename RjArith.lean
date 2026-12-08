@@ -100,4 +100,7 @@ import RjArith.Api.MathUnary
 import RjArith.Api.FpMisc
 import RjArith.Api.MathBMirror
 import RjArith.Api.MathB
+import RjArith.Amdgpu.Dual
+import RjArith.Api.DualMirror
+import RjArith.Api.Dual
 import RjArith.Api.Registry
