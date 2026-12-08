@@ -180,13 +180,9 @@ inputs (old destination for inactive lanes, DPP bound-control preservation,
 accumulating forms such as SWMMAC that read `d`, DOT2C) and (b) the documented
 write order when two outputs alias (e.g. `v_add_co_u32` writes the scalar carry
 after VGPR D). The oracle harness tests aliasing configurations to confirm the
-functional model rather than assuming it: `oracle/alias/alias_check.py` runs every
-entry in the configurations its contract allows, and `oracle/alias/status.md` lists
-them. Where the functional prediction does not hold (D and A the same VGPR in
-`V_SWAP_B16` and `V_PERMLANE16/32_SWAP`), aliased-call mirrors model the shared VGPR
-(`RjArith.Api.SwapAlias`), their alias rules relate it to the separate-storage
-outputs (`RjArith.Lane.SwapAlias`), and the harness checks them on upstream's
-aliased calls.
+functional model rather than assuming it (`oracle/alias/alias_check.py`, `status.md`);
+where it does not hold (D = A in `V_SWAP_B16`, `V_PERMLANE16/32_SWAP`), aliased-call
+mirrors and alias rules model the shared VGPR (`RjArith.{Api,Lane}.SwapAlias`).
 
 **Best-effort (mode 1)** is rj-arith's own documented semantics ("exact where
 supported for these controls, loose otherwise"). Modeling it faithfully is
