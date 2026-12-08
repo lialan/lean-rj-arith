@@ -335,7 +335,13 @@ pass all upstream (V1) and oracle vectors in every mode (strict: the FMA model; 
 modes 3 and 7: the status classifiers), plus larger sets: `tools/gen_vectors.py --budget 4000
 --seed 20261207` for the 52 entries and `oracle/gen_fp32_binary.c`, which concentrates operands
 on the subnormal, overflow, cancellation and tie boundaries with every rounding mode, flushing,
-IEEE mode, OMOD, CLAMP, SDWA and DPP.
+IEEE mode, OMOD, CLAMP, SDWA and DPP. Two reference checks test the layer below the entry points:
+`oracle/host_ieee` compares `Float/Host` with the C compiler and glibc on the oracle host (float
+and double `+ - * / sqrt fma`, conversions, comparisons, NaN operands), and `oracle/fp_helpers`
+compiles the upstream headers themselves (`fma_value_f32` with any addend, `fma_narrow_f32`,
+`rounding_causes`, the status classifiers, selections, `alu.h`, `float_output.h` for FP16/32/64,
+`output_modifier.h`, SDWA scaling) and replays their results through the Lean translations
+(`lake env lean --run oracle/<check>/check.lean FILE`).
 
 ## Host floating point
 

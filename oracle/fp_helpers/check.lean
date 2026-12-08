@@ -1,0 +1,111 @@
+-- SPDX-License-Identifier: MIT
+import RjArith.Amdgpu.Fp.Binary
+/-!
+Replays the FP helper reference cases of `oracle/fp_helpers/gen.cpp` through their Lean
+translations and counts mismatches (exit 1 when any). Usage, from the repository root after
+`lake build`: `lake env lean --run oracle/fp_helpers/check.lean FILE`.
+-/
+open RjArith RjArith.Float RjArith.Amdgpu RjArith.Amdgpu.Fp
+
+def hex (s : String) : Nat :=
+  s.foldl (fun n c =>
+    n * 16 + (if c.isDigit then c.toNat - '0'.toNat else c.toLower.toNat - 'a'.toNat + 10)) 0
+
+def b32 (s : String) : BitVec 32 := BitVec.ofNat 32 (hex s)
+def b64 (s : String) : BitVec 64 := BitVec.ofNat 64 (hex s)
+def flag (s : String) : Bool := s == "1"
+def int (s : String) : Int := if s.startsWith "-" then -((s.drop 1).toNat! : Int) else s.toNat!
+
+def pol (omod clamp nanZero rm ovfl : String) : OutputPolicy :=
+  { omod := omod.toNat!, clamp := flag clamp, clampNaNToZero := flag nanZero, roundMode := rm.toNat!,
+    fp16Ovfl := flag ovfl }
+
+def fmtOf (w : String) : Format := if w == "16" then .f16 else if w == "32" then .f32 else .f64
+
+/-- The Lean value of a case, and the expected value. -/
+def eval (f : List String) : Option (Nat × Nat) :=
+  match f with
+  | ["fmav", a, b, c, fl, r3, r] =>
+    some ((fmaValueF32 (b32 a) (b32 b) (b32 c) (b64 fl) (flag r3)).toNat, hex r)
+  | ["fmai", a, b, c, fl, m, r3, dx9, r] =>
+    some ((fmaInstructionValue (b32 a) (b32 b) (b32 c) (b64 fl) (b64 m) (flag r3) (flag dx9)).toNat,
+      hex r)
+  | ["narrow", x, fl, rm, r] =>
+    let opts : RoundOpts :=
+      { mode := .ofField rm.toNat!, tininess := .unboundedExponent, flushOutput := flag fl }
+    some ((round .f32 opts (Format.f64.finiteValue (b64 x))).bits.toNat, hex r)
+  | ["causes", half, x, res, rm, r] =>
+    let v := Format.f64.finiteValue (b64 x)
+    let st := if flag half then roundingCauses .f16 (.ofField rm.toNat!) v (BitVec.ofNat 16 (hex res))
+      else roundingCauses .f32 (.ofField rm.toNat!) v (b32 res)
+    some (st.causes.toNat, hex r)
+  | ["mulx", a, b, fl, m, r] => some ((mulExceptionsF32 (b32 a) (b32 b) (b64 fl) (b64 m)).toNat, hex r)
+  | ["g12", op, a, b, fl, m, r] =>
+    let o : BinaryOp := match op with
+      | "0" => .add | "1" => .sub | "2" => .subrev | _ => .minNum
+    some ((gfx12BinaryCauses o (b64 fl) (b64 m) (b32 a) (b32 b)).toNat, hex r)
+  | ["cmul", a, b, omod, g, r] =>
+    some ((compatibilityMulCauses (b32 a) (b32 b) omod.toNat! (flag g)).toNat, hex r)
+  | ["sel", k, a, b, ieee, r] =>
+    let x := b32 a
+    let y := b32 b
+    let v := match k with
+      | "0" => minmax false false x y | "1" => minmax true false x y
+      | "2" => minmax false true x y | "3" => minmax true true x y
+      | "4" => minmaxLegacy false true x y (flag ieee) | "5" => minmaxLegacy true true x y (flag ieee)
+      | "6" => minmaxLegacy false false x y (flag ieee) | _ => minmaxLegacy true false x y (flag ieee)
+    some (v.toNat, hex r)
+  | ["alu", k, x, m, fl, r] =>
+    let x := b32 x
+    let m := b64 m
+    let fl := b64 fl
+    let v := match k with
+      | "0" => aluInputBits x m fl | "1" => clampF32Bits x (m &&& 1 != 0)
+      | "2" => scaleOmodF32Bits x (omodField m) (roundingField fl)
+      | "3" => scaleOmodF32 x m | "4" => aluOutput x m | "5" => aluOutputF32 x m
+      | _ => aluOutputF16 (m &&& 1 != 0) x m
+    some (v.toNat, hex r)
+  | ["fout", w, k, x, m, fl, extra, r] =>
+    -- extra: float_output's overflow code (FP16: the code itself; FP32/FP64: 1 for infinity,
+    -- 0 for the largest finite value) or division_scale_bits' adjustment.
+    let fmt := fmtOf w
+    let xv : BitVec fmt.width := BitVec.ofNat _ (hex x)
+    let m := b64 m
+    let fl := b64 fl
+    let inf := fmt.expAllOnes * fmt.hidden
+    let v := match k with
+      | "0" => floatOutput fmt xv m (if w == "16" then extra.toNat! else if extra == "1" then inf else inf - 1)
+      | "1" => selectionOutput fmt xv m fl
+      | _ => divisionScaleBits fmt xv (int extra) (roundingField fl)
+    some (v.toNat, hex r)
+  | _ => none
+
+/-- Every case, including the output-modifier policies. -/
+def evalMore (f : List String) : Option (Nat × Nat) :=
+  match f with
+  | ["sdwa", k, x, mode, omod, clamp, nanZero, rm, ovfl, r] =>
+    let p := pol omod clamp nanZero rm ovfl
+    let out : SdwaOutput := match k with | "0" => .f32Mode | "1" => .f32Nearest | _ => .f16
+    some ((sdwaScaleWord out (b32 x) (b64 mode) p).toNat, hex r)
+  | ["om64", x, omod, clamp, nanZero, rm, ovfl, r] =>
+    let p := pol omod clamp nanZero rm ovfl
+    some ((p.apply .f64 (b64 x)).toNat, hex r)
+  | _ => eval f
+
+def main (args : List String) : IO UInt32 := do
+  let text ← IO.FS.readFile args[0]!
+  let mut n := 0
+  let mut bad := 0
+  for line in text.splitOn "\n" do
+    if line.isEmpty then continue
+    n := n + 1
+    match evalMore (line.splitOn " ") with
+    | some (got, want) =>
+      if got != want then
+        bad := bad + 1
+        if bad ≤ 30 then IO.println s!"{line} lean {hexNat got}"
+    | none =>
+      bad := bad + 1
+      if bad ≤ 30 then IO.println s!"unparsed: {line}"
+  IO.println s!"fp_helpers: {n} cases, {bad} mismatches"
+  return if bad == 0 then 0 else 1
