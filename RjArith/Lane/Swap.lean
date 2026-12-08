@@ -18,12 +18,15 @@ is upstream's contract ("both operands use their original values").
 - `swapRelative`: `swap_relative<Lanes>`, `swap` on the M0-relative registers of two register
   files, or nothing when either index is out of range.
 
-Aliasing: upstream allows `d` and `a` to be the same VGPR. `swap` and `swapRows` read both words
-of a lane (pair) before writing either, so an aliased call gives the functional result restricted
-to the shared register. `swapHalf` writes D before A; with D and A the same VGPR the second write
-reads the first one's result (`swapHalfAliased`), which exchanges the two halves when HIGH_A and
-HIGH_D differ and leaves the word unchanged when they agree (`swapHalfAliased_exchange`,
-`swapHalfAliased_same`).
+Aliasing: upstream allows `d` and `a` to be the same VGPR (section `SwapAlias`). `swap` then
+exchanges each word with itself: both outputs and the shared VGPR keep the old words.
+`swapRows` reads both words of a lane pair before writing either, and A writes only lower rows,
+D only upper rows, so the shared VGPR holds A's output in the lower rows and D's in the upper rows
+(`SwapAlias.swapRowsShared_eq_merge`, `SwapAlias.swapRowsShared_pair`). `swapHalf` writes D before
+A; with D and A the same VGPR the second write reads the first one's result (`swapHalfAliased`),
+which exchanges the two halves when HIGH_A and HIGH_D differ and leaves the word unchanged when
+they agree (`swapHalfAliased_exchange`, `swapHalfAliased_same`; the whole VGPR:
+`SwapAlias.swapHalfShared_eq_merge`, `SwapAlias.swapHalfShared_exchange`).
 Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_register.h:40-58,225-239,315-330 @ e74d2436
 -/
 namespace RjArith.Lane
@@ -199,5 +202,236 @@ theorem swapRows16_lane (flags mode : BitVec 64) (exec : BitVec 32) (d a d' a' :
     simp only [swapRows, hv, ok_bind, hc, Bool.false_eq_true, ↓reduceIte, pure_eq_ok] at h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_inj h)
     refine ⟨?_, ?_, ?_, ?_⟩ <;> simp [Vgpr.lane, h0, h1, h3, h4]
+
+/-! ## Aliased calls: D and A the same VGPR
+
+`v_swap_b16 v1.l, v1.h` and `v_permlane16_swap v1, v1` pass one VGPR as both D and A, which
+upstream supports (`Supports exchanging two halves of the same VGPR`, `may alias`). The shared
+VGPR then ends neither as the separate-storage D output nor as the A output:
+`oracle/alias/alias_check.py` found these 5 configurations (`d=a` of `V_SWAP_B16` and
+`V_PERMLANE16/32_SWAP`) to differ from that prediction and to equal the composition of the two
+writes. `swapHalfShared` and `swapRowsShared` model the call on the one shared VGPR, and
+`swapHalfShared_eq_merge` and `swapRowsShared_eq_merge` are the alias rules: the shared VGPR in
+terms of the separate-storage outputs `(d', a')` of the same call on `(r, r)` (`mergeHalves`:
+A's selected half from `a'`, the rest from `d'`; `mergeRows`: lower rows from `a'`, upper rows
+from `d'`). The baseline loops and the x86-64-v3/v4 kernels agree on these results (the vector
+`swap_half` kernels test `d == a` and continue from D's result; the vector `swap_rows` kernels
+load each pair before storing).
+Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_register.h:40-43,315-318 @ e74d2436
+-/
+namespace SwapAlias
+
+/-- The bits of a lane word that the A write of `swap_half` replaces: A's selected half
+(`HIGH_A`). -/
+def halfMaskA (mode : BitVec 64) : BitVec 32 :=
+  if mode &&& aluHighA != 0 then 0xffff0000 else 0x0000ffff
+
+/-- The shared VGPR of an aliased `swap_half` from the separate-storage outputs `d'` and `a'`:
+A's selected half from `a'`, the rest of each word from `d'`. -/
+def mergeHalves {n : Nat} (mode : BitVec 64) (d' a' : Vgpr n) : Vgpr n :=
+  Vector.ofFn fun i => (d'[i] &&& ~~~(halfMaskA mode)) ||| (a'[i] &&& halfMaskA mode)
+
+/-- The shared VGPR of an aliased `swap_rows` from the separate-storage outputs `d'` and `a'`:
+lanes of the lower row of each row pair (row index `lane / stride` even) from `a'`, the other
+lanes from `d'`. -/
+def mergeRows {n : Nat} (stride : Nat) (d' a' : Vgpr n) : Vgpr n :=
+  Vector.ofFn fun i => if i.val / stride % 2 = 0 then a'[i] else d'[i]
+
+/-- `swap_half<Lanes>` with D and A the same VGPR `r`: the validation of `swapHalf`; an empty
+EXEC changes nothing; in each active lane upstream reads both halves of the word, writes D's
+half, then writes A's half into the word holding D's write (`swapHalfAliased`); inactive lanes
+keep `r`. On an error `r` is unchanged.
+Upstream: emulation/rocjitsu/lib/arith/src/register/swap.cpp:75-114 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/register/x86_64/move_x86_64_v3.cpp:70-94 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/register/x86_64/move_x86_64_v4.cpp:66-88 @ e74d2436 -/
+def swapHalfShared {n : Nat} (flags mode : BitVec 64) (exec : BitVec n) (r : Vgpr n) :
+    Except RjError (Vgpr n) := do
+  if mode &&& ~~~(aluHighA ||| aluHighD) != 0 then throw .invalidFlags
+  validate flags 0
+  if exec == 0 then return r
+  return Vgpr.mapExec exec r fun i => swapHalfAliased mode r[i]
+
+/-- `swap_rows<Lanes, Stride>` with D and A the same VGPR `r`: the validation of `swapRows`;
+nothing happens for an empty EXEC or a wave without a row pair; each row pair `(low, high =
+low + stride)` reads `old_a = r[low]` and `old_d = r[high]` before writing `r[low] := old_d`
+(EXEC bit `low`) and `r[high] := old_a` (EXEC bit `high`). The pairs are disjoint, so a
+lower-row lane active in EXEC takes the lane `stride` above it, an upper-row lane active in EXEC
+the lane `stride` below it, and every other lane keeps `r`. On an error `r` is unchanged.
+Upstream: emulation/rocjitsu/lib/arith/src/register/swap.cpp:116-155 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/register/x86_64/permlane_x86_64_v3.cpp:15-31 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/register/x86_64/permlane_x86_64_v4.cpp:15-28 @ e74d2436 -/
+def swapRowsShared {n : Nat} (stride : Nat) (flags mode : BitVec 64) (exec : BitVec n)
+    (r : Vgpr n) : Except RjError (Vgpr n) := do
+  noDppValidate flags mode
+  if exec == 0 || n ≤ stride then return r
+  let lower (l : Nat) : Bool := l / stride % 2 == 0 && l + stride < n
+  let upper (l : Nat) : Bool := l / stride % 2 == 1
+  return Vector.ofFn fun i =>
+    if upper i.val && exec.getLsbD i then r.lane (i.val - stride)
+    else if lower i.val && exec.getLsbD i then r.lane (i.val + stride) else r[i]
+
+/-! ### Alias rules -/
+
+/-- One lane of an aliased `swap_half`: D's write, then A's half replaced again, is the
+separate-storage D word with A's selected half taken from the separate-storage A word. -/
+theorem swapHalfAliased_merge (mode : BitVec 64) (x : BitVec 32) :
+    swapHalfAliased mode x =
+      ((swapHalfWords mode x x).1 &&& ~~~(halfMaskA mode)) |||
+        ((swapHalfWords mode x x).2 &&& halfMaskA mode) := by
+  simp only [swapHalfAliased, swapHalfWords, halfMaskA]
+  by_cases ha : (mode &&& aluHighA != 0) = true <;>
+    by_cases hd : (mode &&& aluHighD != 0) = true <;>
+    simp only [ha, hd, ↓reduceIte, Bool.false_eq_true] <;> bv_decide
+
+/-- **Alias rule of `V_SWAP_B16`.** With D and A the same VGPR `r`, the call fails exactly when
+the separate-storage call on `(r, r)` fails (with the same error), and otherwise leaves in `r`
+the separate-storage outputs `(d', a')` merged by `mergeHalves`: in every lane A's selected
+half (HIGH_A) of `a'` and the rest of `d'` (inactive lanes: `r`, where `d'` and `a'` agree). -/
+theorem swapHalfShared_eq_merge {n : Nat} (flags mode : BitVec 64) (exec : BitVec n)
+    (r : Vgpr n) :
+    swapHalfShared flags mode exec r =
+      (fun p => mergeHalves mode p.1 p.2) <$> swapHalf flags mode exec r r := by
+  have keep : ∀ x : BitVec 32, (x &&& ~~~(halfMaskA mode)) ||| (x &&& halfMaskA mode) = x := by
+    intro x
+    generalize halfMaskA mode = m
+    bv_decide
+  unfold swapHalfShared swapHalf
+  by_cases hm : (mode &&& ~~~(aluHighA ||| aluHighD) != 0) = true
+  · simp only [hm, ↓reduceIte]
+    rfl
+  · simp only [hm, Bool.false_eq_true, ↓reduceIte]
+    cases validate flags 0 with
+    | error e => rfl
+    | ok u =>
+      by_cases he : exec = 0
+      · subst he
+        show Except.ok r = Except.ok (mergeHalves mode r r)
+        congr 1
+        apply Vector.ext
+        intro i hi
+        simp [mergeHalves, keep]
+      · have hb : (exec == 0) = false := by simpa using he
+        simp only [hb, Bool.false_eq_true, ↓reduceIte]
+        show Except.ok _ = Except.ok _
+        congr 1
+        apply Vector.ext
+        intro i hi
+        by_cases hx : exec[i]
+        · simp [mergeHalves, Vgpr.mapExec, hx, swapHalfAliased_merge]
+        · simp [mergeHalves, Vgpr.mapExec, hx, keep]
+
+/-- **Alias rule of `V_PERMLANE16_SWAP` and `V_PERMLANE32_SWAP`.** With D and A the same VGPR
+`r`, the call fails exactly when the separate-storage call on `(r, r)` fails (with the same
+error), and otherwise leaves in `r` the separate-storage outputs `(d', a')` merged by
+`mergeRows`: the lower row of each row pair from `a'` (A's half of the exchange), the upper row
+from `d'`. -/
+theorem swapRowsShared_eq_merge {n : Nat} (stride : Nat) (flags mode : BitVec 64)
+    (exec : BitVec n) (r : Vgpr n) :
+    swapRowsShared stride flags mode exec r =
+      (fun p => mergeRows stride p.1 p.2) <$> swapRows stride flags mode exec r r := by
+  unfold swapRowsShared swapRows
+  cases noDppValidate flags mode with
+  | error e => rfl
+  | ok u =>
+    by_cases hc : (exec == 0 || decide (n ≤ stride)) = true
+    · simp only [hc, ↓reduceIte]
+      show Except.ok r = Except.ok (mergeRows stride r r)
+      congr 1
+      apply Vector.ext
+      intro i hi
+      simp [mergeRows]
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+      show Except.ok _ = Except.ok _
+      congr 1
+      apply Vector.ext
+      intro i hi
+      by_cases hl : i / stride % 2 = 0
+      · simp [mergeRows, hl]
+      · have hu : i / stride % 2 = 1 := by omega
+        simp [mergeRows, hu]
+
+/-- The aliased `swap_half` on success: active lanes hold `swapHalfAliased` of their word,
+inactive lanes keep it. -/
+theorem swapHalfShared_ok {n : Nat} {flags mode : BitVec 64} {exec : BitVec n} {r r' : Vgpr n}
+    (h : swapHalfShared flags mode exec r = .ok r') :
+    r' = Vgpr.mapExec exec r fun i => swapHalfAliased mode r[i] := by
+  unfold swapHalfShared at h
+  by_cases hm : (mode &&& ~~~(aluHighA ||| aluHighD) != 0) = true
+  · simp only [hm, ↓reduceIte] at h
+    obtain ⟨y, hy⟩ := ok_of_bind h
+    cases hy
+  · simp only [hm, Bool.false_eq_true, ↓reduceIte] at h
+    obtain ⟨⟨⟩, hv⟩ := ok_of_bind h
+    rw [hv, ok_bind] at h
+    by_cases he : exec = 0
+    · subst he
+      simp only [beq_self_eq_true, ↓reduceIte, pure_eq_ok] at h
+      rw [← ok_inj h, Vgpr.mapExec_zero]
+    · have hb : (exec == 0) = false := by simpa using he
+      simp only [hb, Bool.false_eq_true, ↓reduceIte, pure_eq_ok] at h
+      exact (ok_inj h).symm
+
+/-- **`v_swap_b16 v1.l, v1.h`** (HIGH_A and HIGH_D on different halves of one VGPR): every active
+lane exchanges the two halves of its word, inactive lanes keep it. -/
+theorem swapHalfShared_exchange {n : Nat} {flags mode : BitVec 64} {exec : BitVec n}
+    {r r' : Vgpr n} (h : swapHalfShared flags mode exec r = .ok r')
+    (hm : mode = aluHighA ∨ mode = aluHighD) (i : Fin n) :
+    r'[i] = if exec[i.val] then (r[i] <<< 16) ||| (r[i] >>> 16) else r[i] := by
+  rw [swapHalfShared_ok h]
+  by_cases hx : exec[i.val]
+  · rcases hm with rfl | rfl
+    · simp only [Vgpr.mapExec, Fin.getElem_fin, Vector.getElem_ofFn, hx, ↓reduceIte]
+      exact (swapHalfAliased_exchange _).2
+    · simp only [Vgpr.mapExec, Fin.getElem_fin, Vector.getElem_ofFn, hx, ↓reduceIte]
+      exact (swapHalfAliased_exchange _).1
+  · simp [Vgpr.mapExec, hx]
+
+/-- HIGH_A and HIGH_D on the same half of one VGPR: the aliased call leaves the VGPR
+unchanged. -/
+theorem swapHalfShared_same {n : Nat} {flags mode : BitVec 64} {exec : BitVec n}
+    {r r' : Vgpr n} (h : swapHalfShared flags mode exec r = .ok r')
+    (hm : mode = 0 ∨ mode = aluHighA ||| aluHighD) : r' = r := by
+  have keep : ∀ x, swapHalfAliased mode x = x := by
+    intro x
+    rcases hm with rfl | rfl
+    · exact (swapHalfAliased_same x).1
+    · exact (swapHalfAliased_same x).2
+  rw [swapHalfShared_ok h]
+  apply Vector.ext
+  intro i hi
+  simp [Vgpr.mapExec, keep]
+
+/-- **`v_permlane16_swap v1, v1`, `v_permlane32_swap v1, v1`**: for a lane `l` of a lower row
+whose pair lane `l + stride` exists, the aliased call moves lane `l + stride` into lane `l` when
+lane `l` is active, and lane `l` into lane `l + stride` when that lane is active (both read
+before either write); an inactive lane keeps its word. -/
+theorem swapRowsShared_pair {n : Nat} {stride : Nat} {flags mode : BitVec 64} {exec : BitVec n}
+    {r r' : Vgpr n} (h : swapRowsShared stride flags mode exec r = .ok r') (l : Nat)
+    (hs : 0 < stride) (hl : l / stride % 2 = 0) (hp : l + stride < n) :
+    r'.lane l = (if exec.getLsbD l then r.lane (l + stride) else r.lane l) ∧
+    r'.lane (l + stride) =
+      (if exec.getLsbD (l + stride) then r.lane l else r.lane (l + stride)) := by
+  unfold swapRowsShared at h
+  obtain ⟨⟨⟩, hv⟩ := ok_of_bind h
+  rw [hv, ok_bind] at h
+  have hl1 : (l + stride) / stride % 2 = 1 := by
+    rw [Nat.add_div_right _ hs]
+    omega
+  have hlt : l < n := by omega
+  by_cases hc : (exec == 0 || decide (n ≤ stride)) = true
+  · simp only [hc, ↓reduceIte, pure_eq_ok] at h
+    have hz : exec = 0 := by
+      simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+      rcases hc with hc | hc
+      · exact hc
+      · omega
+    subst hz
+    rw [← ok_inj h]
+    simp
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte, pure_eq_ok] at h
+    rw [← ok_inj h]
+    simp [Vgpr.lane, hl, hl1, hp, hlt]
+
+end SwapAlias
 
 end RjArith.Lane

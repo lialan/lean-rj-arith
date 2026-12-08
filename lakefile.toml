@@ -27,3 +27,7 @@ root = "RjArithTest.HalfLogExpDigests"
 [[lean_exe]]
 name = "check_wmma1250_fastpath"
 root = "RjArithTest.Wmma1250FastPath"
+
+[[lean_exe]]
+name = "check_alias_rules"
+root = "RjArithTest.AliasRules"
