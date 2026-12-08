@@ -3,14 +3,18 @@
 
 1. Determinism: the sample entries below (BITOP3; a Wave64 VALU with a status output; MFMAs with
    a controls word; scalar s_* ops; struct-typed graphics inputs; register files with count, base
-   and M0 shapes; a gfx1250 WMMA; a SAVEEXEC form; a reserved-mode-only shape) are generated
+   and M0 shapes; a gfx1250 WMMA; a SAVEEXEC form; a reserved-mode-only shape; a Wave32 VALU with
+   DPP) are generated
    twice with the same seed into temporary directories: same manifest content (content hashes of
    the uncompressed records); another seed gives other records. --check accepts the output,
    accepts a manifest whose sources hash and gzip sizes differ (it regenerates, the records are
    identical), restores a corrupt file, and rejects a manifest whose records_by_entry differs.
    A selection without both --out and --manifest is refused. Regenerating a smaller selection
-   deletes only the family files of the previous manifest (other files stay), and --out at the
-   upstream vector directory is refused. Usage errors exit 2 with a message.
+   deletes only the family files of the previous manifest (other files stay, no temporary file
+   is left), and --out at the upstream vector directory is refused. Usage errors exit 2 with a
+   message. gen_vectors.atomic_write replaces its file only when the write completes: a reader
+   that opened the old file keeps reading it, and a failed write leaves the old file and no
+   temporary file.
 2. Every sample record parses as format v1 with its entry's operand shapes
    (test_record_tests.check_value): key order, canonical hex within the parameter widths, CPU
    level 0, out operands with the extents of their in values, src {"generator", "seed",
@@ -18,14 +22,19 @@
    appear; the manifest's hashes, record counts and per-entry by_mode/by_rc hold.
 3. Every BITOP3 record passes `lake exe rjtest` (records with DPP may be notTranslated while
    the mirror lacks DPP routing; none fails).
-4. Spot checks of three shapes: rj_arith_s_add_u32 (scalar: d = a + b mod 2^32, SCC = carry),
+4. The dpp_control_bit category of rj_arith_v_and_b32_w32 (records mapped to their category
+   through src.index and the entry's plan): 4 calls per low control bit, every bit (CLAMP,
+   accepted, and the 31 rejected ones) with a valid DPP8 and a valid DPP16 descriptor, in modes 0
+   and 2, with all-ones and partial EXEC; every rejected bit gives rc 2 under both valid
+   descriptors and CLAMP gives rc 0 under both.
+5. Spot checks of three shapes: rj_arith_s_add_u32 (scalar: d = a + b mod 2^32, SCC = carry),
    rj_arith_v_fma_f32_w64 (Wave64 VALU with trapsts: strict mode without modifiers computes a
    single-rounding FMA in active lanes and keeps the old d in inactive lanes; the status operand
    is recorded in modes 3 and 7 only, and accumulates), rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908
    (controls word: D = A x B + C in the GFX9 layout with wrapping arithmetic, A/B one VGPR, C/D
    four; CBSZ/ABID broadcast A across Wave64 on gfx908 and BLGP permutes the B lanes, checked
    on records with each field nonzero).
-5. Unless --no-full: when vectors/oracle and inventory/oracle_vectors.manifest.json exist (the
+6. Unless --no-full: when vectors/oracle and inventory/oracle_vectors.manifest.json exist (the
    full run, selection null), every file's content hash and record count and every entry's
    records by mode and rc agree with the manifest, every record has CPU level 0, mode 4 gives
    rc 2, and the sample entries' records equal the full run's (an entry's records do not depend
@@ -57,11 +66,12 @@ BITOP3 = 'rj_arith_v_bitop3_b32_w32'
 SADD = 'rj_arith_s_add_u32'
 FMA = 'rj_arith_v_fma_f32_w64'
 MFMA = 'rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908'
+AND = 'rj_arith_v_and_b32_w32'
 SAMPLE = [BITOP3, SADD, FMA, MFMA, 'rj_arith_v_mfma_f32_32x32x8_f16_w64_gfx90a',
           'rj_arith_image_bvh_intersect_ray_w64', 'rj_arith_image_get_lod_w32',
           'rj_arith_s_movrels_b64', 'rj_arith_v_movrels_b32_w32', 'rj_arith_s_and_saveexec_b64',
           'rj_arith_v_wmma_f32_16x16x32_f16_w32', 'rj_arith_v_cvt_pk_fp8_f32_w32_gfx942',
-          'rj_arith_v_permlane64_b32_w32', 'rj_arith_v_add_co_u32_w64']
+          'rj_arith_v_permlane64_b32_w32', 'rj_arith_v_add_co_u32_w64', AND]
 PREFIX = re.compile(rb'\{"v":1,"entry":"([^"]+)","flags":"0x([0-9a-f]+)"')
 RC = re.compile(rb'"out":\{"rc":(\d)')
 
@@ -279,6 +289,74 @@ def check_mfma_i8(rs):
     return f"{n['all']} (CBSZ {n['cbsz']}, ABID {n['abid']}, BLGP {n['blgp']})"
 
 
+def valid_dpp(w):
+    """rj-arith valid_dpp (register/dpp.cpp) for a word with a DPP8 or DPP16 descriptor."""
+    high = w >> 32 << 32
+    if w & gen_vectors.DPP8:
+        return not high & ~(gen_vectors.DPP8 | gen_vectors.DPP_FI | 0xffffff << 40)
+    if not w & gen_vectors.DPP16 or high & ~(gen_vectors.DPP16 | gen_vectors.DPP_FI |
+                                             gen_vectors.DPP_BOUND_CTRL | 0x1ff << 40 |
+                                             0xf << 49 | 0xf << 53):
+        return False
+    ctrl = w >> 40 & 0x1ff
+    return any(lo <= ctrl <= hi for _, lo, hi in gen_vectors.DPP16_RANGES)
+
+
+def check_dpp_control_bit(rs, seed):
+    """The dpp_control_bit records of rj_arith_v_and_b32_w32 (docstring item 4)."""
+    info, = gen_vectors.load_infos(f'^{AND}$', None)
+    plan = gen_vectors.plan_entry(info, 400, gen_vectors.entry_seed(AND, seed))
+    cat = [c[0] for c in plan]
+    accepted = [b for b in info.accepted if b < 32]
+    rejected = [b for b in info.rejected if b < 32]
+    assert accepted == [8] and len(rejected) == 31, (accepted, rejected)
+    assert cat.count('dpp_control_bit') == 4 * 32, collections.Counter(cat)
+    full = (1 << info.exec_bits) - 1
+    seen = collections.defaultdict(set)
+    rc_by = collections.defaultdict(set)
+    for r in rs:
+        if cat[r['src']['index']] != 'dpp_control_bit':
+            continue
+        w = int(r['instruction_flags'], 16)
+        low = w & 0xffffffff
+        assert low and low & low - 1 == 0, r['instruction_flags']
+        assert valid_dpp(w) and bool(w & gen_vectors.DPP8) != bool(w & gen_vectors.DPP16), hex(w)
+        bit, kind = low.bit_length() - 1, 'dpp8' if w & gen_vectors.DPP8 else 'dpp16'
+        mode, exec_ = int(r['flags'], 16) >> 16 & 7, int(r['exec'], 16)
+        assert exec_, r['exec']
+        seen[bit].add((kind, mode, exec_ == full))
+        rc_by[bit, kind].add(r['out']['rc'])
+    want = {('dpp8', 0, True), ('dpp8', 2, False), ('dpp16', 0, False), ('dpp16', 2, True)}
+    assert set(seen) == set(accepted + rejected), sorted(set(range(32)) - set(seen))
+    assert all(v == want for v in seen.values()), {b: v for b, v in seen.items() if v != want}
+    for b in rejected:
+        assert rc_by[b, 'dpp8'] == rc_by[b, 'dpp16'] == {2}, (b, rc_by[b, 'dpp8'],
+                                                               rc_by[b, 'dpp16'])
+    assert rc_by[8, 'dpp8'] == rc_by[8, 'dpp16'] == {0}, (rc_by[8, 'dpp8'], rc_by[8, 'dpp16'])
+    return sum(len(v) for v in seen.values())
+
+
+def check_atomic_write(tmp):
+    """gen_vectors.atomic_write (docstring item 1)."""
+    d = os.path.join(tmp, 'atomic')
+    os.makedirs(d)
+    p = os.path.join(d, 'f.jsonl.gz')
+    with gen_vectors.atomic_write(p) as f:
+        f.write(b'old')
+    with open(p, 'rb') as reader:
+        try:
+            with gen_vectors.atomic_write(p) as f:
+                f.write(b'partial')
+                raise RuntimeError('interrupted')
+        except RuntimeError:
+            pass
+        assert os.listdir(d) == ['f.jsonl.gz'] and open(p, 'rb').read() == b'old'
+        with gen_vectors.atomic_write(p) as f:
+            f.write(b'new')
+        assert reader.read() == b'old' and open(p, 'rb').read() == b'new'
+    assert os.listdir(d) == ['f.jsonl.gz']
+
+
 def check_outputs(tmp, out, man):
     """Only family files of the previous manifest are deleted; vectors/upstream is refused."""
     mpath = os.path.join(out, 'manifest.json')
@@ -418,6 +496,11 @@ def main():
         n2 = check_fma([r for _, r in by[FMA]])
         n3 = check_mfma_i8([r for _, r in by[MFMA]])
         print(f'test_gen_vectors: spot checks: {SADD} {n1}, {FMA} {n2} strict records, {MFMA} {n3}')
+        n4 = check_dpp_control_bit([r for _, r in by[AND]], 1)
+        assert man_a['planned_by_category']['dpp_control_bit'] >= 4 * 32
+        print(f'test_gen_vectors: {AND} dpp_control_bit: {n4} records, every low control bit with '
+              f'DPP8 and DPP16, rejected bits rc 2')
+        check_atomic_write(tmp)
         check_cli(dirs[0], man_a)
         print('test_gen_vectors: --check accepts, regenerates and rejects as expected')
         check_outputs(tmp, dirs[1], man_b)
