@@ -23,7 +23,9 @@ namespace RjArith.Api
 registered is not translated.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/rj_arith.h:7-21 @ e74d2436 -/
 def registry : List (String × Mirror) :=
-  Integer.registry ++ IntegerBits.registry ++ CompareInt.registry ++ IntegerArith.registry ++ IntegerWide.registry ++ Register.registry ++ ScalarInt.registry ++ IntegerMatrix.registry ++ FpBinary.registry ++
-  MathUnary.registry ++ CompareFp.registry ++ CompareFpArch.registry ++ FpMisc.registry ++ MathB.registry ++ FpFmaDiv.registry ++ FpHalf.registry
+  Integer.registry ++ IntegerBits.registry ++ CompareInt.registry ++ IntegerArith.registry ++
+  IntegerWide.registry ++ Register.registry ++ ScalarInt.registry ++ IntegerMatrix.registry ++
+  FpBinary.registry ++ MathUnary.registry ++ CompareFp.registry ++ CompareFpArch.registry ++
+  FpMisc.registry ++ MathB.registry ++ FpFmaDiv.registry ++ FpHalf.registry
 
 end RjArith.Api
