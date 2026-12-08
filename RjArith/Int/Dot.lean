@@ -16,7 +16,8 @@ Accumulate, IgnoreClamp>` for either wave size (validation, then `dotWord` on th
 
 Without CLAMP a lane is the wrapping sum `C + Σ A_i * B_i` of 32-bit sign- or zero-extended
 factors (`dotLane_wrap`); with CLAMP the exact sum saturates to the signed or unsigned 32-bit
-range. The arithmetic is the same in every semantics mode (`rj_arith_dot.h:207-209`).
+range (`dotLane_clamp_signed`, `dotLane_clamp_unsigned`). The arithmetic is the same in every
+semantics mode (`rj_arith_dot.h:207-209`).
 Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_dot.h:84-90,193-226,255-262 @ e74d2436
 -/
 namespace RjArith.Int
@@ -207,5 +208,15 @@ theorem dotLane_clamp_signed (bits : Nat) (inst : BitVec 64) (a b c : BitVec 32)
           dotFactor bits (inst &&& dotSignedB != 0) b i) c.toInt)
       (-2147483648) 2147483647) := by
   simp only [dotLane, h, ite_true, Bool.false_eq_true, ite_false]
+
+/-- With CLAMP an unsigned integer DOT lane is the exact sum saturated to `[0, UINT32_MAX]`. -/
+theorem dotLane_clamp_unsigned (bits : Nat) (inst : BitVec 64) (a b c : BitVec 32)
+    (h : (inst &&& dotClamp != 0) = true) :
+    dotLane bits true inst a b c = BitVec.ofInt 32 (clampInt
+      ((List.range (32 / bits)).foldl (fun s i =>
+        s + dotFactor bits (inst &&& dotSignedA != 0) a i *
+          dotFactor bits (inst &&& dotSignedB != 0) b i) (c.toNat : Int))
+      0 4294967295) := by
+  simp only [dotLane, h, ite_true]
 
 end RjArith.Int

@@ -27,13 +27,14 @@ matrices `A` and `B` (`MatrixI8.aElem`, `MatrixI8.bElem`):
 
 * `D[i][j] = C[i][j] + Σ_k A[i][k] * B[k][j]` modulo 2^32 without saturation
   (`matrixI8Elem_wrap`, `matrixI8Kernel_wrap`; for whole calls `mfmaI8_gfx908_32x32x8_wrap` and
-  `mfmaI8_wmma_wrap`);
+  `mfmaI8_wmma_wrap`, with the operand placement of `mfmaI8_gfx908_32x32x8_placement`);
 * `D[i][j] = sat32 (C[i][j] + Σ_k …)` when saturating once (`matrixI8Elem_sat`), and per 16-element
   K pass on gfx950 (`matrixI8Elem_perPass`);
 * sparse forms: `sparseI8Kernel_word` with `sparseI8Elem_wrap` (old D plus the selected pair
   products) and the layout bijections `SparseI8.bijection_16`/`_32`/`_wmma`; gfx12 SWMMAC:
   `swmmacKernel_word` with `swmmacElem_wrap` (old D plus every selected product of both stages,
-  modulo 2^32) on `swmmacDest_bijection_32`/`_64`.
+  modulo 2^32) on `swmmacDest_bijection_32`/`_64`; for whole calls `smfmacI8_16x16x64_wrap` and
+  `swmmacI32_iu8_w32_wrap` (`swmmacI32_ok`).
 
 The integer index paths are the shared layout helpers: `MatrixI8.index_eq_permuteInput`
 (`matrix_i8_index` is `mfmaInputIndex` then `mfmaPermuteInput`), `SparseI8.pair_selected_wmma`
@@ -759,5 +760,110 @@ theorem SparseI8.pair_selected_wmma {ar ir : Nat} (cfg : SparseI8) (hw : cfg.wmm
   rw [e1, e2, e3, e4, e5, e6, e7, e8, shift_two_mod]
   refine ⟨?_, rfl⟩
   rw [Nat.mod_mod_of_dvd _ (by decide : 4 ∣ 16)]
+
+/-! ### Input placement and whole-call statements -/
+
+/-- Where the logical A and B of `V_MFMA_I32_32X32X8_I8` (gfx908) come from with no lane controls
+(`controls = 0`): A[i][k] is the sign-extended byte `k % 4` of the A VGPR at lane
+`32 (k / 4) + i`, and B[k][j] the byte `k % 4` of the B VGPR at lane `32 (k / 4) + j`. -/
+theorem mfmaI8_gfx908_32x32x8_placement (a b : Vector (Vgpr 64) 1) (i k : Nat) (hi : i < 32)
+    (hk : k < 8) :
+    MatrixI8.aElem ⟨⟨32, 8, 1⟩, false, 0⟩ 0 a 0 i k =
+      ((word a ⟨0, 32 * (k / 4) + i⟩ >>> (8 * (k % 4))).setWidth 8).signExtend 32 ∧
+    MatrixI8.bElem ⟨⟨32, 8, 1⟩, false, 0⟩ 0 b 0 k i =
+      ((word b ⟨0, 32 * (k / 4) + i⟩ >>> (8 * (k % 4))).setWidth 8).signExtend 32 := by
+  have hlane : mfmaSourceLane ⟨32, 8, 1⟩ i k 0 = 32 * (k / 4) + i := by
+    simp only [mfmaSourceLane, MfmaShape.perLane]
+    omega
+  have hloc : mfmaSourceLocal ⟨32, 8, 1⟩ k = k % 4 := by
+    simp only [mfmaSourceLocal, MfmaShape.perLane]
+  have ha : mfmaALane (32 * (k / 4) + i) 0 0 = 32 * (k / 4) + i := by
+    simp [mfmaALane, mfmaASourceLane]
+  have hb : mfmaBLane (32 * (k / 4) + i) 0 = 32 * (k / 4) + i := by
+    simp [mfmaBLane]
+  have hf := Field.ofFlat_flatIndex 64 4 (32 * (k / 4) + i) (k % 4) (by omega) (by decide)
+  have h0 : k % 4 / 4 = 0 := by omega
+  have h1 : k % 4 % 4 = k % 4 := by omega
+  simp only [MatrixI8.aElem, MatrixI8.bElem, MatrixI8.index, MatrixI8.signedA, MatrixI8.signedB,
+    matrixI8Decode, extend8, Bool.false_eq_true, ite_false, ite_true, Bool.not_false,
+    Bool.true_or, hlane, hloc, ha, hb, hf, h0, h1, Field.bits, Field.read, Field.word]
+  constructor <;> first | trivial | rfl
+
+private theorem resolve_fp16Ovfl (flags : BitVec 64) :
+    resolveCompatibility flags semStrictWithFpStatus &&& fp16Ovfl = flags &&& fp16Ovfl := by
+  unfold resolveCompatibility semanticsMask semCompatibility semStrictWithFpStatus fp16Ovfl
+  split <;> bv_decide
+
+/-- `V_SMFMAC_I32_16X16X64_I8` (unsuffixed) without FP16_OVFL: every successful call gives
+`D[i][j] = D_old[i][j] + Σ_g (a0 * B[k0][j] + a1 * B[k1][j])` modulo 2^32 over the 16 compressed
+4-groups `g` of row `i` (`SparseI8.pair`: the two A bytes and the two dense K their 2:4 metadata
+selects). -/
+theorem smfmacI8_16x16x64_wrap (flags controls : BitVec 64) (d d' : Vector (Vgpr 64) 4)
+    (a : Vector (Vgpr 64) 2) (b : Vector (Vgpr 64) 4) (index : Vector (Vgpr 64) 1)
+    (ho : flags &&& fp16Ovfl = 0)
+    (h : smfmacI8 { m := 16, k := 64 } flags controls d a b index = .ok d')
+    (i j : Nat) (hi : i < 16) (hj : j < 16) :
+    word d' (SparseI8.output ⟨16, 64, false⟩ i j) =
+      word d (SparseI8.output ⟨16, 64, false⟩ i j) + (List.range 16).foldl (fun s g =>
+        let p := SparseI8.pair ⟨16, 64, false⟩ controls a index i g
+        s + (p.1 * SparseI8.bElem ⟨16, 64, false⟩ controls b p.2.2.1 j +
+          p.2.1 * SparseI8.bElem ⟨16, 64, false⟩ controls b p.2.2.2 j)) 0 := by
+  have hr := resolve_fp16Ovfl flags
+  rw [ho] at hr
+  simp only [smfmacI8] at h
+  cases hv : validate (resolveCompatibility flags semStrictWithFpStatus)
+      (controls &&& ~~~SmfmacI8.allowed { m := 16, k := 64 })
+      (matrixIgnoredFpFlags ||| fpDx10ClampOff) with
+  | error e => simp [hv, bind, Except.bind] at h
+  | ok u =>
+    simp [hv, hr, bind, Except.bind, pure, Except.pure] at h
+    subst h
+    rw [sparseI8Kernel_word ⟨16, 64, false⟩ (SparseI8.bijection_16 64) controls false false d a b
+      index i j ⟨hi, hj⟩, sparseI8Elem_wrap]
+    rfl
+
+/-- A successful gfx12 integer SWMMAC call is its kernel on the instruction flags. -/
+theorem swmmacI32_ok {n dr ar br ir : Nat} (cfg : Swmmac) (flags inst : BitVec 64)
+    (d d' : Vector (Vgpr n) dr) (a : Vector (Vgpr n) ar) (b : Vector (Vgpr n) br)
+    (index : Vector (Vgpr n) ir) (h : swmmacI32 cfg flags inst d a b index = .ok d') :
+    d' = swmmacKernel cfg inst d a b index := by
+  simp only [swmmacI32] at h
+  cases h1 : validateSemantics (resolveCompatibility flags semStrict) with
+  | error e => rw [h1] at h; cases h
+  | ok u =>
+    rw [h1] at h
+    by_cases h2 : (inst >>> 32 != 0) = true
+    · simp only [h2, ite_true, bind, Except.bind] at h
+      cases h
+    · simp only [h2, Bool.false_eq_true, ite_false, bind, Except.bind] at h
+      cases h3 : validate (resolveCompatibility flags semStrict)
+          (inst &&& ~~~(wmmaSignedA ||| wmmaSignedB ||| wmmaClamp |||
+            SwmmacIndex.mask cfg.bits cfg.k cfg.waveSize)) with
+      | error e => rw [h3] at h; cases h
+      | ok v =>
+        rw [h3] at h
+        cases h
+        rfl
+
+/-- `V_SWMMAC_I32_16X16X32_IU8` (gfx12, Wave32) without CLAMP: every successful call gives
+`D[i][j] = D_old[i][j] + Σ A[i][ck] * B[selected][j]` modulo 2^32 over the 16 compressed positions
+(in the two stage orders), with A and B extended per SIGNED_A and SIGNED_B and the dense K chosen by
+the metadata set that INDEX_KEY selects. -/
+theorem swmmacI32_iu8_w32_wrap (flags inst : BitVec 64) (d d' : Vector (Vgpr 32) 8)
+    (a : Vector (Vgpr 32) 2) (b : Vector (Vgpr 32) 4) (index : Vector (Vgpr 32) 1)
+    (hc : inst &&& wmmaClamp = 0)
+    (h : swmmacI32 ⟨8, 32, 32⟩ flags inst d a b index = .ok d') (i j : Nat) (hi : i < 16)
+    (hj : j < 16) :
+    word d' (swmmacDest 32 i j) =
+      (List.range 2).foldl (fun acc stage => (List.range 8).foldl (fun acc l =>
+        let ck := wmmaGfx12IntegerStageK stage l
+        acc + BitVec.ofInt 32 (Swmmac.aElem ⟨8, 32, 32⟩ inst a i ck) *
+          BitVec.ofInt 32 (Swmmac.bElem ⟨8, 32, 32⟩ inst b
+            (Swmmac.selected ⟨8, 32, 32⟩ (SwmmacIndex.shift 8 32 32 inst) index i ck) j)) acc)
+        (word d (swmmacDest 32 i j)) := by
+  rw [swmmacI32_ok _ _ _ _ _ _ _ _ h, swmmacKernel_word ⟨8, 32, 32⟩ swmmacDest_bijection_32 inst
+    d a b index i j ⟨hi, hj⟩]
+  simp only [hc, bne_self_eq_false]
+  exact swmmacElem_wrap _ _ _ _ _ _ _
 
 end RjArith.Int
