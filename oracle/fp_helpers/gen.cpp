@@ -15,7 +15,10 @@
 //   lake env lean --run oracle/fp_helpers/check.lean build/fp_helpers.txt
 #include "common/alu.h"
 #include "common/sdwa_output.h"
+#include "conversion/finite_narrow.h"
+#include "conversion/fp8_narrow_impl.h"
 #include "conversion/model/output_modifier.h"
+#include "conversion/scaled_narrow_impl.h"
 #include "fp/compatibility_binary_status.h"
 #include "fp/float_output.h"
 #include "fp/fma_scalar.h"
@@ -95,12 +98,52 @@ static uint32_t modifiers() {
   return m;
 }
 static float F(uint32_t x) { float f; std::memcpy(&f, &x, 4); return f; }
+
+// An FP32 source for the narrow formats: exponents around their ranges, ties and near-ties in the
+// low significand bits, and special encodings.
+static uint32_t narrow_src() {
+  static const uint32_t sp[] = {0, 0x80000000u, 1, 0x7f800000u, 0xff800000u, 0x7fc00000u,
+                                0x7f800001u, 0x7f7fffffu, 0x00800000u};
+  if (below(16) == 0) return sp[below(9)];
+  uint32_t e = 127 + uint32_t(int(below(44)) - 28);
+  uint32_t m = uint32_t(rnd()) & 0x7fffff;
+  switch (below(4)) {
+  case 0: m &= ~((1u << below(23)) - 1); break;                     // trailing zeros (exact)
+  case 1: m = (m & ~((1u << (18 + below(5))) - 1)) | (1u << (17 + below(5))); break;  // ties
+  default: break;
+  }
+  return (uint32_t(rnd()) & 0x80000000u) | (e << 23) | m;
+}
+
+template <bool S, bool G> static uint32_t nfin(int fmt, uint32_t raw, uint32_t seed, uint32_t mask) {
+  return fmt == 0 ? narrow_finite<2, 1, S, G>(raw, seed, mask)
+         : fmt == 1 ? narrow_finite<2, 3, S, G>(raw, seed, mask)
+                    : narrow_finite<3, 2, S, G>(raw, seed, mask);
+}
+template <bool B, bool S>
+static uint32_t nfp8(uint32_t raw, uint32_t seed, bool sat, int pol, bool flush) {
+  return narrow_fp8<B, S>(raw, seed, sat, Fp8NarrowPolicy(pol), flush);
+}
+template <ScaledNarrowDestination D, bool S, bool G>
+static uint32_t senc(uint32_t raw, uint32_t seed, bool sat, uint32_t mask) {
+  return scaled_narrow_encode<D, S, G>(raw, seed, sat, mask);
+}
+template <bool S, bool G>
+static uint32_t senc_dst(int dst, uint32_t raw, uint32_t seed, bool sat, uint32_t mask) {
+  switch (dst) {
+  case 0: return senc<ScaledNarrowDestination::Fp8, S, G>(raw, seed, sat, mask);
+  case 1: return senc<ScaledNarrowDestination::Bf8, S, G>(raw, seed, sat, mask);
+  case 2: return senc<ScaledNarrowDestination::Fp4, S, G>(raw, seed, sat, mask);
+  case 3: return senc<ScaledNarrowDestination::Fp6, S, G>(raw, seed, sat, mask);
+  default: return senc<ScaledNarrowDestination::Bf6, S, G>(raw, seed, sat, mask);
+  }
+}
 static uint32_t U(float f) { uint32_t x; std::memcpy(&x, &f, 4); return x; }
 
 int main(int argc, char **argv) {
   const long n = argc > 1 ? atol(argv[1]) : 100000;
   for (long i = 0; i < n; ++i) {
-    switch (below(22)) {
+    switch (below(30)) {
     case 0: case 1: case 2: {
       uint32_t a = f32(), b = near32(a, below(2)), c = below(2) ? near32(a, false) : f32();
       if (below(4) == 0) c = (U(F(a) * F(b)) ^ 0x80000000u) + uint32_t(int(below(5)) - 2);
@@ -227,6 +270,40 @@ int main(int argc, char **argv) {
         std::printf("fout 64 %d %" PRIx64 " %x %" PRIx64 " %d %" PRIx64 "\n", k, x, m, fl,
                     k == 0 ? int(ov == 0x7ff0000000000000ull ? 1 : 0) : adj, r);
       }
+      break;
+    }
+    case 22: case 23: {
+      int fmt = below(3);
+      bool st = below(2), g = below(2);
+      uint32_t raw = narrow_src(), seed = uint32_t(rnd());
+      uint32_t mask = scaled_sig_mask(ScaledNarrowSource(below(3)));
+      uint32_t r = st ? (g ? nfin<true, true>(fmt, raw, seed, mask) : nfin<true, false>(fmt, raw, seed, mask))
+                      : (g ? nfin<false, true>(fmt, raw, seed, mask) : nfin<false, false>(fmt, raw, seed, mask));
+      std::printf("nfin %d %d %d %x %x %x %x\n", fmt, st, g, raw, seed, mask, r);
+      break;
+    }
+    case 24: case 25: case 26: {
+      bool b8 = below(2), st = below(2), sat = below(2), fl = below(3) == 0;
+      int pol = below(5);
+      uint32_t raw = narrow_src(), seed = uint32_t(rnd());
+      uint32_t r = b8 ? (st ? nfp8<true, true>(raw, seed, sat, pol, fl) : nfp8<true, false>(raw, seed, sat, pol, fl))
+                      : (st ? nfp8<false, true>(raw, seed, sat, pol, fl) : nfp8<false, false>(raw, seed, sat, pol, fl));
+      std::printf("nfp8 %d %d %d %d %d %x %x %x\n", b8, st, sat, pol, fl, raw, seed, r);
+      break;
+    }
+    case 27: case 28: {
+      int dst = below(5);
+      bool st = below(2), g = below(2), sat = below(2);
+      uint32_t raw = narrow_src(), seed = uint32_t(rnd());
+      uint32_t mask = scaled_sig_mask(ScaledNarrowSource(below(3)));
+      uint32_t r = st ? (g ? senc_dst<true, true>(dst, raw, seed, sat, mask) : senc_dst<true, false>(dst, raw, seed, sat, mask))
+                      : (g ? senc_dst<false, true>(dst, raw, seed, sat, mask) : senc_dst<false, false>(dst, raw, seed, sat, mask));
+      std::printf("senc %d %d %d %d %x %x %x %x\n", dst, st, g, sat, raw, seed, mask, r);
+      break;
+    }
+    case 29: {
+      uint32_t seed = uint32_t(rnd());
+      std::printf("nseed %x %x\n", seed, narrow_next_seed(seed));
       break;
     }
     default: {

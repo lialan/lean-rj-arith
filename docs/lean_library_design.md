@@ -330,11 +330,37 @@ examples check with `decide +kernel`) and free of `Float`. The FP32 binary famil
 | `Float/Exact` | `Exact`: `(-1)^neg * sig * 2^exp` (`Nat` significand, `Int` exponent, signed zeros). Exact `add`/`sub`/`mul`/`fma` with the IEEE zero-sign rule (needs the `RoundingMode`); `div`/`sqrt` return sticky proxies (at least `prec + 2` bits, last bit set iff inexact) that round like the true result to any precision up to `prec` (callers decide division by zero first); `cmp`/`cmpAbs`; `RoundingMode` (`nearestEven`, `towardPos`, `towardNeg`, `towardZero`, `nearestUp` = ties toward +∞) |
 | `Float/Unpacked` | `Class`, `Value` (finite `Exact`, `inf`, `nan neg quiet payload`), `Format.decode`/`classify`/`finiteValue`/`toExact?`, special encodings (`zeroBits`, `infBits`, `maxFiniteBits`, `nanBits`), `quiet`, `negBits`/`absBits`, `flushSubnormal` (keep sign or `+0`), and `NaNRule` (quiet or not, or a canonical encoding) with `select`: the first NaN in a caller-given priority order |
 | `Float/Round` | `round f opts x : Rounded f` (encoding and `Status`), `RoundOpts`: `mode`; `tininess` = `beforeRounding` (the exact value; IEEE "before rounding"), `unboundedExponent` (rounded to the format's precision with an unbounded exponent; IEEE "after rounding" and upstream's `rounding_status.h` rule) or `deliveredResult` (the delivered, gradually underflowed result is subnormal or zero; upstream's host-result tests); `flushOutput` (tiny → zero of its sign, inexact and underflow); `overflow` = `ieee` (∞, or the format's NaN without ∞, for nearest and away-from-zero rounding; largest finite toward zero) or `saturate`; `underflowNeedsInexact`; `unsignedNegative` (`nan`, `magnitude`, `smallest`) and `noSubnormalTiny` (`nan`, `smallest`) for unsigned formats and formats without subnormals or zero (E8M0), both defaulting to the NaN with invalid so that no value is chosen silently. Overflow is judged on the unbounded-exponent rounding, inexact and tininess on the delivered value. Also `roundPrec` (unbounded exponent), `roundOdd` (round to odd, upstream's FP64 intermediates), `roundsUp`/`roundMag` (the increment rule of `round_increment.h`), `roundingCauses` (`rounding_causes`) |
+| `Float/Narrow` | the bit-level narrowings of FP32 encodings that upstream's FP8/BF8/FP6/BF6/FP4 conversions use, with nearest-even or stochastic rounding (`Rounding.nearestEven`, `Rounding.stochastic seed`): `narrowFinite` (`narrow_finite`, FP4/FP6/BF6), `narrowFp8` (`narrow_fp8`, policies gfx12, gfx950, FNUZ, OCP, E5M3, saturation, output flushing), `scaledNarrowFp8Gfx950`, `scaledNarrowEncode`, `nextSeed` (`narrow_next_seed`), `sigMask` (`scaled_sig_mask`) ("Stochastic rounding" below) |
 | `Float/Status` | `Status`: invalid, input denormal, div0, overflow, underflow, inexact; `or`; `causes`/`ofCauses` convert to the `RJ_ARITH_EXCEPTION_*` bits |
 | `Float/Host` | the C++ `float`/`double` operations of loose and compatibility code at CPU level 0: `add`, `sub`, `mul`, `div`, `sqrt`, `fma` (glibc 2.35 `fmaf`), `convert` (`cvtss2sd`/`cvtsd2ss`), comparisons, `isFinite`, `fabs`; correctly rounded to nearest even with gradual underflow; NaNs by the x86 SSE rule (quiet copy of the first NaN operand in source order, else the second; invalid operations give the default NaN `0xffc00000`/`0xfff8000000000000`; conversions keep sign and top payload bits) |
 | `Amdgpu/Policy` | `GuestFp` (guest rounding, input/output flushing, IEEE, DX10_CLAMP_OFF, FP16_OVFL, FP16 input-denormal override decoded from `flags`), `roundingField`/`guestRounding`, `defaultNaNF32`, `fmaNaN` (order A, B, C; quiet unless RDNA3 without IEEE; 0 × ∞ first), `SelectionNaN` (`number`, `propagate`, `legacy firstNaN`), `Fp32Target` |
 | `Amdgpu/Modifiers` | `alu.h` (ABS, then NEG, then input flushing; bitwise and host OMOD; CLAMP; the RDNA3 OMOD gate; FP16 OMOD thresholds), `float_output.h` (`floatOutput`, `selectionOutput`, `divisionScaleBits`, generic over IEEE formats), `output_modifier.h` (`OutputPolicy.scale`/`clampBits`/`apply`), SDWA output (`sdwaScaleF32`, `scaleSdwaWave`, `withSdwaOutput`) |
 | `Amdgpu/Fp/Fma` | the FP32 FMA model (`fmaValueF32`, `fmaInstructionValue`) and the `fma.cpp` templates the binary family calls (`fmaWithDpp`, `fmaEntry`) |
+
+### Stochastic rounding
+
+Upstream's conversions to the 8-, 6- and 4-bit formats do not round exact values: they narrow
+the FP32 source encoding with integer operations, so `Float/Narrow` translates those procedures
+bit for bit instead of extending `round`. A narrowing takes `Rounding.nearestEven` or
+`Rounding.stochastic seed`; the seed is the 32-bit SR operand of the instruction. SR comes in two
+forms, both faithful to the upstream helpers:
+
+- *aligned* (`narrow_finite` without gfx950, CDNA `narrow_fp8`): the addend is the seed's top
+  `shift` bits, `(sig + (seed >> (32 - shift))) >> shift`, with `shift = 23 - F + alignment`, so it
+  is aligned to the discarded bits of the source significand at the target's position (subnormal
+  targets discard more); values below half the smallest nonzero target value are a signed zero
+  (the tiny cutoff of `narrow_finite`);
+- *fixed-width* (RDNA gfx12/gfx950 `narrow_fp8`, gfx950 `narrow_finite` and
+  `scaled_narrow_fp8_gfx950`): the significand is first shifted right by the subnormal alignment
+  (and, for scaled conversions, masked to the source format's precision, `sigMask` of F32, F16 or
+  BF16), then `(aligned + (seed >> (9 + F))) >> (23 - F)`.
+
+Both then add the target exponent (`(exponent - 1) << F`) and clamp to the largest code
+(`max_code`, or the FP8 policy's `limit`, one below the terminal code when saturating). Packed SR
+forms advance the seed per element with `nextSeed` (`(s << 1) ^ (s >> 31 ? 0xc5 : 0)`). The
+conversion batch calls these per element; nearest-even narrowing equals `round` on ordinary values
+(`narrow_examples`) but keeps upstream's NaN codes, saturation and tiny cutoff, which `round` does
+not model.
 
 ### Writing a kernel on the layer
 
@@ -365,8 +391,8 @@ examples check with `decide +kernel`) and free of `Float`. The FP32 binary famil
 Later batches extend rather than replace: FP16/BF16 arithmetic uses `round .f16`/`.bf16`
 (with `overflow := .saturate` where upstream saturates under FP16_OVFL), conversions round to the
 8-, 6- and 4-bit formats with their own overflow rules and `nearestUp` for integer destinations,
-FP64 uses `round .f64` and the `div`/`sqrt` proxies, and stochastic rounding is a further
-`roundMag` variant (a random addend before truncation), not yet written.
+FP64 uses `round .f64` and the `div`/`sqrt` proxies, and stochastic rounding is the bit-level
+`Float/Narrow` API above.
 
 ### Validation
 
@@ -383,7 +409,8 @@ IEEE mode, OMOD, CLAMP, SDWA and DPP. Two reference checks test the layer below 
 and double `+ - * / sqrt fma`, conversions, comparisons, NaN operands), and `oracle/fp_helpers`
 compiles the upstream headers themselves (`fma_value_f32` with any addend, `fma_narrow_f32`,
 `rounding_causes`, the status classifiers, selections, `alu.h`, `float_output.h` for FP16/32/64,
-`output_modifier.h`, SDWA scaling) and replays their results through the Lean translations
+`output_modifier.h`, SDWA scaling, and every narrowing of `Float/Narrow` with both rounding forms,
+all FP8 policies and the FP4/FP6/BF6 targets) and replays their results through the Lean translations
 (`lake env lean --run oracle/<check>/check.lean FILE`). `oracle/round_ref` checks `round` itself
 against an exact Python reference (`fpref.py`, Fractions) for every format, mode, tininess rule,
 flush and overflow choice and the unsigned and no-subnormal rules (E8M0), and checks that rounding

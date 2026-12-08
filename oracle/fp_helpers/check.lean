@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.Binary
+import RjArith.Float.Narrow
 /-!
 Replays the FP helper reference cases of `oracle/fp_helpers/gen.cpp` through their Lean
 translations and counts mismatches (exit 1 when any). Usage, from the repository root after
@@ -81,6 +82,21 @@ def eval (f : List String) : Option (Nat × Nat) :=
       | "1" => selectionOutput fmt xv m g
       | _ => divisionScaleBits fmt xv (int extra) g.rounding
     some (v.toNat, hex r)
+  | ["nfin", fmt, st, g, raw, seed, mask, r] =>
+    let (e, f) := match fmt with | "0" => (2, 1) | "1" => (2, 3) | _ => (3, 2)
+    let rr : Narrow.Rounding := if flag st then .stochastic (b32 seed) else .nearestEven
+    some ((Narrow.narrowFinite e f (flag g) rr (b32 raw) (b32 mask)).toNat, hex r)
+  | ["nfp8", b8, st, sat, pol, fl, raw, seed, r] =>
+    let rr : Narrow.Rounding := if flag st then .stochastic (b32 seed) else .nearestEven
+    let p : Narrow.Fp8Policy := match pol with
+      | "0" => .gfx12 | "1" => .gfx950 | "2" => .fnuz | "3" => .ocp | _ => .e5m3
+    some ((Narrow.narrowFp8 (flag b8) rr (b32 raw) (flag sat) p (flag fl)).toNat, hex r)
+  | ["senc", dst, st, g, sat, raw, seed, mask, r] =>
+    let rr : Narrow.Rounding := if flag st then .stochastic (b32 seed) else .nearestEven
+    let d : Narrow.Dest := match dst with
+      | "0" => .fp8 | "1" => .bf8 | "2" => .fp4 | "3" => .fp6 | _ => .bf6
+    some ((Narrow.scaledNarrowEncode d (flag g) rr (b32 raw) (flag sat) (b32 mask)).toNat, hex r)
+  | ["nseed", seed, r] => some ((Narrow.nextSeed (b32 seed)).toNat, hex r)
   | _ => none
 
 /-- Every case, including the output-modifier policies. -/
