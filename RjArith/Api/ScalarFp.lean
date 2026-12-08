@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Scalar.FpCompare
 import RjArith.Scalar.Fp
+import RjArith.Scalar.Fma
 import RjArith.Scalar.Round
 
 /-!
@@ -1114,6 +1115,114 @@ def rj_arith_s_max_f32_gfx1150 : Mirror := fun f => do
     (← f.word "b" 32) status
   return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
 
+/-- `S_FMAC_F32`: `Fma.policyEntry` of `a * b + d`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:174-177 @ e74d2436 -/
+def rj_arith_s_fmac_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Fma.policyEntry false true false f.flags (← f.instructionFlags) (← f.word "d" 32)
+    (← f.word "a" 32) (← f.word "b" 32) 0 status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_FMAC_F16`: `Fma.policyEntry` of `a * b + d`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:182-185 @ e74d2436 -/
+def rj_arith_s_fmac_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Fma.policyEntry true true false f.flags (← f.instructionFlags) (← f.word "d" 32)
+    (← f.word "a" 32) (← f.word "b" 32) 0 status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_FMAAK_F32`: `Fma.policyEntry` of `a * b + literal`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:190-193 @ e74d2436 -/
+def rj_arith_s_fmaak_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Fma.policyEntry false false false f.flags (← f.instructionFlags) 0 (← f.word "a" 32)
+    (← f.word "b" 32) (← f.word "literal" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_FMAMK_F32`: `Fma.policyEntry` of `a * literal + c`; Compatibility ORs its causes into
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:198-201 @ e74d2436 -/
+def rj_arith_s_fmamk_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Fma.policyEntry false false false f.flags (← f.instructionFlags) 0 (← f.word "a" 32)
+    (← f.word "literal" 32) (← f.word "c" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_FMAC_F16`, gfx1250: `Fma.entryGfx1250` of `a * b + d`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:204-207 @ e74d2436 -/
+def rj_arith_s_fmac_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Fma.entryGfx1250 true true f.flags (← f.instructionFlags) (← f.word "d" 32)
+    (← f.word "a" 32) (← f.word "b" 32) 0
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f16 d, .status "excp_flag_user" status]
+
+/-- `S_FMAC_F32`, gfx1250: `Fma.entryGfx1250` of `a * b + d`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:210-213 @ e74d2436 -/
+def rj_arith_s_fmac_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Fma.entryGfx1250 false true f.flags (← f.instructionFlags) (← f.word "d" 32)
+    (← f.word "a" 32) (← f.word "b" 32) 0
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 d, .status "excp_flag_user" status]
+
+/-- `S_FMAAK_F32`, gfx1250: `Fma.entryGfx1250` of `a * b + c`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:216-220 @ e74d2436 -/
+def rj_arith_s_fmaak_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Fma.entryGfx1250 false false f.flags (← f.instructionFlags) 0 (← f.word "a" 32)
+    (← f.word "b" 32) (← f.word "c" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 d, .status "excp_flag_user" status]
+
+/-- `S_FMAMK_F32`, gfx1250: `Fma.entryGfx1250` of `a * b + c`; strict modes are rejected,
+`excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:223-227 @ e74d2436 -/
+def rj_arith_s_fmamk_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Fma.entryGfx1250 false false f.flags (← f.instructionFlags) 0 (← f.word "a" 32)
+    (← f.word "b" 32) (← f.word "c" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 d, .status "excp_flag_user" status]
+
+/-- `S_FMAC_F16`, gfx1150: `Fma.policyEntry` of `a * b + d`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:230-233 @ e74d2436 -/
+def rj_arith_s_fmac_f16_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Fma.policyEntry true true true f.flags (← f.instructionFlags) (← f.word "d" 32)
+    (← f.word "a" 32) (← f.word "b" 32) 0 status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "fp_status" r.2]
+
+/-- `S_FMAC_F32`, gfx1150: `Fma.policyEntry` of `a * b + d`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:236-239 @ e74d2436 -/
+def rj_arith_s_fmac_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Fma.policyEntry false true true f.flags (← f.instructionFlags) (← f.word "d" 32)
+    (← f.word "a" 32) (← f.word "b" 32) 0 status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
+/-- `S_FMAAK_F32`, gfx1150: `Fma.policyEntry` of `a * b + c`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:242-245 @ e74d2436 -/
+def rj_arith_s_fmaak_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Fma.policyEntry false false true f.flags (← f.instructionFlags) 0 (← f.word "a" 32)
+    (← f.word "b" 32) (← f.word "c" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
+/-- `S_FMAMK_F32`, gfx1150: `Fma.policyEntry` of `a * b + c`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:248-251 @ e74d2436 -/
+def rj_arith_s_fmamk_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Fma.policyEntry false false true f.flags (← f.instructionFlags) 0 (← f.word "a" 32)
+    (← f.word "b" 32) (← f.word "c" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
 /-- `S_CEIL_F32`: `Round.entry .ceil`; Compatibility resolves to strict-with-FP-status; mode 3 ORs
 its causes into `excp_flag_user`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:100-111 @ e74d2436 -/
@@ -1349,14 +1458,17 @@ def registry : List (String × Mirror) :=
     rj_arith_s_sub_f16_gfx1150, rj_arith_s_mul_f16_gfx1150, rj_arith_s_min_f16_gfx1150,
     rj_arith_s_max_f16_gfx1150, rj_arith_s_add_f32_gfx1150, rj_arith_s_sub_f32_gfx1150,
     rj_arith_s_mul_f32_gfx1150, rj_arith_s_min_f32_gfx1150, rj_arith_s_max_f32_gfx1150,
-    rj_arith_s_ceil_f32, rj_arith_s_ceil_f16, rj_arith_s_floor_f32, rj_arith_s_floor_f16,
-    rj_arith_s_trunc_f32, rj_arith_s_trunc_f16, rj_arith_s_rndne_f32, rj_arith_s_rndne_f16,
-    rj_arith_s_ceil_f16_gfx1250, rj_arith_s_ceil_f32_gfx1250, rj_arith_s_floor_f16_gfx1250,
-    rj_arith_s_floor_f32_gfx1250, rj_arith_s_trunc_f16_gfx1250, rj_arith_s_trunc_f32_gfx1250,
-    rj_arith_s_rndne_f16_gfx1250, rj_arith_s_rndne_f32_gfx1250, rj_arith_s_ceil_f16_gfx1150,
-    rj_arith_s_floor_f16_gfx1150, rj_arith_s_trunc_f16_gfx1150, rj_arith_s_rndne_f16_gfx1150,
-    rj_arith_s_ceil_f32_gfx1150, rj_arith_s_floor_f32_gfx1150, rj_arith_s_trunc_f32_gfx1150,
-    rj_arith_s_rndne_f32_gfx1150]
+    rj_arith_s_fmac_f32, rj_arith_s_fmac_f16, rj_arith_s_fmaak_f32, rj_arith_s_fmamk_f32,
+    rj_arith_s_fmac_f16_gfx1250, rj_arith_s_fmac_f32_gfx1250, rj_arith_s_fmaak_f32_gfx1250,
+    rj_arith_s_fmamk_f32_gfx1250, rj_arith_s_fmac_f16_gfx1150, rj_arith_s_fmac_f32_gfx1150,
+    rj_arith_s_fmaak_f32_gfx1150, rj_arith_s_fmamk_f32_gfx1150, rj_arith_s_ceil_f32,
+    rj_arith_s_ceil_f16, rj_arith_s_floor_f32, rj_arith_s_floor_f16, rj_arith_s_trunc_f32,
+    rj_arith_s_trunc_f16, rj_arith_s_rndne_f32, rj_arith_s_rndne_f16, rj_arith_s_ceil_f16_gfx1250,
+    rj_arith_s_ceil_f32_gfx1250, rj_arith_s_floor_f16_gfx1250, rj_arith_s_floor_f32_gfx1250,
+    rj_arith_s_trunc_f16_gfx1250, rj_arith_s_trunc_f32_gfx1250, rj_arith_s_rndne_f16_gfx1250,
+    rj_arith_s_rndne_f32_gfx1250, rj_arith_s_ceil_f16_gfx1150, rj_arith_s_floor_f16_gfx1150,
+    rj_arith_s_trunc_f16_gfx1150, rj_arith_s_rndne_f16_gfx1150, rj_arith_s_ceil_f32_gfx1150,
+    rj_arith_s_floor_f32_gfx1150, rj_arith_s_trunc_f32_gfx1150, rj_arith_s_rndne_f32_gfx1150]
 
 end ScalarFp
 

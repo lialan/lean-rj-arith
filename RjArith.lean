@@ -80,5 +80,6 @@ import RjArith.Scalar.FpCompare
 import RjArith.Scalar.HalfExpLog
 import RjArith.Scalar.Round
 import RjArith.Scalar.Fp
+import RjArith.Scalar.Fma
 import RjArith.Api.ScalarFp
 import RjArith.Api.Registry

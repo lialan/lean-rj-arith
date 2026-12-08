@@ -361,7 +361,7 @@ def render_fma(c, body, defs, sha):
     if args[:3] != ['flags', 'instruction_flags', 'd']:
         raise Error(f'{c.name}: unexpected scalar_fma.cpp arguments {args}')
     x, y, z = args[3:6]
-    d = c.rd('d')
+    d = c.rd('d') if acc else '0'
     ops = [fma_operand(c, v) for v in (x, y, z)]
     shape = f'`{x} * {y} + {"d" if acc else z}`'
     if gfx1250:
