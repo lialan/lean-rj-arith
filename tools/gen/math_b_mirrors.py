@@ -5,8 +5,8 @@
 The 122 entry points of src/math/cdna_unary.cpp, cdna_half.cpp, rcp_iflag.cpp, bf16_gfx1250.cpp,
 trig.cpp, half_trig.cpp, trig_preop.cpp, cdna_trig_preop.cpp and tanh_gfx1250.cpp each forward
 to one kernel of RjArith/Amdgpu/Math/{Cdna,RcpIflag,Bf16,Trig,TrigPreop,Tanh}.lean behind one of
-four mirror shapes (`unaryMirror`, `bf16Mirror`, `preopMirror`, `withModeOperand`), so their
-mirrors and registry are generated from the entry names:
+three mirror shapes (`unaryMirror`, `preopMirror`, and `withModeOperand` around
+`unaryMirror`), so their mirrors and registry are generated from the entry names:
 
 - the kernel and its arguments follow from the upstream file, the operation, the element format,
   the wave size and the architecture suffix of the name (`kernel` below);
@@ -155,7 +155,7 @@ def kernel(e):
         return 'unary', fmt, f'{call} flags exec inst d a', call
     if f == 'bf16_gfx1250.cpp':
         call = f'bf16Run .{op}'
-        return 'bf16', fmt, f'{call} flags exec inst d a', call
+        return 'unary', fmt, f'{call} flags exec inst d a', call
     if f == 'trig_preop.cpp':
         call = f'rdnaPreopEntry {"true" if arch == "" else "false"} {"true" if arch == "gfx950" else "false"}'
         return 'preop', fmt, f'{call} flags inst exec d aHigh b', call
@@ -222,7 +222,7 @@ def render(entries, ranges, sha):
     w('`bf16_gfx1250.cpp`, `trig.cpp`, `half_trig.cpp`, `trig_preop.cpp`, `cdna_trig_preop.cpp` and')
     w('`tanh_gfx1250.cpp` (declared in `rj_arith_math.h`). The kernels are in')
     w('`RjArith.Amdgpu.Math` (`Cdna`, `RcpIflag`, `Bf16`, `Trig`, `TrigPreop`, `Tanh`); the mirror')
-    w('shapes are `unaryMirror` (FP32 and FP16), `bf16Mirror`, `preopMirror` (FP64 in two VGPRs) and')
+    w('shapes are `unaryMirror` (FP32, FP16 and BF16), `preopMirror` (FP64 in two VGPRs) and')
     w('`withModeOperand` (gfx908 FP16 SIN/COS, whose controls are the scalar `mode`).')
     w('')
     w('NaN freedom follows docs/SPEC.md §3 and the inventory: mode 0 is loose; modes 1 and 7 are')
@@ -232,7 +232,7 @@ def render(entries, ranges, sha):
     w('-/')
     w('namespace RjArith.Api')
     w('open RjArith RjArith.Amdgpu')
-    w('open RjArith.Amdgpu.Math (unaryMirror bf16Mirror preopMirror withModeOperand)')
+    w('open RjArith.Amdgpu.Math (unaryMirror preopMirror withModeOperand)')
     w('')
     for e in entries:
         shape, fmt, call, short = kernel(e)
@@ -260,8 +260,6 @@ def render(entries, ranges, sha):
             w(f'  unaryMirror .{fmt} "{status}" {rule} fun flags inst exec d a =>')
         elif shape == 'mode':
             w(f'  withModeOperand <| unaryMirror .{fmt} "{status}" {rule} fun flags inst exec d a =>')
-        elif shape == 'bf16':
-            w(f'  bf16Mirror "{status}" {rule} fun flags inst exec d a =>')
         else:
             w(f'  preopMirror (n := {wave}) "{status}" {rule} fun flags inst exec d aHigh b =>')
         w(f'    Math.{call}')

@@ -11,7 +11,7 @@ Entry-point mirrors of `src/math/cdna_unary.cpp`, `cdna_half.cpp`, `rcp_iflag.cp
 `bf16_gfx1250.cpp`, `trig.cpp`, `half_trig.cpp`, `trig_preop.cpp`, `cdna_trig_preop.cpp` and
 `tanh_gfx1250.cpp` (declared in `rj_arith_math.h`). The kernels are in
 `RjArith.Amdgpu.Math` (`Cdna`, `RcpIflag`, `Bf16`, `Trig`, `TrigPreop`, `Tanh`); the mirror
-shapes are `unaryMirror` (FP32 and FP16), `bf16Mirror`, `preopMirror` (FP64 in two VGPRs) and
+shapes are `unaryMirror` (FP32, FP16 and BF16), `preopMirror` (FP64 in two VGPRs) and
 `withModeOperand` (gfx908 FP16 SIN/COS, whose controls are the scalar `mode`).
 
 NaN freedom follows docs/SPEC.md §3 and the inventory: mode 0 is loose; modes 1 and 7 are
@@ -21,7 +21,7 @@ other mode is bit-exact. Gaps: G1 (`tanhf`, `RjArith.Amdgpu.Math.tanhBits`) and 
 -/
 namespace RjArith.Api
 open RjArith RjArith.Amdgpu
-open RjArith.Amdgpu.Math (unaryMirror bf16Mirror preopMirror withModeOperand)
+open RjArith.Amdgpu.Math (unaryMirror preopMirror withModeOperand)
 
 /-- `V_RCP_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .rcp`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:100-104 @ e74d2436 -/
@@ -538,49 +538,49 @@ def rj_arith_v_rcp_iflag_f32_w64_gfx950 : Mirror :=
 /-- `V_RCP_BF16`, gfx1250, Wave32: `bf16Run .rcp`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/bf16_gfx1250.cpp:172-176 @ e74d2436 -/
 def rj_arith_v_rcp_bf16_w32_gfx1250 : Mirror :=
-  bf16Mirror "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
+  unaryMirror .bf16 "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
     Math.bf16Run .rcp flags exec inst d a
 
 /-- `V_RSQ_BF16`, gfx1250, Wave32: `bf16Run .rsq`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/bf16_gfx1250.cpp:179-183 @ e74d2436 -/
 def rj_arith_v_rsq_bf16_w32_gfx1250 : Mirror :=
-  bf16Mirror "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
+  unaryMirror .bf16 "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
     Math.bf16Run .rsq flags exec inst d a
 
 /-- `V_SQRT_BF16`, gfx1250, Wave32: `bf16Run .sqrt`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/bf16_gfx1250.cpp:186-190 @ e74d2436 -/
 def rj_arith_v_sqrt_bf16_w32_gfx1250 : Mirror :=
-  bf16Mirror "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
+  unaryMirror .bf16 "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
     Math.bf16Run .sqrt flags exec inst d a
 
 /-- `V_EXP_BF16`, gfx1250, Wave32: `bf16Run .exp`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/bf16_gfx1250.cpp:193-197 @ e74d2436 -/
 def rj_arith_v_exp_bf16_w32_gfx1250 : Mirror :=
-  bf16Mirror "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
+  unaryMirror .bf16 "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
     Math.bf16Run .exp flags exec inst d a
 
 /-- `V_LOG_BF16`, gfx1250, Wave32: `bf16Run .log`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/bf16_gfx1250.cpp:200-204 @ e74d2436 -/
 def rj_arith_v_log_bf16_w32_gfx1250 : Mirror :=
-  bf16Mirror "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
+  unaryMirror .bf16 "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
     Math.bf16Run .log flags exec inst d a
 
 /-- `V_SIN_BF16`, gfx1250, Wave32: `bf16Run .sin`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/bf16_gfx1250.cpp:207-211 @ e74d2436 -/
 def rj_arith_v_sin_bf16_w32_gfx1250 : Mirror :=
-  bf16Mirror "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
+  unaryMirror .bf16 "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
     Math.bf16Run .sin flags exec inst d a
 
 /-- `V_COS_BF16`, gfx1250, Wave32: `bf16Run .cos`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/bf16_gfx1250.cpp:214-218 @ e74d2436 -/
 def rj_arith_v_cos_bf16_w32_gfx1250 : Mirror :=
-  bf16Mirror "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
+  unaryMirror .bf16 "excp_flag_user" ⟨.loose, .loose⟩ fun flags inst exec d a =>
     Math.bf16Run .cos flags exec inst d a
 
 /-- `V_TANH_BF16`, gfx1250, Wave32: `bf16Run .tanh`; G1 (`tanhf`) in modes 0, 1, 7.
 Upstream: emulation/rocjitsu/lib/arith/src/math/bf16_gfx1250.cpp:221-225 @ e74d2436 -/
 def rj_arith_v_tanh_bf16_w32_gfx1250 : Mirror :=
-  bf16Mirror "excp_flag_user" ⟨.loose, .exact⟩ fun flags inst exec d a =>
+  unaryMirror .bf16 "excp_flag_user" ⟨.loose, .exact⟩ fun flags inst exec d a =>
     Math.bf16Run .tanh flags exec inst d a
 
 /-- `V_SIN_F32`, gfx11, Wave32: `trigEntry false true`.
