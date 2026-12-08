@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Generate RjArith/Api/ConversionLowp.lean, the low-precision conversion mirrors, from the pinned
 upstream sources emulation/rocjitsu/lib/arith/src/conversion/{fp8_conversion,fp8_narrow,
-scaled_narrow,scaled_widen,wide_scaled_narrow,wide_scaled_widen}.cpp.
+scaled_narrow,scaled_widen,wide_scaled_narrow,wide_scaled_widen,older_cdna}.cpp.
 
 Each entry point there is an entry prologue (resolve Compatibility to strict and reject reserved
 modes, or `loose_only`; none in the scaled files, whose templates validate) and one call of a
@@ -17,9 +17,13 @@ parameter name from inventory/db/entry_points.jsonl (`mode` value parameters are
 writes one mirror per entry (a builder of the generated module at those arguments), the per-entry
 `_eq` theorems and the registry. The pinned short commit comes from inventory/upstream.lock.json.
 
-The `_gfx9` wrappers of older_cdna.cpp are not generated: they forward to basic-conversion entry
-points (30 to `_gfx942` ones, 24 to unsuffixed RDNA ones), which are not translated on this branch
-(see `RjArith.Amdgpu.Conversion.OlderCdna.wrap`).
+The `_gfx9` entry points of older_cdna.cpp are policy wrappers: `loose_only`, for entries with a
+`trapsts` operand the mode-3 call of the target with EXEC 0 and null operands, then the call of the
+target with the wrapper's own arguments. The target is the `_gfx942` entry point of the same
+instruction (30 entries) or the unsuffixed RDNA one (24); the generator checks that shape in full
+and the inventory (callee, NaN freedom Loose in modes 0, 1 and 7, the target's operands and
+parameters), requires the target's mirror in RjArith/Api/ConversionBasic.lean, and writes the
+mirror as `RjArith.Amdgpu.Conversion.OlderCdna.wrap` of the target's mirror.
 
 Usage: conversion_lowp_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -37,10 +41,13 @@ import textwrap
 
 SRC_DIR = 'emulation/rocjitsu/lib/arith/src/conversion'
 FILES = ['fp8_conversion.cpp', 'fp8_narrow.cpp', 'scaled_narrow.cpp', 'scaled_widen.cpp',
-         'wide_scaled_narrow.cpp', 'wide_scaled_widen.cpp']
+         'wide_scaled_narrow.cpp', 'wide_scaled_widen.cpp', 'older_cdna.cpp']
 HEADER_SRC = 'emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h'
 OUT = os.path.join('RjArith', 'Api', 'ConversionLowp.lean')
-ENTRIES = 223
+BASIC = os.path.join('RjArith', 'Api', 'ConversionBasic.lean')
+ENTRIES = 277
+# `_gfx9` wrappers per target: the `_gfx942` entry point or the unsuffixed (RDNA) one.
+GFX9_TARGETS = {'gfx942': 30, 'unsuffixed': 24}
 WIDTH = 100  # line width of the generated file (citation lines excepted)
 
 
@@ -77,6 +84,8 @@ import RjArith.Core.Frame
 import RjArith.Amdgpu.Conversion.Lowp.Fp8
 import RjArith.Amdgpu.Conversion.Lowp.Scaled
 import RjArith.Amdgpu.Conversion.Lowp.WideScaled
+import RjArith.Amdgpu.Conversion.OlderCdna
+import RjArith.Api.ConversionBasic
 
 /-!
 # Low-precision conversion mirrors
@@ -84,15 +93,21 @@ import RjArith.Amdgpu.Conversion.Lowp.WideScaled
 Entry-point mirrors of the FP8/BF8, scaled and wide scaled conversions (`rj_arith_conversion.h`):
 `fp8_conversion.cpp` (FP8/BF8 to FP32/FP16), `fp8_narrow.cpp` (FP32/FP16 to FP8/BF8, nearest even
 and stochastic), `scaled_narrow.cpp`/`scaled_widen.cpp` (gfx950 SCALEF32 single and pair forms)
-and `wide_scaled_narrow.cpp`/`wide_scaled_widen.cpp` (gfx950 PK32/2XPK16, gfx1250 PK8/PK16). The
-kernels are in `RjArith.Amdgpu.Conversion.Lowp` (`Fp8`, `Scaled`, `WideScaled`); each mirror is one
-builder below at the entry's template and policy arguments (`_eq` theorems).
+and `wide_scaled_narrow.cpp`/`wide_scaled_widen.cpp` (gfx950 PK32/2XPK16, gfx1250 PK8/PK16), and
+the older CDNA (gfx9) wrappers of `older_cdna.cpp`. The kernels are in
+`RjArith.Amdgpu.Conversion.Lowp` (`Fp8`, `Scaled`, `WideScaled`); each mirror is one builder below
+at the entry's template and policy arguments (`_eq` theorems). Each `_gfx9` mirror is
+`RjArith.Amdgpu.Conversion.OlderCdna.wrap` of the basic-conversion mirror it forwards to
+(`RjArith.Api.ConversionBasic`: the `_gfx942` entry point of the instruction, or the unsuffixed
+one for 24 entries): Loose only, mode 3 refused (after validating through the target when the
+entry has a `trapsts` operand), the target's outputs.
 
-Every output is `d` in its element format. NaN freedom follows
+The outputs of the FP8 and scaled mirrors are `d` in its element format. NaN freedom follows
 `inventory/db/semantic_mapping.jsonl`: the written elements of active lanes are free in mode 0,
-and also in modes 1 and 7 for the entries that resolve Compatibility to Loose (`loose_only` and
-the gfx1250 wide forms); the FP8 narrowings whose CLAMP selects the unsigned E5M3 format are exact
-under CLAMP (`0x7f` is finite there).
+and also in modes 1 and 7 for the entries that resolve Compatibility to Loose (`loose_only`, the
+gfx1250 wide forms and the `_gfx9` wrappers, which free what a Loose call of their target frees);
+the FP8 narrowings whose CLAMP selects the unsigned E5M3 format are exact under CLAMP (`0x7f` is
+finite there).
 
 Generated by `tools/gen/conversion_lowp_mirrors.py`; regenerate instead of editing (`--check`
 compares this file with the generator's output).
@@ -567,6 +582,41 @@ def scaled(name, body, fname):
     return None
 
 
+# The `_gfx9` wrappers: `loose_only`, with a status operand the mode-3 call of the target with
+# EXEC 0 and null operands, then the target with the wrapper's own arguments.
+GFX9_RE = re.compile(
+    r'int (?P<base>rj_arith_\w+)_gfx9\(uint64_t flags, uint(?P<xw>32|64)_t exec_mask, uint64_t '
+    r'instruction_flags(?P<params>(?:, (?:\[\[maybe_unused\]\] )?(?:const )?uint32_t '
+    r'\*(?:const \*)?\w+)+)\) \{ if \(int error = loose_only\(flags, '
+    r'/\*status_operand=\*/(?P<st>true|false)\)\) \{ return error; \} (?:if '
+    r'\(reports_fp_status\(flags\)\) \{ const int error = (?P<probe>rj_arith_\w+)\(flags, 0, '
+    r'instruction_flags(?P<nulls>(?:, nullptr)+)\); return error \? error : '
+    r'RJ_ARITH_ERROR_UNSUPPORTED_FP_STATUS; \} )?return (?P<target>rj_arith_\w+)\(flags, '
+    r'exec_mask, instruction_flags(?P<args>(?:, \w+)+)\); \}')
+GFX9_PARAM = r', (?:\[\[maybe_unused\]\] )?(?:const )?uint32_t \*(?:const \*)?(\w+)'
+
+
+def gfx9(name, body):
+    t = GFX9_RE.fullmatch(body)
+    if not t or t['base'] + '_gfx9' != name:
+        return None
+    base, target = t['base'], t['target']
+    params = re.findall(GFX9_PARAM, t['params'])
+    status = t['st'] == 'true'
+    # Arguments forwarded in order; a status operand exactly for the entries with `trapsts`,
+    # whose mode-3 call goes to the same target with one null per operand.
+    if t['args'][2:].split(', ') != params or not base.endswith('_w' + t['xw']):
+        return None
+    if status != (params[-1] == 'trapsts') or status != (t['probe'] is not None):
+        return None
+    if status and (t['probe'] != target or t['nulls'] != ', nullptr' * len(params)):
+        return None
+    if target not in (base + '_gfx942', base):
+        return None
+    return dict(kind='gfx9', wave=int(t['xw']), status=status, target=target, loose=True,
+                to='gfx942' if target != base else 'unsuffixed')
+
+
 def inventory(repo):
     sem, eps = {}, {}
     for fname, into, key in (('semantic_mapping.jsonl', sem, 'entry'),
@@ -604,6 +654,41 @@ def show(freedoms):
     return '{' + ', '.join(f'{m}: {v}' for m, v in sorted(freedoms.items())) + '}'
 
 
+def basic_mirrors(repo):
+    """Names of the mirrors of RjArith/Api/ConversionBasic.lean."""
+    path = os.path.join(repo, BASIC)
+    try:
+        with open(path) as f:
+            return set(re.findall(r'^def (rj_arith_\w+) : Mirror', f.read(), re.M))
+    except OSError as e:
+        fail(f'cannot read {path}: {e}')
+
+
+def unattributed(params):
+    return [[p[0].replace('[[maybe_unused]] ', ''), *p[1:]] for p in params]
+
+
+def check_gfx9(name, e, sem, eps, basic):
+    """Cross-check a `_gfx9` wrapper with the inventory and its target's mirror."""
+    t = e['target']
+    for x in (name, t):
+        if x not in sem or x not in eps:
+            fail(f'{x}: not in the inventory')
+    r = sem[name]
+    if r.get('public_callees') != [t]:
+        fail(f'{name}: inventory callees {r.get("public_callees")}, forwards to {t}')
+    got = nan_freedoms(r)
+    if got != LOOSE_FREEDOM:
+        fail(f'{name}: inventory NaN freedom {show(got)}, expected {show(LOOSE_FREEDOM)}')
+    if r.get('operands') != sem[t].get('operands'):
+        fail(f'{name}: inventory operands differ from {t}')
+    if (unattributed(eps[name]['params']) != unattributed(eps[t]['params'])
+            or eps[name].get('wave') != e['wave'] or eps[t].get('wave') != e['wave']):
+        fail(f'{name}: parameters differ from {t}')
+    if t not in basic:
+        fail(f'{name}: {t} has no mirror in {BASIC}')
+
+
 def check_inventory(name, e, sem, eps):
     """Cross-check the template reading with the inventory; returns the register counts."""
     if name not in sem or name not in eps:
@@ -638,6 +723,8 @@ def check_inventory(name, e, sem, eps):
 def lean_entry(name, e):
     """(builder expression, element format) of an entry."""
     k, w = e['kind'], e['wave']
+    if k == 'gfx9':
+        return f'Amdgpu.Conversion.OlderCdna.wrap {B[str(e["status"]).lower()]} {e["target"]}', None
     ins, regs = e['ins'], e['regs']
     mw = B[str(e.get('mode_word', False)).lower()]
     if k == 'widen':
@@ -702,6 +789,11 @@ def describe(name, e):
     mnem, wave, arch = m.groups()
     arch = f', {arch}' if arch else ''
     k = e['kind']
+    if k == 'gfx9':
+        mode3 = ('; mode 3 validates through it, then is unsupported FP status' if e['status']
+                 else '')
+        to = e['target']
+        return f'`{mnem.upper()}`, Wave{wave}{arch}: Loose only, forwarding to `{to}`{mode3}.'
     if k == 'widen':
         what = {'gfx12': 'gfx12 NaNs', 'gfx942': 'FNUZ', 'gfx950': 'gfx950 NaNs',
                 'ocpSignedNan': 'OCP, signed NaNs', 'gfx1250': 'E5M3 under CLAMP'}[e['policy']]
@@ -720,23 +812,34 @@ def describe(name, e):
 
 def parse(rj, repo):
     sem, eps = inventory(repo)
+    basic = basic_mirrors(repo)
     entries = []
+    targets = {k: 0 for k in GFX9_TARGETS}
     for fname in FILES:
         for name, s, t, body in definitions(rj, fname):
             if fname == 'fp8_conversion.cpp':
                 e = fp8_widen(name, body)
             elif fname == 'fp8_narrow.cpp':
                 e = fp8_narrow(name, body)
+            elif fname == 'older_cdna.cpp':
+                e = gfx9(name, body)
             else:
                 e = scaled(name, body, fname)
             if e is None:
                 fail(f'{name}: unexpected definition at {SRC_DIR}/{fname}:{s}')
-            e = check_inventory(name, e, sem, eps)
-            expr, fmt = lean_entry(name, e)
-            lay = e['layout']
-            if not (lay == LAYOUT[fmt] or (lay == 'unknown' and e.get('clamp'))):
-                fail(f'{name}: inventory NaN layout {lay}, mirror {fmt}')
+            if e['kind'] == 'gfx9':
+                check_gfx9(name, e, sem, eps, basic)
+                targets[e['to']] += 1
+                expr, _ = lean_entry(name, e)
+            else:
+                e = check_inventory(name, e, sem, eps)
+                expr, fmt = lean_entry(name, e)
+                lay = e['layout']
+                if not (lay == LAYOUT[fmt] or (lay == 'unknown' and e.get('clamp'))):
+                    fail(f'{name}: inventory NaN layout {lay}, mirror {fmt}')
             entries.append((name, fname, s, t, expr, describe(name, e)))
+    if targets != GFX9_TARGETS:
+        fail(f'expected _gfx9 wrappers per target {GFX9_TARGETS}, found {targets}')
     if len(entries) != ENTRIES:
         fail(f'expected {ENTRIES} entry points, found {len(entries)}')
     return entries
@@ -772,8 +875,9 @@ def generate(entries, sha):
     w('')
     w(f'/-- The low-precision conversion registry: the {ENTRIES} entry points of')
     w('`fp8_conversion.cpp`, `fp8_narrow.cpp`, `scaled_narrow.cpp`, `scaled_widen.cpp`,')
-    w('`wide_scaled_narrow.cpp` and `wide_scaled_widen.cpp`.')
-    w(f'Upstream: {HEADER_SRC}:119-2803 @ {sha} -/')
+    w('`wide_scaled_narrow.cpp`, `wide_scaled_widen.cpp` and `older_cdna.cpp`.')
+    w(f'Upstream: {HEADER_SRC}:119-2803 @ {sha}')
+    w(f'Upstream: {HEADER_SRC}:2805-3022 @ {sha} -/')
     w('def registry : List (String × Mirror) :=')
     rows, row = [], []
     for n in names:

@@ -14,9 +14,10 @@ unsupported), except that entries with a `trapsts` operand answer mode 3 by vali
 empty call of the target (EXEC 0) and then refusing with `UNSUPPORTED_FP_STATUS`; every other call
 is the target's with the resolved flags.
 
-`wrap` is that policy over a target mirror. The empty call keeps the operands of the frame
-(upstream passes null pointers; with EXEC 0 the targets return after validation without touching
-operands, so the operands cannot matter) and its outputs are discarded.
+`wrap` is that policy over a target mirror; each `_gfx9` mirror (`RjArith.Api.ConversionLowp`) is
+`wrap` of the basic-conversion mirror its entry forwards to. The empty call keeps the operands of
+the frame (upstream passes null pointers; with EXEC 0 the targets return after validation without
+touching operands, so the operands cannot matter) and its outputs are discarded.
 
 Every call that reaches the target (modes 0, 1 and 7) is NaN-free under the wrapper's own Loose
 contract (the inventory's `loose` in modes 0, 1 and 7), whatever the target's freedom in mode 1:

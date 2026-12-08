@@ -2,7 +2,8 @@
 """Test of tools/gen/conversion_lowp_mirrors.py: the committed RjArith/Api/ConversionLowp.lean is
 the generator's output (`--check`), generation into an empty tree reproduces it byte for byte,
 `--check` reports a changed or missing file with exit status 1, and an unexpected upstream
-definition or an inventory disagreement is an error (exit status 2).
+definition, an inventory disagreement or a `_gfx9` target without a basic-conversion mirror is an
+error (exit status 2).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_conversion_lowp_mirrors.py   (from anywhere)
@@ -17,8 +18,9 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOL = os.path.join(ROOT, 'tools', 'gen', 'conversion_lowp_mirrors.py')
 OUT = os.path.join('RjArith', 'Api', 'ConversionLowp.lean')
+BASIC = os.path.join('RjArith', 'Api', 'ConversionBasic.lean')
 FILES = ['fp8_conversion.cpp', 'fp8_narrow.cpp', 'scaled_narrow.cpp', 'scaled_widen.cpp',
-         'wide_scaled_narrow.cpp', 'wide_scaled_widen.cpp']
+         'wide_scaled_narrow.cpp', 'wide_scaled_widen.cpp', 'older_cdna.cpp']
 
 rj = os.environ.get('RJ')
 assert rj, 'set RJ to emulation/rocjitsu of the pinned rocm-systems checkout'
@@ -41,6 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ('upstream.lock.json', os.path.join('db', 'semantic_mapping.jsonl'),
                  os.path.join('db', 'entry_points.jsonl')):
         shutil.copy(os.path.join(ROOT, 'inventory', name), os.path.join(tmp, 'inventory', name))
+    shutil.copy(os.path.join(ROOT, BASIC), os.path.join(tmp, BASIC))
     target = os.path.join(tmp, OUT)
 
     # A missing file fails the check.
@@ -101,6 +104,27 @@ with tempfile.TemporaryDirectory() as tmp:
     inventory_error(strict, lambda r: r['operands']['outputs'][0]['nan_layout'].update(
         format='unknown'), 'inventory NaN layout unknown')
 
+    # A `_gfx9` wrapper is Loose in modes 0, 1 and 7, calls its target only, and has the target's
+    # operands.
+    gfx9 = 'rj_arith_v_cvt_pk_u8_f32_w32_gfx9'
+    for mode, value in (('1', 'none'), ('7', 'per-call'), ('2', 'loose')):
+        inventory_error(gfx9, set_freedom(mode, value), 'inventory NaN freedom')
+    inventory_error(gfx9, lambda r: r.__setitem__('public_callees', [gfx9[:-len('_gfx9')]]),
+                    'inventory callees')
+    inventory_error(gfx9, lambda r: r['operands']['inputs'].pop(), 'inventory operands differ')
+    with open(sem, 'w') as f:
+        f.write(pristine)
+
+    # The target of a `_gfx9` wrapper needs its basic-conversion mirror.
+    with open(os.path.join(tmp, BASIC)) as f:
+        basic = f.read()
+    with open(os.path.join(tmp, BASIC), 'w') as f:
+        f.write(basic.replace('def rj_arith_v_cvt_f32_i32_w64 : Mirror',
+                              'def rj_arith_v_cvt_f32_i32_w64_renamed : Mirror', 1))
+    rc, out = run('--root', tmp)
+    assert rc == 2 and 'rj_arith_v_cvt_f32_i32_w64_gfx9: rj_arith_v_cvt_f32_i32_w64 has no mirror' \
+        in out, out
+
 
 def upstream_edit(fname, entry, edit):
     """--check against a copy of the upstream sources whose `entry` definition is edited."""
@@ -156,7 +180,24 @@ for fname, entry, edit in (
         ('wide_scaled_narrow.cpp', 'rj_arith_v_cvt_scalef32_pk16_fp6_f32_w32_gfx1250',
          at_start('flags &= ~RJ_ARITH_FP16_OVFL;')),
         ('wide_scaled_widen.cpp', 'rj_arith_v_cvt_scalef32_pk32_f32_fp6_w32_gfx950',
-         at_start('instruction_flags &= ~0x30000ull;'))):
+         at_start('instruction_flags &= ~0x30000ull;')),
+        ('older_cdna.cpp', 'rj_arith_v_cvt_pk_u8_f32_w32_gfx9',
+         at_start('flags |= RJ_ARITH_FP16_OVFL;')),
+        ('older_cdna.cpp', 'rj_arith_v_cvt_pk_u8_f32_w32_gfx9',
+         lambda d: d.replace('/*status_operand=*/true', '/*status_operand=*/false', 1)),
+        ('older_cdna.cpp', 'rj_arith_v_cvt_pk_u8_f32_w32_gfx9',
+         lambda d: d.replace('_gfx942(flags, exec_mask', '_gfx950(flags, exec_mask', 1)),
+        ('older_cdna.cpp', 'rj_arith_v_cvt_pk_u8_f32_w32_gfx9',
+         lambda d: d.replace('_gfx942(flags, 0,', '_gfx950(flags, 0,', 1)),
+        ('older_cdna.cpp', 'rj_arith_v_cvt_pk_u8_f32_w32_gfx9',
+         lambda d: d.replace('d, a, b, c,', 'd, b, a, c,', 1)),
+        ('older_cdna.cpp', 'rj_arith_v_cvt_pk_u8_f32_w32_gfx9',
+         lambda d: d.replace('nullptr, nullptr);', 'nullptr);', 1)),
+        ('older_cdna.cpp', 'rj_arith_v_cvt_f32_i32_w32_gfx9',
+         lambda d: d.replace('rj_arith_v_cvt_f32_i32_w32(', 'rj_arith_v_cvt_f32_u32_w32(', 1)),
+        ('older_cdna.cpp', 'rj_arith_v_cvt_f32_i32_w32_gfx9',
+         lambda d: d.replace('return rj_arith', 'if (!exec_mask) { return 0; }\n  return rj_arith',
+                             1))):
     rc, out = upstream_edit(fname, entry, edit)
     assert rc == 2 and f'{entry}: unexpected definition' in out, (entry, out)
 
