@@ -38,11 +38,16 @@ Covered:
   `swmmac4BField`, and the destination layout `swmmacDest` (equal to `wmmaHalfOutput`,
   `swmmacDest_eq_wmmaHalfOutput`).
 
+* gfx1250/gfx1251 FP WMMA: the packed 16-bit output words (`gfx1250PackedOutputPair`), the
+  32-row mixed-format output (`gfx1250MixedOutput`), the FP32 4-K and FP64 inputs
+  (`gfx1250F32Input`, `gfx1251F64Input`), the FP64 register-pair output (`gfx1251F64Output`), the
+  mixed-format element addressing (`matrixFormatBits`, `gfx1250MixedInput`, `gfx1250MixedPiece`,
+  `readPacked`) and the scale bytes (`gfx1250ScaleField`). Element decoding is in
+  `RjArith.Amdgpu.Matrix`.
+
 Not covered (FP units add them): the gfx950 FP32 MFMA lane rules (`a_lane_f32_gfx950`,
 `b_lane_perm_gfx950` in `src/mfma/mfma_f32.cpp`: `M`-lane A blocks on single-batch shapes and a
-`lane % 16` fallback); 64-bit elements spread over two VGPRs (MFMA F64, gfx1251 WMMA F64); the
-gfx1250 mixed-format layouts (`src/wmma/gfx1250_mixed.h`), FP8/FP6/FP4 decoders and scale operands;
-`mfma_clamp_overflow`.
+`lane % 16` fallback); 64-bit elements of MFMA F64; `mfma_clamp_overflow`.
 
 Everything is `Nat` arithmetic on indices, total for all arguments. The `Bijection` lemmas state,
 for each output shape in use, that the output layout is a bijection onto the operand words; each
@@ -540,6 +545,123 @@ def gfx1250SparseSelected {r : Nat} (index : Vector (Vgpr 32) r) (entries row t 
   let lane := row + 16 * (t / entries)
   let slot := t % entries
   4 * (t / 2) + (word index ⟨slot / 16, lane⟩ >>> (2 * (slot % 16))).toNat % 4
+
+/-- The packed 16-bit C/D word of row pair `g` (rows `2g`, `2g + 1`) and column `col`: VGPR `g % 4`,
+lanes 16..31 for pairs 4..7 (`gfx1250PackedOutputPair_field`).
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_half.h:68-92 @ e74d2436 -/
+def gfx1250PackedOutputPair (g col : Nat) : Word := ⟨g % 4, col + 16 * (g / 4)⟩
+
+/-- `gfx1250PackedOutputPair` on (row pair, column) pairs. -/
+def gfx1250PackedOutputPairAt (x : Nat × Nat) : Word := gfx1250PackedOutputPair x.1 x.2
+
+/-- The inverse of `gfx1250PackedOutputPair` (Lean-only): upstream's packed store loop computes
+the even row `2 * reg + 8 * (lane / 16)` and column `lane % 16` of each word.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_half.h:68-70 @ e74d2436 -/
+def gfx1250PackedOutputPairCoord (w : Word) : Nat × Nat := (w.reg + 4 * (w.lane / 16), w.lane % 16)
+
+theorem gfx1250PackedOutputPair_bijection :
+    Bijection 4 32 (fun x => x.1 < 8 ∧ x.2 < 16) gfx1250PackedOutputPairAt
+      gfx1250PackedOutputPairCoord :=
+  Bijection.ofPairs (by decide +kernel) (by decide +kernel)
+
+/-- Row `2g + h` of a packed output lives in the word of pair `g`, half `h`. -/
+theorem gfx1250PackedOutputPair_field (g h col : Nat) (hh : h < 2) :
+    gfx1250PackedOutput (2 * g + h) col =
+      ⟨(gfx1250PackedOutputPair g col).reg, (gfx1250PackedOutputPair g col).lane, 16 * h⟩ := by
+  simp only [gfx1250PackedOutput, gfx1250PackedOutputPair, Field.mk.injEq]
+  omega
+
+/-- The C/D word of output element (`row`, `col`) of a gfx1250 mixed-format WMMA with `M` 16 or
+32 rows: rows 16..31 of the 32-row FP4 forms continue in VGPRs 8..15 (`8 * (row / 16) + row % 8`,
+lane `col + 16 * (row % 16 / 8)`); for 16 rows it is `gfx1250Output`
+(`gfx1250MixedOutput_eq_gfx1250Output`).
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:68,106 @ e74d2436 -/
+def gfx1250MixedOutput (row col : Nat) : Word := ⟨8 * (row / 16) + row % 8, col + 16 * (row % 16 / 8)⟩
+
+/-- `gfx1250MixedOutput` on (row, column) pairs. -/
+def gfx1250MixedOutputAt (x : Nat × Nat) : Word := gfx1250MixedOutput x.1 x.2
+
+/-- The inverse of `gfx1250MixedOutput` (Lean-only, `gfx1250MixedOutput_bijection`). -/
+def gfx1250MixedOutputCoord (w : Word) : Nat × Nat :=
+  (16 * (w.reg / 8) + w.reg % 8 + 8 * (w.lane / 16), w.lane % 16)
+
+theorem gfx1250MixedOutput_bijection :
+    Bijection 16 32 (fun x => x.1 < 32 ∧ x.2 < 16) gfx1250MixedOutputAt gfx1250MixedOutputCoord :=
+  Bijection.ofPairs (by decide +kernel) (by decide +kernel)
+
+theorem gfx1250MixedOutput_eq_gfx1250Output (row col : Nat) (h : row < 16) :
+    gfx1250MixedOutput row col = gfx1250Output row col := by
+  simp only [gfx1250MixedOutput, gfx1250Output, Word.mk.injEq]
+  omega
+
+/-- The FP32 A/B word of element `k` (in [0, 4)) of row (A) or column (B) `index` of
+`V_WMMA_F32_16X16X4_F32`: two adjacent K elements occupy two VGPRs, the next pair the upper half
+wave.
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_f32.h:25-30 @ e74d2436 -/
+def gfx1250F32Input (index k : Nat) : Word := ⟨k % 2, index + 16 * (k / 2)⟩
+
+/-- The low word of FP64 A/B element `k` (in [0, 4)) of row (A) or column (B) `index` of
+`V_WMMA_F64_16X16X4_F64`; the high word is in the next VGPR.
+Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:97-103 @ e74d2436 -/
+def gfx1251F64Input (index k : Nat) : Word := ⟨2 * (k % 2), index + 16 * (k / 2)⟩
+
+/-- The low C/D word of FP64 output element (`row`, `col`) of `V_WMMA_F64_16X16X4_F64`: VGPR pair
+`2 * (row % 8)`, lane `col + 16 * (row / 8)`; the high word is in the next VGPR.
+Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:79-93 @ e74d2436 -/
+def gfx1251F64Output (row col : Nat) : Word := ⟨2 * (row % 8), col + 16 * (row / 8)⟩
+
+/-- The word of half `h` (0 low, 1 high) of FP64 output element (`row`, `col`), on
+(row, column, half) triples. -/
+def gfx1251F64OutputAt (x : Nat × Nat × Nat) : Word :=
+  ⟨(gfx1251F64Output x.1 x.2.1).reg + x.2.2, (gfx1251F64Output x.1 x.2.1).lane⟩
+
+/-- The inverse of `gfx1251F64OutputAt` (Lean-only, `gfx1251F64Output_bijection`). -/
+def gfx1251F64OutputCoord (w : Word) : Nat × Nat × Nat :=
+  (w.reg / 2 + 8 * (w.lane / 16), w.lane % 16, w.reg % 2)
+
+theorem gfx1251F64Output_bijection :
+    Bijection 16 32 (fun x => x.1 < 16 ∧ x.2.1 < 16 ∧ x.2.2 < 2) gfx1251F64OutputAt
+      gfx1251F64OutputCoord :=
+  Bijection.ofTriples (by decide +kernel) (by decide +kernel)
+
+/-- `matrix_format_bits`: the storage width of a mixed-format selector (0 FP8, 1 BF8: 8 bits;
+2 FP6, 3 BF6: 6 bits; 4 FP4: 4 bits).
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed_formats.h:11-12 @ e74d2436 -/
+def matrixFormatBits (format : Nat) : Nat := if format < 2 then 8 else if format < 4 then 6 else 4
+
+/-- `gfx1250_mixed_input`: the (lane, element) of logical element (`row`, `k`) of a gfx1250
+mixed-format A row or B column whose format is `format`, given the other operand's format: 8-bit
+elements alternate lane halves every 16 K, 6/4-bit elements every 32 K when the call is scaled or
+the other operand is 8-bit, and every 4 K otherwise. Row `row` of the 32-row FP4 A operand is in
+the 8-VGPR piece `row / 16` (`gfx1250MixedPiece`).
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:11-26 @ e74d2436 -/
+def gfx1250MixedInput (format otherFormat : Nat) (scaled : Bool) (row k : Nat) : Nat × Nat :=
+  if matrixFormatBits format = 8 then (row % 16 + 16 * (k / 16 % 2), k / 32 * 16 + k % 16)
+  else if scaled || decide (otherFormat < 2) then (row % 16 + 16 * (k / 32 % 2), k / 64 * 32 + k % 32)
+  else (row % 16 + 16 * (k / 4 % 2), k / 8 * 4 + k % 4)
+
+/-- The first VGPR of the 8-VGPR piece of a mixed-format operand that holds row `row`
+(`input + (row / 16) * 8`).
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:24-25 @ e74d2436 -/
+def gfx1250MixedPiece (row : Nat) : Nat := row / 16 * 8
+
+/-- `matrix_read_packed` addressing: the `bits`-bit element `element` of lane `lane` in VGPRs
+`base`, `base + 1`, …, packed from bit 0 of VGPR `base` up; a 6-bit element may straddle two
+VGPRs (`value |= input[bit / 32 + 1][lane] << (32 - bit % 32)`).
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed_formats.h:31-38 @ e74d2436 -/
+def readPacked {n r : Nat} (v : Vector (Vgpr n) r) (base lane element bits : Nat) : Nat :=
+  let bit := element * bits
+  let lo := (word v ⟨base + bit / 32, lane⟩).toNat >>> (bit % 32)
+  let value :=
+    if bit % 32 + bits > 32 then
+      lo ||| ((word v ⟨base + bit / 32 + 1, lane⟩).toNat <<< (32 - bit % 32)) % 2 ^ 32
+    else lo
+  value % 2 ^ bits
+
+/-- The scale byte of block `block` for lane `lane` of a gfx1250 scaled WMMA scale operand (four
+blocks per VGPR: `input[block / 4][lane] >> (8 * (block % 4))`).
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:43-45 @ e74d2436 -/
+def gfx1250ScaleField (lane block : Nat) : Field := ⟨block / 4, lane, 8 * (block % 4)⟩
 
 /-! ## gfx11/gfx12 WMMA (`src/wmma/layout.h`) -/
 
