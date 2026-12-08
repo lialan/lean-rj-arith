@@ -14,10 +14,12 @@ gfx1251 FP64 WMMA (`wmma_gfx1251_f64.cpp`). The kernels are in `RjArith.Amdgpu.M
 
 Every mirror returns `d`: FP32, packed FP16/BF16 or FP64 elements. All 42 entries reject modes 2
 and 3, so a successful call runs the loose model in modes 0 and 1 (`nanFree`: the written
-elements are free when NaN, docs/SPEC.md §3). In mode 7 the FP32 16×16×4, FP64, FP8/BF8 and
-mixed-format forms resolve to the same loose model and are NaN-free too; the FP16/BF16-input WMMA
-and every SWMMAC keep their deterministic compatibility NaN priority, so their mode-7 results are
-bit-exact (`inventory/db/semantic_mapping.jsonl`: `nan_freedom`, `upstream-nan-priority`).
+elements are free when NaN, docs/SPEC.md §3). The FP32 16×16×4, FP64, FP8/BF8 and mixed-format
+forms are NaN-free in mode 7 too (their reductions are the loose ones; the packed FP8/BF8 forms
+still read C by the Compatibility rules, ignoring ABS_C/NEG_C and taking the inline C word as
+FP32); the FP16/BF16-input WMMA and every SWMMAC keep their deterministic compatibility NaN
+priority, so their mode-7 results are bit-exact (`inventory/db/semantic_mapping.jsonl`:
+`nan_freedom`, `upstream-nan-priority`).
 Operands are read with their exact extents: the one-word inline C of the packed-C forms, the
 format-dependent A/B sizes of the mixed forms, one or two scale VGPRs. Each mirror has an `_eq`
 theorem: on a complete frame it is its kernel.
@@ -83,7 +85,7 @@ theorem halfPackedMirror_eq (form : HalfForm) (flags inst : BitVec 64)
   frame_simp [halfPackedMirror]
 
 /-- Mirror template of the FP8/BF8 forms with FP32 results (`evaluate<K, Bf8A, Bf8B, false>`): A
-and B `K / 8` VGPRs, C and D 8; `instruction_flags`; mode 7 loose.
+and B `K / 8` VGPRs, C and D 8; `instruction_flags`; NaN-free in mode 7.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_fp8.cpp:17-80 @ e74d2436 -/
 def fp8F32Mirror (kSize : Nat) (bf8A bf8B : Bool) : Mirror := fun f => do
   let inst ← f.instructionFlags
@@ -100,7 +102,7 @@ theorem fp8F32Mirror_eq (kSize : Nat) (bf8A bf8B : Bool) (flags inst : BitVec 64
   frame_simp [fp8F32Mirror]
 
 /-- Mirror template of the FP8/BF8 forms with packed FP16 results (`evaluate<K, Bf8A, Bf8B,
-true>`): A and B `K / 8` VGPRs, D 4, C 4 (one word with INLINE_C); mode 7 loose.
+true>`): A and B `K / 8` VGPRs, D 4, C 4 (one word with INLINE_C); NaN-free in mode 7.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_fp8.cpp:17-80 @ e74d2436 -/
 def fp8F16Mirror (kSize : Nat) (bf8A bf8B : Bool) : Mirror := fun f => do
   let inst ← f.instructionFlags
@@ -117,7 +119,7 @@ theorem fp8F16Mirror_eq (kSize : Nat) (bf8A bf8B : Bool) (flags inst : BitVec 64
   frame_simp [fp8F16Mirror]
 
 /-- Mirror template of the unscaled mixed-format forms (`evaluate<M>`): `controls` word; A and B
-sizes from their formats (`mixedRegs`), C and D `m / 2` VGPRs; mode 7 loose.
+sizes from their formats (`mixedRegs`), C and D `m / 2` VGPRs; NaN-free in mode 7.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:13-80 @ e74d2436 -/
 def mixedMirror (m : Nat) : Mirror := fun f => do
   let controls ← f.word "controls" 64
@@ -135,7 +137,7 @@ theorem mixedMirror_eq (m : Nat) (flags controls : BitVec 64)
   frame_simp [mixedMirror]
 
 /-- Mirror template of the block-scaled mixed-format forms (`evaluate<M, Block>`): as
-`mixedMirror` plus `scale_a` and `scale_b`, `128 / Block / 4` VGPRs each; mode 7 loose.
+`mixedMirror` plus `scale_a` and `scale_b`, `128 / Block / 4` VGPRs each; NaN-free in mode 7.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:13-80 @ e74d2436 -/
 def scaledMirror (m block : Nat) : Mirror := fun f => do
   let controls ← f.word "controls" 64
@@ -193,7 +195,7 @@ open Wmma1250
 /-! ## FP32 and FP64 -/
 
 /-- `V_WMMA_F32_16X16X4_F32`, Wave32: FP32 A/B (2 VGPRs), C/D 8 VGPRs; `controls` accepts the six
-WMMA sign bits (only ABS_C/NEG_C act); mode 7 loose.
+WMMA sign bits (only ABS_C/NEG_C act); NaN-free in mode 7.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_f32.cpp:16-43 @ e74d2436 -/
 def rj_arith_v_wmma_f32_16x16x4_f32_w32 : Mirror := fun f => do
   let controls ← f.word "controls" 64
@@ -208,7 +210,7 @@ theorem rj_arith_v_wmma_f32_16x16x4_f32_w32_eq (flags controls : BitVec 64)
   frame_simp [rj_arith_v_wmma_f32_16x16x4_f32_w32]
 
 /-- `V_WMMA_F64_16X16X4_F64` (gfx1251), Wave32: FP64 register pairs, A/B 4 VGPRs, C/D 16;
-NEG_LO_A/NEG_LO_B negate A/B, ABS_C then NEG_C; mode 7 loose.
+NEG_LO_A/NEG_LO_B negate A/B, ABS_C then NEG_C; NaN-free in mode 7.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1251_f64.cpp:14-44 @ e74d2436 -/
 def rj_arith_v_wmma_f64_16x16x4_f64_w32 : Mirror := fun f => do
   let inst ← f.instructionFlags
