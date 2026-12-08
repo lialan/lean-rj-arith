@@ -13,19 +13,26 @@ three mirror shapes (`unaryMirror`, `preopMirror`, and `halfTrigModeMirror` arou
 - the status operand and the controls operand (`instruction_flags`, or the scalar `mode` of the
   gfx908 FP16 SIN/COS forms) come from the entry's parameters in inventory/db/entry_points.jsonl;
 - NaN freedom of modes 1 and 7 is the inventory's `modes[m].nan_freedom`
-  (inventory/db/semantic_mapping.jsonl): `loose` and `per-call` as such, anything else exact;
+  (inventory/db/semantic_mapping.jsonl): `loose` and `per-call` as such, `none`, `unknown` or
+  absent exact; the values must be in each mode's allowed set (NAN_FREEDOM: mode 0 `loose`,
+  modes 2 and 3 exact, mode 7 not `per-call`) and the modes exactly 0, 1, 2, 3 and 7, else the
+  generator fails;
 - each `Upstream:` citation is the line range of the entry's definition in the pinned upstream
   source, found by name; the legacy EXP/LOG encodings also cite the entry they forward to;
 - docstrings name the decided gaps (inventory/db/gaps.jsonl, kind `libm-noncr`) of the entry;
 - the entry set must equal the inventory's: every arithmetic entry of
   inventory/db/semantic_mapping.jsonl defined in one of those files, at the line found upstream.
 
+The entry bodies are not parsed (the kernel comes from the entry name); each mirror cites its
+definition, whose text tools/check_lean_citations.py pins.
+
 Usage: math_b_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate in memory and compare with the committed file instead of writing it;
            print a unified diff and exit 1 when they differ
   --root   repository root (default: this repository)
-Exit status: 0 written or identical, 1 different (--check), 2 usage or input errors.
+Exit status: 0 written or identical, 1 different (--check), 2 usage or input errors (any
+unreadable or malformed input).
 """
 import argparse
 import difflib
@@ -42,6 +49,10 @@ FILES = ['cdna_unary.cpp', 'cdna_half.cpp', 'rcp_iflag.cpp', 'bf16_gfx1250.cpp',
 ARCH = {'': 'gfx11', 'gfx12': 'gfx12', 'gfx908': 'gfx908', 'gfx942': 'gfx942',
         'gfx950': 'gfx950', 'gfx1250': 'gfx1250'}
 FREEDOM = {'loose': '.loose', 'per-call': '.perCall'}
+# The `nan_freedom` values each mode may have (None: absent).
+NAN_FREEDOM = {'0': ('loose',), '1': ('loose', 'per-call', 'none', 'unknown', None),
+               '2': ('none', None), '3': ('none', None),
+               '7': ('loose', 'none', 'unknown', None)}
 NAME = re.compile(r'rj_arith_v_(?P<op>[a-z_]+?)_(?P<fmt>f16|f32|f64|bf16)_w(?P<wave>32|64)'
                   r'(?:_(?P<arch>gfx\w+))?$')
 
@@ -117,12 +128,27 @@ def load(root, rj):
         for name in sorted((n for n in mapping if ranges[n][0] == f), key=lambda n: ranges[n][1]):
             if name not in params:
                 raise Error(f'{name}: not in entry_points.jsonl')
-            modes = mapping[name].get('modes', {})
+            modes = nan_freedom(name, mapping[name]['modes'])
             entries.append(dict(name=name, file=f, range=ranges[name][1], params=params[name],
-                                mode1=modes.get('1', {}).get('nan_freedom'),
-                                mode7=modes.get('7', {}).get('nan_freedom'),
+                                mode1=modes['1'], mode7=modes['7'],
                                 gaps=sorted(gaps.get(name, []))))
     return entries, ranges, sha
+
+
+def nan_freedom(name, modes):
+    """{mode: nan_freedom} of an entry, each in its allowed set (NAN_FREEDOM)."""
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        raise Error(f'{name}: inventory modes '
+                    f'{sorted(modes) if isinstance(modes, dict) else modes!r}, expected '
+                    f'{", ".join(sorted(NAN_FREEDOM))}')
+    out = {}
+    for m, allowed in NAN_FREEDOM.items():
+        value = modes[m].get('nan_freedom') if isinstance(modes[m], dict) else modes[m]
+        if not isinstance(modes[m], dict) or value not in allowed:
+            raise Error(f'{name}: mode {m} nan_freedom {value!r}, expected one of '
+                        f'{", ".join(str(a) for a in allowed)}')
+        out[m] = value
+    return out
 
 
 def kernel(e):
@@ -308,6 +334,9 @@ def main(argv):
     except Error as err:
         print(f'math_b_mirrors: {err}', file=sys.stderr)
         return 2
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as err:
+        print(f'math_b_mirrors: malformed input: {type(err).__name__}: {err}', file=sys.stderr)
+        return 2
     path = os.path.join(args.root, OUT)
     if args.check:
         try:
@@ -329,4 +358,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as err:  # fail closed: exit 1 only means that --check found a difference
+        print(f'math_b_mirrors: {type(err).__name__}: {err}', file=sys.stderr)
+        sys.exit(2)

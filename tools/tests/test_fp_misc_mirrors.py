@@ -2,7 +2,9 @@
 """Test of tools/gen/fp_misc_mirrors.py: the committed RjArith/Api/FpMisc.lean is the generator's
 output (`--check`), generation into an empty tree (with the inventory files it reads) reproduces
 it byte for byte, `--check` reports a changed or missing file with exit status 1, and an inventory
-NaN-freedom rule the generator does not know is an error.
+NaN-freedom rule the generator does not know, a missing or extra mode, a malformed inventory and an
+upstream entry body with a statement the shapes do not have are errors (exit 2, also under
+`python3 -O`).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_fp_misc_mirrors.py   (from anywhere)
@@ -114,6 +116,23 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out = with_mode('rj_arith_v_min3_f32_w32', '1',
                         {'nan_freedom': 'per-call', 'nan_freedom_rule': 'other'})
     assert rc == 2 and 'unsupported per-call rule other' in out, out
+
+# Fail closed on a doctored or malformed inventory, and on an entry body that differs from its
+# shape anywhere (not only in the final return).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+SRC = 'lib/arith/src/fp/'
+gen = gen_cli.Generator(TOOL, OUT, rj)
+gen.fail_closed('rj_arith_v_min3_f32_w32',
+                drops=('modes', 'defined_at', 'declared_at', 'signature', 'mnemonic'))
+RET = '  return ldexp<false, true>(flags, exec_mask, instruction_flags, d, a, b);'
+gen.check('a statement before the final return', upstream=(
+    SRC + 'ldexp.cpp', RET, '  flags |= RJ_ARITH_FP16_OVFL;\n' + RET),
+    needle='rj_arith_v_ldexp_f32_w32: unexpected statements before the return')
+gen.check('a statement before a gfx1150 kernel call', upstream=(
+    SRC + 'gfx1150_fp32.cpp', 'return run32<Operation::Add>(',
+    'flags |= RJ_ARITH_FP16_OVFL; return run32<Operation::Add>('),
+    needle='rj_arith_v_add_f32_w32_gfx1150')
 
 # Usage errors.
 p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)
