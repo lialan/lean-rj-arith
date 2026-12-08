@@ -213,7 +213,9 @@ that contract.
   values stay bit-exact with respect to the baseline path.
 - **Element formats.** `f16`, `bf16`, `f32`, `f64`; OCP `fp8_e4m3` (NaN is
   S.1111.111), OCP `bf8_e5m2` (exponent all ones, mantissa nonzero); FNUZ
-  `fp8_e4m3_fnuz` and `bf8_e5m2_fnuz` (single NaN encoding `0x80`); `fp6`/`fp4`
+  `fp8_e4m3_fnuz` and `bf8_e5m2_fnuz` (single NaN encoding `0x80`); unsigned
+  `fp8_e5m3` (single NaN encoding `0xff`), which CLAMP selects per call for the
+  gfx1250 FP8 narrowings (the output's `clamp` format); `fp6`/`fp4`
   and `int` (no NaN). An operand's lane bits (its VGPR words for that lane
   concatenated, VGPR 0 lowest) split into elements of the format's width.
 - **Semantics.** A mirror returns a representative result and a freedom map.

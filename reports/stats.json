@@ -3514,7 +3514,7 @@
   {
    "name": "host_dependency_audit:layout.fp8_e4m3",
    "report": "host_dependency_audit",
-   "numerator": 26,
+   "numerator": 34,
    "denominator": 6734
   },
   {
@@ -3526,7 +3526,7 @@
   {
    "name": "host_dependency_audit:layout.unknown",
    "report": "host_dependency_audit",
-   "numerator": 15,
+   "numerator": 7,
    "denominator": 6734
   },
   {

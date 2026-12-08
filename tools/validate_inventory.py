@@ -26,8 +26,9 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     (exact-closure, helper-strict, upstream-nan-priority) and evidence; mode 0 is
                     loose, modes 2 and 3 are none, per-call only in mode 1; utility entries have
                     none; every output operand has a nan_layout {format, width} of a known format
-                    (why when format or width is unknown); evidence and layout at/quote are cited
-                    upstream lines (checked with the citations)
+                    (why when format or width is unknown; a clamp format, fp8_e5m3, only with its
+                    at/quote); evidence and layout at/quote are cited upstream lines (checked with
+                    the citations)
   gaps              G1-G6 present; generated rows reference existing (entry, mode) pairs; the G4
                     triples reproduce the M5b m8_outputs:nan_only counts; every G4 row carries its
                     (entry, mode)'s nan_freedom and covered_by_nan_freedom, covered only for loose
@@ -79,6 +80,7 @@ FREEDOM = {'loose', 'per-call', 'unknown'}   # "none" is written by omission or 
 NONE_RULES = {'exact-closure', 'helper-strict', 'upstream-nan-priority'}
 LAYOUTS = {'f16', 'bf16', 'f32', 'f64', 'fp8_e4m3', 'bf8_e5m2', 'fp8_e4m3_fnuz', 'bf8_e5m2_fnuz',
            'fp6', 'fp4', 'int', 'unknown'}
+CLAMP_LAYOUTS = {'fp8_e5m3'}   # the format CLAMP selects per call (single NaN encoding)
 
 
 def jsonl(p):
@@ -345,7 +347,8 @@ def main():
             if not lay or lay.get('format') not in LAYOUTS or not (
                     isinstance(lay.get('width'), int) or lay.get('width') == 'unknown') or \
                     ('unknown' in (lay['format'], lay['width'])) != ('why' in lay) or \
-                    ('at' in lay) != ('quote' in lay):
+                    ('at' in lay) != ('quote' in lay) or \
+                    ('clamp' in lay and (lay['clamp'] not in CLAMP_LAYOUTS or 'at' not in lay)):
                 problems.append((e, o['name'], lay))
         for m, mm in r['modes'].items():
             f = mm.get('nan_freedom')

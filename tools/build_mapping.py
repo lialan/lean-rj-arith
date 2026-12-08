@@ -293,9 +293,11 @@ output's bytes little-endian), plus why when unknown:
              unsuffixed MFMA/SMFMAC forms (rj_arith_mfma.h:456, :580), OCP fp8_e4m3/bf8_e5m2 for
              _gfx950, _gfx12, _gfx1250 and the unsuffixed conversions (rj_arith_conversion.h:109,
              :1690); an FP8 destination of a _gfx1250 or unsuffixed form whose governing header
-             comment block (the last one before the declaration) says CLAMP selects unsigned E5M3
-             (rj_arith_conversion.h:1609, :1694) is unknown (the format is chosen per call and
-             E5M3 is not a SPEC 3 format); no type token (image_*) is unknown. Packed results
+             comment block (the last one before the declaration) has a sentence saying CLAMP
+             selects unsigned E5M3 (rj_arith_conversion.h:1608, :1694; cited in at/quote) adds
+             clamp fp8_e5m3: the format of calls with CLAMP set, whose sole NaN is 0xff, so
+             freedom cannot change them (common/x86_64/fp8.h:53); no type token (image_*) is
+             unknown. Packed results
              (pk, F16/BF16 WMMA) split per element by the width.
 G4 rows (gaps.jsonl, SPEC 3 "Effect on gaps") carry nan_freedom (of their (entry, mode)) and
 covered_by_nan_freedom: true for loose, and for per-call nan-observed rows all of whose input sets
@@ -1721,9 +1723,11 @@ def nan_layout(text, rec, ctype, name, role):
     if t in ('fp8', 'bf8'):
         if t == 'fp8' and sfx in (None, 'gfx1250'):
             blk = governing_block(text, rec)
-            if blk and 'E5M3' in blk[1] and 'CLAMP' in blk[1]:
-                return {'format': 'unknown', 'width': 8,
-                        'why': f'CLAMP selects unsigned E5M3 per call ({blk[0]})'}
+            said = [(at, x) for at, x in blk[2].sentences() if 'E5M3' in x and 'CLAMP' in x] \
+                if blk else []
+            if said:
+                return {'format': 'fp8_e4m3', 'width': 8, 'clamp': 'fp8_e5m3',
+                        'at': said[0][0], 'quote': said[0][1]}
         if sfx == 'gfx942' or (sfx is None and VECTOR_MATRIX.match(mn)):
             return {'format': t.replace('fp8', 'fp8_e4m3').replace('bf8', 'bf8_e5m2') + '_fnuz',
                     'width': 8}

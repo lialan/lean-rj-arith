@@ -79,7 +79,7 @@ Entries (modes): `rj_arith_v_mfma_f32_16x16x16_bf16_w64_gfx90a` (0,1,7), `rj_ari
 
 ## SPEC 10 G4 sites and their rows (lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0)
 
-Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:579`).
+Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:581`).
 
 | Site | Enclosing M5 function(s) | (entry, mode) pairs executing it | Mode-7 pairs | Mode-7 G4 observed | Mode-7 G4 candidate |
 |---|---|---|---|---|---|
@@ -138,9 +138,9 @@ Format of the elements an output operand's lane bits split into (SPEC 3 "Element
 | `bf16` | 54 / 6,734 (0.8%) |
 | `fp6` | 36 / 6,734 (0.5%) |
 | `bf8_e5m2` | 34 / 6,734 (0.5%) |
-| `fp8_e4m3` | 26 / 6,734 (0.4%) |
+| `fp8_e4m3` | 34 / 6,734 (0.5%) |
 | `fp4` | 18 / 6,734 (0.3%) |
-| `unknown` | 15 / 6,734 (0.2%) |
+| `unknown` | 7 / 6,734 (0.1%) |
 | `bf8_e5m2_fnuz` | 4 / 6,734 (0.1%) |
 | `fp8_e4m3_fnuz` | 4 / 6,734 (0.1%) |
 
@@ -148,7 +148,6 @@ Unknown layouts by family:
 
 | Family | Output operands |
 |---|---|
-| conversion | `rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_pk_fp8_f32_w64_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_sr_fp8_f32_w32_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_sr_fp8_f32_w64_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_pk_fp8_f16_w32`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)); `rj_arith_v_cvt_pk_fp8_f16_w64`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)); `rj_arith_v_cvt_sr_fp8_f16_w32`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)); `rj_arith_v_cvt_sr_fp8_f16_w64`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)) |
 | graphics | `rj_arith_image_get_lod_w32`.d (no destination type in the mnemonic); `rj_arith_image_get_lod_w64`.d (no destination type in the mnemonic); `rj_arith_image_get_lod_w32_gfx10`.d (no destination type in the mnemonic); `rj_arith_image_get_lod_w64_gfx10`.d (no destination type in the mnemonic); `rj_arith_image_bvh_intersect_ray_w32`.d (no destination type in the mnemonic); `rj_arith_image_bvh_intersect_ray_w64`.d (no destination type in the mnemonic) |
 | image_footprint | `rj_arith_detail_image_footprint`.output (no destination type in the mnemonic) |
 

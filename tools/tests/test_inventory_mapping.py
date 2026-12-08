@@ -332,12 +332,16 @@ u = 'rj_arith_v_wmma_f16_16x16x64_bf8_bf8_w32'
 assert free(u, 7) == 'loose' and cov['V_WMMA_F16_16X16X64_BF8_BF8']['class_final'] == 'rj-arith/compat-only'
 assert all(g['covered_by_nan_freedom'] for g in gaps if g.get('gap') == 'G4' and g.get('entry') == u
            and g['mode'] in (0, 1, 7))
-# rj_arith_conversion.h:1608: gfx942 FP8/BF8 narrowing is FNUZ, gfx950 OCP; gfx1250 FP8 may be
-# unsigned E5M3 under CLAMP (:1609), so its layout is unknown; BF8 stays OCP.
+# rj_arith_conversion.h:1608: gfx942 FP8/BF8 narrowing is FNUZ, gfx950 OCP; gfx1250 FP8 is OCP, or
+# unsigned E5M3 (sole NaN 0xff) when CLAMP is set; BF8 stays OCP.
 assert layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx942', 'd') == {'format': 'fp8_e4m3_fnuz', 'width': 8}
 assert layout('rj_arith_v_cvt_sr_bf8_f32_w64_gfx942', 'd') == {'format': 'bf8_e5m2_fnuz', 'width': 8}
 assert layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx950', 'd') == {'format': 'fp8_e4m3', 'width': 8}
-assert layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250', 'd')['format'] == 'unknown'
+lay = layout('rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250', 'd')
+assert {k: lay[k] for k in ('format', 'width', 'clamp')} == \
+    {'format': 'fp8_e4m3', 'width': 8, 'clamp': 'fp8_e5m3'}, lay
+assert lay['at'].endswith('rj_arith_conversion.h:1608') and 'E5M3 via CLAMP' in lay['quote'], lay
+assert layout('rj_arith_v_cvt_sr_fp8_f16_w64', 'd')['at'].endswith('rj_arith_conversion.h:1694')
 assert layout('rj_arith_v_cvt_pk_bf8_f32_w32_gfx1250', 'd') == {'format': 'bf8_e5m2', 'width': 8}
 # rj_arith_conversion.h:109: the unsuffixed FP32 narrowing is OCP.
 assert layout('rj_arith_v_cvt_pk_fp8_f32_w32', 'd') == {'format': 'fp8_e4m3', 'width': 8}
