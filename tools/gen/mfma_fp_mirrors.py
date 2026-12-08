@@ -8,17 +8,19 @@ src/mfma/mfma_f32.cpp, mfma_f64.cpp, mfma_half.cpp, mfma_mixed.cpp, mfma_fp8.cpp
 smfmac_float.cpp. Per entry the generator binds the inventory's template arguments
 (`forwards_to`) to the dispatcher's template parameters and defaults, parsed from the pinned
 upstream source; reads the control parameter name from the signature, the operand extents from
-the inventory (checked against the shape formulas of the kernels), the mode-7 `nan_freedom`, and
-the definition's line range (from `defined_at` to the closing brace); and emits one mirror, its
-`_eq` theorem and the family registry.
+the inventory (checked against the shape formulas of the kernels), the `nan_freedom` of every
+mode (checked against the kernels, see `freedom`), and the definition's line range (from
+`defined_at` to the closing brace); and emits one mirror, its `_eq` theorem and the family
+registry.
 
 Usage: mfma_fp_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/MfmaFp.lean instead of writing it; print a
            unified diff and exit 1 when they differ (or the file is missing)
-  --root   repository root of the output file (default: this repository; the inventory is
-           always read from this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+  --root   repository root: the inventory is REPO/inventory/db/semantic_mapping.jsonl and the
+           output REPO/RjArith/Api/MfmaFp.lean (default: this repository)
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
+errors.
 """
 import difflib
 import json
@@ -100,9 +102,12 @@ def model_doc(v):
     return '`' + v.rsplit('::', 1)[1] + '`'
 
 
-def entries(rj):
+MODES = ('0', '1', '2', '3', '7')
+
+
+def entries(rj, root=ROOT):
     rows = []
-    with open(os.path.join(ROOT, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
+    with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
             d = r.get('defined_at') or ''
@@ -132,10 +137,12 @@ def entries(rj):
             raise GenError(f'{e}: expected the one output d')
         dregs = outs[0]['write_extent'][0]
         fmt = outs[0]['nan_layout']['format']
-        nf7 = r['modes']['7'].get('nan_freedom')
+        modes = {m: r['modes'].get(m) or {} for m in MODES}
+        nf = {m: modes[m].get('nan_freedom') for m in MODES}
         path, lo, hi = def_range(rj, r['defined_at'])
         out.append(dict(entry=e, file=file, fn=fn, t=t, targs=fw['template_args'], ctl=sig[1],
-                        sig=sig, ins=ins, dregs=dregs, fmt=fmt, nf7=nf7, path=path, lo=lo, hi=hi,
+                        sig=sig, ins=ins, dregs=dregs, fmt=fmt, nf=nf,
+                        rule1=modes['1'].get('nan_freedom_rule'), path=path, lo=lo, hi=hi,
                         mnemonic=r['mnemonic'], declared_at=r['declared_at']))
     return out
 
@@ -153,7 +160,10 @@ def expect(x, name, got, want):
 
 
 def plan(x):
-    """The kernel call, operands, output format, mode-7 freedom and description of one entry."""
+    """The kernel call, operands, scale operands, mode-1 and mode-7 NaN freedom, and description of
+    one entry. Mode 1 is `loose` where the kernel's best effort never runs an exact model,
+    `per-call` where it runs one for some calls (strict rejects the others), and absent (None)
+    where it always runs one; mode 7 is a key of MODE7."""
     t, e, file, fn = x['t'], x['entry'], x['file'], x['fn']
     ops = [('a', extent(x, 'a')), ('b', extent(x, 'b'))]
     if file == 'smfmac_float.cpp':
@@ -169,7 +179,7 @@ def plan(x):
         kind = ('BF16' if t['BfA'] else 'FP16') if bits == 16 else \
             ('BF8' if t['BfA'] else 'FP8') + '/' + ('BF8' if t['BfB'] else 'FP8')
         desc = f"{kind} sparse inputs{', gfx942 exact modes' if t['Gfx942'] else ''}"
-        return call, ops, None, 'none', desc
+        return call, ops, None, None if t['Gfx942'] else 'loose', 'none', desc
     c = extent(x, 'c')
     if file == 'mfma_f64.cpp':
         m, batch = t['M'], t['Batch']
@@ -181,7 +191,8 @@ def plan(x):
         call = f"Mfma.{'f64Gfx950' if gfx950 else 'f64'} ⟨{m}, 4, {batch}⟩"
         desc = 'FP64, NEG/ABS controls, gfx950 exact per-step model' if gfx950 else \
             'FP64, NEG controls'
-        return call, ops + [('c', c)], None, 'f64' if gfx950 else 'loose', desc
+        return (call, ops + [('c', c)], None, 'per-call' if gfx950 else 'loose',
+                'f64' if gfx950 else 'loose', desc)
     m, k = t['M'], t['K']
     batch = t.get('Batch', 1)
     expect(x, 'c', c, m * m * batch // 64)
@@ -193,13 +204,14 @@ def plan(x):
         scaled = t['Scaled']
         call = f"Mfma.Mixed.mfmaMixed ⟨{m}, {k}, 1⟩ {lb(scaled)}"
         desc = ('block-scaled ' if scaled else '') + 'FP8/BF8/FP6/BF6/FP4 inputs'
-        return call, ops, 'scaled' if scaled else 'unscaled', 'loose', desc
+        return (call, ops, 'scaled' if scaled else 'unscaled', 'per-call' if scaled else None,
+                'loose', desc)
     lanes = m * k * batch // 64
     if file == 'mfma_f32.cpp':
         if fn == 'evaluate_gfx950':
             expect(x, 'a', ops[0][1], lanes)
             expect(x, 'b', ops[1][1], lanes)
-            return (f"Mfma.f32Gfx950 ⟨{m}, {k}, {batch}⟩", ops, None, 'f32',
+            return (f"Mfma.f32Gfx950 ⟨{m}, {k}, {batch}⟩", ops, None, 'per-call', 'f32',
                     'FP32 inputs, gfx950 exact per-step model')
         expect(x, 'a', ops[0][1], lanes)
         expect(x, 'b', ops[1][1], lanes)
@@ -207,7 +219,7 @@ def plan(x):
                 f"{MODELS[t['Model']]}")
         desc = (f"{'XF32' if t['Xf32'] else 'FP32'} inputs, {model_doc(t['Model'])} model"
                 f"{', gfx942 exact modes' if t['Gfx942'] else ''}")
-        return call, ops, None, 'loose', desc
+        return call, ops, None, 'per-call' if t['Gfx942'] else 'loose', 'loose', desc
     if file == 'mfma_half.cpp':
         expect(x, 'a', ops[0][1], lanes // 2)
         expect(x, 'b', ops[1][1], lanes // 2)
@@ -215,28 +227,68 @@ def plan(x):
                 f"{MODELS[t['Model']]}")
         desc = (f"{'BF16' if t['Bf16'] else 'FP16'} inputs, {model_doc(t['Model'])} model"
                 f"{', gfx942 exact modes' if t['Gfx942'] else ''}")
-        return call, ops, None, 'loose', desc
+        return call, ops, None, 'per-call' if t['Gfx942'] else 'loose', 'loose', desc
     if file == 'mfma_fp8.cpp':
         expect(x, 'a', ops[0][1], lanes // 4)
         expect(x, 'b', ops[1][1], lanes // 4)
         call = f"Mfma.fp8 ⟨{m}, {k}, 1⟩ {lb(t['Bf8A'])} {lb(t['Bf8B'])} {lb(t['Fnuz'])}"
         kind = ('BF8' if t['Bf8A'] else 'FP8') + '/' + ('BF8' if t['Bf8B'] else 'FP8')
         desc = f"{kind} inputs, " + ('FNUZ, gfx942 exact modes' if t['Fnuz'] else 'OCP')
-        return call, ops, None, 'loose', desc
+        return call, ops, None, 'per-call' if t['Fnuz'] else 'loose', 'loose', desc
     raise GenError(f'{e}: unknown file {file}')
 
 
-MODE7 = {
-    'loose': ('loose', 'true', 'mode 7 loose (NaN-free)'),
-    'f32': ('unknown', 'false',
-            'mode 7 bit-exact (binary-observed `Mfma.gfx950F32FmaOrder`)'),
-    'f64': ('unknown', 'false', 'mode 7 bit-exact (binary-observed `Mfma.mfmaF64FmaOrder`)'),
-    'none': ('none', 'false', 'mode 7 bit-exact (`matrixNanFma`)'),
+# Mode-1 `nan_freedom` (None: absent) -> (`Amdgpu.Math.ModeFreedom`, description).
+MODE1 = {
+    'loose': ('.loose', 'mode 1 loose (NaN-free)'),
+    'per-call': ('.perCall', 'mode 1 NaN-free when strict rejects the call'),
+    None: ('.exact', 'mode 1 bit-exact'),
 }
+
+# Kernel mode-7 kind -> (inventory `nan_freedom`, `Amdgpu.Math.ModeFreedom`, description).
+MODE7 = {
+    'loose': ('loose', '.loose', 'mode 7 loose (NaN-free)'),
+    'f32': ('unknown', '.exact',
+            'mode 7 bit-exact (binary-observed `Mfma.gfx950F32FmaOrder`)'),
+    'f64': ('unknown', '.exact', 'mode 7 bit-exact (binary-observed `Mfma.mfmaF64FmaOrder`)'),
+    'none': ('none', '.exact', 'mode 7 bit-exact (`matrixNanFma`)'),
+}
+
+
+def shown(v):
+    return 'absent' if v is None else v
+
+
+def freedom(x, m1, m7):
+    """The `Amdgpu.Math.UnaryFreedom` rule of one entry and its description, from the inventory's
+    `nan_freedom` of every mode. Accepted: mode 0 `loose`; mode 1 `loose`, `per-call` (rule
+    `strict-controls`) or absent, and the value `plan` gives for the kernel; modes 2 and 3 absent;
+    mode 7 the value MODE7 gives for the kernel. Anything else is a GenError. The mirror decides a
+    `per-call` call by the kernel's own path (`Mfma.Out.loose`), not by the inventory's
+    `nan_freedom_controls` summary: the kernels reject strict semantics exactly where best effort
+    runs the loose model."""
+    e, nf = x['entry'], x['nf']
+    if nf['0'] != 'loose':
+        raise GenError(f"{e}: mode 0 nan_freedom {shown(nf['0'])}, expected loose")
+    for m in ('2', '3'):
+        if nf[m] is not None:
+            raise GenError(f'{e}: mode {m} nan_freedom {nf[m]}, expected absent')
+    if nf['1'] not in MODE1:
+        raise GenError(f"{e}: mode 1 nan_freedom {nf['1']}, expected loose, per-call or absent")
+    if nf['1'] != m1:
+        raise GenError(f"{e}: mode 1 nan_freedom {shown(nf['1'])}, the kernel gives {shown(m1)}")
+    if m1 == 'per-call' and x['rule1'] != 'strict-controls':
+        raise GenError(f"{e}: mode 1 per-call rule {shown(x['rule1'])}, expected strict-controls")
+    nf7, lean7, doc7 = MODE7[m7]
+    if nf['7'] != nf7:
+        raise GenError(f"{e}: mode 7 nan_freedom {shown(nf['7'])}, the kernel gives {nf7}")
+    lean1, doc1 = MODE1[m1]
+    return f'⟨{lean1}, {lean7}⟩', f'{doc1}; {doc7}'
 
 HEADER = '''-- SPDX-License-Identifier: MIT
 -- Generated by tools/gen/mfma_fp_mirrors.py; do not edit (check with --check).
 import RjArith.Core.Frame
+import RjArith.Api.MathUnary
 import RjArith.Amdgpu.Matrix.Mfma
 import RjArith.Amdgpu.Matrix.MfmaMixed
 import RjArith.Amdgpu.Matrix.Smfmac
@@ -250,36 +302,36 @@ MFMA (`mfma_f64.cpp`), the gfx950 mixed-format and block-scaled MFMA (`mfma_mixe
 floating-point SMFMAC (`smfmac_float.cpp`) of gfx908, gfx90a, gfx942 and gfx950. The kernels are
 in `RjArith.Amdgpu.Matrix.Mfma` (`MfmaGfx942`, `Mfma`, `MfmaMixed`, `Smfmac`).
 
-Every mirror returns `d`: FP32 elements, or FP64 register pairs. A result is NaN-free
-(docs/SPEC.md §3) when the kernel ran its loose model (`Mfma.Out.loose`; the exact integer and
-per-step models are bit-exact) in mode 0 or 1, or in mode 7 when the entry's Compatibility is
-loose (inventory `nan_freedom` `loose`). Mode 7 is bit-exact for the gfx950 FP32 and FP64 forms
-(`nan_freedom` `unknown`, hardware-captured evidence; the binary-observed NaN orders
+Every mirror returns `d`: FP32 elements, or FP64 register pairs. Its NaN freedom (docs/SPEC.md
+§3) is the inventory's `nan_freedom` of each mode (checked against the kernel by the generator),
+as an `Amdgpu.Math.UnaryFreedom` rule: mode 0 is NaN-free; mode 1 is NaN-free (`loose`) where best
+effort never runs an exact model, NaN-free when strict semantics rejects the call (`per-call`:
+gfx942 exact modes, gfx950 FP32 and FP64, block-scaled mixed-format) where it runs one for some
+calls, and bit-exact (absent) where it always runs one (unscaled mixed-format, gfx942 SMFMAC);
+mode 7 is NaN-free where the entry's Compatibility is loose (`loose`), and bit-exact for the
+gfx950 FP32 and FP64 forms (`unknown`, hardware-captured evidence; the binary-observed NaN orders
 `Mfma.gfx950F32FmaOrder` and `Mfma.mfmaF64FmaOrder`) and for every SMFMAC (`none`; the inherited
-`matrixNanFma` priority). Operands are read with their inventory extents (checked against the
-kernel shapes by the generator). Each mirror has an `_eq` theorem: on a complete frame it is its
-kernel.
+`matrixNanFma` priority); modes 2 and 3 are bit-exact. Operands are read with their inventory
+extents (checked against the kernel shapes by the generator). Each mirror has an `_eq` theorem: on
+a complete frame it is its kernel.
 -/
 namespace RjArith.Api
 open RjArith RjArith.Amdgpu.Matrix
 
 namespace MfmaFp
 
-/-- Whether a loose-model result may differ in NaN encodings: modes 0 and 1, and mode 7 when
-`compatLoose` (the entry's Compatibility resolves to the NaN-free loose model).
-Spec: docs/SPEC.md §3 "NaN freedom (decision 6)"
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-31 @ e74d2436 -/
-def nanFree (flags : BitVec 64) (compatLoose : Bool) : Bool :=
-  let s := flags &&& semanticsMask
-  s == semLoose || s == semBestEffort || (compatLoose && s == semCompatibility)
-
 /-- The result `d` of `r` VGPRs of `fmt` elements: every element is free in every lane (matrix
-forms ignore EXEC) when the loose model produced it and `nanFree` holds, otherwise all are exact.
+forms ignore EXEC) when the call is NaN-free under the entry's `rule`
+(`Amdgpu.Math.UnaryFreedom.nanFreeCall`), otherwise all are exact. A `perCall` best-effort call is
+NaN-free when the same call in strict semantics is rejected, that is, when the kernel ran its
+loose model (`Mfma.Out.loose`): every kernel rejects strict semantics exactly where best effort
+falls back to the loose model.
+Spec: docs/SPEC.md §3 "NaN freedom (decision 6)"
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_mfma.h:370-385 @ e74d2436 -/
-def out {r : Nat} (fmt : ElemFormat) (flags : BitVec 64) (compatLoose : Bool) (o : Mfma.Out r) :
-    MirrorOut :=
+def out {r : Nat} (fmt : ElemFormat) (flags : BitVec 64) (rule : Amdgpu.Math.UnaryFreedom)
+    (o : Mfma.Out r) : MirrorOut :=
   let free : Freedom 64 :=
-    if o.loose && nanFree flags compatLoose then (fun _ _ => true) else Freedom.exact
+    if rule.nanFreeCall flags (fun _ => o.loose) then (fun _ _ => true) else Freedom.exact
   let x : OutOperand 64 := { name := "d", layout := ⟨fmt, r⟩, rep := o.d, free := free }
   ⟨64, [.vgprs x]⟩
 
@@ -292,10 +344,8 @@ end MfmaFp
 
 
 def mirror(x):
-    call, ops, scale, m7, desc = plan(x)
-    nf7, compat, m7doc = MODE7[m7]
-    if x['nf7'] != nf7:
-        raise GenError(f"{x['entry']}: mode-7 nan_freedom {x['nf7']}, the kernel gives {nf7}")
+    call, ops, scale, m1, m7, desc = plan(x)
+    rule, fdoc = freedom(x, m1, m7)
     e = x['entry']
     fmt = {'f32': '.f32', 'f64': '.f64'}[x['fmt']]
     arch = re.search(r'_w64(?:_(gfx\w+))?$', e)
@@ -329,16 +379,16 @@ def mirror(x):
         frame = (f'(.complete flags none none\n      [("controls", .ofWord ctl), '
                  f'{", ".join(frame_ops)}])')
     up = f"Upstream: {x['path']}:{x['lo']}-{x['hi']} @ {SHA}"
-    return f'''/-- `{x['mnemonic'].upper()}`, Wave64{where}: `{x['fn']}<{targs}>`: {desc}; {m7doc}.
+    return f'''/-- `{x['mnemonic'].upper()}`, Wave64{where}: `{x['fn']}<{targs}>`: {desc}; {fdoc}.
 {up} -/
 def {e} : Mirror := fun f => do
   let ctl ← {read_ctl}
-  MfmaFp.out {fmt} f.flags {compat} <$>
+  MfmaFp.out {fmt} f.flags {rule} <$>
     {call} f.flags ctl {reads}
 
 theorem {e}_eq (flags ctl : BitVec 64) {binders} :
     {e} {frame} =
-      MfmaFp.out {fmt} flags {compat} <$> {call} flags ctl {args} := by
+      MfmaFp.out {fmt} flags {rule} <$> {call} flags ctl {args} := by
   frame_simp [{e}]
 '''
 
@@ -381,8 +431,8 @@ def wrap_registry(names):
     return '\n'.join(lines)
 
 
-def render(rj):
-    xs = entries(rj)
+def render(rj, root=ROOT):
+    xs = entries(rj, root)
     body = [HEADER]
     for x in xs:
         body.append(mirror(x))
@@ -426,9 +476,14 @@ def main(argv):
         return usage('expected RJ_DIR')
     rj = rest[0]
     try:
-        text, n = render(rj)
-    except (GenError, OSError, KeyError) as err:
+        text, n = render(rj, root)
+    except GenError as err:
         print(f'mfma_fp_mirrors.py: {err}', file=sys.stderr)
+        return 2
+    except (OSError, KeyError, ValueError, IndexError, TypeError, AttributeError) as err:
+        # Unreadable files and malformed inventory records (JSON, `defined_at`, template
+        # arguments, signatures, record shapes).
+        print(f'mfma_fp_mirrors.py: {type(err).__name__}: {err}', file=sys.stderr)
         return 2
     target = os.path.join(root, OUT)
     if check:
