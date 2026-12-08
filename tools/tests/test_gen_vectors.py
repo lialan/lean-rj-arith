@@ -645,7 +645,7 @@ def check_inputs(tmp):
     # Errors exit 2: an unreadable manifest, a harness that does not build.
     p = check_scratch(os.path.join(d, 'missing.json'))
     assert p.returncode == 2 and 'cannot read' in p.stderr, p
-    with open(os.path.join(root, gen_vectors.CODE_INPUTS[1]), 'a') as f:
+    with open(os.path.join(root, 'tools', 'gen_probe.py'), 'a') as f:
         f.write('# edited again\n')
     p = check_scratch(work=os.path.join(d, 'work2'), env={'RJ': os.path.join(d, 'no-rj')})
     assert p.returncode == 2 and 'harness compilation failed' in p.stderr, p
