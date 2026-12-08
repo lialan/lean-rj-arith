@@ -223,4 +223,17 @@ def packedF32Wave64 (op : PackedF32Op) (oldCdna gfx950 : Bool) (flags exec mode 
       (packedF32Publish op flushOutput (execHalf exec 1) (old.half 1) hi)
   return #v[publish d[0] w00 w01, publish d[1] w10 w11]
 
+/-! ## Examples -/
+
+/-- Packed BF16 FMA with its FP32 C takes the binary-observed host order `fmaf(B, A, C)`
+(`Mixed.mixedBf16HostFma` with `bf16C := false`), so A's NaN wins over B's: a signaling A is
+quieted (lane 0), a quiet A beats a quiet B and C (lane 1). Compatibility, EXEC `0x3`. -/
+theorem packedBf16_nanOrder_examples :
+    let a : Vgpr 32 := Vector.ofFn fun i => if i.val = 0 then 0x7fa17fa1 else 0x7fc37fc3
+    let b : Vgpr 32 := Vector.ofFn fun i => if i.val = 0 then 0x7fc27fc2 else 0xffc4ffc4
+    let c : Vgpr 32 := Vector.ofFn fun i => if i.val = 0 then 0 else 0x7fc57fc5
+    ((packedBf16 .fma semCompatibility 0x3 0 zeroVgpr32 a b c).toOption.map
+      fun r => (r.d[0], r.d[1])) = some (0x7fe17fe1, 0x7fc37fc3) := by
+  decide +kernel
+
 end RjArith.Amdgpu.Fp.Packed
