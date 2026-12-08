@@ -46,19 +46,10 @@ Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed.h:441-443 @ e74d2436 -/
 def scaleExponent (scale : Vector (BitVec 32) 64) (select i : Nat) : Nat :=
   (scale[i % 64]'(Nat.mod_lt _ (by decide))).toNat >>> (8 * select) % 256
 
-/-- `ldexpf(x, e)` (glibc `scalbnf`): a NaN is quieted, infinities and zeros are kept, and a finite
-`x * 2^e` is rounded to FP32 nearest even (glibc's subnormal path is one exact-input multiply, so
-the result is correctly rounded).
-Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed.h:445-447 @ e74d2436 -/
-def ldexpF32 (x : BitVec 32) (e : Int) : BitVec 32 :=
-  match Format.toExact? .f32 x with
-  | some v => if v.sig = 0 then x else Host.roundRne .f32 (v.scale e)
-  | none => if isNaNF32 x then x ||| 0x00400000 else x
-
 /-- `mfma_mixed_kernel` (scalar build) for output (`row`, `col`): unscaled, C plus the `K` rounded
 products in order; scaled, C after SCALE_ABS_C then SCALE_NEG_C, plus each block of 32 products
-(an `fmaf` chain from `+0`) scaled by `2^(ea + eb - 254)` (the default NaN when either exponent is
-255); with `clamp` (FP16_OVFL), an infinite result of a finite C whose block sums are all finite
+(an `fmaf` chain from `+0`) scaled by `2^(ea + eb - 254)` (`ldexpf`, `Host.ldexp`; the default NaN
+when either exponent is 255); with `clamp` (FP16_OVFL), an infinite result of a finite C whose block sums are all finite
 becomes the largest finite value of its sign.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed.h:397-478 @ e74d2436 -/
 def looseDot (s : MfmaShape) (scaled clamp : Bool) (controls : BitVec 64) (x y : Nat → BitVec 32)
@@ -73,7 +64,7 @@ def looseDot (s : MfmaShape) (scaled clamp : Bool) (controls : BitVec 64) (x y :
       let e := exps blk
       let scaledSum : BitVec 32 :=
         if e.1 = 255 ∨ e.2 = 255 then 0x7fc00000
-        else ldexpF32 sums (((e.1 + e.2 : Nat) : Int) - 254)
+        else Host.ldexp .f32 sums (((e.1 + e.2 : Nat) : Int) - 254)
       (Host.add .f32 st.1 scaledSum, st.2 && isFiniteF32 sums)) (initial, clamp && isFiniteF32 initial)
     if r.2 && isInfF32 r.1 then r.1 - 1 else r.1
 
@@ -207,15 +198,6 @@ def mfmaMixed {ar br cr : Nat} (s : MfmaShape) (scaled : Bool) (flags controls :
     return ⟨kernel s scaled true (fp16OvflSet flags) controls a b c scaleA scaleB, false⟩
   rejectStrict flags
   return ⟨kernel s scaled false (scaled && fp16OvflSet flags) controls a b c scaleA scaleB, true⟩
-
-/-- `ldexpF32`: exact scaling, rounding of a subnormal result, overflow, and NaN quieting. -/
-theorem ldexpF32_examples :
-    ldexpF32 0x3f800000 3 = 0x41000000 ∧
-    ldexpF32 0x3fc00000 (-149) = 0x00000002 ∧
-    ldexpF32 0x3f800000 128 = 0x7f800000 ∧
-    ldexpF32 0x7f800001 5 = 0x7fc00001 ∧
-    ldexpF32 0x80000000 7 = 0x80000000 := by
-  decide +kernel
 
 /-- `sumChunk8`: `1.0 * 1.0` (mantissas `2^10`, exponents 0) at 24 fraction bits, and a product
 `2^14` smaller truncated away at 13 fraction bits. -/
