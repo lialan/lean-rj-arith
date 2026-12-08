@@ -7,7 +7,11 @@
 # `HARNESS ENTRY`. Each selected entry is streamed through `HARNESS ENTRY | rjtest --per-entry -`
 # (entries in parallel; records are not stored) and gives one line, in the order selected:
 #   ENTRY pass N fail N notTranslated N
-# then the totals. A harness that fails (exit status other than 0, e.g. an unknown entry) or
+# then the totals and the provenance (tools/vector_provenance.py) of the replay:
+#   provenance {"format": 1, "runner", "harness_sha256", "inventory_sha256"}
+# (the sha256 of the rjtest binary, as RJTEST word digests, of the harness, whose records depend
+# only on it and the entry, and of the entry_points.jsonl rjtest read), which
+# tools/exhaustive_coverage.py --results requires to match the current ones. A harness that fails (exit status other than 0, e.g. an unknown entry) or
 # prints no record of its entry, a record of another entry, or a runner exit status other than 0
 # or 1 is an error.
 #
@@ -65,9 +69,11 @@ export -f replay
 export WORK RJTEST HARNESS
 seq "$(wc -l < "$WORK/entries.txt")" | xargs -P "$JOBS" -n1 bash -c 'replay "$0"'
 
-python3 -I - "$WORK" "$STRICT" <<'PY'
+python3 -I - "$WORK" "$STRICT" "$RJTEST" "$HARNESS" <<'PY'
 import json, sys
-work, strict = sys.argv[1], sys.argv[2] == '1'
+sys.path.insert(0, 'tools')
+import vector_provenance as vp
+work, strict, rjtest, harness_path = sys.argv[1], sys.argv[2] == '1', sys.argv[3], sys.argv[4]
 entries = open(f'{work}/entries.txt').read().split('\n')[:-1]
 status, total = 0, {'pass': 0, 'fail': 0, 'notTranslated': 0}
 
@@ -108,5 +114,8 @@ for k, entry in enumerate(entries, 1):
         status = 1
 print(f'run_exhaustive: {len(entries)} entries, pass {total["pass"]}, fail {total["fail"]}, '
       f'notTranslated {total["notTranslated"]}')
+# The shell runs $RJTEST word-split, unquoted.
+print('provenance ' + json.dumps(vp.exhaustive_provenance(rjtest.split(), harness_path, '.'),
+                                 separators=(',', ':')))
 sys.exit(status)
 PY

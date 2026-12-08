@@ -40,17 +40,33 @@ tools/build_mapping.py copies verified and basis into the G4 rows of gaps.jsonl
 (oracle_verified, oracle_basis), and tools/report.py counts verified rows as verified for the
 pinned build instead of open.
 
-Fails closed (exit 2, nothing written): a missing or unreadable input; a manifest that is not the
+The replay is joined record by record. A record is (family file, line); the results' provenance
+(tools/vector_provenance.py) binds the oracle file their counts are of by its record count and
+content_sha256, which must equal the file this tool scans (and the manifest), and run_vectors.sh
+replays every record of a selected entry, so the row entry's replayed oracle records must equal
+its records in that file. The runner names no failing record, so a record counts as passed only
+when its entry has no failure and no notTranslated record of its (entry, mode) can exist (pass,
+above: notTranslated only in decided-gap pairs, which the row's is not): the records counted in
+records, nan_input, nan_pair and nan_output of a passing row are each one that passed in this
+replay, and a failure anywhere in the entry leaves every row of it unverified.
+
+Fails closed (exit 2, nothing written): a missing or unreadable input; results without
+provenance, unverified (run_vectors.sh --no-manifest-check), or stale: another rjtest than the
+current one (RJTEST, else `lake build rjtest` in ROOT and its .lake/build/bin/rjtest), another
+entry_points.jsonl, other decided gaps, another oracle manifest, no oracle source, or an oracle
+file digest that differs from the manifest or from the file scanned; a manifest that is not the
 full set (selection null) or names another upstream commit; a family file whose uncompressed
 records differ from the manifest's content_sha256; a row entry missing from the results, without
 oracle results, or whose replayed oracle records (pass + fail + notTranslated) differ from the
-manifest's records_by_entry total (results of other vectors); a malformed record.
+manifest's records_by_entry total or from its records in the file scanned; a malformed record.
 
 --check compares the derivation with the file instead of writing it (exit 1 when they differ).
 --entries REGEX (re.search on entry names) restricts the rows and needs --out outside
 inventory/.
 
 Usage: g4_verification.py [--root DIR] [--entries REGEX] [--out FILE] [--check] [--jobs N]
+Environment: RJTEST (the runner the results must have been replayed by; default: `lake build
+rjtest` in ROOT, then ROOT/.lake/build/bin/rjtest)
 """
 import argparse
 import collections
@@ -66,6 +82,7 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
 import gen_vectors  # noqa: E402  (Info, nan_inputs; puts tools/record_tests on the path)
 import gen_wrappers  # noqa: E402  (load_db)
+import vector_provenance as vp  # noqa: E402
 
 FORMAT = 1
 MODES = (2, 3)
@@ -178,19 +195,23 @@ def classify(r, spec):
 
 
 def scan_family(job):
-    """(file name, sha256 of its uncompressed records, {(entry, mode): [records, nan_input,
-    nan_pair, nan_output]}) of one family file."""
+    """(file name, sha256 of its uncompressed records, its record count, {(entry, mode):
+    [records, nan_input, nan_pair, nan_output]}, {row entry: its records of every mode}) of one
+    family file."""
     path, specs = job
     h = hashlib.sha256()
-    counts = {}
+    counts, per_entry, lines = {}, collections.Counter(), 0
     try:
         with gzip.open(path, 'rb') as f:
             for raw in f:
                 h.update(raw)
+                lines += 1
                 m = PREFIX.match(raw)
                 if not m:
                     raise Fail(f'{path}: not a format v1 record: {raw[:80]!r}')
                 spec = specs.get(m.group(1).decode())
+                if spec is not None:
+                    per_entry[spec['entry']] += 1
                 mode = int(m.group(2), 16) >> 16 & 7
                 if spec is None or mode not in spec['modes']:
                     continue
@@ -205,7 +226,7 @@ def scan_family(job):
                 c[3] += no
     except (OSError, EOFError, ValueError) as e:
         raise Fail(f'{path}: {e}') from e
-    return os.path.basename(path), h.hexdigest(), counts
+    return os.path.basename(path), h.hexdigest(), lines, counts, dict(per_entry)
 
 
 def jsonl(p):
@@ -281,11 +302,14 @@ def derive(root, entries_re, jobs):
         man_sha = hashlib.sha256(f.read()).hexdigest()
     by_entry = man.get('records_by_entry') or {}
     rpath = os.path.join(root, 'build', 'vector_results.jsonl')
-    results = {}
-    for n, r in enumerate(jsonl(rpath), 1):
-        if not isinstance(r, dict) or 'entry' not in r:
-            raise Fail(f'{rpath}:{n}: not a run_vectors.sh result line')
-        results[r['entry']] = r
+    try:
+        prov, rows = vp.read_results(rpath)
+        vp.check_results(prov, rows, root, vp.runner_argv(root), rpath)
+    except vp.ProvenanceError as e:
+        raise Fail(str(e)) from None
+    if 'oracle' not in ((prov.get('selection') or {}).get('sources') or []):
+        raise Fail(f'{rpath}: the oracle vectors were not replayed')
+    results = {r['entry']: r for r in rows}
     for e in specs:
         o = (results.get(e) or {}).get('oracle')
         if not o:
@@ -313,9 +337,22 @@ def derive(root, entries_re, jobs):
     with multiprocessing.Pool(max(1, min(jobs, len(work)))) as pool:
         scanned = pool.map(scan_family, work)
     counts = {}
-    for name, sha, c in scanned:
+    for name, sha, lines, c, per_entry in scanned:
         if sha != man['files'][name]['content_sha256']:
             raise Fail(f'{os.path.join(vdir, name)}: records differ from {mpath} (content_sha256)')
+        got = (prov.get('files') or {}).get(f'oracle/{name}') or {}
+        if (got.get('content_sha256'), got.get('records')) != (sha, lines):
+            raise Fail(f'{rpath}: the replayed oracle {name} ({got.get("records")} records, '
+                       f'content_sha256 {got.get("content_sha256")}) is not '
+                       f'{os.path.join(vdir, name)} ({lines} records, {sha}): rerun '
+                       f'scripts/run_vectors.sh')
+        for e in (e for e in specs if f'{family[e]}.jsonl.gz' == name):
+            n = per_entry.get(e, 0)
+            o = results[e]['oracle']
+            replayed = int(o['pass']) + int(o['fail']) + int(o['notTranslated'])
+            if replayed != n:
+                raise Fail(f'{rpath}: {replayed} oracle records of {e} replayed, '
+                           f'{os.path.join(vdir, name)} holds {n}')
         counts.update(c)
     out_rows = {}
     summary = {'rows': 0, 'verified': 0, 'by_mode': {}, 'by_basis': {}}

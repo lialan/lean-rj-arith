@@ -37,6 +37,11 @@ Modes:
                  entry is tools/lean_status.py's (passing; partial: every notTranslated record
                  decided; failing). Prints one line per harness and the failing entries; --report
                  FILE also writes the per-entry Markdown report (oracle/exhaustive/status.md).
+                 Each NAME.out must end with the provenance line of run_exhaustive.sh
+                 (tools/vector_provenance.py), and its runner, harness and inventory digests
+                 must equal the current rjtest (the runner this tool runs), build/oracle/NAME
+                 and the entry_points.jsonl rjtest reads: a harness whose results lack it or
+                 differ (another build) is an error, and its entries are not classified.
 
 Usage: exhaustive_coverage.py [--check | --harnesses | --results DIR [--jobs N] [--report FILE]
                               [--main REF]] [--root REPO]
@@ -62,6 +67,8 @@ import tempfile
 import threading
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TOOLS)
+import vector_provenance as vp  # noqa: E402
 MANIFEST = 'oracle/exhaustive/manifest.json'
 MAPPING = 'inventory/db/semantic_mapping.jsonl'
 GAPS = 'inventory/db/gaps.jsonl'
@@ -383,21 +390,54 @@ def git(root, *args):
 
 
 def read_results(results, name):
-    """{entry: counts} of DIR/NAME.out, the output of scripts/run_exhaustive.sh."""
+    """({entry: counts}, provenance or None) of DIR/NAME.out, the output of
+    scripts/run_exhaustive.sh."""
     path = os.path.join(results, f'{name}.out')
     try:
         with open(path) as f:
             text = f.read()
     except OSError as e:
         raise Error(f'harness {name}: {e}') from None
-    counts = {}
+    counts, prov = {}, None
     for line in text.splitlines():
         m = ENTRY_LINE.match(line)
         if m:
             if m.group(1) in counts:
                 raise Error(f'{path}: two results for {m.group(1)}')
             counts[m.group(1)] = dict(zip(COUNTS, map(int, m.groups()[1:])))
-    return counts
+        elif line.startswith('provenance '):
+            if prov is not None:
+                raise Error(f'{path}: two provenance lines')
+            try:
+                prov = json.loads(line[len('provenance '):])
+            except ValueError as e:
+                raise Error(f'{path}: malformed provenance line: {e}') from None
+            if not isinstance(prov, dict):
+                raise Error(f'{path}: malformed provenance line')
+    return counts, prov
+
+
+def provenance_problem(path, name, prov, argv, binary, root):
+    """Why the results of harness NAME do not describe the current runner, harness and inventory
+    (None when they do)."""
+    if prov is None:
+        return (f'harness {name}: {path} has no provenance line (an older '
+                f'scripts/run_exhaustive.sh): replay it again')
+    if prov.get('format') != vp.EXHAUSTIVE_FORMAT:
+        return f'harness {name}: {path}: provenance format {prov.get("format")!r}'
+    if prov.get('runner') is None:
+        return (f'harness {name}: the runner that replayed is not identified (RJTEST ran lake): '
+                f'replay with RJTEST unset or naming the rjtest binary')
+    try:
+        if prov['runner'] != vp.runner_digest(argv):
+            return f'harness {name}: replayed by another rjtest than {" ".join(argv)}'
+        if not os.path.isfile(binary) or prov.get('harness_sha256') != vp.sha256_file(binary):
+            return f'harness {name}: replayed with another harness than build/oracle/{name}'
+        if prov.get('inventory_sha256') != vp.inventory_sha256(root):
+            return f'harness {name}: replayed with another entry_points.jsonl'
+    except OSError as e:
+        return f'harness {name}: {e}'
+    return None
 
 
 def classify(line, entry, decided):
@@ -469,9 +509,14 @@ def classify_results(root, man, inv, results, jobs):
     for name, h in man['harnesses'].items():
         binary = os.path.join(root, 'build', 'oracle', name)
         try:
-            counts = read_results(results, name)
+            counts, prov = read_results(results, name)
         except Error as e:
             errors.append(str(e))
+            continue
+        bad = provenance_problem(os.path.join(results, f'{name}.out'), name, prov, argv, binary,
+                                 root)
+        if bad:
+            errors.append(f'{bad} (stale results; not classified)')
             continue
         missing = [e for e in h['entries'] if e not in counts]
         unknown = sorted(set(counts) - set(h['entries']))
