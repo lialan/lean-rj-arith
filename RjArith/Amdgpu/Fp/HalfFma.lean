@@ -290,18 +290,6 @@ def halfFmaLiteralEntryWave64 (multiply rdna3 : Bool) (flags exec inst : BitVec 
 
 /-! ## Packed FP16 FMA (`packed_fma.cpp`) -/
 
-/-- SDWA finalization of an already rounded FP16 result (`sdwa_finalize_f16`): an active OMOD
-turns zeros and subnormals into `+0`; then CLAMP (`OutputPolicy.clampBits`).
-Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_output.h:83-93 @ e74d2436 -/
-def sdwaFinalizeF16 (bits : BitVec 16) (p : OutputPolicy) : BitVec 16 :=
-  let bits := if p.omod ≠ 0 && bits &&& 0x7c00 == 0 then 0 else bits
-  p.clampBits .f16 bits
-
-/-- `sdwa_finalize_packed_f16`: `sdwaFinalizeF16` on both halves of a packed result.
-Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_output.h:103-108 @ e74d2436 -/
-def sdwaFinalizePackedF16 (bits : BitVec 32) (p : OutputPolicy) : BitVec 32 :=
-  sdwaFinalizeF16 (halfOf bits true) p ++ sdwaFinalizeF16 (halfOf bits false) p
-
 /-- The template parameters of packed FMA's `run<Rdna3, Accumulate, Cdna>`: RDNA3 NaN and
 DX10_CLAMP_OFF rules, FMAC (ordinary ABS/NEG/CLAMP on both halves, the high half reading high
 halves), and the CDNA FMAC (gated OMOD and SDWA). -/
