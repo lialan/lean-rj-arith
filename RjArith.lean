@@ -33,6 +33,9 @@ import RjArith.Amdgpu.Conversion.Normalized
 import RjArith.Amdgpu.Conversion.Byte
 import RjArith.Amdgpu.Conversion.Pack
 import RjArith.Amdgpu.Conversion.F16
+import RjArith.Amdgpu.Fp.Half
+import RjArith.Amdgpu.Fp.HalfFma
+import RjArith.Amdgpu.Fp.Packed
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
@@ -44,6 +47,7 @@ import RjArith.Int.Dot
 import RjArith.Int.MatrixI8
 import RjArith.Api.Integer
 import RjArith.Api.FpBinary
+import RjArith.Api.FpHalf
 import RjArith.Api.IntegerBits
 import RjArith.Int.Compare
 import RjArith.Api.CompareInt

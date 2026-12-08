@@ -33,6 +33,7 @@ python3 -I tools/tests/test_compare_int_mirrors.py
 python3 -I tools/tests/test_compare_fp_mirrors.py
 python3 -I tools/tests/test_compare_fp_arch_mirrors.py
 python3 -I tools/tests/test_fp_fma_div_mirrors.py
+python3 -I tools/tests/test_fp_half_mirrors.py
 python3 -I tools/tests/test_scalar_int_mirrors.py
 python3 -I tools/tests/test_math_unary_mirrors.py
 python3 -I tools/tests/test_math_b_mirrors.py
