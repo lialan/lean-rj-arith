@@ -52,14 +52,6 @@ SLOT = {'dual.cpp': 'RDNA VOPDXY', 'dual_gfx1150.cpp': 'gfx1150 VOPDXY',
 # Entries whose ordinary entry point is translated by a unit that has not landed on main: the
 # branch each waits on. Remove an entry once its target's mirror exists.
 DEFERRED = {
-    'rj_arith_v_dual_fmac_f32_w32': 'b2-fp-fma-div',
-    'rj_arith_v_dual_fmac_f32_w32_gfx12': 'b2-fp-fma-div',
-    'rj_arith_v_dual_fmaak_f32_w32': 'b2-fp-fma-div',
-    'rj_arith_v_dual_fmaak_f32_w32_gfx12': 'b2-fp-fma-div',
-    'rj_arith_v_dual_fmamk_f32_w32': 'b2-fp-fma-div',
-    'rj_arith_v_dual_fmamk_f32_w32_gfx12': 'b2-fp-fma-div',
-    'rj_arith_v_dual_fmac_f32_w32_gfx1250': 'b2-fp-fma-div',
-    'rj_arith_v_dual_fma_f32_w32_gfx1250': 'b2-fp-fma-div',
     'rj_arith_v_dual_dot2acc_f32_f16_w32': 'b4-matrix-older',
     'rj_arith_v_dual_dot2acc_f32_bf16_w32': 'b4-matrix-older',
     'rj_arith_v_dual_dot2acc_f32_f16_w32_gfx12': 'b4-matrix-older',

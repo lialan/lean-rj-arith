@@ -42,7 +42,7 @@ if not RJ:
 
 # The committed file is the generator's output.
 rc, out = run(RJ, '--check')
-expect(rc == 0 and 'is up to date (41 entries, 17 deferred)' in out, '--check of the committed file',
+expect(rc == 0 and 'is up to date (49 entries, 9 deferred)' in out, '--check of the committed file',
        out)
 
 with tempfile.TemporaryDirectory() as tmp:
