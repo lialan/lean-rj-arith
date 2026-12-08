@@ -74,6 +74,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 rec['modes'].setdefault(mode, {}).update(update)
         with open(mapping, 'w') as f:
             f.writelines(json.dumps(rec) + '\n' for rec in records)
+        with open(target, 'w') as f:
+            f.write(committed)
         return run(*args, '--root', tmp)
 
     def theorems(text):
@@ -95,7 +97,20 @@ with tempfile.TemporaryDirectory() as tmp:
     eq = [t for t in theorems(text) if t.startswith('rj_arith_v_ldexp_f32_w32_gfx950_eq ')]
     assert len(eq) == 1 and '(inst &&& 0x500000000 != 0 || flags &&& 0x800000 != 0)' in eq[0], eq
     assert not [t for t in theorems(text) if 'f.flags' in t]
-    # An unknown per-call rule is rejected.
+    # `unknown` in modes 1 and 7 is exact: a loose entry's mirror becomes exact in that mode.
+    rc, out = with_mode('rj_arith_v_mul_legacy_f32_w32', '1', {'nan_freedom': 'unknown'},
+                        '--check')
+    assert rc == 1 and '(FpMisc.nanFree f.flags false true)' in out, out
+    rc, out = with_mode('rj_arith_v_mul_legacy_f32_w32', '7', {'nan_freedom': 'unknown'},
+                        '--check')
+    assert rc == 1 and '(FpMisc.nanFree f.flags true false)' in out, out
+    rc, out = with_mode('rj_arith_v_ldexp_f16_w32_gfx942', '1', {'nan_freedom': 'unknown'},
+                        '--check')
+    assert rc == 0, out
+    # Unknown values, a NaN-free bit-exact mode and an unknown per-call rule are rejected.
+    for mode, value in (('1', 'maybe'), ('7', 'per-call'), ('2', 'loose'), ('3', 'unknown')):
+        rc, out = with_mode('rj_arith_v_min3_f32_w32', mode, {'nan_freedom': value})
+        assert rc == 2 and f'unexpected mode {mode} NaN freedom {value}' in out, (mode, out)
     rc, out = with_mode('rj_arith_v_min3_f32_w32', '1',
                         {'nan_freedom': 'per-call', 'nan_freedom_rule': 'other'})
     assert rc == 2 and 'unsupported per-call rule other' in out, out
