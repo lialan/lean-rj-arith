@@ -18,6 +18,14 @@ not-started (not registered). A truncated vector file, or a selected family with
 replayed source, must make run_vectors.sh exit 2 without results; so must a usage error, with
 a message and no traceback (lean_status.py likewise on a malformed results file).
 
+Shards and the result cache: every --shards N gives byte-identical results, each record replayed
+once; a second run replays nothing (and so does a run that finds the same file contents under
+another path), while a changed runner script, entry_points.jsonl or vector file replays exactly
+the affected shards; --no-cache neither reads nor writes the cache; one failing shard (runner
+crash, a malformed per-entry line, or a summary that disagrees with its per-entry lines) exits 2
+without results and is not cached, while the other shards are; VECTOR_CACHE_MAX_MB bounds the
+cache; a runner run through lake turns the cache off.
+
 Usage: test_run_vectors.py   (from the repository root)
 """
 import gzip
@@ -70,16 +78,28 @@ def verdict(r):
 if sys.argv[1:] == ['--list']:
     print('\n'.join(REGISTERED))
     sys.exit(0)
+import os
 assert sys.argv[1:] == ['--per-entry', '-'], sys.argv
-counts = {}
+counts, seen = {}, set()
 for line in sys.stdin:
     if line.strip():
         r = json.loads(line)
+        seen.add(f"{r['entry']}:{r['src']['index']}")
+        if os.environ.get('STUB_CRASH') in seen:
+            print('stub: crash', file=sys.stderr)
+            sys.exit(3)
         c = counts.setdefault(r['entry'], {'pass': 0, 'fail': 0, 'notTranslated': 0})
         c[verdict(r)] += 1
 for e, c in counts.items():
     print(json.dumps({'entry': e, **c}))
+if os.environ.get('STUB_BAD_LINE') in seen:
+    print('{"entry": "' + e)
 t = [sum(c[k] for c in counts.values()) for k in ('pass', 'fail', 'notTranslated')]
+if os.environ.get('STUB_BAD_SUMMARY') in seen:
+    t[0] += 1
+if os.environ.get('STUB_LOG'):  # one line per replay: the number of records
+    with open(os.environ['STUB_LOG'], 'a') as f:
+        f.write(f'{sum(t)}\n')
 print(f'pass {t[0]}, fail {t[1]}, notTranslated {t[2]}')
 sys.exit(1 if t[1] or t[2] else 0)
 ''' % (REGISTERED, FAIL, NT, GAP, GAP_PART, GAP_EARLY)
@@ -123,17 +143,128 @@ def expected(recs, src, e):
     return c
 
 
-def run(tmp, *args, oracle='oracle'):
+def run(tmp, *args, oracle='oracle', **extra_env):
+    """Run run_vectors.sh; p.results is the results file's text (None when absent)."""
     env = dict(os.environ, RJTEST=f'{sys.executable} {tmp}/stub.py',
                UPSTREAM_VECTORS=f'{tmp}/upstream', ORACLE_VECTORS=f'{tmp}/{oracle}',
-               RESULTS=f'{tmp}/results.jsonl')
+               RESULTS=f'{tmp}/results.jsonl', VECTOR_CACHE=f'{tmp}/cache')
+    env.update(extra_env)
     p = subprocess.run([os.path.join(ROOT, 'scripts', 'run_vectors.sh'), *args], cwd=ROOT,
                        env=env, capture_output=True, text=True)
-    res = {}
+    res, p.results = {}, None
     if os.path.exists(f'{tmp}/results.jsonl'):
-        res = {json.loads(l)['entry']: json.loads(l) for l in open(f'{tmp}/results.jsonl')}
+        p.results = open(f'{tmp}/results.jsonl').read()
+        res = {json.loads(l)['entry']: json.loads(l) for l in p.results.splitlines()}
         os.remove(f'{tmp}/results.jsonl')
     return p, res
+
+
+def replays(log):
+    """(runner --per-entry calls, records they read) since the last call; resets the log."""
+    lines = open(log).read().split() if os.path.exists(log) else []
+    if os.path.exists(log):
+        os.remove(log)
+    return len(lines), sum(map(int, lines))
+
+
+def cache_state(tmp):
+    d = f'{tmp}/cache'
+    return {n: os.stat(f'{d}/{n}').st_mtime_ns for n in os.listdir(d)} if os.path.isdir(d) else {}
+
+
+def test_shards_and_cache(tmp):
+    log = f'{tmp}/stub.log'
+    shutil.rmtree(f'{tmp}/cache', ignore_errors=True)
+    # 6 jobs: upstream and oracle, integer and math, and the decided-gap pass over math. The small
+    # files stay one shard each.
+    base, _ = run(tmp, '--registered', '--no-cache', STUB_LOG=log)
+    assert base.returncode == 1 and base.results, base.stderr
+    assert '6 jobs in 6 shards: 6 to replay, 0 cached (cache off)' in base.stderr, base.stderr
+    calls, records = replays(log)
+    assert calls == 6 and records > 0 and not os.path.exists(f'{tmp}/cache')
+    for args, n in ((['--shards', '3'], 18), (['--shards', '64'], 384), (['--shards', '5', '--jobs', '2'], 30)):
+        p, _ = run(tmp, '--registered', '--no-cache', *args, STUB_LOG=log)
+        assert (p.returncode, p.results, p.stdout) == (1, base.results, base.stdout), (args, p.stderr)
+        assert replays(log) == (n, records), args  # every record replayed once
+
+    # Cold, then warm: nothing replayed, same results; the cache key does not depend on paths.
+    p, _ = run(tmp, '--registered', '--shards', '3', STUB_LOG=log)
+    assert (p.returncode, p.results, p.stdout) == (1, base.results, base.stdout), p.stderr
+    assert '18 to replay, 0 cached' in p.stderr and replays(log) == (18, records), p.stderr
+    assert len(cache_state(tmp)) == 18
+    p, _ = run(tmp, '--registered', '--shards', '3', STUB_LOG=log)
+    assert (p.returncode, p.results, p.stdout) == (1, base.results, base.stdout), p.stderr
+    assert ': 0 to replay, 18 cached' in p.stderr and replays(log) == (0, 0), p.stderr
+    shutil.copytree(f'{tmp}/oracle', f'{tmp}/oracle_copy')
+    p, _ = run(tmp, '--registered', '--shards', '3', oracle='oracle_copy', STUB_LOG=log)
+    assert (p.returncode, p.results) == (1, base.results) and replays(log) == (0, 0), p.stderr
+    # --no-cache: every shard replayed, the cache untouched.
+    before = cache_state(tmp)
+    p, _ = run(tmp, '--registered', '--shards', '3', '--no-cache', STUB_LOG=log)
+    assert (p.returncode, p.results) == (1, base.results) and replays(log) == (18, records)
+    assert cache_state(tmp) == before
+
+    # A changed runner (script) or entry_points.jsonl replays everything.
+    stub = open(f'{tmp}/stub.py').read()
+    with open(f'{tmp}/stub.py', 'a') as f:
+        f.write('# changed\n')
+    p, _ = run(tmp, '--registered', '--shards', '3', STUB_LOG=log)
+    assert (p.returncode, p.results) == (1, base.results) and replays(log) == (18, records)
+    assert '18 to replay, 0 cached' in p.stderr, p.stderr
+    with open(f'{tmp}/stub.py', 'w') as f:
+        f.write(stub)
+    p, _ = run(tmp, '--registered', '--shards', '3', STUB_LOG=log)
+    assert p.results == base.results and replays(log) == (0, 0), p.stderr
+    inv = open(os.path.join(ROOT, 'inventory', 'db', 'entry_points.jsonl')).read()
+    with open(f'{tmp}/entry_points.jsonl', 'w') as f:
+        f.write(inv)
+    p, _ = run(tmp, '--registered', '--shards', '3', RJTEST_INVENTORY=f'{tmp}/entry_points.jsonl',
+               STUB_LOG=log)
+    assert p.results == base.results and replays(log) == (0, 0), p.stderr
+    with open(f'{tmp}/entry_points.jsonl', 'w') as f:
+        f.write(inv + '\n')
+    p, _ = run(tmp, '--registered', '--shards', '3', RJTEST_INVENTORY=f'{tmp}/entry_points.jsonl',
+               STUB_LOG=log)
+    assert p.results == base.results and replays(log)[0] == 18, p.stderr
+
+    # A changed vector file replays its shards only (oracle math: the "all" and "gap" passes).
+    lines = gzip.open(f'{tmp}/oracle_copy/math.jsonl.gz', 'rt').read().splitlines()
+    with gzip.open(f'{tmp}/oracle_copy/math.jsonl.gz', 'wt') as f:
+        f.write('\n'.join(lines[:-1]) + '\n')
+    want, _ = run(tmp, '--registered', '--no-cache', oracle='oracle_copy')
+    assert want.returncode == 1 and want.results != base.results
+    p, _ = run(tmp, '--registered', '--shards', '3', oracle='oracle_copy', STUB_LOG=log)
+    assert (p.returncode, p.results) == (1, want.results), p.stderr
+    assert '6 to replay, 12 cached' in p.stderr and replays(log)[0] == 6, p.stderr
+    shutil.rmtree(f'{tmp}/oracle_copy')
+
+    # One failing shard: exit 2 and no results, one error naming that shard; the other shards are
+    # cached, the failed one is not. Record 27 of GAP (mode 2) is in oracle/math "all" only.
+    for env, msg in ((dict(STUB_CRASH=f'{GAP}:27'), 'runner 3\nstub: crash'),
+                     (dict(STUB_BAD_SUMMARY=f'{GAP}:27'), 'runner summary ['),
+                     (dict(STUB_BAD_LINE=f'{GAP}:27'), 'malformed per-entry line')):
+        shutil.rmtree(f'{tmp}/cache')
+        open(f'{tmp}/results.jsonl', 'w').write('stale\n')
+        p, res = run(tmp, '--registered', '--shards', '3', **env)
+        errs = [l for l in p.stderr.splitlines() if l.startswith('run_vectors: error:')]
+        assert p.returncode == 2 and p.results is None and 'Traceback' not in p.stderr, p.stderr
+        assert len(errs) == 1 and 'oracle/math (all, shard ' in errs[0] and msg in p.stderr, p.stderr
+        assert len(cache_state(tmp)) == 17
+        p, _ = run(tmp, '--registered', '--shards', '3', STUB_LOG=log)
+        assert (p.returncode, p.results) == (1, base.results) and replays(log)[0] == 1, p.stderr
+
+    # The size bound (least recently used first), and lake as the runner (cache off).
+    p, _ = run(tmp, '--registered', '--shards', '3', VECTOR_CACHE_MAX_MB='0')
+    assert p.results == base.results and cache_state(tmp) == {}, p.stderr
+    p, _ = run(tmp, '--registered', VECTOR_CACHE_MAX_MB='x')
+    assert p.returncode == 2 and 'VECTOR_CACHE_MAX_MB needs' in p.stderr, p.stderr
+    os.makedirs(f'{tmp}/bin')
+    with open(f'{tmp}/bin/lake', 'w') as f:
+        f.write(f'#!/bin/sh\nexec {sys.executable} {tmp}/stub.py "$@"\n')
+    os.chmod(f'{tmp}/bin/lake', 0o755)
+    p, _ = run(tmp, '--registered', RJTEST=f'{tmp}/bin/lake')
+    assert p.results == base.results and 'result cache off' in p.stderr, p.stderr
+    assert cache_state(tmp) == {}
 
 
 def main():
@@ -154,6 +285,7 @@ def main():
         assert 0 < res[GAP_PART]['oracle']['notTranslatedDecided'] < res[GAP_PART]['oracle']['notTranslated']
         assert 0 < res[GAP_EARLY]['oracle']['notTranslatedDecided'] < res[GAP_EARLY]['oracle']['notTranslated']
         keep = dict(res)
+        test_shards_and_cache(tmp)
 
         p, res = run(tmp, '--entries', 'rj_arith_v_bitop3_b16_w32|rj_arith_v_or_b32_w(32)')
         assert p.returncode == 0 and set(res) == {PASS, UNREG}, (p.returncode, sorted(res), p.stderr)
@@ -177,6 +309,7 @@ def main():
                           (['--entries', '('], "--entries '('"),
                           (['--family', 'nosuch'], "--family 'nosuch' is not one of"),
                           (['--jobs', 'x'], '--jobs needs a positive integer'),
+                          (['--shards', '0'], '--shards needs a positive integer'),
                           (['--bogus'], "unknown argument '--bogus'")):
             p, res = run(tmp, *args)
             assert p.returncode == 2 and msg in p.stderr and 'Traceback' not in p.stderr \
@@ -190,6 +323,9 @@ def main():
         open(f'{tmp}/results.jsonl', 'w').write('stale\n')
         p, res = run(tmp, '--registered', oracle='oracle_bad')
         assert p.returncode == 2 and res == {} and 'zcat 1' in p.stderr, (p.returncode, p.stderr)
+        p, res = run(tmp, '--registered', '--shards', '2', oracle='oracle_bad')
+        assert p.returncode == 2 and res == {} and 'oracle/integer (all, shard 2/2)' in p.stderr \
+            and 'zcat 1' in p.stderr, (p.returncode, p.stderr)
         # A selected family without its file in a replayed source: exit 2.
         os.remove(f'{tmp}/oracle_bad/math.jsonl.gz')
         p, res = run(tmp, '--family', 'math', '--registered', oracle='oracle_bad')
