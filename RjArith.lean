@@ -36,6 +36,7 @@ import RjArith.Api.CompareInt
 import RjArith.Amdgpu.Compare.Float
 import RjArith.Amdgpu.Compare.Class
 import RjArith.Amdgpu.Compare.Constant
+import RjArith.Api.CompareFp
 import RjArith.Int.ArithBits
 import RjArith.Int.Add
 import RjArith.Int.Int16
