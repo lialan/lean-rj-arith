@@ -129,7 +129,7 @@ def literalFmaLane (mk : Bool) (t : Fp32Target) (flags : BitVec 64) (x y k : Bit
   if isExact flags then
     if mk then fmaValueF32 x k y g t else fmaValueF32 x y k g t
   else
-    let value := if mk then Host.fma .f32 x k y else Host.fma .f32 x y k
+    let value := if mk then Host.fma .f32 k x y else Host.fma .f32 x y k
     if g.flushOut then flushDenormF32 value else value
 
 /-- `literal_fma<Operands, Rdna3>`: validate (every instruction control is invalid; guest FP

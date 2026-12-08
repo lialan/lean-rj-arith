@@ -446,7 +446,7 @@ def divFma64Lane (rdna3 : Bool) (flags inst : BitVec 64) (a b c : Nat) : Nat :=
       (round f opts (Exact.fma g.rounding (f.finiteValue (BitVec.ofNat f.width x))
         (f.finiteValue (BitVec.ofNat f.width y)) (f.finiteValue (BitVec.ofNat f.width z)))).bits.toNat
     else
-      (Host.fma f (BitVec.ofNat f.width x) (BitVec.ofNat f.width y)
+      (Host.fma f (BitVec.ofNat f.width y) (BitVec.ofNat f.width x)
         (BitVec.ofNat f.width z)).toNat
   let value := divFma64NaN value x y z quietSnan
   let value :=

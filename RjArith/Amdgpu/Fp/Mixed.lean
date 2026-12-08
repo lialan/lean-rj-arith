@@ -238,11 +238,11 @@ def mixedMadValue (dst : MixedDst) (g : GuestFp) (mode : BitVec 64) (a b c : Bit
   let x := mixedFmaInput a mode
   let y := mixedFmaInput b (mode >>> 1)
   let z := mixedFmaInput c (mode >>> 2)
-  -- `__builtin_fmaf(x, y, z)`: the pinned build passes A and B swapped on the FP32 destination
-  -- copy (the B NaN wins) and in source order on the FP16 destination copies.
+  -- `__builtin_fmaf(x, y, z)`: the pinned build passes the sources in order on the FP32
+  -- destination copy and A and B swapped in the out-of-line copy the FP16 destinations call.
   let bits := match dst with
-    | .float => Host.fma .f32 y x z
-    | _ => Host.fma .f32 x y z
+    | .float => Host.fma .f32 x y z
+    | _ => Host.fma .f32 y x z
   let bits := if mode &&& aluClamp != 0 then clampF32Bits bits g.dx10ClampOff else bits
   match dst with
   | .float => bits
@@ -369,8 +369,8 @@ special sources or non-Compatibility semantics take host `fmaf` and CLAMP (NaN t
 narrows a NaN by truncation with a sticky LSB and anything else by `float_to_bf16`. Compatibility
 half results of finite sources round the exact `a * b + c` once (upstream's TwoSum round-to-odd
 intermediate) after CLAMP on that value, in the guest rounding mode with gradual underflow.
-`swapAB` is the host operand order of `fmaf(x, y, z)` in the pinned build: the copy inlined into
-`run` for a BF16 C source passes B first (the B NaN wins over the A NaN), the other copy A first.
+`swapAB` is the host operand order of `fmaf(x, y, z)` in the pinned build: the copy for a source C
+that is not BF16 passes B first, the copy for a BF16 C passes A first.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:120-169 @ e74d2436 -/
 def mixedBf16Value (dst : MixedDst) (flags : BitVec 64) (clamp swapAB : Bool)
     (a b c : BitVec 32) : BitVec 32 :=
@@ -408,7 +408,7 @@ def mixedBf16Lanes (dst : MixedDst) (flags : BitVec 64) (exec : BitVec 32) (mode
     (d a b c : Vgpr 32) : Vgpr 32 :=
   if exec == 0 then d
   else Vgpr.mapExec exec d fun i =>
-    dst.write d[i] (mixedBf16Value dst flags (mode &&& aluClamp != 0) (mode &&& mixBf16C != 0)
+    dst.write d[i] (mixedBf16Value dst flags (mode &&& aluClamp != 0) (mode &&& mixBf16C == 0)
       (bf16Input a[i] mode)
       (bf16Input b[i] (mode >>> 1)) (bf16Input c[i] (mode >>> 2)))
 
