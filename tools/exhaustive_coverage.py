@@ -36,7 +36,7 @@ Modes:
                  section 11, decision 3) whose reference succeeded (out.rc 0). The status of an
                  entry is tools/lean_status.py's (passing; partial: every notTranslated record
                  decided; failing). Prints one line per harness and the failing entries; --report
-                 FILE also writes the per-entry Markdown report (reports/exhaustive_status.md).
+                 FILE also writes the per-entry Markdown report (oracle/exhaustive/status.md).
 
 Usage: exhaustive_coverage.py [--check | --harnesses | --results DIR [--jobs N] [--report FILE]
                               [--main REF]] [--root REPO]
@@ -65,7 +65,7 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 MANIFEST = 'oracle/exhaustive/manifest.json'
 MAPPING = 'inventory/db/semantic_mapping.jsonl'
 GAPS = 'inventory/db/gaps.jsonl'
-REPORT = 'reports/exhaustive_status.md'
+REPORT = 'oracle/exhaustive/status.md'
 DECIDED_GAPS = ('G1', 'G3')
 NOT_STARTED = 'not-started'
 NAME = re.compile(r'[A-Za-z0-9_]+\Z')
