@@ -657,6 +657,38 @@ def gfx950TransWave64 (op : Op) (flags inst exec : BitVec 64) (d a : Vector (Vgp
     entryWave64 semStrict op gfx11Trans flags inst exec d a noSourceWave64 noSourceWave64
   call (← gfx950TransFlags flags inst fun flags => do let _ ← call flags 0; pure ()) exec
 
+/-! ## Lemmas -/
+
+/-- Inactive lanes keep both words of D. -/
+theorem writeF64_inactive (exec : BitVec 32) (d : Vector (Vgpr 32) 2) (r : Vector (BitVec 64) 32)
+    (k : Fin 2) (i : Fin 32) (h : exec[i.val] = false) : (writeF64 exec d r)[k][i] = d[k][i] := by
+  rcases k with ⟨_ | _ | _, hk⟩ <;> first | omega | simp [writeF64, Vgpr.mapExec, h]
+
+/-- With an empty EXEC a successful exact TRANS call leaves D unchanged. -/
+theorem exactTrans_exec_zero (op : TransF64.Op) (flags inst : BitVec 64) (rdna3 : Bool)
+    (d a r : Vector (Vgpr 32) 2) (h : exactTrans op flags 0 inst rdna3 d a = .ok r) : r = d := by
+  simp only [exactTrans] at h
+  revert h
+  cases validate flags _ _ <;> simp [bind, Except.bind, pure, Except.pure] <;> split <;> simp_all
+
+/-- With an empty EXEC a successful `fp64` call (validation only) leaves D unchanged. -/
+theorem fp64_exec_zero (op : Op) (cfg : Cfg) (flags inst : BitVec 64)
+    (d a b c r : Vector (Vgpr 32) 2) (h : fp64 op cfg flags 0 inst d a b c = .ok r) : r = d := by
+  unfold fp64 at h
+  cases ht : op.trans? <;> simp only [ht] at h <;> revert h <;>
+    simp [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] <;>
+    intro h <;> repeat' (first | split at h | simp_all)
+  exact exactTrans_exec_zero _ _ _ _ _ _ _ h
+
+/-- With an empty EXEC a successful `fp64Wave64` call leaves D unchanged. -/
+theorem fp64Wave64_exec_zero (op : Op) (cfg : Cfg) (flags inst : BitVec 64)
+    (d a b c r : Vector (Vgpr 64) 2) (h : fp64Wave64 op cfg flags 0 inst d a b c = .ok r) :
+    r = d := by
+  unfold fp64Wave64 at h
+  revert h
+  simp only [bind, Except.bind, pure, Except.pure]
+  split <;> simp_all
+
 /-! ## Examples -/
 
 /-- Host-path and directed rounding: `1 + 2^-53` rounds to 1 to nearest and up to `1 + 2^-52`
