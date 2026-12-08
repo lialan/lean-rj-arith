@@ -18,7 +18,15 @@
 // instruction_flags.
 // Usage: math_b_f16 list            entry names, one per line
 //        math_b_f16 ENTRY PASS      records of one entry and pass
-// Replay with `build/oracle/math_b_f16 ENTRY PASS | lake exe rjtest -`.
+// Build (one command, from the repository root, RJ and BUILD as for scripts/ci.sh):
+//   gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include"
+//     oracle/exhaustive/math_b_f16.c "$BUILD/lib/arith/src/librj_arith.a"
+//     "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/math_b_f16
+// Run every entry and pass (rjtest exits 1 on a failure and on notTranslated records; the
+// expected ones are G1 TANH in modes 0/1/7 and G3 EXP/LOG in mode 0, plus gfx950 EXP/LOG mode 1
+// with an uncaptured effective OMOD):
+//   for e in $(build/oracle/math_b_f16 list); do for p in default random g2; do
+//     build/oracle/math_b_f16 "$e" "$p" | lake exe rjtest -; done; done
 #include "rj_arith/rj_arith.h"
 
 #include <inttypes.h>
