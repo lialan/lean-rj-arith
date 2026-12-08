@@ -21,6 +21,9 @@ import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.Binary
 import RjArith.Amdgpu.Graphics.Cube
 import RjArith.Amdgpu.Graphics.Mullit
+import RjArith.Amdgpu.Graphics.Rounding
+import RjArith.Amdgpu.Graphics.MixedFma
+import RjArith.Amdgpu.Graphics.Interp
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
