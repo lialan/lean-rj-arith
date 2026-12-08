@@ -523,7 +523,9 @@ its NaN probe shows glibc on the fma3 `fmaf`/`fma` path the reference requires, 
 compiles the upstream headers themselves (`fma_value_f32` with any addend, `fma_narrow_f32`,
 `rounding_causes`, the status classifiers, selections, `alu.h`, `float_output.h` for FP16/32/64,
 `output_modifier.h`, SDWA scaling, and every narrowing of `Float/Narrow` with both rounding forms,
-all FP8 policies and the FP4/FP6/BF6 targets) and replays their results through the Lean translations
+all FP8 policies and the FP4/FP6/BF6 targets, on FP32 exponent fields 88 to 160 (through the FP8
+top-of-range branch) with SR seeds at the carry thresholds of both SR forms) and replays their
+results through the Lean translations
 (`lake env lean --run oracle/<check>/check.lean FILE`). `oracle/round_ref` checks `round` itself
 against an exact Python reference (`fpref.py`, Fractions) for every format, mode, tininess rule,
 flush and overflow choice and the unsigned and no-subnormal rules (E8M0), and checks that rounding
