@@ -229,7 +229,7 @@ def packedSpecial (bf16 : Bool) (bits : Nat) : Nat :=
   else (bits >>> 16 &&& 0x8000) ||| 0x7c00 ||| (bits >>> 13 &&& 1023)
 
 /-- `packed16::pack_f16(units, grid, frame_negative, fp16_ovfl)`: signed grid units rounded once
-to FP16 (nearest even, on the subnormal grid below `2^-14`); the sign is flipped by
+to FP16 (`shiftRoundEven`, on the subnormal grid below `2^-14`); the sign is flipped by
 `frameNegative`; overflow is infinity, or 65504 under FP16_OVFL.
 Upstream: emulation/rocjitsu/lib/arith/src/common/packed16.h:55-86 @ e74d2436 -/
 def packF16 (units grid : Int) (frameNegative ovfl : Bool) : Nat :=
@@ -239,16 +239,7 @@ def packF16 (units grid : Int) (frameNegative ovfl : Bool) : Nat :=
     let mag := units.natAbs
     let top : Int := Nat.log2 mag
     let exponent := top + grid
-    let shift : Int := if exponent < -14 then -24 - grid else top - 10
-    let sig :=
-      if shift ≤ 0 then mag <<< (-shift).toNat
-      else if shift ≥ 64 then 0
-      else
-        let n := shift.toNat
-        let q := mag >>> n
-        let tail := mag % 2 ^ n
-        let half := 2 ^ (n - 1)
-        q + (if decide (tail > half) || (tail == half && q % 2 == 1) then 1 else 0)
+    let sig := shiftRoundEven mag (if exponent < -14 then -24 - grid else top - 10)
     if exponent < -14 then (if sig ≠ 0 then sign ||| sig else 0)
     else
       let (sig, exponent) := if sig = 2048 then (sig >>> 1, exponent + 1) else (sig, exponent)
