@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import Std.Tactic.BVDecide
 import RjArith.Core.Dpp
+import RjArith.Core.Except
 
 /-!
 # Integer compares
@@ -381,29 +382,15 @@ theorem compareWave64_eq_signed (w : Width) (p : ComparePredicate)
     compareWave64 w true p flags mode exec a b = compareWave64 w false p flags mode exec a b := by
   simp only [compareWave64, compareWave32_eq_signed w p hp, compareSingleLane_eq_signed p hp]
 
-private theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {r : β}
-    (h : (x >>= f) = .ok r) : ∃ y, x = .ok y ∧ f y = .ok r := by
-  cases x with
-  | error e => cases h
-  | ok y => exact ⟨y, rfl, h⟩
-
 theorem compareWave32Body_le_exec (w : Width) (signed : Bool) (p : ComparePredicate)
     (flags mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32)
     (h : compareWave32Body w signed p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
     simp
   · cases h
     exact compareLanes_le_exec ..
-
-/-- DPP routing never adds lanes to EXEC. -/
-private theorem route_exec_le (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) :
-    (Dpp.route exec inst a).2 &&& ~~~exec = 0 := by
-  unfold Dpp.route
-  split
-  · simp
-  · exact Dpp.dpp16Source_exec_le exec inst a
 
 /-- CMPX: the replacement EXEC is a subset of EXEC (and so is every CMP mask). -/
 theorem compareWave32_le_exec (w : Width) (signed : Bool) (p : ComparePredicate)
@@ -416,12 +403,12 @@ theorem compareWave32_le_exec (w : Width) (signed : Bool) (p : ComparePredicate)
   · cases h
   split at h
   · cases h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
     simp
   · have hb := compareWave32Body_le_exec _ _ _ _ _ _ _ _ _ h
-    have hr := route_exec_le exec mode (a[0]'w.words_pos)
+    have hr := Dpp.route_exec_le exec mode (a[0]'w.words_pos)
     generalize (Dpp.route exec mode (a[0]'w.words_pos)).2 = e at hb hr
     bv_decide
 
@@ -437,16 +424,16 @@ theorem compareWave64_le_exec (w : Width) (signed : Bool) (p : ComparePredicate)
     (h : compareWave64 w signed p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
   unfold compareWave64 at h
   split at h
-  · obtain ⟨_, _, h⟩ := bind_eq_ok h
+  · obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact compareSingleLane_le_exec ..
   · unfold Dpp.wave64Halves at h
-    obtain ⟨_, _, h⟩ := bind_eq_ok h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     split at h
     · cases h
       simp
-    · obtain ⟨lo, hlo, h⟩ := bind_eq_ok h
-      obtain ⟨hi, hhi, h⟩ := bind_eq_ok h
+    · obtain ⟨lo, hlo, h⟩ := Except.bind_eq_ok h
+      obtain ⟨hi, hhi, h⟩ := Except.bind_eq_ok h
       cases h
       have l := compareWave32_le_exec _ _ _ _ _ _ _ _ _ hlo
       have k := compareWave32_le_exec _ _ _ _ _ _ _ _ _ hhi

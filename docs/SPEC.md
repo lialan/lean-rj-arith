@@ -147,19 +147,23 @@ For entry point `e` and semantics mode `m`, the reference `R(e, m)` is:
   inputs,
 - on an x86-64 host in the default FP environment (round-to-nearest-even,
   denormals enabled, exceptions masked), which the library contract requires,
-  whose glibc runs its FMA-instruction `fmaf`/`fma` (CPU `fma` and `avx2`,
-  `GLIBC_TUNABLES` unset).
+  whose glibc runs its fma3 `fmaf`/`fma` (`__fmaf_fma3`/`__fma_fma3`: FMA
+  usable, which default tunables give on the oracle host).
 
 **Host libm dispatch**: glibc 2.35 selects its `fmaf`/`fma` implementation at
-run time from the CPU features and `GLIBC_TUNABLES`. Every implementation is
-correctly rounded, but the NaN results differ: the FMA-instruction path returns
-the first NaN of x, y, z, while the software paths (no FMA/AVX2, or
-`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA`) can return another NaN operand
-and, for double `fma`, the default NaN for 0 × ∞ + NaN. The reference is
-defined on the FMA path with default tunables; `inventory/upstream.lock.json`
-(`host.libm_dispatch`) records the oracle host's features and tunables,
-`oracle/host_ieee` refuses to run elsewhere, and `RjArith.Float.Host.fma`
-models that path.
+run time (`__fmaf_ifunc`/`__fma_ifunc`): the fma3 path (one FMA instruction)
+when FMA is usable, which glibc decides from the CPU `fma` bit alone (no AVX2
+check: `GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2` keeps it), else FMA4, else the
+SSE2 software path (also chosen by `GLIBC_TUNABLES=glibc.cpu.hwcaps=-FMA`).
+Every implementation is correctly rounded, but the NaN results differ: the fma3
+path returns the first NaN of y, x, z, quieted, while the software path can
+return another NaN operand and, for double `fma`, the default NaN for
+0 × ∞ + NaN. The reference is defined on the fma3 path;
+`inventory/upstream.lock.json` (`host.libm_dispatch`) records the glibc
+version, the CPU `fma`/`fma4` bits, the tunables and the implementation a
+behavioural NaN probe selected, `oracle/host_ieee` runs the same probe and
+refuses to run on another path, and `RjArith.Float.Host.fma` models the fma3
+path.
 
 **Observable result**: the return code; on success, every destination word
 (including inactive lanes, which must be unchanged), every scalar output (carry
@@ -574,7 +578,7 @@ the IR audit; nothing here is resolved by invention.
 | G3 | glibc `exp2f`/`log2f` | `src/math/unary_impl.h:71-87`; `src/scalar/pseudo_scalar.cpp:99-113` | loose `V_EXP/LOG_F32` and pseudo-scalar `S_EXP/S_LOG` (modes 0 and 1 only; Phase 0 found no compatibility-mode call: gfx1250 compatibility uses `unary_exact_value`) | `notTranslated` (decision 3 in §11; glibc 2.35 is not correctly rounded for these) |
 | G4 | host NaN selection without repair | e.g. `src/fp/separately_rounded_mad.cpp:44-51,86-98`; gfx1250 `s_add_f32` compatibility (`src/scalar/scalar_fp.cpp:182`); matrix compatibility FMA chains (`src/mfma/mfma_mixed.cpp:26-34`, partial repair in `src/mfma/nan_fma.h:11-25`) | NaN payload/sign when two NaNs meet in host `float`/`double` ops | the payload depends on SSE rules and the compiler's operand order in the pinned binary. Oracle probes determine the observed rule per site; Lean encodes it as a named rule marked "binary-observed"; re-probed on every re-pin |
 | G5 | oracle depends on runtime glibc | `src/CMakeLists.txt:168-170` links libm dynamically | G1, G3 results | `upstream.lock.json` records the glibc version (nod: 2.35); vectors are tagged with it |
-| G6 | latent UB guarded by callers | `src/math/trig_model.h:30` (`round_even(shift)` is UB at shift 0; callers keep shift at least 21) | none if the invariant holds | the Lean definition is total; add a lemma that the reachable shift is at least 21 |
+| G6 | latent UB guarded by callers | `src/math/trig_model.h:30` (`round_even(shift)` is UB at shift 0; reachable shifts are 17 to 24: small sine at least 21, the zero-origin quadratic 17, 21 or 23, the others 17, 21 or 22) | none if the invariant holds | the Lean definition is total; add lemmas bounding the data-dependent shifts away from 0 |
 
 Phase 0 measurements (`reports/semantic_gap_report.md`, lower bounds from the
 dynamic closures): G1 9 (entry, mode) rows over 3 entries (modes 0, 1, 7); G2 64

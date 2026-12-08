@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.BitVecRuntime
 import RjArith.Core.Basic
+import RjArith.Core.Except
 import RjArith.Core.Flags
 import RjArith.Core.Validation
 import RjArith.Core.Wave
@@ -24,6 +25,9 @@ import RjArith.Amdgpu.Graphics.Mullit
 import RjArith.Amdgpu.Graphics.Rounding
 import RjArith.Amdgpu.Graphics.MixedFma
 import RjArith.Amdgpu.Graphics.Interp
+import RjArith.Amdgpu.Fp.Select
+import RjArith.Amdgpu.Fp.Exponent
+import RjArith.Amdgpu.Fp.Legacy
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
@@ -38,6 +42,12 @@ import RjArith.Api.FpBinary
 import RjArith.Api.IntegerBits
 import RjArith.Int.Compare
 import RjArith.Api.CompareInt
+import RjArith.Amdgpu.Compare.Float
+import RjArith.Amdgpu.Compare.Class
+import RjArith.Amdgpu.Compare.Constant
+import RjArith.Amdgpu.Compare.Arch
+import RjArith.Api.CompareFp
+import RjArith.Api.CompareFpArch
 import RjArith.Int.ArithBits
 import RjArith.Int.Add
 import RjArith.Int.Int16
@@ -81,4 +91,19 @@ import RjArith.Scalar.GuestMode
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
 import RjArith.Api.Graphics
+import RjArith.Amdgpu.Math.Tables
+import RjArith.Amdgpu.Math.Models
+import RjArith.Amdgpu.Math.CorrectExp2Log2
+import RjArith.Amdgpu.Math.Unary
+import RjArith.Amdgpu.Math.HalfUnary
+import RjArith.Amdgpu.Math.Trig
+import RjArith.Amdgpu.Math.TrigPreop
+import RjArith.Amdgpu.Math.Tanh
+import RjArith.Amdgpu.Math.Bf16
+import RjArith.Amdgpu.Math.RcpIflag
+import RjArith.Amdgpu.Math.Cdna
+import RjArith.Api.MathUnary
+import RjArith.Api.FpMisc
+import RjArith.Api.MathBMirror
+import RjArith.Api.MathB
 import RjArith.Api.Registry
