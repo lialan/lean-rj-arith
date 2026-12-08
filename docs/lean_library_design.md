@@ -246,6 +246,33 @@ per call. Definitions, proofs, `decide` and `bv_decide` are unaffected; there is
 `implemented_by`, `extern` or axiom. Kernels are therefore written with ordinary `BitVec`
 operators; hoisting per-call constants out of per-lane functions still pays (BITOP3's table words).
 
+### Compiled output comparison (`RjArith/Core/NaN.lean`, "Executable fast path")
+
+`OutOperand.allowed` and `ElemLayout.elem`/`rest` read every element through `laneBits`, which
+concatenates all words of a lane into one `BitVec (32 * regs)`; for a 32-VGPR Wave64 operand
+(an MFMA/WMMA accumulator) one call took about 35 ms. They remain the specification, and
+`@[csimp]` theorems proved from them make compiled code use word-level versions:
+
+- `allowedFast` (`allowed_csimp`, `allowedFast_eq`): an observed value equal to the
+  representative (every exact output that passes) needs one comparison of the word arrays; any
+  other value is checked lane by lane with `laneAllowedFast` (`laneAllowedFast_eq`);
+- `laneAllowedFast`: when the format width divides 32 (f16, bf16, f32, the FP8 formats, fp4,
+  int) no element crosses a word, so a word equal to the representative's passes and only words
+  that differ are split into elements (`ElemLayout.elem_word`; the lane has no bits above its last
+  element, `rest_of_dvd`). For f64 and fp6 a lane whose words all equal the representative's
+  passes (`laneBits_congr`), and other lanes are checked element by element;
+- `elemFast`/`restFast` (`elem_csimp`, `rest_csimp`): an element is a slice of one word, or of
+  two adjacent words (`hi ++ lo`) when it crosses a VGPR boundary (an f64, some fp6 elements);
+  the bits above the last whole element lie in one word. Both rest on `getLsbD_laneBits` (bit
+  `m` of a lane is bit `m % 32` of word `m / 32`). `explainOperand` in the runner uses them too.
+
+`allowedArray` (and so `Output.allowed`) is defined after the `@[csimp]` theorems so that its
+compiled code calls `allowedFast`. On nod, per call on a 32-VGPR Wave64 operand: exact and equal
+34 ms → 1.4 µs; free f32 with NaN payloads changed in a seventh of the words 34 ms → 55 µs; free
+f16 66 ms → 0.15 ms; free f64 18 ms → 0.21 ms; fp6 176 ms → 1.3 µs (equal). The runner's whole
+comparison of a free f32 output (`compareOut`, including the JSON-to-word conversion) is now about
+0.15 ms; parsing the record dominates the replay.
+
 ### Test runner (`lake exe rjtest`)
 
 `rjtest [--list] [--per-entry] [--max-failures N] [FILE|-]...` replays v1 records (`-` is standard input, e.g.
@@ -391,7 +418,8 @@ over the representative alone, and use `allowed_refl`, `allowed_exact`, `allowed
 `f64` in an odd number of VGPRs) compare exactly, a stricter reading than the SPEC text.
 Scalar words (per-element freedom), element arrays, structs and status registers (exact) are
 the other `Output` kinds of `MirrorOut` (`RjArith/Core/Output.lean`, "Mirror calling
-convention").
+convention"). Compiled code evaluates `allowed`, `elem` and `rest` through proved-equal
+word-level definitions ("Compiled output comparison").
 
 ## Float layer
 

@@ -12,7 +12,8 @@ A mirror returns a representative result and, per output operand, a freedom map.
 allowed outputs are those that equal the representative in every element except free
 elements where both the representative and the output are NaN. Whether a call is NaN-free
 (it executes the loose model) is decided by the mirror; this module only states what
-freedom means.
+freedom means. Compiled code compares outputs through proved-equal word-level definitions
+("Executable fast path").
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)"
 -/
 namespace RjArith
@@ -175,31 +176,11 @@ def OutOperand.Allowed {n : Nat} (o : OutOperand n) (out : Vector (Vgpr n) o.lay
       ElemAllowed o.layout.fmt (o.free i e) (o.layout.elem o.rep i e) (o.layout.elem out i e)) ∧
     o.layout.rest out i = o.layout.rest o.rep i
 
-/-- `allowed` for an observed value of any VGPR count; a count other than `layout.regs` is not
-allowed.
-Spec: docs/SPEC.md §3 NaN freedom, "Tests" -/
-def OutOperand.allowedArray {n : Nat} (o : OutOperand n) (a : Array (Vgpr n)) : Bool :=
-  if h : a.size = o.layout.regs then o.allowed ⟨a, h⟩ else false
-
-/-- `Prop` form of `OutOperand.allowedArray`.
-Spec: docs/SPEC.md §3 NaN freedom, "Tests" -/
-def OutOperand.AllowedArray {n : Nat} (o : OutOperand n) (a : Array (Vgpr n)) : Prop :=
-  ∃ h : a.size = o.layout.regs, o.Allowed ⟨a, h⟩
-
 /-! ### Bool and Prop forms agree -/
 
 theorem OutOperand.allowed_iff {n : Nat} (o : OutOperand n) (out : Vector (Vgpr n) o.layout.regs) :
     o.allowed out = true ↔ o.Allowed out := by
   simp [OutOperand.allowed, OutOperand.laneAllowed, OutOperand.Allowed, elemAllowed_iff]
-
-theorem OutOperand.allowedArray_iff {n : Nat} (o : OutOperand n) (a : Array (Vgpr n)) :
-    o.allowedArray a = true ↔ o.AllowedArray a := by
-  unfold allowedArray AllowedArray
-  split
-  · next h =>
-    rw [allowed_iff]
-    exact ⟨fun hx => ⟨h, hx⟩, fun ⟨_, hx⟩ => hx⟩
-  · next h => exact ⟨fun hx => absurd hx Bool.false_ne_true, fun ⟨h', _⟩ => absurd h' h⟩
 
 /-! ### Lane bits and elements -/
 
@@ -324,6 +305,296 @@ theorem OutOperand.allowed_exact {n : Nat} (o : OutOperand n) (hf : ∀ i e, o.f
     exact allowed_lane_exact h ⟨i, hi⟩ (hf _) k hk
   · rintro rfl
     exact o.allowed_refl
+
+/-! ### Executable fast path
+
+`laneBits` concatenates all words of a lane into one `BitVec (32 * regs)`, and `elem`, `rest` and
+`allowed` read every element through it: one `allowed` call on a 32-VGPR Wave64 operand took about
+35 ms. The definitions below compute the same values from the lane's words, and `@[csimp]`
+theorems, proved from the definitions above, make compiled code (`rjtest`) use them. The
+definitions above stay the specification that proofs, `decide` and `bv_decide` see; there is no
+`implemented_by`, `extern` or axiom. -/
+
+/-- Word `k` of lane `i`, zero past the last VGPR. -/
+def laneWord {n r : Nat} (v : Vector (Vgpr n) r) (i : Fin n) (k : Nat) : BitVec 32 :=
+  if h : k < r then v[k][i] else 0
+
+/-- Bit `m` of a lane is bit `m % 32` of its word `m / 32`. -/
+theorem getLsbD_laneBits {n : Nat} (i : Fin n) : ∀ {r : Nat} (v : Vector (Vgpr n) r) (m : Nat),
+    (laneBits v i).getLsbD m = (laneWord v i (m / 32)).getLsbD (m % 32)
+  | 0, v, m => by simp [laneBits, laneWord]
+  | r + 1, v, m => by
+    rw [laneBits, BitVec.getLsbD_append, getLsbD_laneBits]
+    by_cases hm : m < 32
+    · simp [hm, laneWord, Nat.div_eq_of_lt hm, Nat.mod_eq_of_lt hm]
+    · have h1 : (m - 32) / 32 + 1 = m / 32 := by omega
+      have h2 : (m - 32) % 32 = m % 32 := by omega
+      by_cases hk : (m - 32) / 32 < r
+      · have hk' : m / 32 < r + 1 := by omega
+        simp [hm, laneWord, h1, h2, hk, hk']
+      · have hk' : ¬m / 32 < r + 1 := by omega
+        simp [hm, laneWord, h2, hk, hk']
+
+/-- Lanes with equal words have equal bits. -/
+theorem laneBits_congr {n r : Nat} {a b : Vector (Vgpr n) r} {i : Fin n}
+    (h : ∀ k (hk : k < r), a[k][i] = b[k][i]) : laneBits a i = laneBits b i := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro m _
+  rw [getLsbD_laneBits, getLsbD_laneBits]
+  by_cases hk : m / 32 < r <;> simp [laneWord, hk, h]
+
+/-- A slice of a lane inside one word is a slice of that word. -/
+theorem extractLsb'_laneBits_word {n r : Nat} (v : Vector (Vgpr n) r) (i : Fin n) {s len : Nat}
+    (h : s % 32 + len ≤ 32) :
+    (laneBits v i).extractLsb' s len = (laneWord v i (s / 32)).extractLsb' (s % 32) len := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro j hj
+  rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb', getLsbD_laneBits]
+  have h1 : (s + j) / 32 = s / 32 := by omega
+  have h2 : (s + j) % 32 = s % 32 + j := by omega
+  rw [h1, h2]
+
+/-- A slice of a lane inside two adjacent words is a slice of their concatenation. -/
+theorem extractLsb'_laneBits_words {n r : Nat} (v : Vector (Vgpr n) r) (i : Fin n) {s len : Nat}
+    (h : s % 32 + len ≤ 64) :
+    (laneBits v i).extractLsb' s len =
+      (laneWord v i (s / 32 + 1) ++ laneWord v i (s / 32)).extractLsb' (s % 32) len := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro j hj
+  rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb', getLsbD_laneBits,
+    BitVec.getLsbD_append]
+  by_cases hlo : s % 32 + j < 32
+  · have h1 : (s + j) / 32 = s / 32 := by omega
+    have h2 : (s + j) % 32 = s % 32 + j := by omega
+    simp [h1, h2, hlo]
+  · have h1 : (s + j) / 32 = s / 32 + 1 := by omega
+    have h2 : (s + j) % 32 = s % 32 + j - 32 := by omega
+    simp [h1, h2, hlo]
+
+/-- The lane bits from `s` up, when they lie in word `s / 32`. -/
+theorem toNat_laneBits_shiftRight {n r : Nat} (v : Vector (Vgpr n) r) (i : Fin n) {s : Nat}
+    (h : r ≤ s / 32 + 1) :
+    (laneBits v i).toNat >>> s = (laneWord v i (s / 32)).toNat >>> (s % 32) := by
+  apply Nat.eq_of_testBit_eq
+  intro j
+  rw [Nat.testBit_shiftRight, Nat.testBit_shiftRight, BitVec.testBit_toNat, BitVec.testBit_toNat,
+    getLsbD_laneBits]
+  by_cases hj : s % 32 + j < 32
+  · have h1 : (s + j) / 32 = s / 32 := by omega
+    have h2 : (s + j) % 32 = s % 32 + j := by omega
+    rw [h1, h2]
+  · have hk : ¬(s + j) / 32 < r := by omega
+    rw [BitVec.getLsbD_of_ge (laneWord v i (s / 32)) _ (by omega)]
+    simp [laneWord, hk]
+
+/-- `ElemLayout.elem` from the lane's words: a slice of one word, or of two adjacent words for an
+element that crosses a VGPR boundary (an `f64`, some `fp6` elements). The last case is never
+taken (widths are at most 64, and 64-bit elements are word-aligned). -/
+def ElemLayout.elemFast {n : Nat} (l : ElemLayout) (v : Vector (Vgpr n) l.regs) (i : Fin n)
+    (e : Nat) : BitVec l.fmt.width :=
+  if e * l.fmt.width % 32 + l.fmt.width ≤ 32 then
+    (laneWord v i (e * l.fmt.width / 32)).extractLsb' (e * l.fmt.width % 32) l.fmt.width
+  else if e * l.fmt.width % 32 + l.fmt.width ≤ 64 then
+    (laneWord v i (e * l.fmt.width / 32 + 1) ++ laneWord v i (e * l.fmt.width / 32)).extractLsb'
+      (e * l.fmt.width % 32) l.fmt.width
+  else l.elem v i e
+
+theorem ElemLayout.elemFast_eq {n : Nat} (l : ElemLayout) (v : Vector (Vgpr n) l.regs)
+    (i : Fin n) (e : Nat) : l.elemFast v i e = l.elem v i e := by
+  unfold elemFast
+  split
+  · exact (extractLsb'_laneBits_word v i ‹_›).symm
+  · split
+    · exact (extractLsb'_laneBits_words v i ‹_›).symm
+    · rfl
+
+@[csimp] theorem ElemLayout.elem_csimp : @ElemLayout.elem = @ElemLayout.elemFast := by
+  funext n l v i e; exact (elemFast_eq l v i e).symm
+
+/-- `ElemLayout.rest` from the lane's words: the bits above the last whole element lie in one
+word (fewer than `width` bits remain, and 64-bit elements are word-aligned), so the fallback to
+the specification is never taken. -/
+def ElemLayout.restFast {n : Nat} (l : ElemLayout) (v : Vector (Vgpr n) l.regs) (i : Fin n) :
+    Nat :=
+  if l.regs ≤ l.count * l.fmt.width / 32 + 1 then
+    (laneWord v i (l.count * l.fmt.width / 32)).toNat >>> (l.count * l.fmt.width % 32)
+  else l.rest v i
+
+theorem ElemLayout.restFast_eq {n : Nat} (l : ElemLayout) (v : Vector (Vgpr n) l.regs)
+    (i : Fin n) : l.restFast v i = l.rest v i := by
+  unfold restFast
+  split
+  · exact (toNat_laneBits_shiftRight v i ‹_›).symm
+  · rfl
+
+@[csimp] theorem ElemLayout.rest_csimp : @ElemLayout.rest = @ElemLayout.restFast := by
+  funext n l v i; exact (restFast_eq l v i).symm
+
+theorem ElemFormat.width_pos (f : ElemFormat) : 0 < f.width := by
+  cases f <;> decide
+
+/-- When the width divides 32, a lane holds `32 / width` elements per word. -/
+theorem ElemLayout.count_of_dvd (l : ElemLayout) (hw : 32 % l.fmt.width = 0) :
+    l.count = l.regs * (32 / l.fmt.width) := by
+  unfold ElemLayout.count
+  rw [Nat.mul_comm 32, Nat.mul_div_assoc _ (Nat.dvd_of_mod_eq_zero hw)]
+
+/-- When the width divides 32, whole elements cover the lane. -/
+theorem ElemLayout.rest_of_dvd {n : Nat} (l : ElemLayout) (v : Vector (Vgpr n) l.regs)
+    (i : Fin n) (hw : 32 % l.fmt.width = 0) : l.rest v i = 0 := by
+  have hc : l.count * l.fmt.width = 32 * l.regs := by
+    rw [count_of_dvd l hw, Nat.mul_assoc, Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hw),
+      Nat.mul_comm]
+  unfold ElemLayout.rest
+  rw [hc, Nat.shiftRight_eq_div_pow]
+  exact Nat.div_eq_of_lt (laneBits v i).isLt
+
+/-- When the width divides 32, element `k * (32 / width) + j` is slice `j` of word `k`. -/
+theorem ElemLayout.elem_word {n : Nat} (l : ElemLayout) (v : Vector (Vgpr n) l.regs) (i : Fin n)
+    (hw : 32 % l.fmt.width = 0) {k j : Nat} (hk : k < l.regs) (hj : j < 32 / l.fmt.width) :
+    l.elem v i (k * (32 / l.fmt.width) + j) =
+      v[k][i].extractLsb' (j * l.fmt.width) l.fmt.width := by
+  have hqw : 32 / l.fmt.width * l.fmt.width = 32 :=
+    Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hw)
+  have hle := Nat.mul_le_mul_right l.fmt.width (show j + 1 ≤ 32 / l.fmt.width from hj)
+  rw [Nat.succ_mul, hqw] at hle
+  have hs : (k * (32 / l.fmt.width) + j) * l.fmt.width = 32 * k + j * l.fmt.width := by
+    rw [Nat.add_mul, Nat.mul_assoc, hqw, Nat.mul_comm k 32]
+  have hw0 := l.fmt.width_pos
+  unfold ElemLayout.elem
+  rw [hs]
+  generalize j * l.fmt.width = t at hle ⊢
+  rw [extractLsb'_laneBits_word v i (s := 32 * k + t) (len := l.fmt.width) (by omega)]
+  have h1 : (32 * k + t) / 32 = k := by omega
+  have h2 : (32 * k + t) % 32 = t := by omega
+  rw [h1, h2]
+  simp [laneWord, hk]
+
+/-- `Nat.all` holds iff its predicate holds below the bound. -/
+theorem nat_all_iff {n : Nat} {f : (i : Nat) → i < n → Bool} :
+    Nat.all n f = true ↔ ∀ i (h : i < n), f i h = true := by
+  rw [Nat.all_eq_finRange_all, List.all_eq_true]
+  exact ⟨fun h i hi => h ⟨i, hi⟩ (List.mem_finRange _), fun h x _ => h x.1 x.2⟩
+
+/-- `laneAllowed` from the lane's words. When the width divides 32 (f16, bf16, f32, the FP8
+formats, fp4, int), no element crosses a word: a word equal to the representative's passes, and
+any other word is checked element by element. Otherwise (f64, fp6) a lane whose words all equal
+the representative's passes, and any other lane is checked as in `laneAllowed`, whose `elem` and
+`rest` compile to `elemFast` and `restFast` here. -/
+def OutOperand.laneAllowedFast {n : Nat} (o : OutOperand n) (out : Vector (Vgpr n) o.layout.regs)
+    (i : Fin n) : Bool :=
+  if 32 % o.layout.fmt.width = 0 then
+    Nat.all o.layout.regs fun k _ =>
+      out[k][i] == o.rep[k][i] ||
+        Nat.all (32 / o.layout.fmt.width) fun j _ =>
+          elemAllowed o.layout.fmt (o.free i (k * (32 / o.layout.fmt.width) + j))
+            (o.rep[k][i].extractLsb' (j * o.layout.fmt.width) o.layout.fmt.width)
+            (out[k][i].extractLsb' (j * o.layout.fmt.width) o.layout.fmt.width)
+  else
+    (Nat.all o.layout.regs fun k _ => out[k][i] == o.rep[k][i]) ||
+      (List.range o.layout.count).all (fun e =>
+          elemAllowed o.layout.fmt (o.free i e) (o.layout.elem o.rep i e)
+            (o.layout.elem out i e)) &&
+        o.layout.rest out i == o.layout.rest o.rep i
+
+/-- An element equal to the representative is allowed. -/
+theorem elemAllowed_self (f : ElemFormat) (free : Bool) (x : BitVec f.width) :
+    elemAllowed f free x x = true := by
+  simp [elemAllowed]
+
+/-- A lane with the representative's words is allowed. -/
+theorem OutOperand.laneAllowed_of_words {n : Nat} (o : OutOperand n)
+    {out : Vector (Vgpr n) o.layout.regs} {i : Fin n}
+    (h : ∀ k (hk : k < o.layout.regs), out[k][i] = o.rep[k][i]) : o.laneAllowed out i = true := by
+  have hb := laneBits_congr h
+  simp [laneAllowed, ElemLayout.elem, ElemLayout.rest, hb, elemAllowed_self]
+
+theorem OutOperand.laneAllowedFast_eq {n : Nat} (o : OutOperand n)
+    (out : Vector (Vgpr n) o.layout.regs) (i : Fin n) :
+    o.laneAllowedFast out i = o.laneAllowed out i := by
+  unfold laneAllowedFast
+  split
+  · next hw =>
+    have hq : 0 < 32 / o.layout.fmt.width :=
+      Nat.div_pos (Nat.le_of_dvd (by decide) (Nat.dvd_of_mod_eq_zero hw)) o.layout.fmt.width_pos
+    apply Bool.eq_iff_iff.mpr
+    simp only [laneAllowed, ElemLayout.rest_of_dvd _ _ _ hw, ElemLayout.count_of_dvd _ hw,
+      Bool.and_eq_true, List.all_eq_true, List.mem_range, beq_self_eq_true, and_true, nat_all_iff,
+      Bool.or_eq_true, beq_iff_eq]
+    constructor
+    · intro h e he
+      have hk : e / (32 / o.layout.fmt.width) < o.layout.regs := by
+        rw [Nat.div_lt_iff_lt_mul hq]; exact he
+      have hj : e % (32 / o.layout.fmt.width) < 32 / o.layout.fmt.width := Nat.mod_lt _ hq
+      have he' := Nat.div_add_mod' e (32 / o.layout.fmt.width)
+      rw [← he', ElemLayout.elem_word _ _ _ hw hk hj, ElemLayout.elem_word _ _ _ hw hk hj]
+      rcases h _ hk with hx | hx
+      · rw [hx]; exact elemAllowed_self _ _ _
+      · exact hx _ hj
+    · intro h k hk
+      refine Or.inr fun j hj => ?_
+      have he : k * (32 / o.layout.fmt.width) + j < o.layout.regs * (32 / o.layout.fmt.width) := by
+        have := Nat.mul_le_mul_right (32 / o.layout.fmt.width) (show k + 1 ≤ o.layout.regs from hk)
+        rw [Nat.succ_mul] at this
+        omega
+      have := h _ he
+      rwa [ElemLayout.elem_word _ _ _ hw hk hj, ElemLayout.elem_word _ _ _ hw hk hj] at this
+  · change ((Nat.all o.layout.regs fun k _ => out[k][i] == o.rep[k][i]) || o.laneAllowed out i) =
+      o.laneAllowed out i
+    by_cases hwe : (Nat.all o.layout.regs fun k _ => out[k][i] == o.rep[k][i]) = true
+    · rw [hwe, Bool.true_or, o.laneAllowed_of_words]
+      intro k hk
+      exact beq_iff_eq.mp (nat_all_iff.mp hwe k hk)
+    · rw [Bool.eq_false_iff.mpr hwe, Bool.false_or]
+
+/-- `allowed` from the words: an observed value equal to the representative (in particular every
+exact operand that passes) is allowed after one comparison of the word arrays; any other value is
+checked lane by lane with `laneAllowedFast`. -/
+def OutOperand.allowedFast {n : Nat} (o : OutOperand n) (out : Vector (Vgpr n) o.layout.regs) :
+    Bool :=
+  out == o.rep || Nat.all n fun i h => o.laneAllowedFast out ⟨i, h⟩
+
+theorem OutOperand.allowedFast_eq {n : Nat} (o : OutOperand n)
+    (out : Vector (Vgpr n) o.layout.regs) : o.allowedFast out = o.allowed out := by
+  unfold allowedFast
+  by_cases h : out = o.rep
+  · rw [h, beq_self_eq_true, Bool.true_or]
+    exact ((allowed_iff o o.rep).2 o.allowed_refl).symm
+  · have hb : (out == o.rep) = false := by simpa using h
+    rw [hb, Bool.false_or, Nat.all_eq_finRange_all]
+    simp only [laneAllowedFast_eq]
+    rfl
+
+theorem OutOperand.allowedFast_iff {n : Nat} (o : OutOperand n)
+    (out : Vector (Vgpr n) o.layout.regs) : o.allowedFast out = true ↔ o.Allowed out := by
+  rw [allowedFast_eq, allowed_iff]
+
+@[csimp] theorem OutOperand.allowed_csimp : @OutOperand.allowed = @OutOperand.allowedFast := by
+  funext n o out; exact (allowedFast_eq o out).symm
+
+/-! ### Observed values of any VGPR count
+
+Defined after `OutOperand.allowed_csimp`, so that its compiled code calls `allowedFast`. -/
+
+/-- `allowed` for an observed value of any VGPR count; a count other than `layout.regs` is not
+allowed.
+Spec: docs/SPEC.md §3 NaN freedom, "Tests" -/
+def OutOperand.allowedArray {n : Nat} (o : OutOperand n) (a : Array (Vgpr n)) : Bool :=
+  if h : a.size = o.layout.regs then o.allowed ⟨a, h⟩ else false
+
+/-- `Prop` form of `OutOperand.allowedArray`.
+Spec: docs/SPEC.md §3 NaN freedom, "Tests" -/
+def OutOperand.AllowedArray {n : Nat} (o : OutOperand n) (a : Array (Vgpr n)) : Prop :=
+  ∃ h : a.size = o.layout.regs, o.Allowed ⟨a, h⟩
+
+theorem OutOperand.allowedArray_iff {n : Nat} (o : OutOperand n) (a : Array (Vgpr n)) :
+    o.allowedArray a = true ↔ o.AllowedArray a := by
+  unfold allowedArray AllowedArray
+  split
+  · next h =>
+    rw [allowed_iff]
+    exact ⟨fun hx => ⟨h, hx⟩, fun ⟨_, hx⟩ => hx⟩
+  · next h => exact ⟨fun hx => absurd hx Bool.false_ne_true, fun ⟨h', _⟩ => absurd h' h⟩
 
 /-! ### Format boundaries -/
 
