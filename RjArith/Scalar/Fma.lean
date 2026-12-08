@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Scalar.FpCommon
+import RjArith.Amdgpu.Fp.HalfFma
 
 /-!
 # Scalar fused multiply-add (`src/scalar/scalar_fma.cpp`)
@@ -7,7 +8,8 @@ import RjArith.Scalar.FpCommon
 `S_FMAC_F32/F16` (`d = a * b + d`), `S_FMAAK_F32` (`a * b + K`) and `S_FMAMK_F32` (`a * K + c`),
 unsuffixed, gfx1150 and gfx1250 (`run`): input flushing, then either the loose model (host
 `fmaf`, FP16 widened exactly and narrowed by `float_to_f16`, with an output flush whose tininess
-is decided on the exact sum) or the exact FMA models (`halfFmaValue`, `Amdgpu.Fp.fmaValueF32`).
+is decided on the exact sum) or the exact FMA models (`Amdgpu.Fp.HalfFma.halfFmaValue` without
+instruction modifiers or status, `Amdgpu.Fp.fmaValueF32`).
 The loose model runs in mode 0 with nearest-even rounding, and always on the gfx1250 forms
 outside the exact modes (`Legacy`, any rounding mode for FP32) and for gfx1250 FP16.
 
@@ -33,7 +35,7 @@ result keeps its sign, and so does a smallest-normal result whose exact value li
 the tininess threshold (`belowFlushThreshold` of the exact `x * y + z` with the result's sign
 folded in; upstream decides it with an exact FP64 product, a rounded FP64 sum and its TwoSum
 residual, `absolute < threshold || (absolute == threshold && tail < 0)`, which is the exact
-comparison as the threshold is an FP64 value). Otherwise the exact models: `halfFmaValue` or
+comparison as the threshold is an FP64 value). Otherwise the exact models: `HalfFma.halfFmaValue` or
 `fmaValueF32` (RDNA3 NaN rules on gfx1150).
 
 Binary-observed argument order (docs/SPEC.md §10 G4): `Host.fma` is glibc 2.35's FMA3 `fmaf`
@@ -86,7 +88,9 @@ def runG (half accumulate legacy gfx1150 : Bool) (flags : BitVec 64) (g : GuestF
           return result &&& s
     return result
   if half then
-    return (halfFmaValue gfx1150 g (a.setWidth 16) (b.setWidth 16) (c.setWidth 16)).setWidth 32
+    let (r, _) := Amdgpu.Fp.HalfFma.halfFmaValue gfx1150 (a.setWidth 16) (b.setWidth 16)
+      (c.setWidth 16) 0 g false
+    return r.setWidth 32
   return Amdgpu.Fp.fmaValueF32 a b c g ⟨gfx1150, false⟩
 
 /-- `runG` with the guest controls decoded from `flags`.

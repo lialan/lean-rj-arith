@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Scalar.FpCompare
+import RjArith.Amdgpu.Fp.HalfFma
 
 /-!
 # Scalar FP arithmetic and selection (`src/scalar/scalar_fp.cpp`)
@@ -42,7 +43,8 @@ def Op.isArithmetic : Op → Bool
 
 /-- `fused_value<Op, Half, Gfx1150>`: ADD/SUB as `FMA(A, 1, ±B)` (SUB negates B before NaN
 selection) and MUL as `FMA(A, B, ±0)` with the product's sign, through the FP16 FMA model
-(`halfFmaValue`) or the FP32 one (`Amdgpu.Fp.fmaValueF32`, RDNA3 NaN rules on gfx1150).
+(`Amdgpu.Fp.HalfFma.halfFmaValue` without instruction modifiers or status) or the FP32 one
+(`Amdgpu.Fp.fmaValueF32`, RDNA3 NaN rules on gfx1150).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:28-46 @ e74d2436 -/
 def fusedValue (op : Op) (half gfx1150 : Bool) (g : GuestFp) (a b : BitVec 32) : BitVec 32 :=
   let s := fpSign half
@@ -50,7 +52,9 @@ def fusedValue (op : Op) (half gfx1150 : Bool) (g : GuestFp) (a b : BitVec 32) :
     | .mul => (b, (a ^^^ b) &&& s)
     | .sub => (fpOne half, b ^^^ s)
     | _ => (fpOne half, b)
-  if half then (halfFmaValue gfx1150 g (a.setWidth 16) (b.setWidth 16) (c.setWidth 16)).setWidth 32
+  if half then
+    (Amdgpu.Fp.HalfFma.halfFmaValue gfx1150 (a.setWidth 16) (b.setWidth 16) (c.setWidth 16) 0 g
+      false).1.setWidth 32
   else Amdgpu.Fp.fmaValueF32 a b c g ⟨gfx1150, false⟩
 
 /-- `run<Op, Half, Gfx1150>(flags, mode, d, a, b)` with the guest controls `g` of `flags`

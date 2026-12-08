@@ -4,7 +4,7 @@ import RjArith.Float.Half
 import RjArith.Scalar.Basic
 
 /-!
-# Scalar FP16/FP32: shared encodings, FP16 FMA and status classifiers
+# Scalar FP16/FP32: shared encodings and status classifiers
 
 Helpers shared by the scalar FP kernels (`RjArith.Scalar.{Fp,FpCompare,Convert,Round,Fma,Pseudo}`):
 
@@ -12,17 +12,13 @@ Helpers shared by the scalar FP kernels (`RjArith.Scalar.{Fp,FpCompare,Convert,R
   parameters; an FP16 operand occupies the low half of its word);
 - `wordF16ToF32` and `floatToF16Word`: `f16_to_float` (`Float.Convert.widen` without quieting)
   of a word's low half and `float_to_f16` (`Float.Half.floatToF16`) zero-extended to a word;
-- `halfFmaValue`: the FP16 FMA model of `half_fma_value` without instruction modifiers (every
-  scalar caller passes `instruction_flags = 0`);
 - `prepareGfx1150` (`prepare_gfx1150_scalar`), the semantics policy of the gfx1150 forms;
 - the scalar FP status classifiers of `scalar/fp_status.h` (`scalarInputCauses`,
   `scalarResultCauses`, `scalarFmaCauses`);
 - `belowFlushThreshold`, the exact-value tininess test of the loose MUL and FMA output flush.
 
 The FP32 cases reuse the shared VALU helpers (`Amdgpu.flushDenormF32`, `Amdgpu.Fp.isNaNF32`,
-`Amdgpu.Fp.binaryInputCausesF32`); `halfFmaValue` is a unit-owned translation of
-`fp/half_fma_scalar.h`.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:29-201 @ e74d2436
+`Amdgpu.Fp.binaryInputCausesF32`); the scalar FP16 FMA is `Amdgpu.Fp.HalfFma.halfFmaValue`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/fp_status.h:20-123 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/gfx1150_policy.h:12-19 @ e74d2436
 -/
@@ -85,55 +81,6 @@ def wordF16ToF32 (x : BitVec 32) : BitVec 32 := Float.Convert.widen .f16 .f32 fa
 /-- `float_to_f16(value, saturate)` zero-extended to a scalar word. -/
 def floatToF16Word (x : BitVec 32) (saturate : Bool := false) : BitVec 32 :=
   (Float.Half.floatToF16 x saturate).setWidth 32
-
-/-! ## FP16 FMA -/
-
-/-- `half_fma_value<Rdna3>(a, b, c, 0, flags)`, the FP16 FMA of the scalar callers (no
-instruction modifiers): guest input flushing; 0 × ∞ gives `0xfe00`; the first NaN of A, B, C,
-quieted unless `rdna3` runs without IEEE mode; an infinite product (`0xfe00` against an
-opposite infinite C); an infinite C; otherwise `a * b + c` rounded once to FP16 in the guest
-rounding mode.
-
-Upstream rounds an integer round-to-odd FP64 intermediate (`fma_finite_round_odd`) with
-`half_fma_narrow` (overflow gives the largest finite value toward zero, infinity otherwise),
-saturates an infinite result under FP16_OVFL, and flushes the result to its sign under
-FLUSH_OUTPUT_DENORMALS when `half_fma_tiny` holds: the encoding is subnormal, or it is the
-smallest normal and the value rounded to 11 bits with an unbounded exponent is below `2^-14`.
-That is `RjArith.Float.round` of the exact value with unbounded-exponent tininess and output
-flushing, overflow `.saturate` under FP16_OVFL; exact zeros follow `Exact.fma` (upstream:
-matching zero signs kept, other zero sums `+0`, `-0` toward −∞).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:29-72 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:84-201 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_integer.h:26-86 @ e74d2436 -/
-def halfFmaValue (rdna3 : Bool) (g : GuestFp) (a b c : BitVec 16) : BitVec 16 :=
-  let flush (x : BitVec 16) : BitVec 16 :=
-    if g.flushIn && x &&& 0x7fff < 0x400 then x &&& 0x8000 else x
-  let a := flush a
-  let b := flush b
-  let c := flush c
-  let quiet := !rdna3 || g.ieee
-  let ma := a &&& 0x7fff
-  let mb := b &&& 0x7fff
-  let mc := c &&& 0x7fff
-  let aNaN := ma > 0x7c00
-  let bNaN := mb > 0x7c00
-  let cNaN := mc > 0x7c00
-  let nan := aNaN || bNaN || cNaN
-  let invalidProduct := (ma == 0 && mb == 0x7c00) || (mb == 0 && ma == 0x7c00)
-  let opposite := !nan && (ma == 0x7c00 || mb == 0x7c00) && mc == 0x7c00 &&
-    (a ^^^ b ^^^ c) &&& 0x8000 != 0
-  if invalidProduct then 0xfe00
-  else if nan then (if aNaN then a else if bNaN then b else c) ||| (if quiet then 0x200 else 0)
-  else if ma == 0x7c00 || mb == 0x7c00 then
-    if opposite then 0xfe00 else ((a ^^^ b) &&& 0x8000) ||| 0x7c00
-  else if mc == 0x7c00 then c
-  else
-    let x := Exact.fma g.rounding (Format.f16.finiteValue a) (Format.f16.finiteValue b)
-      (Format.f16.finiteValue c)
-    let opts : RoundOpts :=
-      { mode := g.rounding, tininess := .unboundedExponent, flushOutput := g.flushOut,
-        overflow := if g.fp16Ovfl then .saturate else .ieee }
-    (round .f16 opts x).bits
 
 /-! ## Loose output flush -/
 
@@ -232,19 +179,5 @@ def scalarFmaCauses (half inherited : Bool) (g : GuestFp) (a b c result : BitVec
       else causes ||| (roundingCauses .f32 g.rounding exact result).causes
     else causes
   if result &&& m > inf then causes &&& ~~~exceptionInputDenorm else causes
-
-/-! ## Examples -/
-
-theorem halfFmaValue_examples :
-    halfFmaValue false (.ofFlags 0) 0x3c00 0x3c00 0x3c00 = 0x4000 ∧
-    halfFmaValue false (.ofFlags 0) 0x0000 0x7c00 0x7e01 = 0xfe00 ∧
-    halfFmaValue true (.ofFlags 0) 0x3c00 0x7c01 0x3c00 = 0x7c01 ∧
-    halfFmaValue false (.ofFlags 0) 0x3c00 0x7c01 0x3c00 = 0x7e01 ∧
-    halfFmaValue false (.ofFlags 0) 0x7bff 0x4000 0x0000 = 0x7c00 ∧
-    halfFmaValue false (.ofFlags fp16Ovfl) 0x7bff 0x4000 0x0000 = 0x7bff ∧
-    halfFmaValue false (.ofFlags fpRoundZero) 0x7bff 0x4000 0x0000 = 0x7bff ∧
-    halfFmaValue false (.ofFlags fpRoundDown) 0x3c00 0x3c00 0xbc00 = 0x8000 ∧
-    halfFmaValue false (.ofFlags fpFlushOutputDenormals) 0x3c00 0x03ff 0x0000 = 0x0000 := by
-  decide +kernel
 
 end RjArith.Scalar
