@@ -9,6 +9,7 @@ Use from a test (run as `python3 -I`, so the test directory is not on sys.path):
   import gen_cli
   gen_cli.Generator(TOOL, OUT, rj).fail_closed(ENTRY, body=(SOURCE, OLD, NEW))
 """
+import concurrent.futures
 import json
 import os
 import shutil
@@ -97,13 +98,29 @@ class Generator:
             fail(f'{self.name}: {what}: expected an input error (exit 2'
                  f'{", naming " + repr(needle) if needle else ""}), got exit {rc}:\n{out}')
 
-    def check(self, what, edit=None, text=None, upstream=None, optimize=False, needle=None):
-        """`--check` of the committed output in a doctored root (and RJ_DIR) is an input error."""
+    def doctored(self, edit=None, text=None, upstream=None, optimize=False, missing=False):
+        """(exit status, output) of `--check` of the committed output in a doctored root (and
+        RJ_DIR); `missing` removes the mapping."""
         with tempfile.TemporaryDirectory() as tmp:
             root = self.root(tmp, edit, text)
+            if missing:
+                os.remove(os.path.join(root, MAPPING))
             rj = self.upstream(tmp, *upstream) if upstream else None
-            rc, out = self.run('--check', '--root', root, rj=rj, optimize=optimize)
+            return self.run('--check', '--root', root, rj=rj, optimize=optimize)
+
+    def check(self, what, edit=None, text=None, upstream=None, optimize=False, needle=None):
+        """`--check` of the committed output in a doctored root (and RJ_DIR) is an input error."""
+        rc, out = self.doctored(edit, text, upstream, optimize)
         self.expect_error(what, rc, out, needle)
+
+    def check_all(self, cases):
+        """`check` of every case (what, keyword arguments of `doctored`, needle), run in
+        parallel."""
+        workers = min(8, os.cpu_count() or 1)
+        with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+            runs = [pool.submit(self.doctored, **kw) for _, kw, _ in cases]
+            for (what, _, needle), run in zip(cases, runs):
+                self.expect_error(what, *run.result(), needle)
 
     def fail_closed(self, entry, body=None, body_needle=None, drops=('modes',)):
         """The common cases: `entry`'s NaN freedom outside the allowed set (an unknown value, a
@@ -131,24 +148,22 @@ class Generator:
         rc, out = self.run('--check')
         if rc != 0:
             fail(f'{self.name}: --check of the committed file: exit {rc}:\n{out}')
-        self.check('mode 1 nan_freedom bogus', mode('1', 'bogus'), needle=entry)
-        self.check('mode 0 nan_freedom Loose', mode('0', 'Loose'), needle=entry)
-        self.check('mode 2 nan_freedom loose', mode('2', 'loose'), needle=entry)
-        self.check('mode 7 missing', mode('7', '-'), needle=entry)
-        self.check('extra mode 4', mode('4', 'none'), needle=entry)
-        self.check('mode 1 nan_freedom bogus under python3 -O', mode('1', 'bogus'),
-                   optimize=True, needle=entry)
-        for field in drops:
-            self.check(f'a row without {field}', drop(field))
-        self.check('a malformed mapping line',
-                   text=lambda t: t.replace(f'"entry": "{entry}"', f'"entry" "{entry}"', 1)
-                   .replace(f'"entry":"{entry}"', f'"entry" "{entry}"', 1))
-        self.check('a truncated mapping', text=lambda t: t[:len(t) // 2])
-        with tempfile.TemporaryDirectory() as tmp:
-            root = self.root(tmp)
-            os.remove(os.path.join(root, MAPPING))
-            rc, out = self.run('--check', '--root', root)
-        self.expect_error('a missing mapping', rc, out)
+        cases = [
+            ('mode 1 nan_freedom bogus', dict(edit=mode('1', 'bogus')), entry),
+            ('mode 0 nan_freedom Loose', dict(edit=mode('0', 'Loose')), entry),
+            ('mode 2 nan_freedom loose', dict(edit=mode('2', 'loose')), entry),
+            ('mode 7 missing', dict(edit=mode('7', '-')), entry),
+            ('extra mode 4', dict(edit=mode('4', 'none')), entry),
+            ('mode 1 nan_freedom bogus under python3 -O',
+             dict(edit=mode('1', 'bogus'), optimize=True), entry),
+        ] + [(f'a row without {field}', dict(edit=drop(field)), None) for field in drops] + [
+            ('a malformed mapping line',
+             dict(text=lambda t: t.replace(f'"entry": "{entry}"', f'"entry" "{entry}"', 1)
+                  .replace(f'"entry":"{entry}"', f'"entry" "{entry}"', 1)), None),
+            ('a truncated mapping', dict(text=lambda t: t[:len(t) // 2]), None),
+            ('a missing mapping', dict(missing=True), None),
+        ]
         if body:
-            self.check('an upstream body edited inside its definition', upstream=body,
-                       needle=body_needle)
+            cases.append(('an upstream body edited inside its definition', dict(upstream=body),
+                          body_needle))
+        self.check_all(cases)
