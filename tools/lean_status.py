@@ -22,6 +22,12 @@ Status:
 tools/build_mapping.py copies the status into semantic_mapping lean.status (not-started when
 this file is absent) and tools/report.py reports progress per family and batch.
 
+The results must carry the provenance of a replay of the current tree (tools/vector_provenance.py):
+vector files checked against the manifests (not --no-manifest-check), the committed manifests
+(the ones "vectors" names), the rjtest this tool runs, the current entry_points.jsonl and decided
+gaps, and the digest of every family file the result lines count records of. Results without
+provenance, unverified or stale ones exit 2 without writing.
+
 Usage: lean_status.py [--results FILE] [--out FILE]
 Environment: RJTEST (runner command; default: `lake build rjtest`, then .lake/build/bin/rjtest)
 """
@@ -29,11 +35,12 @@ import argparse
 import hashlib
 import json
 import os
-import shlex
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import vector_provenance as vp  # noqa: E402
 STATUSES = ('not-started', 'failing', 'partial', 'passing')
 SOURCES = ('upstream', 'oracle')
 COUNTS = ('pass', 'fail', 'notTranslated', 'notTranslatedDecided')
@@ -44,12 +51,12 @@ def path(*parts):
 
 
 def registered_entries():
-    cmd = os.environ.get('RJTEST')
-    if cmd:
-        argv = shlex.split(cmd)
-    else:
-        subprocess.run(['lake', 'build', 'rjtest'], cwd=ROOT, check=True, stdout=sys.stderr)
-        argv = [path('.lake', 'build', 'bin', 'rjtest')]
+    """(the entries `rjtest --list` prints, the runner command)."""
+    try:
+        argv = vp.runner_argv(ROOT)
+    except vp.ProvenanceError as e:
+        print(f'lean_status: {e}', file=sys.stderr)
+        sys.exit(2)
     try:
         p = subprocess.run(argv + ['--list'], cwd=ROOT, capture_output=True, text=True)
     except OSError as e:
@@ -58,7 +65,7 @@ def registered_entries():
     if p.returncode:
         print(f'lean_status: rjtest --list failed: {p.stderr[-1000:]}', file=sys.stderr)
         sys.exit(2)
-    return {line.strip() for line in p.stdout.splitlines() if line.strip()}
+    return {line.strip() for line in p.stdout.splitlines() if line.strip()}, argv
 
 
 def status(registered, counts):
@@ -88,12 +95,17 @@ def main():
     ap.add_argument('--results', default=path('build', 'vector_results.jsonl'))
     ap.add_argument('--out', default=path('inventory', 'lean_status.json'))
     args = ap.parse_args()
-    reg = registered_entries()
+    reg, argv = registered_entries()
     results = {}
     if os.path.exists(args.results):
-        for n, line in enumerate(open(args.results), 1):
+        try:
+            prov, rows = vp.read_results(args.results)
+            vp.check_results(prov, rows, ROOT, argv, args.results)
+        except vp.ProvenanceError as e:
+            print(f'lean_status: {e}', file=sys.stderr)
+            return 2
+        for n, r in enumerate(rows, 2):
             try:
-                r = json.loads(line)
                 results[r['entry']] = {s: {k: int(r[s][k]) for k in COUNTS}
                                        for s in SOURCES if s in r}
             except (ValueError, KeyError, TypeError) as e:

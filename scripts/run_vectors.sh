@@ -4,7 +4,15 @@
 # runner and write per-entry results.
 #
 # The file <family>.jsonl.gz of every selected entry's family must exist in each replayed source
-# (else exit 2). Each (source, pass, file) job is split into n shards, run in parallel (--jobs,
+# (else exit 2), and before anything is replayed every such file must match its manifest:
+# inventory/upstream_vectors.manifest.json (the .gz sha256 and the record count) for upstream,
+# inventory/oracle_vectors.manifest.json (the sha256 of the uncompressed records, content_sha256,
+# and the record count) for oracle ($UPSTREAM_MANIFEST and $ORACLE_MANIFEST name others). A file
+# the manifest does not list, or that differs or does not decompress, exits 2 naming it and removes
+# $RESULTS. --no-manifest-check skips the check, for ad-hoc vector sets: the results then say
+# manifest_check false, and tools/lean_status.py and tools/g4_verification.py refuse them.
+#
+# Each (source, pass, file) job is split into n shards, run in parallel (--jobs,
 # largest first); shard k streams the whole file through
 # `zcat | grep | awk 'NR % n == k' | rjtest --per-entry -` (no awk when n is 1): grep keeps the
 # records of the selected entries, awk every n-th of those. n is min(32, ceil(S / 16 MiB)), S
@@ -14,52 +22,66 @@
 # the whole file (about 7 s for the largest) while the runner's time per byte varies about 30x
 # between families (mfma is the slowest); the 16 MiB target favours the slow families. --shards N
 # uses N for every file. The per-entry lines of all shards are summed into $RESULTS (default
-# build/vector_results.jsonl; the sums, so the file, do not depend on n), one line per selected
-# entry in inventory order (written only when every shard succeeded: a file that does not
-# decompress, a grep or awk error, a runner exit status other than 0 or 1, a malformed per-entry
-# line, or a runner summary that disagrees with the shard's per-entry lines exits 2 and removes
-# $RESULTS):
+# build/vector_results.jsonl; the sums, so the file, do not depend on n), after a provenance line,
+# one line per selected entry in inventory order (written only when every shard succeeded: a file
+# that does not decompress, a grep or awk error, a runner exit status other than 0 or 1, a
+# malformed per-entry line, or a runner summary that disagrees with the shard's per-entry lines
+# exits 2 and removes $RESULTS):
+#   {"provenance": {"format": 2, "runner", "exact_nan", "inventory_sha256", "decided_gaps_sha256",
+#                   "manifest_check", "manifests", "selection", "files"}}
 #   {"entry": E, "upstream": {"pass", "fail", "notTranslated", "notTranslatedDecided"},
 #    "oracle": {...}}
-# A source key is present when that source was replayed (zeros when it holds no record of the
+# The provenance (tools/vector_provenance.py) names the rjtest binary that ran (its sha256), the
+# entry_points.jsonl it read, the decided-gap pairs, whether the manifest check ran and against
+# which manifests, the selection, and the digests of every vector file replayed (sha256 of the .gz,
+# record count and sha256 of the records): with the selection they say which records each count is
+# of. A source key is present when that source was replayed (zeros when it holds no record of the
 # entry). notTranslatedDecided counts the notTranslated records of decided-gap (entry, mode) pairs
 # (docs/SPEC.md section 11, decision 3: the G1 and G3 rows of inventory/db/gaps.jsonl) whose
 # reference succeeded (out.rc 0), from a second pass ("gap") over just those records.
-# tools/lean_status.py reads the results.
+# tools/lean_status.py and tools/g4_verification.py read the results, and refuse them unless the
+# provenance matches the current rjtest, inventory, gaps, manifests and vector files.
 #
 # Result cache: the runner output (stdout, stderr, exit status) of every shard that succeeded is
 # kept in $VECTOR_CACHE/<key>.json and reused instead of replaying the shard when the whole key
 # matches: the RJTEST command with each word that names a file replaced by the file's sha256 (the
 # runner binary, which links the RjArith and RjArithTest objects and the Lean runtime statically,
-# or an interpreter and its script); the sha256 of the entry_points.jsonl that rjtest reads at run
-# time ($RJTEST_INVENTORY, else inventory/db/entry_points.jsonl); the sha256 of the vector file;
-# the sha256 of the pass's selection (the grep patterns: every selected entry, or every decided-gap
-# pair); the pass; and the shard index and count. A failed shard is not kept. --no-cache, or an
-# RJTEST run through lake (the key would not see the runner lake runs), neither reads nor writes
-# the cache. After each run the least recently used entries are deleted until the cache holds at
-# most $VECTOR_CACHE_MAX_MB MiB; `rm -rf build/vector_cache` empties it.
+# or an interpreter and its script) and the runner arguments (--exact-nan); the sha256 of the
+# entry_points.jsonl that rjtest reads at run time ($RJTEST_INVENTORY, else
+# inventory/db/entry_points.jsonl); the sha256 of the vector file; the sha256 of the pass's
+# selection (the grep patterns: every selected entry, or every decided-gap pair); the pass; and the
+# shard index and count. A failed shard is not kept. --no-cache, or an RJTEST run through lake (the
+# key would not see the runner lake runs; the provenance does not name it either, so the consumers
+# refuse such results), neither reads nor writes the cache. After each run the least recently used
+# entries are deleted until the cache holds at most $VECTOR_CACHE_MAX_MB MiB;
+# `rm -rf build/vector_cache` empties it.
 #
 # Usage: run_vectors.sh [--entries REGEX] [--family NAME] [--registered]
 #                       [--upstream-only | --oracle-only] [--jobs N] [--shards N] [--no-cache]
-#                       [--strict]
-#   --entries REGEX  Python regular expression searched in each entry name (re.search, as
-#                    tools/gen_vectors.py --entries; anchor with ^...$ for exact names)
-#   --family NAME    only that family's files
-#   --registered     only the entries `rjtest --list` names
-#   --jobs N         shards replayed at a time (default: nproc)
-#   --shards N       split every file into N shards (default: the size rule above)
-#   --no-cache       replay every shard; do not read or write the result cache
-#   --strict         also exit 1 when a record is notTranslated outside the decided gaps
+#                       [--no-manifest-check] [--exact-nan] [--strict]
+#   --entries REGEX      Python regular expression searched in each entry name (re.search, as
+#                        tools/gen_vectors.py --entries; anchor with ^...$ for exact names)
+#   --family NAME        only that family's files
+#   --registered         only the entries `rjtest --list` names
+#   --jobs N             shards replayed at a time (default: nproc)
+#   --shards N           split every file into N shards (default: the size rule above)
+#   --no-cache           replay every shard; do not read or write the result cache
+#   --no-manifest-check  replay files the manifests do not describe; the results are unverified
+#   --exact-nan          pass --exact-nan to rjtest
+#   --strict             also exit 1 when a record is notTranslated outside the decided gaps
 # Exit status: 1 when a record fails (rjtest counts malformed records as failures), 2 on usage
-# or runner errors, else 0.
+# or runner errors or a vector file that does not match its manifest, else 0.
 # Environment: RJTEST (runner command; default: `lake build rjtest`, then .lake/build/bin/rjtest),
 #   UPSTREAM_VECTORS (default vectors/upstream), ORACLE_VECTORS (default vectors/oracle),
-#   RESULTS (default build/vector_results.jsonl), VECTOR_CACHE (default build/vector_cache),
-#   VECTOR_CACHE_MAX_MB (default 1024), RJTEST_INVENTORY (read by rjtest).
+#   UPSTREAM_MANIFEST (default inventory/upstream_vectors.manifest.json), ORACLE_MANIFEST
+#   (default inventory/oracle_vectors.manifest.json), RESULTS (default build/vector_results.jsonl),
+#   VECTOR_CACHE (default build/vector_cache), VECTOR_CACHE_MAX_MB (default 1024),
+#   RJTEST_INVENTORY (read by rjtest).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 ENTRIES='.*' FAMILY='' REGISTERED=0 SOURCES='upstream oracle' STRICT=0 SHARDS='' USE_CACHE=1
+MANIFEST_CHECK=1 EXACT_NAN=0
 JOBS=$(nproc)
 usage() { sed -n '/^# Usage:/,/^#   --strict/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "run_vectors: $*" >&2; exit 2; }
@@ -78,6 +100,8 @@ while [ $# -gt 0 ]; do
     --upstream-only) SOURCES=upstream; shift ;;
     --oracle-only) SOURCES=oracle; shift ;;
     --no-cache) USE_CACHE=0; shift ;;
+    --no-manifest-check) MANIFEST_CHECK=0; shift ;;
+    --exact-nan) EXACT_NAN=1; shift ;;
     --strict) STRICT=1; shift ;;
     -h | --help) usage ;;
     *) echo "run_vectors: unknown argument '$1'" >&2; usage ;;
@@ -101,6 +125,8 @@ if family and family not in fams:
 PY
 UPSTREAM_VECTORS=$(realpath -m "${UPSTREAM_VECTORS:-$ROOT/vectors/upstream}")
 ORACLE_VECTORS=$(realpath -m "${ORACLE_VECTORS:-$ROOT/vectors/oracle}")
+UPSTREAM_MANIFEST=$(realpath -m "${UPSTREAM_MANIFEST:-$ROOT/inventory/upstream_vectors.manifest.json}")
+ORACLE_MANIFEST=$(realpath -m "${ORACLE_MANIFEST:-$ROOT/inventory/oracle_vectors.manifest.json}")
 RESULTS=$(realpath -m "${RESULTS:-$ROOT/build/vector_results.jsonl}")
 CACHE=''
 [ "$USE_CACHE" = 0 ] || CACHE=$(realpath -m "${VECTOR_CACHE:-$ROOT/build/vector_cache}")
@@ -108,6 +134,8 @@ if [ -z "${RJTEST:-}" ]; then
   lake build rjtest >&2
   RJTEST="$ROOT/.lake/build/bin/rjtest"
 fi
+RUNNER_ARGS='--per-entry -'
+[ "$EXACT_NAN" = 0 ] || RUNNER_ARGS='--per-entry --exact-nan -'
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -197,13 +225,88 @@ if [ ${#MISSING[@]} -gt 0 ]; then
   exit 2
 fi
 
+# Vector files and provenance: the digests of every file the jobs read, checked against the
+# manifests unless --no-manifest-check, before anything is replayed; provenance.json is the
+# provenance line of the results (tools/vector_provenance.py), and its runner digest and file
+# sha256s are reused in the cache keys.
+python3 -I - "$WORK" "$RJTEST" "$RUNNER_ARGS" "$MANIFEST_CHECK" "$UPSTREAM_MANIFEST" \
+  "$ORACLE_MANIFEST" "$RESULTS" "$ENTRIES" "$FAMILY" "$REGISTERED" "$SOURCES" <<'PY' || exit 2
+import hashlib, json, os, sys
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, 'tools')
+import vector_provenance as vp
+(work, rjtest, runner_args, check, up_manifest, oracle_manifest, results, regex, family,
+ registered, sources) = sys.argv[1:]
+check = check == '1'
+manifests = {'upstream': up_manifest, 'oracle': oracle_manifest}
+jobs = [l.split('\t') for l in open(f'{work}/jobs.txt').read().splitlines()]
+files = sorted({(src, file) for src, _, file in jobs})
+entries = [l.split('\t')[0] for l in open(f'{work}/entries.tsv')]
+
+
+def digest(item):
+    src, file = item
+    try:
+        return vp.file_digest(file) if check else {'sha256': vp.sha256_file(file)}
+    except (vp.ProvenanceError, OSError) as e:
+        return str(e)
+
+
+problems, man_sha, loaded = [], {}, {}
+if check:
+    for src in sorted({src for src, _ in files}):
+        try:
+            with open(manifests[src]) as f:
+                loaded[src] = json.load(f)
+            man_sha[src] = vp.sha256_file(manifests[src])
+        except (OSError, ValueError) as e:
+            problems.append(f'{src} manifest {manifests[src]}: {e}')
+with ThreadPoolExecutor(max(1, min(16, len(files)))) as ex:
+    digests = dict(zip(files, ex.map(digest, files)))
+for (src, file), d in digests.items():
+    if isinstance(d, str):
+        problems.append(d)
+    elif src in loaded:
+        problems += vp.manifest_problems(src, file, d, loaded[src], manifests[src])
+if problems:
+    for p in problems:
+        print(f'run_vectors: {p}', file=sys.stderr)
+    if os.path.exists(results):
+        os.remove(results)  # never leave results of an earlier run in place
+    print(f'run_vectors: {len(problems)} vector file problem(s); nothing replayed, no results '
+          f'written' + (' (--no-manifest-check replays files the manifests do not describe, as '
+                        'unverified results)' if check else ''), file=sys.stderr)
+    sys.exit(2)
+inv = os.environ.get('RJTEST_INVENTORY') or 'inventory/db/entry_points.jsonl'
+names = ''.join(e + '\n' for e in entries).encode()
+prov = {
+    'format': vp.FORMAT,
+    'runner': vp.runner_digest(rjtest.split()),  # the shell runs $RJTEST word-split, unquoted
+    'exact_nan': '--exact-nan' in runner_args.split(),
+    'inventory_sha256': vp.sha256_or_none(inv),
+    'decided_gaps_sha256': vp.decided_gaps_sha256(vp.GAPS),
+    'manifest_check': check,
+    'manifests': man_sha,
+    'selection': {'entries': regex, 'family': family or None, 'registered': registered == '1',
+                  'sources': sources.split(), 'count': len(entries),
+                  'entries_sha256': hashlib.sha256(names).hexdigest()},
+    'files': {f'{src}/{os.path.basename(file)}': digests[(src, file)] for src, file in files},
+}
+json.dump(prov, open(f'{work}/provenance.json', 'w'))
+json.dump({file: d['sha256'] for (_, file), d in digests.items()}, open(f'{work}/sha256.json', 'w'))
+if check:
+    print(f'run_vectors: {len(files)} vector files match the manifests', file=sys.stderr)
+else:
+    print(f'run_vectors: --no-manifest-check: {len(files)} vector files not checked against the '
+          f'manifests; the results are unverified', file=sys.stderr)
+PY
+
 # Shards: shards.tsv line s is "<job>\t<k>\t<n>" (job = line of jobs.txt); shards.json adds the
 # cache key. A cached shard's output is copied to out.<job>.<k>.{jsonl,log,status}; runs.txt lists
 # the other shards, largest first.
-python3 -I - "$WORK" "$RJTEST" "$SHARDS" "$CACHE" <<'PY' || exit 2
-import hashlib, json, math, os, shutil, struct, sys
-from concurrent.futures import ThreadPoolExecutor
-work, rjtest, shards_opt, cache = sys.argv[1:]
+python3 -I - "$WORK" "$RJTEST" "$RUNNER_ARGS" "$SHARDS" "$CACHE" <<'PY' || exit 2
+import hashlib, json, math, os, struct, sys
+work, rjtest, runner_args, shards_opt, cache = sys.argv[1:]
 SHARD_BYTES, MAX_SHARDS = 16 << 20, 32
 VERSION = 'run_vectors shard cache 1'
 
@@ -221,23 +324,17 @@ sizes = {}
 for line in open(f'{work}/family_sizes.tsv'):
     fam, *counts = line.split('\t')
     sizes[fam] = [int(x) for x in counts]
-words = rjtest.split()  # the shell runs $RJTEST word-split, unquoted
-if cache and os.path.basename(words[0]) == 'lake':
+prov = json.load(open(f'{work}/provenance.json'))
+if cache and prov['runner'] is None:
     print(f'run_vectors: result cache off: RJTEST {rjtest!r} runs lake', file=sys.stderr)
     cache = ''
 if cache:
-    # Each word that names a file stands for its contents (where the runner lives is irrelevant).
-    runner = []
-    for i, w in enumerate(words):
-        p = shutil.which(w) if i == 0 else w
-        runner.append(f'file:{sha256(p)}' if p and os.path.isfile(p) else f'arg:{w}')
-    inv = os.environ.get('RJTEST_INVENTORY', 'inventory/db/entry_points.jsonl')
-    fixed = [VERSION, 'runner ' + ' '.join(runner),
-             'inventory ' + (sha256(inv) if os.path.isfile(inv) else '-')]
+    # Each word of RJTEST that names a file stands for its contents (where the runner lives is
+    # irrelevant), then the runner arguments.
+    fixed = [VERSION, 'runner ' + ' '.join(prov['runner']), 'args ' + runner_args,
+             'inventory ' + (prov['inventory_sha256'] or '-')]
     selection = {'all': sha256(f'{work}/patterns.txt'), 'gap': sha256(f'{work}/gaps.txt')}
-    files = sorted({file for _, _, file in jobs})
-    with ThreadPoolExecutor(8) as ex:
-        file_hash = dict(zip(files, ex.map(sha256, files)))
+    file_hash = json.load(open(f'{work}/sha256.json'))
     try:
         os.makedirs(cache, exist_ok=True)
     except OSError as e:
@@ -307,17 +404,17 @@ replay() {
   if [ "$pass" = all ]; then sel=(-F -f "$WORK/patterns.txt"); else sel=(-E -f "$WORK/gaps.txt"); fi
   if [ "$n" = 1 ]; then
     zcat -- "$file" 2> "$out.zlog" | grep "${sel[@]}" \
-      | $RJTEST --per-entry - > "$out.jsonl" 2> "$out.log"
+      | $RJTEST $RUNNER_ARGS > "$out.jsonl" 2> "$out.log"
     local st=("${PIPESTATUS[@]}")
     echo "${st[0]} ${st[1]} 0 ${st[2]}" > "$out.status"
   else
     zcat -- "$file" 2> "$out.zlog" | grep "${sel[@]}" | awk -v k="$k" -v n="$n" 'NR % n == k' \
-      | $RJTEST --per-entry - > "$out.jsonl" 2> "$out.log"
+      | $RJTEST $RUNNER_ARGS > "$out.jsonl" 2> "$out.log"
     echo "${PIPESTATUS[*]}" > "$out.status"
   fi
 }
 export -f replay
-export WORK RJTEST
+export WORK RJTEST RUNNER_ARGS
 xargs -r -P "$JOBS" -n1 bash -c 'replay "$0"' < "$WORK/runs.txt"
 
 python3 -I - "$WORK" "$RESULTS" "$SOURCES" "$STRICT" "$CACHE" "$CACHE_MAX_MB" <<'PY'
@@ -428,6 +525,7 @@ if errors:
     sys.exit(2)
 os.makedirs(os.path.dirname(results), exist_ok=True)
 with open(results + '.tmp', 'w') as f:
+    f.write(json.dumps({'provenance': json.load(open(f'{work}/provenance.json'))}) + '\n')
     for e in entries:
         f.write(json.dumps({'entry': e, **res[e]}) + '\n')
 os.replace(results + '.tmp', results)
