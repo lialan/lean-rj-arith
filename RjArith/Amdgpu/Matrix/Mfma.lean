@@ -192,8 +192,8 @@ def gfx950F32FmaOrder (s : MfmaShape) (blgp : Nat) (_batch row col k : Nat) : Fm
   if aFirst then .ba else .ab
 
 /-- `step_fma32_gfx950`: one exact gfx950 FP32 FMA step (optionally flushing subnormal inputs and
-output to signed zero): `0 × ∞` gives the first NaN factor quieted or `0xffc00000`; then the first
-NaN of A, B, C quieted; an infinite product (C of the opposite infinity gives `0xffc00000`); an
+output to signed zero): `0 × ∞` gives `0xffc00000` (upstream's NaN tests in that branch cannot
+fire: an infinite or zero factor is not a NaN); then the first NaN of A, B, C quieted; an infinite product (C of the opposite infinity gives `0xffc00000`); an
 infinite C; else the correctly rounded `fmaf` of finite operands.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f32.cpp:269-323 @ e74d2436 -/
 def stepFma32 (a b c : BitVec 32) (flush : Bool) : BitVec 32 :=
@@ -205,8 +205,7 @@ def stepFma32 (a b c : BitVec 32) (flush : Bool) : BitVec 32 :=
   let c := if flush && isSub c then c &&& 0x80000000 else c
   let za := a &&& 0x7fffffff == 0
   let zb := b &&& 0x7fffffff == 0
-  if (isInf a && zb) || (za && isInf b) then
-    if isNan a then a ||| 0x00400000 else if isNan b then b ||| 0x00400000 else 0xffc00000
+  if (isInf a && zb) || (za && isInf b) then 0xffc00000
   else if isNan a then a ||| 0x00400000
   else if isNan b then b ||| 0x00400000
   else if isNan c then c ||| 0x00400000
@@ -378,8 +377,7 @@ def stepFma64 (a b c : BitVec 64) : BitVec 64 :=
   let quiet : BitVec 64 := 0x0008000000000000
   let za := a &&& 0x7fffffffffffffff == 0
   let zb := b &&& 0x7fffffffffffffff == 0
-  if (isInf a && zb) || (za && isInf b) then
-    if isNan a then a ||| quiet else if isNan b then b ||| quiet else 0xfff8000000000000
+  if (isInf a && zb) || (za && isInf b) then 0xfff8000000000000
   else if isNan a then a ||| quiet
   else if isNan b then b ||| quiet
   else if isNan c then c ||| quiet
