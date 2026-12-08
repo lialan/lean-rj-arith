@@ -14,9 +14,11 @@ integer model of `math/trig_model.h`. The operand is in turns (`sin(2π·x)`).
   `BitVec 32`/`BitVec 64`, `int64_t` values are `Int` (no reachable overflow).
 - `trigRoundEven` is upstream's `round_even(value, shift)` (gap G6): upstream shifts by
   `shift - 1`, undefined for `shift = 0`; the Lean definition is total (`shift = 0` would round by
-  zero bits plus the low bit), and `smallSineShift_ge` and `zeroOriginShift_ge` show that every
-  reachable call has `shift ≥ 9` (the small-sine normal path `≥ 21`; the other calls use the
-  constants 17, 21 and 22).
+  zero bits plus the low bit). The data-dependent shifts are bounded away from 0: the small-sine
+  normal path by `smallSineShift_ge` (`≥ 21`), the zero-origin quadratic by `zeroOriginShift_ge`
+  (`≥ 9` for every fraction width, `≥ 17` for widths of at least 5 bits, `zeroOriginShift_ge_17`;
+  the reachable shifts are 17, 21 and 23, 17 first at `sin 0x3efffffd`); the other calls use the
+  constants 17, 21 and 22.
 - `trigExceptions` is `trig::exceptions<Width>` (FP-status causes).
 - `trigF32`/`trigF16` are the `trig<Cosine, Rdna3>` kernels of both files (DPP routing,
   validation, the gfx11 OMOD gate, output modifiers, causes); `trigEntry*` are the public
@@ -58,8 +60,8 @@ def trigCoefficient (row column : Nat) : Int := trigCoefficients.getD (32 * row 
 
 /-- `round_even(value, shift)`: `(value + 2^(shift-1) - 1 + bit shift of value) >> shift` in
 64-bit arithmetic, rounding the discarded bits to nearest with ties to even. Upstream's
-`1 << (shift - 1)` is undefined at `shift = 0`; natural subtraction makes this total, and no
-reachable call has `shift < 9` (gap G6: `smallSineShift_ge`, `zeroOriginShift_ge`).
+`1 << (shift - 1)` is undefined at `shift = 0`; natural subtraction makes this total, and every
+reachable call shifts by 17 to 24 (gap G6: `smallSineShift_ge`, `zeroOriginShift_ge`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:28-33 @ e74d2436 -/
 def trigRoundEven (value : BitVec 64) (shift : Nat) : BitVec 64 :=
   let half : BitVec 64 := 1 <<< (shift - 1)
@@ -129,6 +131,11 @@ def smallSine (bits : BitVec 32) (denorm : Nat) : BitVec 32 :=
 24-bit fraction. -/
 def trigNormalization (width : Nat) : Nat := 4 * (if width < 24 then (24 - width) / 4 else 0)
 
+/-- The normalization at the zero-origin call site: interval 0 normalizes the fraction width,
+interval 1 uses 0. -/
+def trigZeroOriginNormalization (index width : Nat) : Nat :=
+  if index ≠ 0 then 0 else trigNormalization width
+
 /-- The rounding shift of the zero-origin quadratic product: `33 + square_precision -
 quadratic_precision` with `square_precision = min(34, 24 + n)` and
 `quadratic_precision = 34 + n`. -/
@@ -184,7 +191,7 @@ def trigEvaluate (bits : BitVec 32) (cosine : Bool) (denorm : Nat := 3) (quietSn
       let stagedInner := trigRoundEven innerValue 17
       if table = 0 && index < 2 then
         let width := bitLen fraction.toNat
-        let normalization := if index ≠ 0 then 0 else trigNormalization width
+        let normalization := trigZeroOriginNormalization index width
         let offsetShift := if index ≠ 0 then 0 else 4 * (if width < 25 then (25 - width) / 4 else 0)
         let linearInput : BitVec 64 :=
           if index ≠ 0 then (trigLinearFraction fraction 2 reflected).setWidth 64
@@ -258,11 +265,21 @@ theorem smallSineShift_ge (bits : BitVec 32) (hp : smallSineProduct bits ≠ 0)
       (Nat.le_log2 hp).2 (Nat.le_trans (by decide) hm)
     omega
 
-/-- The zero-origin quadratic product rounds by at least 9 bits (its normalization is at most
-24). -/
-theorem zeroOriginShift_ge (width : Nat) : 9 ≤ zeroOriginShift (trigNormalization width) := by
-  unfold zeroOriginShift trigNormalization
-  split <;> omega
+/-- At its call site the zero-origin quadratic product rounds by at least 9 bits, for every
+interval and fraction width (the normalization is at most 24). -/
+theorem zeroOriginShift_ge (index width : Nat) :
+    9 ≤ zeroOriginShift (trigZeroOriginNormalization index width) := by
+  unfold zeroOriginShift trigZeroOriginNormalization trigNormalization
+  split <;> (try split) <;> omega
+
+/-- In interval 1, or with a fraction of at least 5 bits, the zero-origin shift is at least 17
+(normalization at most 16). Every reachable interval-0 fraction is at least 32, so has at least 6
+bits (where the phase reflects or wraps it is a multiple of 2^(exponent + 8) ≥ 32, otherwise at
+least 2^19); over all 2^32 inputs the reachable shifts are 17, 21 and 23. -/
+theorem zeroOriginShift_ge_17 (index width : Nat) (h : index ≠ 0 ∨ 5 ≤ width) :
+    17 ≤ zeroOriginShift (trigZeroOriginNormalization index width) := by
+  unfold zeroOriginShift trigZeroOriginNormalization trigNormalization
+  split <;> (try split) <;> omega
 
 /-! ## Exceptions (`trig_exceptions.h`) -/
 
