@@ -153,6 +153,39 @@ def expField (f : Format) (x : BitVec f.width) : Nat := f.mag x / 2 ^ f.manBits
 /-- The fraction field. -/
 def fracField (f : Format) (x : BitVec f.width) : Nat := x.toNat % 2 ^ f.manBits
 
+/-! Compiled code reads the fields without dividing: the `@[csimp]` theorems below replace `mag`,
+`expField` and `fracField` (which stay the specification) by a test and subtraction, a shift and
+a mask (`2 ^ n` itself compiles to a table read, `RjArith.Core.BitVecRuntime`). -/
+
+theorem width_le (f : Format) : f.width ≤ f.expBits + f.manBits + 1 := by
+  unfold width signBits; cases f.signed <;> simp only [Bool.cond_false, Bool.cond_true] <;> omega
+
+/-- `mag` without division: an encoding is below `2 ^ (expBits + manBits + 1)`. -/
+def magImpl (f : Format) (x : BitVec f.width) : Nat :=
+  if x.toNat < 2 ^ (f.expBits + f.manBits) then x.toNat else x.toNat - 2 ^ (f.expBits + f.manBits)
+
+@[csimp] theorem mag_csimp : @mag = @magImpl := by
+  funext f x
+  unfold mag magImpl
+  split
+  · exact Nat.mod_eq_of_lt ‹_›
+  · have hw : 2 ^ f.width ≤ 2 ^ (f.expBits + f.manBits) * 2 := by
+      rw [← Nat.pow_succ]; exact Nat.pow_le_pow_right (by decide) (width_le f)
+    have hx := x.isLt
+    rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
+
+/-- `expField` with a shift. -/
+def expFieldImpl (f : Format) (x : BitVec f.width) : Nat := f.mag x >>> f.manBits
+
+@[csimp] theorem expField_csimp : @expField = @expFieldImpl := by
+  funext f x; simp only [expField, expFieldImpl, Nat.shiftRight_eq_div_pow]
+
+/-- `fracField` with a mask. -/
+def fracFieldImpl (f : Format) (x : BitVec f.width) : Nat := x.toNat &&& (2 ^ f.manBits - 1)
+
+@[csimp] theorem fracField_csimp : @fracField = @fracFieldImpl := by
+  funext f x; simp only [fracField, fracFieldImpl, Nat.and_two_pow_sub_one_eq_mod]
+
 /-- The encoding with sign `neg` and magnitude bits `mag` (`mag` below `2^(expBits+manBits)`;
 the sign is dropped for unsigned formats). -/
 def encode (f : Format) (neg : Bool) (mag : Nat) : BitVec f.width :=
