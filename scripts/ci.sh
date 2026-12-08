@@ -74,6 +74,9 @@ mkdir -p build/oracle
 cc -O2 oracle/host_ieee/gen.c -o build/oracle/host_ieee -lm
 build/oracle/host_ieee 200000 > build/oracle/host_ieee.txt
 lake env lean --run oracle/host_ieee/check.lean build/oracle/host_ieee.txt
+# NaN orders of the gfx950 FP32/FP64 MFMA Compatibility reductions (gap G4) against the
+# binary-observed rules the Lean kernels hard-code.
+oracle/fma_order_mfma_gfx950/check.sh
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).
