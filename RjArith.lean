@@ -21,6 +21,7 @@ import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.Binary
 import RjArith.Amdgpu.Fp.Select
 import RjArith.Amdgpu.Fp.Exponent
+import RjArith.Amdgpu.Fp.Legacy
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
