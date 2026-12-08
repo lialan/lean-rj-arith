@@ -14,8 +14,8 @@ primitives (no function unattached). Their Lean homes:
 | lane-permutation-exec | `Core/Wave`, `Core/Dpp`, `Lane/*` | reaches 2,539 entries through EXEC handling and DPP |
 | bit-layer, integer-ops, dual-issue | `Int/*`, `Amdgpu/Dual` | no host FP; Batch 1 |
 | compare-predicates, selection, nan-policy | `Amdgpu/Compare`, `Amdgpu/Select` | compare predicates are the largest group by entries |
-| decode, parametric-rounding, stochastic-narrowing, integral-rounding, round-to-odd, fp64-rounding, status-classification | `Float/Format`, `Float/Unpacked`, `Float/Round`, `Amdgpu/Status` | generic, parameterised by format and policy |
-| exact-fma, fp-arithmetic, aligned-dot-accumulation, ordered-fma-chain, matrix-layouts | `Float/Ops`, `Float/Host`, `Amdgpu/Dot`, `Amdgpu/Matrix` | `Float/Host` models the host IEEE operations of loose and compatibility paths |
+| decode, parametric-rounding, stochastic-narrowing, integral-rounding, round-to-odd, fp64-rounding, status-classification | `Float/Format`, `Float/Unpacked`, `Float/Round`, `Float/Status`, `Amdgpu/Policy` | generic, parameterised by format and policy ("Float layer" below) |
+| exact-fma, fp-arithmetic, aligned-dot-accumulation, ordered-fma-chain, matrix-layouts | `Float/Exact`, `Float/Host`, `Amdgpu/Fp/*`, `Amdgpu/Dot`, `Amdgpu/Matrix` | `Float/Host` models the host IEEE operations of loose and compatibility paths |
 | fixed-point-transcendental, two-over-pi-table, division-helpers | `Amdgpu/Math` | integer models; the 2/pi table is computed, not copied |
 | graphics-fixed-point | `Amdgpu/Graphics` | last |
 | host-libm-math | none | the G1/G3 behaviour is `notTranslated`; G2 is defined mathematically |
@@ -221,7 +221,9 @@ only outputs; `exec`/`instruction_flags` present iff declared; widths; VGPR lane
 
 Comparison is by output name with `Output.allowed` (NaN freedom); outputs present in the record
 with a shorter extent than the mirror's are compared on the recorded prefix, and the rest must
-equal the pre-call value the mirror read (unchanged). `--per-entry` prints
+equal the pre-call value the mirror read (unchanged). A null pointer in `out` (upstream tests pass
+null status pointers where a call must not report) passes only when the mirror leaves that storage
+unchanged. `--per-entry` prints
 `{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary. Throughput on
 nod: about 36,000 generated BITOP3 records per second, 23,000 for the upstream BITOP3 records (a
 sixth of them need the stand-in runs).
@@ -270,15 +272,80 @@ Scalar words (per-element freedom), element arrays, structs and status registers
 the other `Output` kinds of `MirrorOut` (`RjArith/Core/Output.lean`, "Mirror calling
 convention").
 
+## Float layer
+
+`RjArith/Float/` is the floating-point layer every FP family builds on; `RjArith/Amdgpu/` adds the
+AMDGPU guest controls and policies. It is generic over formats, total, kernel-reducible (closed
+examples check with `decide +kernel`) and free of `Float`. The FP32 binary family
+(`RjArith/Amdgpu/Fp/Binary.lean`, 52 entries) is its pilot.
+
+### Modules
+
+| Module | Contents |
+|---|---|
+| `Float/Format` | `Format`: `signed`, `expBits`, `manBits`, `bias`, `specials` (`ieee`; `nanAllOnes`: no ∞, the all-ones magnitude is the NaN, the all-ones exponent otherwise normal; `fnuz`: one NaN `0x80`, no −0; `none`), `subnormals` (false: a zero exponent field is normal, E8M0). Instances `f16`, `bf16`, `f32`, `f64`, `tf32`, `fp8E4M3`, `bf8E5M2`, `fp8E4M3Fnuz`, `bf8E5M2Fnuz`, `fp6E2M3`, `fp6E3M2`, `fp4E2M1`, `e8m0`; `Format.ofElem?` maps every floating `ElemFormat` (`fp6` is ambiguous and has no NaN). Field accessors, `emin`, `maxFiniteMag` |
+| `Float/Exact` | `Exact`: `(-1)^neg * sig * 2^exp` (`Nat` significand, `Int` exponent, signed zeros). Exact `add`/`sub`/`mul`/`fma` with the IEEE zero-sign rule (needs the `RoundingMode`); `div`/`sqrt` return sticky proxies (at least `prec + 2` bits, last bit set iff inexact) that round like the true result to any precision up to `prec`; `cmp`/`cmpAbs`; `RoundingMode` (`nearestEven`, `towardPos`, `towardNeg`, `towardZero`, `nearestUp` = ties toward +∞) |
+| `Float/Unpacked` | `Class`, `Value` (finite `Exact`, `inf`, `nan neg quiet payload`), `Format.decode`/`classify`/`finiteValue`/`toExact?`, special encodings (`zeroBits`, `infBits`, `maxFiniteBits`, `nanBits`), `quiet`, `negBits`/`absBits`, `flushSubnormal` (keep sign or `+0`), and `NaNRule` (quiet or not, or a canonical encoding) with `select`: the first NaN in a caller-given priority order |
+| `Float/Round` | `round f opts x : Rounded f` (encoding and `Status`), `RoundOpts`: `mode`; `tininess` = `beforeRounding` (the exact value), `unboundedExponent` (rounded to the format's precision with an unbounded exponent; IEEE's "after rounding" and upstream's `rounding_status.h` rule) or `afterRounding` (the delivered, gradually underflowed result is subnormal or zero); `flushOutput` (tiny → zero of its sign, inexact and underflow); `overflow` = `ieee` (∞, or the format's NaN without ∞, for nearest and away-from-zero rounding; largest finite toward zero) or `saturate`; `underflowNeedsInexact`. Overflow is judged on the unbounded-exponent rounding. Also `roundPrec` (unbounded exponent), `roundOdd` (round to odd, upstream's FP64 intermediates), `roundsUp`/`roundMag` (the increment rule of `round_increment.h`), `roundingCauses` (`rounding_causes`) |
+| `Float/Status` | `Status`: invalid, input denormal, div0, overflow, underflow, inexact; `or`; `causes`/`ofCauses` convert to the `RJ_ARITH_EXCEPTION_*` bits |
+| `Float/Host` | the C++ `float`/`double` operations of loose and compatibility code at CPU level 0: `add`, `sub`, `mul`, `div`, `sqrt`, `fma` (glibc 2.35 `fmaf`), `convert` (`cvtss2sd`/`cvtsd2ss`), comparisons, `isFinite`, `fabs`; correctly rounded to nearest even with gradual underflow; NaNs by the x86 SSE rule (quiet copy of the first NaN operand in source order, else the second; invalid operations give the default NaN `0xffc00000`/`0xfff8000000000000`; conversions keep sign and top payload bits) |
+| `Amdgpu/Policy` | `GuestFp` (guest rounding, input/output flushing, IEEE, DX10_CLAMP_OFF, FP16_OVFL, FP16 input-denormal override decoded from `flags`), `roundingField`/`guestRounding`, `defaultNaNF32`, `fmaNaN` (order A, B, C; quiet unless RDNA3 without IEEE; 0 × ∞ first), `SelectionNaN` (`number`, `propagate`, `legacy firstNaN`), `Fp32Target` |
+| `Amdgpu/Modifiers` | `alu.h` (ABS, then NEG, then input flushing; bitwise and host OMOD; CLAMP; the RDNA3 OMOD gate; FP16 OMOD thresholds), `float_output.h` (`floatOutput`, `selectionOutput`, `divisionScaleBits`, generic over IEEE formats), `output_modifier.h` (`OutputPolicy.scale`/`clampBits`/`apply`), SDWA output (`sdwaScaleF32`, `scaleSdwaWave`, `withSdwaOutput`) |
+| `Amdgpu/Fp/Fma` | the FP32 FMA model (`fmaValueF32`, `fmaInstructionValue`) and the `fma.cpp` templates the binary family calls (`fmaWithDpp`, `fmaEntry`) |
+
+### Writing a kernel on the layer
+
+1. Follow upstream's control structure: validation, DPP, EXEC and modifiers in upstream order
+   (`Core/Flags`, `Core/Dpp`, `Amdgpu/Modifiers`).
+2. Handle special operands explicitly in upstream's order, with the NaN policy as data: a
+   `NaNRule` and an operand list (`fmaValueF32` checks 0 × ∞ before any NaN, then
+   `(fmaNaN rdna3 flags).select .f32 [a, b, c]`).
+3. Compute the finite case as one exact value (`Format.finiteValue`, `Exact.add/mul/fma`, or a
+   `div`/`sqrt` proxy) and one `round` with explicit `RoundOpts` from the guest controls
+   (`guestRounding flags`, `flushOutput`, the tininess rule upstream states).
+4. Upstream's integer models build round-to-odd FP64 intermediates (`fma_finite_round_odd`) and
+   narrow them (`fma_narrow_f32`). Round-to-odd at `p + 2` or more bits followed by rounding to
+   `p` bits equals rounding the exact value directly, so a kernel rounds the exact value once
+   (the specification form the prover wants); when an intermediate has fewer bits, or upstream
+   observes the intermediate itself, use `Exact.roundOdd`/`roundPrec` explicitly. The FP32 FMA
+   (`fmaValueF32` = `round .f32 { mode, tininess := .unboundedExponent, flushOutput }` of
+   `a * b + c`) is validated this way against every FP32 binary vector.
+5. Host-float code (loose loops, inherited status classifiers) translates operation by
+   operation with `Float/Host`, in source order: `x + y` is `Host.add f x y` (the NaN of a
+   two-NaN call is `x`'s). Those NaNs matter only on bit-exact paths (gap G4); in this unit they
+   reach only status causes or NaN-free loose outputs.
+6. Status: `Rounded.status` or `roundingCauses`, ORed per lane and converted with
+   `Status.causes`; classify from the (routed) sources before the destination is written.
+7. Results that feed NaN freedom report which lanes they wrote (`Amdgpu.Fp.BinaryResult`), so a
+   mirror frees exactly the written lanes of loose calls.
+
+Later batches extend rather than replace: FP16/BF16 arithmetic uses `round .f16`/`.bf16`
+(with `overflow := .saturate` where upstream saturates under FP16_OVFL), conversions round to the
+8-, 6- and 4-bit formats with their own overflow rules and `nearestUp` for integer destinations,
+FP64 uses `round .f64` and the `div`/`sqrt` proxies, and stochastic rounding is a further
+`roundMag` variant (a random addend before truncation), not yet written.
+
+### Validation
+
+Each module checks boundary examples with `decide +kernel` (subnormal ties and directed
+rounding of tiny values, overflow thresholds per mode, the three tininess rules with flushing,
+small-format overflow, host NaN propagation and conversions, OMOD/CLAMP/SDWA scaling, FMA NaN
+order and zero signs, the MUL and ADD status classifiers). End to end, the FP32 binary entries
+pass all upstream (V1) and oracle vectors in every mode (strict: the FMA model; loose: `Float/Host`;
+modes 3 and 7: the status classifiers), plus larger sets: `tools/gen_vectors.py --budget 4000
+--seed 20261207` for the 52 entries and `oracle/gen_fp32_binary.c`, which concentrates operands
+on the subnormal, overflow, cancellation and tie boundaries with every rounding mode, flushing,
+IEEE mode, OMOD, CLAMP, SDWA and DPP.
+
 ## Host floating point
 
-- No `Float` anywhere in `RjArith`. Loose and compatibility paths that use host
-  IEEE operations are modelled by `Float/Host` (correctly rounded binary32 and
-  binary64 with the default environment).
-- NaN payloads from host operations depend on the compiled code (G4, observed
-  for 107 entries; the baseline WMMA reduction alternates operand order with
-  k mod 4). Each such site gets a named NaN rule observed from the pinned
-  binary and re-checked on every re-pin.
+- No `Float` anywhere in `RjArith`. Loose and compatibility paths that use host IEEE operations
+  are modelled by `Float/Host` ("Float layer" above): correctly rounded binary32 and binary64
+  in the default environment, with the x86 SSE NaN rule made explicit.
+- NaN payloads from host operations depend on the compiled code (G4, observed for 107 entries;
+  the baseline WMMA reduction alternates operand order with k mod 4). `Float/Host` takes
+  operands in source order; a site whose compiled order differs gets a named NaN rule observed
+  from the pinned binary and re-checked on every re-pin.
 
 ## Proofs
 
