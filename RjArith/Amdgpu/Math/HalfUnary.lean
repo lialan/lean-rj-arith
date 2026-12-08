@@ -37,20 +37,20 @@ output flushing; RCP/RSQ/SQRT through the FP32 models and `f32ToF16` (FP16_OVFL 
 for an infinite FP32 result of a finite input); FRACT through the exact FP64 difference and `halfFmaNarrow` in the
 guest rounding, capped below one; FREXP_MANT; integral rounding. RDNA3 without IEEE mode returns a
 NaN input. Then OMOD (zero and tiny results `+0`, halving, overflow per FP16_OVFL and the guest
-rounding of the integral roundings) and CLAMP (NaNs kept under `preserveClampNan`).
+rounding of the integral roundings) and CLAMP (NaNs kept under `preserveClampNan`). The guest
+controls come from `g`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:27-182 @ e74d2436 -/
-def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (flags mode : BitVec 64)
-    (raw : BitVec 16) : Except RjError (BitVec 16) := do
+def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (g : GuestFp)
+    (mode : BitVec 64) (raw : BitVec 16) : Except RjError (BitVec 16) := do
   let omod := ((mode >>> 6) &&& 3).toNat
   let input : BitVec 32 := raw.setWidth 32
   let input := if mode &&& aluAbsA != 0 then input &&& 0x7fff else input
   let input := if mode &&& aluNegA != 0 then input ^^^ 0x8000 else input
   let magnitude := input &&& 0x7fff
-  let flushIn := flags &&& fpFlushInputDenormals != 0
-  let flushOut := flags &&& fpFlushOutputDenormals != 0
-  let ovfl := flags &&& fp16Ovfl != 0
-  let ieee := flags &&& fpIeeeMode != 0
-  let rounding := ((flags &&& fpRoundMask) >>> 24).toNat
+  let flushIn := g.flushIn
+  let flushOut := g.flushOut
+  let ovfl := g.fp16Ovfl
+  let ieee := g.ieee
   let flushOutput (v : BitVec 32) : BitVec 32 := if flushOut && v &&& 0x7fff < 0x400 then
       v &&& 0x8000
     else v
@@ -86,8 +86,8 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (flags mo
       if magnitude ≥ 0x7c00 then pure (if magnitude == 0x7c00 then 0xfe00 else input ||| 0x200)
       else
         let input := if flushIn && magnitude < 0x400 then input &&& 0x8000 else input
-        let v := (halfFmaNarrow (fractF64Bits (f16ToF32 (input.setWidth 16))) false rounding).setWidth
-          32 &&& 0x7fff
+        let v := (halfFmaNarrow (fractF64Bits (f16ToF32 (input.setWidth 16))) false
+          g.rounding).setWidth 32 &&& 0x7fff
         let v : BitVec 32 := if v > 0x3bff then 0x3bff else v
         pure (if flushOut && v < 0x400 then 0 else v)
     | .frexpMant =>
@@ -109,9 +109,8 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (flags mo
       else if omod = 3 && op.halfTiny && magnitude < 0x800 then value &&& 0x8000
       else if omod = 3 then value - 0x400
       else if (magnitude >>> 10).toNat + omod ≥ 31 then
-        let r := if op.rounds then rounding else 0
-        let away := r == if value &&& 0x8000 != 0 then 2 else 1
-        let finite := ovfl || (r != 0 && !away)
+        let r := if op.rounds then g.rounding else .nearestEven
+        let finite := ovfl || !r.overflowsToInf (value &&& 0x8000 != 0)
         (value &&& 0x8000) ||| if finite then 0x7bff else 0x7c00
       else value + BitVec.ofNat 32 (omod * 2 ^ 10)
     else value
@@ -144,16 +143,19 @@ def readHalf (mode : BitVec 64) (a : BitVec 32) : BitVec 16 :=
 
 /-- FP16 `unary_exact<Op, Rdna3, PreserveClampNan>` on one Wave32: DPP routing of A, validation,
 an empty EXEC changes nothing, loose semantics drop a directed guest rounding, then
-`halfUnaryExactValue` on the selected half of every active lane.
+`halfUnaryExactValue` on the selected half of every active lane. Raw `flags` serve validation
+and the semantics mode; the guest controls come from `g`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:44-116 @ e74d2436 -/
 def halfUnaryExact (op : UnaryOp) (rdna3 preserveClampNan : Bool) (flags : BitVec 64)
-    (exec : BitVec 32) (mode : BitVec 64) (d a : Vgpr 32) : Except RjError (MathResult 32) :=
+    (g : GuestFp) (exec : BitVec 32) (mode : BitVec 64) (d a : Vgpr 32) :
+    Except RjError (MathResult 32) :=
   Dpp.dispatch exec mode a fun mode exec a => do
     validate flags (mode &&& ~~~halfKnown) halfFpFlags
     if exec == 0 then return .unchanged d
-    let flags := if flags &&& semanticsMask == semLoose then flags &&& ~~~fpRoundMask else flags
+    let g := if flags &&& semanticsMask == semLoose then { g with rounding := .nearestEven }
+      else g
     let d ← mapExecM exec d fun i =>
-      writeHalf mode d[i] <$> halfUnaryExactValue op rdna3 preserveClampNan flags mode
+      writeHalf mode d[i] <$> halfUnaryExactValue op rdna3 preserveClampNan g mode
         (readHalf mode a[i])
     return ⟨d, exec, 0⟩
 
@@ -169,10 +171,8 @@ difference in the guest rounding and stays below one; output flushing; CLAMP off
 `preserveClampNan`; `aluOutputF16`; narrowing in the guest rounding (`halfFmaNarrow`) or nearest
 (`f32ToF16`); FRACT returns a NaN input outside IEEE mode unless CLAMP applies.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:190-302 @ e74d2436 -/
-def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool)
-    (flags modifiers : BitVec 64) (word : BitVec 32) : Except RjError (BitVec 16) := do
-  let g := GuestFp.ofFlags flags
-  let rounding := ((flags &&& fpRoundMask) >>> 24).toNat
+def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool) (g : GuestFp)
+    (modifiers : BitVec 64) (word : BitVec 32) : Except RjError (BitVec 16) := do
   let raw : BitVec 32 := (readHalf modifiers word).setWidth 32
   let input := if (op.flushes || op == .fract) && guestDenormals && g.flushIn &&
       raw &&& 0x7fff < 0x400 then raw &&& 0x8000
@@ -182,7 +182,7 @@ def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool)
     let input := if modifiers &&& aluNegA != 0 then input ^^^ 0x8000 else input
     let magnitude := input &&& 0x7fff
     if magnitude ≥ 0x7c00 || (op == .log && (input &&& 0x8000 != 0 || magnitude == 0)) then
-      return ← halfUnaryExactValue op false preserveClampNan flags
+      return ← halfUnaryExactValue op false preserveClampNan g
         (modifiers &&& ~~~(aluAbsA ||| aluNegA)) (input.setWidth 16)
     else throw (.notTranslated (if op == .exp then "G3: loose FP16 EXP calls glibc exp2f"
       else "G3: loose FP16 LOG calls glibc log2f"))
@@ -197,7 +197,8 @@ def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool)
     else value
   let value :=
     if op == .fract then
-      let v := if Host.isFinite .f32 x then f16ToF32 (halfFmaNarrow (fractF64Bits x) g.fp16Ovfl rounding)
+      let v := if Host.isFinite .f32 x then
+          f16ToF32 (halfFmaNarrow (fractF64Bits x) g.fp16Ovfl g.rounding)
         else value
       if Host.gt .f32 v 0x3f7fe000 then 0x3f7fe000 else v
     else value
@@ -207,8 +208,8 @@ def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool)
   let outputMode := if preserveClampNan && isNaN32 value then modifiers &&& ~~~aluClamp
     else modifiers
   let output := aluOutputF16 false value outputMode
-  let result := if rounding != 0 && Host.isFinite .f32 output then
-      halfFmaNarrow (Host.convert .f32 .f64 output) g.fp16Ovfl rounding
+  let result := if g.rounding != .nearestEven && Host.isFinite .f32 output then
+      halfFmaNarrow (Host.convert .f32 .f64 output) g.fp16Ovfl g.rounding
     else f32ToF16 output g.fp16Ovfl
   if op == .fract then
     let r := if modifiers &&& aluAbsA != 0 then raw &&& 0x7fff else raw
@@ -221,21 +222,23 @@ def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool)
 routing of A, validation, exact semantics rejected unless `acceptExact`, fixed rounding for the
 TRANS operations, an empty EXEC changes nothing, loose semantics drop a directed rounding; the
 integral roundings and FREXP_MANT run `halfUnaryExact` (keeping NaNs under DX10_CLAMP_OFF), the
-other operations `halfLooseLane` on the active lanes.
+other operations `halfLooseLane` on the active lanes. Raw `flags` serve validation and the
+semantics mode; the guest controls come from `g`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:118-309 @ e74d2436 -/
 def halfUnaryLoose (op : UnaryOp) (guestDenormals preserveClampNan acceptExact : Bool)
-    (flags : BitVec 64) (exec : BitVec 32) (modifiers : BitVec 64) (d a : Vgpr 32) :
+    (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32) (modifiers : BitVec 64) (d a : Vgpr 32) :
     Except RjError (MathResult 32) :=
   Dpp.dispatch exec modifiers a fun modifiers exec a => do
     validate flags (modifiers &&& ~~~halfKnown) halfFpFlags
     if !acceptExact && semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
-    let flags := if op.flushes then flags &&& ~~~fpRoundMask else flags
+    let g := if op.flushes then { g with rounding := .nearestEven } else g
     if exec == 0 then return .unchanged d
-    let flags := if flags &&& semanticsMask == semLoose then flags &&& ~~~fpRoundMask else flags
+    let g := if flags &&& semanticsMask == semLoose then { g with rounding := .nearestEven }
+      else g
     if op.rounds || op == .frexpMant then
-      return ← halfUnaryExact op false (flags &&& fpDx10ClampOff != 0) flags exec modifiers d a
+      return ← halfUnaryExact op false g.dx10ClampOff flags g exec modifiers d a
     let d ← mapExecM exec d fun i =>
-      writeHalf modifiers d[i] <$> halfLooseLane op guestDenormals preserveClampNan flags modifiers a[i]
+      writeHalf modifiers d[i] <$> halfLooseLane op guestDenormals preserveClampNan g modifiers a[i]
     return ⟨d, exec, 0⟩
 
 /-! ## Dispatch -/
@@ -254,35 +257,33 @@ semantics rejected; older profiles reject strict; gfx12 rejects DX10_CLAMP_OFF; 
 OMOD gate; CDNA NaN quieting; the exact models for integral rounding and FREXP_MANT, under NaN
 quieting, exact semantics or older profiles (FRACT too on older profiles and gfx950); otherwise
 the loose loop (IEEE mode outside RDNA3; EXP/LOG without guest flushing skip the guest
-denormal handling).
+denormal handling). Raw `flags` serve validation and the semantics mode; the guest controls come
+from `g`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:312-371 @ e74d2436 -/
-def halfRun (op : UnaryOp) (cfg : HalfCfg) (flags : BitVec 64) (exec : BitVec 32)
+def halfRun (op : UnaryOp) (cfg : HalfCfg) (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32)
     (mode : BitVec 64) (d a : Vgpr 32) : Except RjError (MathResult 32) := do
   if reportsFpStatus flags then throw .unsupportedFpStatus
   if cfg.older && semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
-  if !cfg.rdna3 && !cfg.older && flags &&& fpDx10ClampOff != 0 then throw .invalidFlags
-  let mode := if (cfg.rdna3 || cfg.older) &&
-      (flags &&& fpIeeeMode != 0 || flags &&& fpFlushOutputDenormals == 0) then
-      mode &&& ~~~aluOmodMask
+  if !cfg.rdna3 && !cfg.older && g.dx10ClampOff then throw .invalidFlags
+  let mode := if (cfg.rdna3 || cfg.older) && (g.ieee || !g.flushOut) then mode &&& ~~~aluOmodMask
     else mode
-  let flags := if cfg.quietNan then flags ||| fpIeeeMode else flags
-  let dx10 := flags &&& fpDx10ClampOff != 0
+  let g := if cfg.quietNan then { g with ieee := true } else g
+  let dx10 := g.dx10ClampOff
   if op != .fract || ((cfg.older || cfg.gfx950) && op == .fract) then
     if op.rounds || op == .frexpMant || cfg.quietNan || isExact flags || cfg.older then
-      return ← halfUnaryExact op cfg.rdna3 dx10 flags exec mode d a
-  let flags := if !cfg.rdna3 then flags ||| fpIeeeMode else flags
-  if (op == .exp || op == .log) &&
-      flags &&& (fpFlushInputDenormals ||| fpFlushOutputDenormals) == 0 then
-    return ← halfUnaryLoose op false dx10 cfg.acceptExact flags exec mode d a
-  halfUnaryLoose op true dx10 cfg.acceptExact flags exec mode d a
+      return ← halfUnaryExact op cfg.rdna3 dx10 flags g exec mode d a
+  let g := if !cfg.rdna3 then { g with ieee := true } else g
+  if (op == .exp || op == .log) && !g.flushIn && !g.flushOut then
+    return ← halfUnaryLoose op false dx10 cfg.acceptExact flags g exec mode d a
+  halfUnaryLoose op true dx10 cfg.acceptExact flags g exec mode d a
 
 /-- FP16 `unary_wave64`: validate with EXEC 0, keep D for an empty EXEC, then each half with its
 own DPP16 rows.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:373-404 @ e74d2436 -/
-def halfRunWave64 (op : UnaryOp) (cfg : HalfCfg) (flags exec mode : BitVec 64) (d a : Vgpr 64) :
-    Except RjError (MathResult 64) :=
+def halfRunWave64 (op : UnaryOp) (cfg : HalfCfg) (flags : BitVec 64) (g : GuestFp)
+    (exec mode : BitVec 64) (d a : Vgpr 64) : Except RjError (MathResult 64) :=
   Dpp.wave64Halves exec mode (.unchanged d)
-    (fun h mode exec => halfRun op cfg flags exec mode (d.half h) (a.half h)) MathResult.ofHalves
+    (fun h mode exec => halfRun op cfg flags g exec mode (d.half h) (a.half h)) MathResult.ofHalves
 
 /-- `prepare_older_half_trans_flags`: strict semantics rejected, Compatibility resolves to strict,
 reserved semantics rejected, the guest rounding dropped.
@@ -323,22 +324,26 @@ def withSdwaHalfFinalization {n : Nat} (g : GuestFp) (exec : BitVec n) (mode : B
     if exec != 0 then return r.mapD (finalizeSdwaHalfWave g exec mode) else return r
 
 /-- `gfx950_half_unary<Op>`: as `gfx950UnaryF32` with FP16 SDWA output and `halfRun` (gfx11
-rules, exact semantics accepted, FRACT exact in exact modes).
+rules, exact semantics accepted, FRACT exact in exact modes). The guest controls are decoded
+once here.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:423-457 @ e74d2436 -/
 def gfx950HalfUnary {n : Nat} (op : UnaryOp) (flags inst : BitVec 64) (exec : BitVec n)
-    (run : BitVec 64 → BitVec 64 → Except RjError (MathResult n)) :
+    (run : BitVec 64 → GuestFp → BitVec 64 → Except RjError (MathResult n)) :
     Except RjError (MathResult n) := do
   let requestedMode2 := flags &&& semanticsMask == semStrict
   let flags := resolveCompatibility flags semStrict
   validateSemantics flags
+  let g := GuestFp.ofFlags flags
   let coreFlags := if op == .fract then flags else sdwaFixedRoundFlags flags inst
+  let coreG := if op == .fract then g else sdwaFixedRoundG g inst
   let cfg : HalfCfg := { rdna3 := true, acceptExact := true, gfx950 := true }
-  withSdwaOutput .f16 (.ofFlags flags) exec inst (fun coreMode => do
-    let _ ← halfRun op cfg coreFlags 0 coreMode (Vector.replicate 32 0) (Vector.replicate 32 0)
+  withSdwaOutput .f16 g exec inst (fun coreMode => do
+    let _ ← halfRun op cfg coreFlags coreG 0 coreMode (Vector.replicate 32 0)
+      (Vector.replicate 32 0)
     let activeSdwaOmod := inst &&& aluSdwa != 0 &&
-      rdna3OutputModifiers (.ofFlags flags) inst &&& aluOmodMask != 0
+      rdna3OutputModifiers g inst &&& aluOmodMask != 0
     if requestedMode2 && (inst >>> 32 != 0 || activeSdwaOmod) then throw .unsupportedSemantics
-    run coreFlags coreMode) MathResult.mapD
+    run coreFlags coreG coreMode) MathResult.mapD
 
 /-! ## Entry prologues -/
 
@@ -359,34 +364,39 @@ inductive HalfEntry where
   | gfx950
   deriving DecidableEq, Repr
 
-/-- The prologue of an FP16 entry and its evaluation by `run cfg flags mode` (`halfRun` on
-Wave32 or `halfRunWave64`).
+/-- The prologue of an FP16 entry and its evaluation by `run cfg flags g mode` (`halfRun` on
+Wave32 or `halfRunWave64`); the prologue decodes the guest controls `g` once, after resolving
+the semantics.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:464-1048 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1052-1270 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1274-1541 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1544-1625 @ e74d2436 -/
 def halfUnaryEntryCore {n : Nat} (entry : HalfEntry) (op : UnaryOp) (flags inst : BitVec 64)
-    (exec : BitVec n) (run : HalfCfg → BitVec 64 → BitVec 64 → Except RjError (MathResult n)) :
+    (exec : BitVec n)
+    (run : HalfCfg → BitVec 64 → GuestFp → BitVec 64 → Except RjError (MathResult n)) :
     Except RjError (MathResult n) := do
   match entry with
   | .rdna rdna3 =>
     let flags := resolveCompatibility flags semStrict
     validateSemantics flags
-    run { rdna3, acceptExact := op == .fract } flags inst
+    run { rdna3, acceptExact := op == .fract } flags (.ofFlags flags) inst
   | .gfx942 =>
     if op != .fract && flags &&& semanticsMask == semStrict then throw .unsupportedSemantics
     let flags := resolveCompatibility flags (if op == .fract then semBestEffort else semStrict)
     validateSemantics flags
+    let g := GuestFp.ofFlags flags
     let core := if op == .fract then flags else sdwaFixedRoundFlags flags inst
-    withSdwaOutput .f16 (.ofFlags flags) exec inst
-      (fun coreMode => run { rdna3 := true, quietNan := true } core coreMode) MathResult.mapD
+    let coreG := if op == .fract then g else sdwaFixedRoundG g inst
+    withSdwaOutput .f16 g exec inst
+      (fun coreMode => run { rdna3 := true, quietNan := true } core coreG coreMode) MathResult.mapD
   | .gfx908 =>
     let flags := resolveCompatibility flags semBestEffort
     validateSemantics flags
-    run { older := true } flags inst
+    run { older := true } flags (.ofFlags flags) inst
   | .gfx908Trans =>
     let flags ← prepareOlderHalfTransFlags flags
-    withSdwaHalfFinalization (.ofFlags flags) exec inst (run { rdna3 := true } flags)
+    let g := GuestFp.ofFlags flags
+    withSdwaHalfFinalization g exec inst (run { rdna3 := true } flags g)
   | .gfx950 =>
     let cfg : HalfCfg := { rdna3 := true, acceptExact := true, gfx950 := true }
     gfx950HalfUnary op flags inst exec (run cfg)
@@ -395,13 +405,14 @@ def halfUnaryEntryCore {n : Nat} (entry : HalfEntry) (op : UnaryOp) (flags inst 
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:464-1625 @ e74d2436 -/
 def halfUnaryEntry (entry : HalfEntry) (op : UnaryOp) (flags inst : BitVec 64) (exec : BitVec 32)
     (d a : Vgpr 32) : Except RjError (MathResult 32) :=
-  halfUnaryEntryCore entry op flags inst exec fun cfg flags mode => halfRun op cfg flags exec mode d a
+  halfUnaryEntryCore entry op flags inst exec fun cfg flags g mode =>
+    halfRun op cfg flags g exec mode d a
 
 /-- A Wave64 FP16 unary entry point.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:464-1625 @ e74d2436 -/
 def halfUnaryEntryWave64 (entry : HalfEntry) (op : UnaryOp) (flags inst exec : BitVec 64)
     (d a : Vgpr 64) : Except RjError (MathResult 64) :=
-  halfUnaryEntryCore entry op flags inst exec fun cfg flags mode =>
-    halfRunWave64 op cfg flags exec mode d a
+  halfUnaryEntryCore entry op flags inst exec fun cfg flags g mode =>
+    halfRunWave64 op cfg flags g exec mode d a
 
 end RjArith.Amdgpu.Math

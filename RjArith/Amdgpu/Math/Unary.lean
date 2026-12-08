@@ -88,22 +88,53 @@ Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_dispatch.h:38-40 @ e74d24
 def sdwaFixedRoundFlags (flags mode : BitVec 64) : BitVec 64 :=
   if mode &&& aluSdwa != 0 then flags &&& ~~~fpRoundMask else flags
 
+/-- `sdwaFixedRoundFlags` on decoded guest controls: SDWA forms round to nearest even.
+Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_dispatch.h:38-40 @ e74d2436 -/
+def sdwaFixedRoundG (g : GuestFp) (mode : BitVec 64) : GuestFp :=
+  if mode &&& aluSdwa != 0 then { g with rounding := .nearestEven } else g
+
 /-- Whether FP32 bits are a NaN. -/
 def isNaN32 (x : BitVec 32) : Bool := x &&& 0x7fffffff > 0x7f800000
 
 /-! ## Exact models -/
 
-/-- One lane of the inherited FP32 models (`unary_exact_value<Op>`): ABS, then NEG; the integral
-rounding, FREXP_MANT or the RCP/SQRT/RSQ/EXP/LOG model, quieting signaling NaNs unless RDNA3 runs
-without IEEE mode (which then returns the NaN input); the flushing operations ignore the guest
-rounding in their output scaling; then `unaryExactOutput`. FRACT has no exact model.
+/-- Output flushing, OMOD and CLAMP of an inherited FP32 unary result (`unary_exact_output`): a
+zero exponent always flushes; OMOD makes subnormals `+0`, halving the smallest normal binade a
+signed zero, and overflow infinity or the largest finite value per the guest rounding; CLAMP maps
+negative values and NaNs (all NaNs unless DX10_CLAMP_OFF) to `+0`.
+Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:24-51 @ e74d2436 -/
+def unaryExactOutput (g : GuestFp) (mode : BitVec 64) (value : BitVec 32) : BitVec 32 :=
+  let omod := ((mode >>> 6) &&& 3).toNat
+  let value := if value &&& 0x7f800000 == 0 then value &&& 0x80000000 else value
+  let magnitude := value &&& 0x7fffffff
+  let value :=
+    if omod ≠ 0 && magnitude < 0x7f800000 then
+      let exponent := (magnitude >>> 23).toNat
+      if exponent = 0 then 0
+      else if omod = 3 && exponent = 1 then value &&& 0x80000000
+      else if omod ≠ 3 && exponent + omod ≥ 255 then
+        (value &&& 0x80000000) |||
+          if g.rounding.overflowsToInf (value >>> 31 != 0) then 0x7f800000 else 0x7f7fffff
+      else if omod = 3 then value - 0x800000 else value + BitVec.ofNat 32 (omod * 2 ^ 23)
+    else value
+  if mode &&& aluClamp != 0 && (!g.dx10ClampOff || value &&& 0x7fffffff ≤ 0x7f800000) then
+    if value &&& 0x80000000 != 0 || value &&& 0x7fffffff > 0x7f800000 then 0
+    else if value > 0x3f800000 then 0x3f800000
+    else value
+  else value
+
+/-- One lane of the inherited FP32 models (`unary_exact_value<Op>`) under the decoded guest
+controls `g`: ABS, then NEG; the integral rounding, FREXP_MANT or the RCP/SQRT/RSQ/EXP/LOG model,
+quieting signaling NaNs unless RDNA3 runs without IEEE mode (which then returns the NaN input);
+the flushing operations ignore the guest rounding in their output scaling; then
+`unaryExactOutput`. FRACT has no exact model.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:56-97 @ e74d2436 -/
-def unaryExactValue (op : UnaryOp) (flags mode : BitVec 64) (input : BitVec 32) (rdna3 : Bool) :
-    BitVec 32 :=
+def unaryExactValue (op : UnaryOp) (rdna3 : Bool) (g : GuestFp) (mode : BitVec 64)
+    (input : BitVec 32) : BitVec 32 :=
   let input := if mode &&& aluAbsA != 0 then input &&& 0x7fffffff else input
   let input := if mode &&& aluNegA != 0 then input ^^^ 0x80000000 else input
-  let quietSnan := !rdna3 || flags &&& fpIeeeMode != 0
-  let flushIn := flags &&& fpFlushInputDenormals != 0
+  let quietSnan := !rdna3 || g.ieee
+  let flushIn := g.flushIn
   let value := match op with
     | .trunc => roundIntegralBits .trunc false input flushIn
     | .ceil => roundIntegralBits .ceil false input flushIn
@@ -117,8 +148,8 @@ def unaryExactValue (op : UnaryOp) (flags mode : BitVec 64) (input : BitVec 32) 
     | .log => logF32Bits input quietSnan
     | .fract => input
   let value := if !quietSnan && isNaN32 input then input else value
-  let flags := if op.flushes then flags &&& ~~~fpRoundMask else flags
-  unaryExactOutput flags mode value
+  let g := if op.flushes then { g with rounding := .nearestEven } else g
+  unaryExactOutput g mode value
 
 /-- The SQRT FP-status cause of one lane: INVALID for a negative nonzero non-NaN input after ABS
 and NEG.
@@ -133,25 +164,25 @@ def sqrtInvalid (mode : BitVec 64) (input : BitVec 32) : Bool :=
 CLAMP; guest rounding, IEEE, flushing, and DX10_CLAMP_OFF on RDNA3), an empty EXEC changes
 nothing, the RDNA3 OMOD gate (IEEE mode, or a non-flushing operation without output flushing),
 CDNA NaN quieting, then `unaryExactValue` on every active lane; SQRT ORs INVALID causes in
-FP-status mode.
+FP-status mode. Raw `flags` serve validation and the semantics mode; the guest controls come from
+`g` (`GuestFp.ofFlags flags`, decoded once per call by the entry).
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:30-191 @ e74d2436 -/
-def unaryExact (op : UnaryOp) (quietNan rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32)
-    (mode : BitVec 64) (d a : Vgpr 32) : Except RjError (MathResult 32) :=
+def unaryExact (op : UnaryOp) (quietNan rdna3 : Bool) (flags : BitVec 64) (g : GuestFp)
+    (exec : BitVec 32) (mode : BitVec 64) (d a : Vgpr 32) : Except RjError (MathResult 32) :=
   Dpp.dispatch exec mode a fun mode exec a => do
     let known := aluNegA ||| aluAbsA ||| aluOmodMask ||| aluClamp
     validate flags (mode &&& ~~~known) (fpRoundMask ||| fpIeeeMode ||| fpFlushInputDenormals |||
       fpFlushOutputDenormals ||| if rdna3 then fpDx10ClampOff else 0)
     if exec == 0 then return .unchanged d
-    let mode := if rdna3 && (flags &&& fpIeeeMode != 0 ||
-        (!op.flushes && flags &&& fpFlushOutputDenormals == 0)) then mode &&& ~~~aluOmodMask
+    let mode := if rdna3 && (g.ieee || (!op.flushes && !g.flushOut)) then mode &&& ~~~aluOmodMask
       else mode
-    let flags := if quietNan then flags ||| fpIeeeMode else flags
-    let flags := if op.flushes then flags &&& ~~~fpRoundMask else flags
+    let g := if quietNan then { g with ieee := true } else g
+    let g := if op.flushes then { g with rounding := .nearestEven } else g
     let causes : BitVec 32 :=
       if op == .sqrt && reportsFpStatus flags &&
           (List.finRange 32).any fun i => exec.getLsbD i.val && sqrtInvalid mode a[i] then 1
       else 0
-    return ⟨Vgpr.mapExec exec d fun i => unaryExactValue op flags mode a[i] rdna3, exec, causes⟩
+    return ⟨Vgpr.mapExec exec d fun i => unaryExactValue op rdna3 g mode a[i], exec, causes⟩
 
 /-! ## Loose host arithmetic -/
 
@@ -190,13 +221,12 @@ CLAMP off for NaNs under DX10_CLAMP_OFF (`preserveClampNan`); then the SDWA outp
 output of the integral roundings, or `aluOutputF32`; FRACT and FREXP_MANT return a NaN input
 unchanged outside IEEE mode unless CLAMP applies.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:250-321 @ e74d2436 -/
-def looseLane (op : UnaryOp) (preserveClampNan : Bool) (flags modifiers : BitVec 64)
+def looseLane (op : UnaryOp) (preserveClampNan : Bool) (g : GuestFp) (modifiers : BitVec 64)
     (sdwa : OutputPolicy) (a : BitVec 32) : Except RjError (BitVec 32) := do
-  let g := GuestFp.ofFlags flags
   let raw := aluInputBits a modifiers
   let value := if op.flushes || g.flushIn then flushDenormF32 raw else raw
   let value ←
-    if op == .fract && flags &&& fpRoundMask != 0 && Host.isFinite .f32 value then
+    if op == .fract && g.rounding != .nearestEven && Host.isFinite .f32 value then
       let bits := Fp.fmaValueF32 value 0x3f800000 (floorF32 value ^^^ 0x80000000) g .gfx12
       let v : BitVec 32 := if bits &&& 0x7fffffff != 0 then bits else 0
       pure (if Host.gt .f32 v 0x3f7fffff then 0x3f7fffff else v)
@@ -215,7 +245,7 @@ def looseLane (op : UnaryOp) (preserveClampNan : Bool) (flags modifiers : BitVec
     else modifiers
   let result :=
     if modifiers &&& aluSdwa != 0 then sdwaScaleWord .f32Mode value modifiers sdwa
-    else if op.rounds then unaryExactOutput flags outputMode value
+    else if op.rounds then unaryExactOutput g outputMode value
     else aluOutputF32 value outputMode
   if (op == .fract || op == .frexpMant) && !g.ieee && isNaN32 raw &&
       (modifiers &&& aluClamp == 0 || preserveClampNan) then return raw
@@ -224,10 +254,12 @@ def looseLane (op : UnaryOp) (preserveClampNan : Bool) (flags modifiers : BitVec
 /-- `unary_loose<Op, PreserveClampNan, AcceptExact>` on one Wave32: DPP routing of A, validation
 (A modifiers, OMOD, CLAMP, SDWA for FRACT; guest rounding, flushing, IEEE, and DX10_CLAMP_OFF
 when `preserveClampNan`), exact semantics rejected unless `acceptExact`, an empty EXEC changes
-nothing, then `looseLane` on the active lanes.
+nothing, then `looseLane` on the active lanes. Raw `flags` serve validation and the semantics
+mode; the guest controls come from `g`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:197-338 @ e74d2436 -/
 def unaryLoose (op : UnaryOp) (preserveClampNan acceptExact : Bool) (flags : BitVec 64)
-    (exec : BitVec 32) (modifiers : BitVec 64) (d a : Vgpr 32) : Except RjError (MathResult 32) :=
+    (g : GuestFp) (exec : BitVec 32) (modifiers : BitVec 64) (d a : Vgpr 32) :
+    Except RjError (MathResult 32) :=
   Dpp.dispatch exec modifiers a fun modifiers exec a => do
     let known := aluNegA ||| aluAbsA ||| aluOmodMask ||| aluClamp |||
       if op == .fract then aluSdwa else 0
@@ -235,8 +267,8 @@ def unaryLoose (op : UnaryOp) (preserveClampNan acceptExact : Bool) (flags : Bit
       fpFlushOutputDenormals ||| fpIeeeMode ||| if preserveClampNan then fpDx10ClampOff else 0)
     if !acceptExact && semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
     if exec == 0 then return .unchanged d
-    let sdwa := sdwaOutputPolicy (.ofFlags flags) (modifiers &&& 0xffffffff)
-    let d ← mapExecM exec d fun i => looseLane op preserveClampNan flags modifiers sdwa a[i]
+    let sdwa := sdwaOutputPolicy g (modifiers &&& 0xffffffff)
+    let d ← mapExecM exec d fun i => looseLane op preserveClampNan g modifiers sdwa a[i]
     return ⟨d, exec, 0⟩
 
 /-! ## Dispatch -/
@@ -253,9 +285,10 @@ structure UnaryCfg where
 and without DPP (FREXP_MANT drops it), FP-status semantics only for exact SQRT, the exact models
 for every operation but FRACT under CDNA NaN quieting or exact semantics; otherwise RDNA3 applies
 its OMOD gate and NaN quieting and selects the DX10_CLAMP_OFF loop, and other targets run the
-loose loop in IEEE mode.
+loose loop in IEEE mode. Raw `flags` serve validation and the semantics mode; the guest controls
+come from `g`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:342-385 @ e74d2436 -/
-def unary (op : UnaryOp) (cfg : UnaryCfg) (flags : BitVec 64) (exec : BitVec 32)
+def unary (op : UnaryOp) (cfg : UnaryCfg) (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32)
     (modifiers : BitVec 64) (d a : Vgpr 32) : Except RjError (MathResult 32) := do
   if modifiers &&& aluSdwa != 0 then
     if !cfg.allowSdwa || modifiers >>> 32 != 0 then throw .invalidFlags
@@ -264,44 +297,46 @@ def unary (op : UnaryOp) (cfg : UnaryCfg) (flags : BitVec 64) (exec : BitVec 32)
     else modifiers
   if reportsFpStatus flags && (op != .sqrt || !isExact flags) then throw .unsupportedFpStatus
   if op != .fract && (cfg.quietNan || isExact flags) then
-    return ← unaryExact op cfg.quietNan cfg.rdna3 flags exec modifiers d a
+    return ← unaryExact op cfg.quietNan cfg.rdna3 flags g exec modifiers d a
   if cfg.rdna3 then
-    let modifiers := if flags &&& fpIeeeMode != 0 ||
-        (!op.flushes && flags &&& fpFlushOutputDenormals == 0) then modifiers &&& ~~~aluOmodMask
+    let modifiers := if g.ieee || (!op.flushes && !g.flushOut) then modifiers &&& ~~~aluOmodMask
       else modifiers
-    let flags := if cfg.quietNan then flags ||| fpIeeeMode else flags
-    unaryLoose op (flags &&& fpDx10ClampOff != 0) cfg.acceptExact flags exec modifiers d a
-  else unaryLoose op false cfg.acceptExact (flags ||| fpIeeeMode) exec modifiers d a
+    let g := if cfg.quietNan then { g with ieee := true } else g
+    unaryLoose op g.dx10ClampOff cfg.acceptExact flags g exec modifiers d a
+  else unaryLoose op false cfg.acceptExact flags { g with ieee := true } exec modifiers d a
 
 /-- `unary_wave64`: validate with EXEC 0, keep D for an empty EXEC, then each half with its own
 DPP16 rows (`Dpp.wave64Halves`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:387-417 @ e74d2436 -/
-def unaryWave64 (op : UnaryOp) (cfg : UnaryCfg) (flags exec mode : BitVec 64) (d a : Vgpr 64) :
-    Except RjError (MathResult 64) :=
+def unaryWave64 (op : UnaryOp) (cfg : UnaryCfg) (flags : BitVec 64) (g : GuestFp)
+    (exec mode : BitVec 64) (d a : Vgpr 64) : Except RjError (MathResult 64) :=
   Dpp.wave64Halves exec mode (.unchanged d)
-    (fun h mode exec => unary op cfg flags exec mode (d.half h) (a.half h)) MathResult.ofHalves
+    (fun h mode exec => unary op cfg flags g exec mode (d.half h) (a.half h)) MathResult.ofHalves
 
 /-- `gfx950_unary_f32<Op>`: Compatibility resolves to strict, FP-status semantics are rejected,
 SDWA forms other than FRACT round to nearest even; behind the SDWA output pass (F32 guest-mode
 scaling) the controls are validated with EXEC 0, strict requests with DPP or an effective SDWA
 OMOD are rejected, then `run` evaluates (`unary` or `unaryWave64` with gfx11 rules and exact
-semantics accepted).
+semantics accepted). The guest controls are decoded once here.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:419-455 @ e74d2436 -/
 def gfx950UnaryF32 {n : Nat} (op : UnaryOp) (flags inst : BitVec 64) (exec : BitVec n)
-    (run : BitVec 64 → BitVec 64 → Except RjError (MathResult n)) :
+    (run : BitVec 64 → GuestFp → BitVec 64 → Except RjError (MathResult n)) :
     Except RjError (MathResult n) := do
   let requestedMode2 := flags &&& semanticsMask == semStrict
   let flags := resolveCompatibility flags semStrict
   validateSemantics flags
   if reportsFpStatus flags then throw .unsupportedFpStatus
+  let g := GuestFp.ofFlags flags
   let coreFlags := if op == .fract then flags else sdwaFixedRoundFlags flags inst
+  let coreG := if op == .fract then g else sdwaFixedRoundG g inst
   let cfg : UnaryCfg := { rdna3 := true, acceptExact := true }
-  withSdwaOutput .f32Mode (.ofFlags flags) exec inst (fun coreMode => do
-    let _ ← unary op cfg coreFlags 0 coreMode (Vector.replicate 32 0) (Vector.replicate 32 0)
+  withSdwaOutput .f32Mode g exec inst (fun coreMode => do
+    let _ ← unary op cfg coreFlags coreG 0 coreMode (Vector.replicate 32 0)
+      (Vector.replicate 32 0)
     let activeSdwaOmod := inst &&& aluSdwa != 0 &&
-      rdna3OutputModifiers (.ofFlags flags) inst &&& aluOmodMask != 0
+      rdna3OutputModifiers g inst &&& aluOmodMask != 0
     if requestedMode2 && (inst >>> 32 != 0 || activeSdwaOmod) then throw .unsupportedSemantics
-    run coreFlags coreMode) MathResult.mapD
+    run coreFlags coreG coreMode) MathResult.mapD
 
 /-! ## Entry prologues -/
 
@@ -320,28 +355,32 @@ inductive UnaryEntry where
   | gfx950
   deriving DecidableEq, Repr
 
-/-- The prologue of an entry and its evaluation by `run cfg flags mode`, where `run` is `unary`
-on Wave32 or `unaryWave64` (and `zero` the empty-EXEC validation of `gfx950UnaryF32`).
+/-- The prologue of an entry and its evaluation by `run cfg flags g mode`, where `run` is `unary`
+on Wave32 or `unaryWave64`; the prologue decodes the guest controls `g` once, after resolving
+the semantics.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:460-1092 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:1095-1312 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:1315-1488 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:1490-1572 @ e74d2436 -/
 def unaryEntryCore {n : Nat} (entry : UnaryEntry) (op : UnaryOp) (flags inst : BitVec 64)
-    (exec : BitVec n) (run : UnaryCfg → BitVec 64 → BitVec 64 → Except RjError (MathResult n)) :
+    (exec : BitVec n)
+    (run : UnaryCfg → BitVec 64 → GuestFp → BitVec 64 → Except RjError (MathResult n)) :
     Except RjError (MathResult n) := do
   match entry with
   | .rdna rdna3 =>
     let flags := resolveCompatibility flags (if op == .sqrt then semStrictWithFpStatus else semStrict)
     validateSemantics flags
     if op != .sqrt && reportsFpStatus flags then throw .unsupportedFpStatus
-    run { rdna3, acceptExact := op == .fract } flags inst
+    run { rdna3, acceptExact := op == .fract } flags (.ofFlags flags) inst
   | .gfx942 =>
     if op != .fract && flags &&& semanticsMask == semStrict then throw .unsupportedSemantics
     let flags := resolveCompatibility flags (if op == .fract then semLoose else semStrict)
     validateSemantics flags
+    let g := GuestFp.ofFlags flags
     let core := if op == .fract then flags else sdwaFixedRoundFlags flags inst
-    withSdwaOutput .f32Mode (.ofFlags flags) exec inst
-      (fun coreMode => run { rdna3 := true, quietNan := true } core coreMode) MathResult.mapD
+    let coreG := if op == .fract then g else sdwaFixedRoundG g inst
+    withSdwaOutput .f32Mode g exec inst
+      (fun coreMode => run { rdna3 := true, quietNan := true } core coreG coreMode) MathResult.mapD
   | .gfx908 =>
     let older := op == .fract || op == .frexpMant
     let flags := resolveCompatibility flags (if older then semLoose else semBestEffort)
@@ -349,20 +388,20 @@ def unaryEntryCore {n : Nat} (entry : UnaryEntry) (op : UnaryOp) (flags inst : B
     let semantics := flags &&& semanticsMask
     if (older && (semantics == semStrict || semantics == semStrictWithFpStatus)) ||
         (!older && semStrict ≤ semantics) then throw .unsupportedSemantics
-    run { rdna3 := true, quietNan := true, allowSdwa := older } flags inst
+    run { rdna3 := true, quietNan := true, allowSdwa := older } flags (.ofFlags flags) inst
   | .gfx950 => gfx950UnaryF32 op flags inst exec (run { rdna3 := true, acceptExact := true })
 
 /-- A Wave32 FP32 unary entry point.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:460-1572 @ e74d2436 -/
 def unaryEntry (entry : UnaryEntry) (op : UnaryOp) (flags inst : BitVec 64) (exec : BitVec 32)
     (d a : Vgpr 32) : Except RjError (MathResult 32) :=
-  unaryEntryCore entry op flags inst exec fun cfg flags mode => unary op cfg flags exec mode d a
+  unaryEntryCore entry op flags inst exec fun cfg flags g mode => unary op cfg flags g exec mode d a
 
 /-- A Wave64 FP32 unary entry point.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:460-1572 @ e74d2436 -/
 def unaryEntryWave64 (entry : UnaryEntry) (op : UnaryOp) (flags inst exec : BitVec 64)
     (d a : Vgpr 64) : Except RjError (MathResult 64) :=
-  unaryEntryCore entry op flags inst exec fun cfg flags mode =>
-    unaryWave64 op cfg flags exec mode d a
+  unaryEntryCore entry op flags inst exec fun cfg flags g mode =>
+    unaryWave64 op cfg flags g exec mode d a
 
 end RjArith.Amdgpu.Math

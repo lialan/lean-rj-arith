@@ -1077,35 +1077,6 @@ def frexpMantF32Bits (bits : BitVec 32) (flushInput : Bool) : BitVec 32 :=
     let shift := if exponent ≠ 0 then 0 else clz32 magnitude - 8
     (bits &&& 0x80000000) ||| 0x3f000000 ||| ((magnitude <<< shift) &&& 0x7fffff)
 
-/-! ## Output of the inherited FP32 models -/
-
-/-- Output flushing, OMOD and CLAMP of an inherited FP32 unary result (`unary_exact_output`): a
-zero exponent always flushes; OMOD makes subnormals `+0`, halving the smallest normal binade a
-signed zero, and overflow infinity or the largest finite value per the guest rounding; CLAMP maps
-negative values and NaNs (all NaNs unless DX10_CLAMP_OFF) to `+0`.
-Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:24-51 @ e74d2436 -/
-def unaryExactOutput (flags mode : BitVec 64) (value : BitVec 32) : BitVec 32 :=
-  let omod := ((mode >>> 6) &&& 3).toNat
-  let value := if value &&& 0x7f800000 == 0 then value &&& 0x80000000 else value
-  let magnitude := value &&& 0x7fffffff
-  let value :=
-    if omod ≠ 0 && magnitude < 0x7f800000 then
-      let exponent := (magnitude >>> 23).toNat
-      if exponent = 0 then 0
-      else if omod = 3 && exponent = 1 then value &&& 0x80000000
-      else if omod ≠ 3 && exponent + omod ≥ 255 then
-        let rounding := ((flags &&& fpRoundMask) >>> 24).toNat
-        let away := rounding == if value >>> 31 != 0 then 2 else 1
-        (value &&& 0x80000000) ||| if rounding ≠ 0 && !away then 0x7f7fffff else 0x7f800000
-      else if omod = 3 then value - 0x800000 else value + BitVec.ofNat 32 (omod * 2 ^ 23)
-    else value
-  if mode &&& aluClamp != 0 &&
-      (flags &&& fpDx10ClampOff == 0 || value &&& 0x7fffffff ≤ 0x7f800000) then
-    if value &&& 0x80000000 != 0 || value &&& 0x7fffffff > 0x7f800000 then 0
-    else if value > 0x3f800000 then 0x3f800000
-    else value
-  else value
-
 /-! ## FP16 encodings -/
 
 /-- Widen FP16 bits to FP32 bits exactly (`f16_to_float`); NaN payloads move to the top of the
@@ -1156,16 +1127,17 @@ def f32ToF16 (bits : BitVec 32) (saturate : Bool := false) : BitVec 16 :=
     if adjusted ≥ 31 then overflow
     else BitVec.ofNat 16 (sign ||| adjusted * 2 ^ 10 ||| rounded)
 
-/-- Round finite FP64 bits to FP16 (`half_fma_narrow`) with guest rounding `rounding` (0 nearest
-even, 1 up, 2 down, 3 toward zero): magnitudes below 2^-25 give the signed zero or, rounding away,
-the smallest subnormal; overflow gives infinity, or the largest finite value when `saturate` or
-when rounding toward zero.
+/-- Round finite FP64 bits to FP16 (`half_fma_narrow`) in the guest rounding `rounding`:
+magnitudes below 2^-25 give the signed zero or, rounding away from zero, the smallest subnormal;
+overflow gives infinity, or the largest finite value when `saturate` or when the rounding does not
+overflow to infinity (`RoundingMode.overflowsToInf`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:32-57 @ e74d2436 -/
-def halfFmaNarrow (bits : BitVec 64) (saturate : Bool) (rounding : Nat := 0) : BitVec 16 :=
+def halfFmaNarrow (bits : BitVec 64) (saturate : Bool) (rounding : RoundingMode := .nearestEven) :
+    BitVec 16 :=
   let exponent := ((bits >>> 52) &&& 2047).toNat
   let sign := ((bits >>> 48) &&& 0x8000).toNat
-  let away := rounding == if sign ≠ 0 then 2 else 1
-  let overflow := sign ||| if saturate || (rounding != 0 && !away) then 0x7bff else 0x7c00
+  let away := rounding.awayFromZero (sign ≠ 0)
+  let overflow := sign ||| if saturate || !rounding.overflowsToInf (sign ≠ 0) then 0x7bff else 0x7c00
   if exponent < 998 then
     BitVec.ofNat 16 (sign ||| if away && bits &&& 0x7fffffffffffffff != 0 then 1 else 0)
   else if exponent > 1038 then BitVec.ofNat 16 overflow
@@ -1175,8 +1147,10 @@ def halfFmaNarrow (bits : BitVec 64) (saturate : Bool) (rounding : Nat := 0) : B
     let rounded := significand / 2 ^ shift + if exponent ≥ 1009 then (exponent - 1009) * 2 ^ 10 else 0
     let remainder := significand % 2 ^ shift
     let halfway := 2 ^ (shift - 1)
-    let up := if rounding ≠ 0 then away && remainder != 0
-      else remainder > halfway || (remainder == halfway && rounded % 2 == 1)
+    let up := match rounding with
+      | .nearestEven => remainder > halfway || (remainder == halfway && rounded % 2 == 1)
+      | .nearestUp => remainder ≥ halfway
+      | _ => away && remainder != 0
     let rounded := rounded + if up then 1 else 0
     if rounded ≥ 0x7c00 then BitVec.ofNat 16 overflow else BitVec.ofNat 16 (sign ||| rounded)
 
@@ -1217,10 +1191,10 @@ theorem halfFmaNarrow_examples :
     halfFmaNarrow 0x3ff0000000000000 false = 0x3c00 ∧
     halfFmaNarrow 0x3e60000000000000 false = 0x0000 ∧
     halfFmaNarrow 0x3e60000000000001 false = 0x0001 ∧
-    halfFmaNarrow 0x3e50000000000000 false 1 = 0x0001 ∧
+    halfFmaNarrow 0x3e50000000000000 false .towardPos = 0x0001 ∧
     halfFmaNarrow 0x40f0000000000000 false = 0x7c00 ∧
     halfFmaNarrow 0x40f0000000000000 true = 0x7bff ∧
-    halfFmaNarrow 0x40f0000000000000 false 3 = 0x7bff := by
+    halfFmaNarrow 0x40f0000000000000 false .towardZero = 0x7bff := by
   decide +kernel
 
 end RjArith.Amdgpu.Math
