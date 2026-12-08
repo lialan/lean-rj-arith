@@ -349,7 +349,8 @@ def classify(stem, name, body, params, defs):
 
 
 def mode_rules(rec, extra):
-    """Lean expressions for (mode 1, mode 7) freedom of one entry."""
+    """Lean expressions for (mode 1, mode 7) freedom of one entry; `{flags}` stands for the
+    call's flags (`f.flags` in a mirror, `flags` in its `_eq` theorem)."""
     modes = rec['modes']
     if modes.get('0', {}).get('nan_freedom') != 'loose':
         fail(f'{rec["entry"]}: mode 0 is not loose')
@@ -364,7 +365,8 @@ def mode_rules(rec, extra):
             if inst_mask:
                 parts.append(f'inst &&& {inst_mask:#x} != 0')
             if flags_mask:
-                parts.append(f'f.flags &&& {flags_mask:#x} != 0')
+                # `{flags}`: `f.flags` in a mirror, the bound `flags` in its `_eq` theorem.
+                parts.append(f'{{flags}} &&& {flags_mask:#x} != 0')
             if not parts:
                 fail(f'{rec["entry"]}: empty strict-controls mask')
             mode1 = ' || '.join(parts)
@@ -480,7 +482,8 @@ def operand_reads(e, lanes):
 
 def out_fn(e, flags):
     """The output function applied to the kernel result (`<$>` form)."""
-    mode1 = e['mode1'] if ' ' not in e['mode1'] else f'({e["mode1"]})'
+    mode1 = e['mode1'].replace('{flags}', flags)
+    mode1 = mode1 if ' ' not in mode1 else f'({mode1})'
     free = f'(FpMisc.nanFree {flags} {mode1} {e["mode7"]})'
     status = f'"{e["status"]}" status'
     if e['fmt'] == 'f64':

@@ -61,24 +61,43 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out = run('--check', '--root', tmp)
     assert rc == 1 and '.max3Legacy' in out and 'differs' in out, out
 
-    # The NaN freedom follows the inventory: a mode-1 `loose` entry becomes free in mode 1, and an
-    # unknown per-call rule is rejected.
+    # The NaN freedom follows the inventory. `with_mode` regenerates from the committed inventory
+    # with one entry's mode record updated.
     mapping = os.path.join(tmp, MAPPING)
-    with open(mapping) as f:
-        records = [json.loads(line) for line in f]
-    for rec in records:
-        if rec['entry'] == 'rj_arith_v_min3_f32_w32':
-            rec['modes']['1']['nan_freedom'] = 'loose'
-    with open(mapping, 'w') as f:
-        f.writelines(json.dumps(rec) + '\n' for rec in records)
-    rc, out = run('--check', '--root', tmp)
+    with open(os.path.join(ROOT, MAPPING)) as f:
+        original = [json.loads(line) for line in f]
+
+    def with_mode(entry, mode, update, *args):
+        records = json.loads(json.dumps(original))
+        for rec in records:
+            if rec['entry'] == entry:
+                rec['modes'].setdefault(mode, {}).update(update)
+        with open(mapping, 'w') as f:
+            f.writelines(json.dumps(rec) + '\n' for rec in records)
+        return run(*args, '--root', tmp)
+
+    def theorems(text):
+        return [t.split('\n\n')[0] for t in text.split('\ntheorem ')[1:]]
+
+    # A mode-1 `loose` entry becomes free in mode 1.
+    rc, out = with_mode('rj_arith_v_min3_f32_w32', '1', {'nan_freedom': 'loose'}, '--check')
     assert rc == 1 and '+  return FpMisc.out1 .f32 (FpMisc.nanFree f.flags true false)' in out, out
-    for rec in records:
-        if rec['entry'] == 'rj_arith_v_min3_f32_w32':
-            rec['modes']['1'].update({'nan_freedom': 'per-call', 'nan_freedom_rule': 'other'})
-    with open(mapping, 'w') as f:
-        f.writelines(json.dumps(rec) + '\n' for rec in records)
-    rc, out = run('--root', tmp)
+    # A `strict-controls` mask with a flags part reads the mirror's `f.flags` and the theorem's
+    # bound `flags`.
+    rc, out = with_mode('rj_arith_v_ldexp_f32_w32_gfx950', '1',
+                        {'nan_freedom_controls': ['0x500000000', '0x800000']})
+    assert rc == 0, out
+    with open(target) as f:
+        text = f.read()
+    mirror = text[text.index('def rj_arith_v_ldexp_f32_w32_gfx950 '):]
+    mirror = mirror[:mirror.index('\n\n')]
+    assert '(inst &&& 0x500000000 != 0 || f.flags &&& 0x800000 != 0)' in mirror, mirror
+    eq = [t for t in theorems(text) if t.startswith('rj_arith_v_ldexp_f32_w32_gfx950_eq ')]
+    assert len(eq) == 1 and '(inst &&& 0x500000000 != 0 || flags &&& 0x800000 != 0)' in eq[0], eq
+    assert not [t for t in theorems(text) if 'f.flags' in t]
+    # An unknown per-call rule is rejected.
+    rc, out = with_mode('rj_arith_v_min3_f32_w32', '1',
+                        {'nan_freedom': 'per-call', 'nan_freedom_rule': 'other'})
     assert rc == 2 and 'unsupported per-call rule other' in out, out
 
 # Usage errors.
