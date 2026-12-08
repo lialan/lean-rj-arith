@@ -3,14 +3,19 @@ import RjArith.Core.Frame
 import RjArith.Amdgpu.Graphics.Cube
 import RjArith.Amdgpu.Graphics.Mullit
 import RjArith.Amdgpu.Graphics.Interp
+import RjArith.Amdgpu.Graphics.ImageLod
+import RjArith.Amdgpu.Graphics.Bvh
 
 /-!
 # Graphics mirrors
 
 Entry-point mirrors of `src/graphics` (declared in `rj_arith_graphics.h`): the cube-map
-operations (`cube.cpp`), lit multiply (`mullit.cpp`) and parameter interpolation
-(`interp32.cpp`, `interp16.cpp`, `interp_gfx10.cpp`). The kernels are in
-`RjArith.Amdgpu.Graphics`.
+operations (`cube.cpp`), lit multiply (`mullit.cpp`), parameter interpolation
+(`interp32.cpp`, `interp16.cpp`, `interp_gfx10.cpp`), `IMAGE_GET_LOD` (`image_lod.cpp`) and
+`IMAGE_BVH_INTERSECT_RAY` (`bvh.cpp`). The kernels are in `RjArith.Amdgpu.Graphics`. The two
+sampler utilities of `image_lod.cpp` (`rj_arith_detail_image_footprint`,
+`rj_arith_detail_image_mip_fraction`) are not `int f(uint64_t flags, ...)` entry points and have
+no mirror; their kernels are `imageFootprint` and `mipFraction`.
 
 NaN freedom (docs/SPEC.md §3, `inventory/db/semantic_mapping.jsonl` `nan_freedom`): the written
 lanes of a binary32 destination are free on calls that run a loose model (`looseCall`): mode 0,
@@ -20,7 +25,11 @@ exact models (Compatibility of the loose-only MULLIT entries runs the exact mode
 loose one). The unqualified gfx10 `P1`/`P2` interpolation entries are free in mode 0 only: the
 inventory records their mode 1 and Compatibility as `unknown` (`closure-differs`). A binary16
 destination half (`V_INTERP_P2_F16_F32`, gfx10 `V_INTERP_P2_F16`) frees only the half HIGH_D
-selects; the other half is preserved and exact.
+selects; the other half is preserved and exact. GET_LOD and BVH are loose-only and every mode
+they accept (0, 1 and 7) runs the loose model, so every successful call is NaN-free: both GET_LOD
+words are binary32; of a BVH lane only the binary32 words are free (the distance pair of an
+intersected triangle, all four words with barycentrics), never child pointers, primitive IDs or
+hit flags.
 -/
 namespace RjArith.Api
 open RjArith RjArith.Amdgpu
@@ -103,6 +112,117 @@ def interpMovMirror (n : Nat) (k : Kernel3 n) : Mirror := fun f => do
   let d ← k f.flags (← f.instructionFlags) exec (← f.vgpr "d" n) (← f.vgpr "a" n)
     (Vector.replicate n 0) (Vector.replicate n 0)
   return vop3Out f.flags exec d
+
+/-- Decode an `rj_arith_image_gradients` record.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/image_footprint.h:13-18 @ e74d2436 -/
+def readGradients (g : Frame) : Except RjError Amdgpu.Graphics.Gradients := do
+  return ⟨← g.elems "dx" 64 3, ← g.elems "dy" 64 3, ← g.elems "rounding" 32 4,
+    ← g.word "unbounded" 32⟩
+
+/-- Decode an `rj_arith_image_lod_controls` record.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:21-25 @ e74d2436 -/
+def readLodControls (c : Frame) : Except RjError Amdgpu.Graphics.LodControls := do
+  return { extents := ← c.elems "extents" 32 3, dimensions := ← c.word "dimensions" 32,
+           maxAnisotropy := ← c.word "max_anisotropy" 32, bias := ← c.word "bias" 64,
+           minLod := ← c.word "min_lod" 64, maxLod := ← c.word "max_lod" 64,
+           residentMinLod := ← c.word "resident_min_lod" 64,
+           firstLevel := ← c.word "first_level" 32, lastLevel := ← c.word "last_level" 32,
+           mipFilter := ← c.word "mip_filter" 32, perfMip := ← c.word "perf_mip" 32,
+           perfMod := ← c.word "perf_mod" 32 }
+
+/-- The operands of a GET_LOD entry of `n` lanes: D (two VGPRs), the derivative records of the
+quads with an active lane (upstream reads no others; they are zero records here) and the
+controls.
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/image_lod.cpp:46-53 @ e74d2436 -/
+def lodOperands (n : Nat) (f : Frame) (exec : BitVec n) :
+    Except RjError (Vector (Vgpr n) 2 × Array Amdgpu.Graphics.Gradients ×
+      Amdgpu.Graphics.LodControls) := do
+  let d ← f.vgprs "d" n 2
+  let items ← f.structs "quad_inputs" (n / 4)
+  let quads ← (List.finRange (n / 4)).mapM fun q =>
+    if Amdgpu.Graphics.quadActive exec q.val then readGradients items[q] else pure .zero
+  return (d, quads.toArray, ← readLodControls (← f.struct "controls"))
+
+/-- The result of a GET_LOD entry: D as two binary32 words per lane, the active lanes free (every
+successful call runs the loose model). -/
+def lodOut {n : Nat} (exec : BitVec n) (d : Vector (Vgpr n) 2) : MirrorOut :=
+  ⟨n, [.vgprs { name := "d", layout := ⟨.f32, 2⟩, rep := d,
+                free := Freedom.written exec fun _ => true }]⟩
+
+/-- The mirror of a GET_LOD entry of `n` lanes (`gfx10`: the gfx10 mip policy): decode
+(`lodOperands`), then `getLod`.
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/image_lod.cpp:33-81 @ e74d2436 -/
+def lodMirror (n : Nat) (gfx10 : Bool) : Mirror := fun f => do
+  let exec ← f.exec n
+  let inst ← f.instructionFlags
+  let (d, quads, control) ← lodOperands n f exec
+  lodOut exec <$>
+    Amdgpu.Graphics.getLod gfx10 f.flags inst exec d (fun q => quads.getD q .zero) control
+
+/-- Decode an `rj_arith_bvh_ray` record.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:55-59 @ e74d2436 -/
+def readBvhRay (r : Frame) : Except RjError Amdgpu.Graphics.BvhRay := do
+  return ⟨← r.elems "origin" 32 3, ← r.elems "direction" 32 3, ← r.elems "inverse" 32 3,
+    ← r.word "extent" 32, ← r.word "flags" 32, ← r.word "node_type" 32⟩
+
+/-- Decode an `rj_arith_bvh_controls` record.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:61-63 @ e74d2436 -/
+def readBvhControls (c : Frame) : Except RjError Amdgpu.Graphics.BvhControls := do
+  return ⟨← c.word "grow" 32, ← c.word "sort" 32, ← c.word "sort_enabled" 32,
+    ← c.word "barycentrics" 32, ← c.word "pointer_flags" 32⟩
+
+/-- The 32-bit word at byte `offset` of the node array (`nodes` is recorded as 32-bit words,
+`node_stride / 4` per record; an unaligned word is assembled little endian from its bytes).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh_kernel.h:316-319 @ e74d2436 -/
+def readNodeWord (f : Frame) (offset : Nat) : Except RjError (BitVec 32) := do
+  if offset % 4 == 0 then f.elem "nodes" 32 (offset / 4)
+  else
+    let byte (b : Nat) : Except RjError (BitVec 32) := do
+      return ((← f.elem "nodes" 32 (b / 4)) >>> (8 * (b % 4))) &&& 0xff
+    return (← byte offset) ||| ((← byte (offset + 1)) <<< 8) ||| ((← byte (offset + 2)) <<< 16) |||
+      ((← byte (offset + 3)) <<< 24)
+
+/-- The per-lane operands of a BVH entry: for each lane with `fetch_mask & exec`, its ray and
+the node bytes it reads (`bvhNodeBytes`, at byte `lane * node_stride`); other lanes read
+nothing (zero ray, empty node).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh_kernel.h:303-321 @ e74d2436 -/
+def bvhLanes (n : Nat) (f : Frame) (live : BitVec n) (stride : BitVec 32) :
+    Except RjError (Array (Amdgpu.Graphics.BvhRay × Array (BitVec 32))) := do
+  let items ← f.structs "rays" n
+  let lanes ← (List.finRange n).mapM fun i => do
+    if live[i.val] then
+      let ray ← readBvhRay items[i]
+      let bytes := Amdgpu.Graphics.bvhNodeBytes ray
+      let words ← (List.range (bytes / 4)).mapM fun k =>
+        readNodeWord f (i.val * stride.toNat + 4 * k)
+      pure (ray, words.toArray)
+    else pure (.zero, #[])
+  return lanes.toArray
+
+/-- The result of a BVH entry: D as four words per lane; of an active lane only the binary32
+words (`bvhFloatWord`) are free (every successful call runs the loose model). -/
+def bvhOut {n : Nat} (exec live : BitVec n) (lanes : Array (Amdgpu.Graphics.BvhRay × Array (BitVec 32)))
+    (controls : Amdgpu.Graphics.BvhControls) (d : Vector (Vgpr n) 4) : MirrorOut :=
+  ⟨n, [.vgprs { name := "d", layout := ⟨.f32, 4⟩, rep := d,
+                free := fun i e => exec[i.val] && Amdgpu.Graphics.bvhFloatWord live[i.val]
+                  (lanes.getD i.val (.zero, #[])).1 controls e }]⟩
+
+/-- The mirror of a BVH entry of `n` lanes: decode D, the node stride, the fetch mask, the
+controls and the live lanes' rays and nodes (`bvhLanes`), then `bvhIntersect`.
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh.cpp:13-57 @ e74d2436 -/
+def bvhMirror (n : Nat) : Mirror := fun f => do
+  let exec ← f.exec n
+  let inst ← f.instructionFlags
+  let d ← f.vgprs "d" n 4
+  let stride ← f.word "node_stride" 32
+  let fetch ← f.word "fetch_mask" n
+  let controls ← readBvhControls (← f.struct "controls")
+  let live := fetch &&& exec
+  let lanes ← bvhLanes n f live stride
+  bvhOut exec live lanes controls <$>
+    Amdgpu.Graphics.bvhIntersect f.flags inst exec d fetch (fun i => (lanes.getD i (.zero, #[])).1)
+      (fun i => let words := (lanes.getD i (.zero, #[])).2; Vector.ofFn fun k => words.getD k.val 0)
+      controls
 
 /-! ## Cube-map operations (`cube.cpp`) -/
 
@@ -383,6 +503,34 @@ def rj_arith_v_interp_p2_f16_w32_gfx10 : Mirror :=
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:483-489 @ e74d2436 -/
 def rj_arith_v_interp_p2_f16_w64_gfx10 : Mirror :=
   interpMirror 64 true (Amdgpu.Graphics.interpGfx10EntryWave64 .p2Half true false)
+
+/-! ## Level of detail (`image_lod.cpp`) -/
+
+/-- `IMAGE_GET_LOD`, gfx11 mip policy, Wave32 (`lodMirror 32 false`).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/image_lod.cpp:83-88 @ e74d2436 -/
+def rj_arith_image_get_lod_w32 : Mirror := lodMirror 32 false
+
+/-- `IMAGE_GET_LOD`, gfx11 mip policy, Wave64 (`lodMirror 64 false`).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/image_lod.cpp:89-94 @ e74d2436 -/
+def rj_arith_image_get_lod_w64 : Mirror := lodMirror 64 false
+
+/-- `IMAGE_GET_LOD`, gfx10 mip policy, Wave32 (`lodMirror 32 true`).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/image_lod.cpp:95-101 @ e74d2436 -/
+def rj_arith_image_get_lod_w32_gfx10 : Mirror := lodMirror 32 true
+
+/-- `IMAGE_GET_LOD`, gfx10 mip policy, Wave64 (`lodMirror 64 true`).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/image_lod.cpp:102-108 @ e74d2436 -/
+def rj_arith_image_get_lod_w64_gfx10 : Mirror := lodMirror 64 true
+
+/-! ## Ray intersection (`bvh.cpp`) -/
+
+/-- `IMAGE_BVH_INTERSECT_RAY`, gfx11, Wave32 (`bvhMirror 32`).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh.cpp:59-67 @ e74d2436 -/
+def rj_arith_image_bvh_intersect_ray_w32 : Mirror := bvhMirror 32
+
+/-- `IMAGE_BVH_INTERSECT_RAY`, gfx11, Wave64 (`bvhMirror 64`).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh.cpp:68-76 @ e74d2436 -/
+def rj_arith_image_bvh_intersect_ray_w64 : Mirror := bvhMirror 64
 
 /-! ## Frame equations -/
 
@@ -766,6 +914,18 @@ theorem rj_arith_v_interp_p2_f16_w64_gfx10_eq (flags inst : BitVec 64) (exec : B
       interpOut true flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p2Half true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f16_w64_gfx10, interpMirror]
 
+theorem rj_arith_image_get_lod_w32_eq : rj_arith_image_get_lod_w32 = lodMirror 32 false := rfl
+
+theorem rj_arith_image_get_lod_w64_eq : rj_arith_image_get_lod_w64 = lodMirror 64 false := rfl
+
+theorem rj_arith_image_get_lod_w32_gfx10_eq : rj_arith_image_get_lod_w32_gfx10 = lodMirror 32 true := rfl
+
+theorem rj_arith_image_get_lod_w64_gfx10_eq : rj_arith_image_get_lod_w64_gfx10 = lodMirror 64 true := rfl
+
+theorem rj_arith_image_bvh_intersect_ray_w32_eq : rj_arith_image_bvh_intersect_ray_w32 = bvhMirror 32 := rfl
+
+theorem rj_arith_image_bvh_intersect_ray_w64_eq : rj_arith_image_bvh_intersect_ray_w64 = bvhMirror 64 := rfl
+
 /-- The graphics registry: every in-scope `src/graphics` entry point.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:1-431 @ e74d2436 -/
 def registry : List (String × Mirror) :=
@@ -826,7 +986,13 @@ def registry : List (String × Mirror) :=
     rj_arith_v_interp_p1lv_f16_w32_gfx10,
     rj_arith_v_interp_p1lv_f16_w64_gfx10,
     rj_arith_v_interp_p2_f16_w32_gfx10,
-    rj_arith_v_interp_p2_f16_w64_gfx10]
+    rj_arith_v_interp_p2_f16_w64_gfx10,
+    rj_arith_image_get_lod_w32,
+    rj_arith_image_get_lod_w64,
+    rj_arith_image_get_lod_w32_gfx10,
+    rj_arith_image_get_lod_w64_gfx10,
+    rj_arith_image_bvh_intersect_ray_w32,
+    rj_arith_image_bvh_intersect_ray_w64]
 
 end Graphics
 
