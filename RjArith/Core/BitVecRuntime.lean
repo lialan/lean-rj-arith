@@ -8,32 +8,40 @@ Lean compiles `BitVec n` to its `Nat` value, and the core definitions of `BitVec
 big number for `n ≥ 32` (about 50 ns per operation). This module gives the compiler equivalent
 definitions that read `2 ^ n` from a table for `n ≤ 64`, through `@[csimp]` theorems: each states
 that the core function or instance *equals* the faster one, and the compiler substitutes it in
-code compiled after this module (executables such as `rjtest`). Nothing changes for the logic:
-definitions, `decide`, `bv_decide` and proofs see the core definitions; there is no
-`implemented_by`, `extern` or axiom.
+code compiled after this module (executables such as `rjtest`). `BitVec` literals and `Nat`
+powers `b ^ e` (`2 ^ e` from the table, else a shift) are replaced too. `RjArith.Core.Wave` and
+`RjArith.Core.Basic` import this module, so the float layer from `RjArith.Float.Format` on is
+compiled with these replacements. Nothing changes for the logic: definitions, `decide`,
+`bv_decide` and proofs see the core definitions; there is no `implemented_by`, `extern` or axiom.
 -/
 namespace RjArith.BitVecRuntime
 
 /-- `2 ^ i` for `i ≤ 64`, computed once. -/
 def pow2Table : Array Nat := Array.ofFn (n := 65) fun i => 2 ^ i.val
 
-/-- `2 ^ n`, from the table when `n ≤ 64`. -/
-def pow2 (n : Nat) : Nat := if h : n < pow2Table.size then pow2Table[n] else 2 ^ n
+/-- `2 ^ n`, from the table when `n ≤ 64`, else a shift. -/
+def pow2 (n : Nat) : Nat := if h : n < pow2Table.size then pow2Table[n] else 1 <<< n
 
 theorem pow2_eq (n : Nat) : pow2 n = 2 ^ n := by
   unfold pow2
   split
   · simp [pow2Table]
-  · rfl
+  · exact Nat.one_shiftLeft n
 
 theorem lt_pow2 (n i : Nat) : i % pow2 n < 2 ^ n := by
   rw [pow2_eq]; exact Nat.mod_lt _ (Nat.two_pow_pos n)
 
-def ofNat (n i : Nat) : BitVec n := BitVec.ofNatLT (i % pow2 n) (lt_pow2 n i)
+/-- `i` itself when it fits (no division; a `% 2^63` or `% 2^64` would go through GMP). -/
+def ofNat (n i : Nat) : BitVec n :=
+  if h : i < pow2 n then BitVec.ofNatLT i (pow2_eq n ▸ h)
+  else BitVec.ofNatLT (i % pow2 n) (lt_pow2 n i)
 
 theorem ofNat_eq (n i : Nat) : ofNat n i = BitVec.ofNat n i := by
   apply BitVec.eq_of_toNat_eq
-  simp [ofNat, pow2_eq]
+  unfold ofNat
+  split
+  · rename_i h; rw [pow2_eq] at h; simp [Nat.mod_eq_of_lt h]
+  · simp [pow2_eq]
 
 @[csimp] theorem ofNat_csimp : @BitVec.ofNat = @ofNat := by
   funext n i; exact (ofNat_eq n i).symm
@@ -167,5 +175,30 @@ def sshiftRight {n : Nat} (x : BitVec n) (s : Nat) : BitVec n := ofInt n (toInt 
 
 @[csimp] theorem instHShiftLeft_csimp : @BitVec.instHShiftLeft = @instHShiftLeft := by
   funext m n; simp only [instHShiftLeft, BitVec.instHShiftLeft, ← shiftLeft_csimp]; rfl
+
+/-! `BitVec` literals of a width known only at run time (`(0 : BitVec f.width)`) and every `Nat`
+power `b ^ e`: the compiler inlines the core instances into the core `BitVec.ofNat` and
+`Nat.pow` before any `@[csimp]` on those can apply, so the instances themselves are replaced.
+`2 ^ e` then reads the table (`pow2`); other bases keep `Nat.pow`. -/
+
+@[instance_reducible] def instOfNat {n i : Nat} : OfNat (BitVec n) i := ⟨ofNat n i⟩
+
+@[csimp] theorem instOfNat_csimp : @BitVec.instOfNat = @instOfNat := by
+  funext n i; simp only [instOfNat, BitVec.instOfNat, ← ofNat_csimp]
+
+/-- `b ^ e`, with `2 ^ e` from `pow2` (inlined, so a literal base `2` folds the test away). -/
+@[inline] def natPow (b e : Nat) : Nat := if b = 2 then pow2 e else Nat.pow b e
+
+theorem natPow_eq (b e : Nat) : natPow b e = b ^ e := by
+  unfold natPow
+  split
+  · subst_vars; exact pow2_eq e
+  · rfl
+
+@[instance_reducible] def instNatPow : NatPow Nat := ⟨natPow⟩
+
+@[csimp] theorem instNatPowNat_csimp : @instNatPowNat = @instNatPow := by
+  show NatPow.mk Nat.pow = NatPow.mk natPow
+  congr; funext b e; exact (natPow_eq b e).symm
 
 end RjArith.BitVecRuntime
