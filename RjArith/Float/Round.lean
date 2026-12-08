@@ -233,6 +233,53 @@ def roundSigned (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
           let mag : Int := (qS + f.manBits + f.bias - 1) * f.hidden + m
           ⟨f.encode x.neg mag.toNat, status⟩
 
+/-- `roundSigned` as compiled (`roundSigned_csimp`): `roundMag` runs once when the delivered
+quantum is the unbounded one, which holds for every normal result. -/
+def roundSignedImpl (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
+  if x.sig = 0 then
+    if f.subnormals then ⟨f.zeroBits x.neg, {}⟩
+    else roundTiny f o x.neg (tinyUnderflow o)
+  else
+    let qU : Int := x.top - 1 - f.manBits
+    let rU := roundMag o.mode x.neg x.sig x.exp qU
+    let (mU, _) := rU
+    let unbounded : Exact := ⟨x.neg, mU, qU⟩
+    if unbounded.cmpAbs f.maxFinite == .gt then
+      ⟨f.overflowBits o x.neg, { overflow := true, inexact := true }⟩
+    else
+      let qS : Int := if f.subnormals then max qU (f.emin - f.manBits) else qU
+      -- `qS = qU` unless the result is subnormal: reuse the unbounded rounding then.
+      let (m, inexact) := if qS = qU then rU else roundMag o.mode x.neg x.sig x.exp qS
+      let tinyBefore := x.top - 1 < f.emin
+      let tinyUnbounded := qU + bitLen mU - 1 < f.emin
+      let tinyDelivered := qS + bitLen m - 1 < f.emin
+      let tiny := match o.tininess with
+        | .beforeRounding => tinyBefore
+        | .unboundedExponent => tinyUnbounded
+        | .deliveredResult => tinyDelivered
+      if o.flushOutput && tiny then
+        if f.subnormals then ⟨f.zeroBits x.neg, { inexact := true, underflow := true }⟩
+        else roundTiny f o x.neg (tinyUnderflow o)
+      else if !f.subnormals && tinyDelivered then
+        roundTiny f o x.neg (tiny && tinyUnderflow o)
+      else
+        let status := { inexact, underflow := tiny && (inexact || !o.underflowNeedsInexact) }
+        if m = 0 then ⟨f.zeroBits x.neg, status⟩
+        else
+          let mag : Int := (qS + f.manBits + f.bias - 1) * f.hidden + m
+          ⟨f.encode x.neg mag.toNat, status⟩
+
+@[csimp] theorem roundSigned_csimp : @roundSigned = @roundSignedImpl := by
+  funext f o x
+  have h : ∀ q : Int, (if q = x.top - 1 - f.manBits then
+      roundMag o.mode x.neg x.sig x.exp (x.top - 1 - f.manBits)
+        else roundMag o.mode x.neg x.sig x.exp q) = roundMag o.mode x.neg x.sig x.exp q := by
+    intro q; split
+    · rename_i hc; rw [hc]
+    · rfl
+  unfold roundSigned roundSignedImpl
+  simp only [h]
+
 /-- Round an exact value to format `f` (see the module docstring). An unsigned format applies
 `unsignedNegative` to a negative nonzero value (a negative zero is `+0`); a format without
 subnormals applies `noSubnormalTiny` to a zero and to values whose rounding falls below its

@@ -111,6 +111,20 @@ def maxFiniteBits (f : Format) (neg : Bool) : BitVec f.width := f.encode neg f.m
 /-- The largest finite value as an `Exact`. -/
 def maxFinite (f : Format) : Exact := f.finiteValue (f.maxFiniteBits false)
 
+/-- `maxFinite` as compiled (`maxFinite_csimp`): constants for FP32, FP64, FP16 and BF16. -/
+def maxFiniteImpl (f : Format) : Exact :=
+  if f = .f32 then ⟨false, 0xffffff, 104⟩
+  else if f = .f64 then ⟨false, 0x1fffffffffffff, 971⟩
+  else if f = .f16 then ⟨false, 0x7ff, 5⟩
+  else if f = .bf16 then ⟨false, 0xff, 120⟩
+  else f.maxFinite
+
+@[csimp] theorem maxFinite_csimp : @maxFinite = @maxFiniteImpl := by
+  funext f
+  unfold maxFiniteImpl
+  repeat' split
+  all_goals first | rfl | (subst_vars; decide +kernel)
+
 /-- The smallest normal magnitude `2^emin`. -/
 def minNormal (f : Format) : Exact := .pow2 f.emin
 
