@@ -40,6 +40,10 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:40-80 @ e74d2
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
 
+/-! ## Interval search -/
+
+namespace G2
+
 /-- `⌈√n⌉`. -/
 def ceilSqrt (n : Nat) : Nat :=
   let s := Exact.isqrt n
@@ -103,6 +107,12 @@ def searchRound (saturate : Bool) (bounds : Nat → Int × Int × Int) : Option 
     let (lo, hi, e) := bounds p
     let a := roundF16 saturate lo e
     if a == roundF16 saturate hi e then some a else none
+
+end G2
+
+open G2
+
+/-! ## Entry points -/
 
 /-- Correctly rounded FP16 `exp2` of a finite FP16 input, clamped to [-32, 32] like upstream
 (gap G2): `+∞` or, when `saturate`, `0x7bff` on overflow. A non-finite input is an error.

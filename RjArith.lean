@@ -80,6 +80,7 @@ import RjArith.Scalar.Pack
 import RjArith.Scalar.GuestMode
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
+import RjArith.Amdgpu.Math.Tables
 import RjArith.Amdgpu.Math.Models
 import RjArith.Amdgpu.Math.CorrectExp2Log2
 import RjArith.Amdgpu.Math.Unary

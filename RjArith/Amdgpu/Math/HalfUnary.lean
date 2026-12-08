@@ -23,6 +23,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1-1626 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
+open UnaryLane
 
 /-! ## Exact models -/
 
@@ -95,7 +96,7 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (g : Gues
         else if magnitude ≥ 0x400 then (input &&& 0x83ff) ||| 0x3800
         else if flushIn then input &&& 0x8000
         else if magnitude != 0 then
-          (input &&& 0x8000) ||| 0x3800 ||| ((magnitude <<< (clz32 magnitude - 21)) &&& 0x3ff)
+          (input &&& 0x8000) ||| 0x3800 ||| ((magnitude <<< (Fixed.clz32 magnitude - 21)) &&& 0x3ff)
         else input
     | .trunc => pure (roundIntegralBits .trunc true input flushIn)
     | .ceil => pure (roundIntegralBits .ceil true input flushIn)
@@ -132,6 +133,8 @@ half selections. -/
 def halfKnown : BitVec 64 :=
   aluNegA ||| aluAbsA ||| aluOmodMask ||| aluClamp ||| aluHighA ||| aluHighD
 
+namespace HalfLane
+
 /-- Write a 16-bit result into the half of `old` that `ALU_HIGH_D` selects. -/
 def writeHalf (mode : BitVec 64) (old : BitVec 32) (r : BitVec 16) : BitVec 32 :=
   let shift := if mode &&& aluHighD != 0 then 16 else 0
@@ -140,6 +143,10 @@ def writeHalf (mode : BitVec 64) (old : BitVec 32) (r : BitVec 16) : BitVec 32 :
 /-- The 16-bit half of `a` that `ALU_HIGH_A` selects. -/
 def readHalf (mode : BitVec 64) (a : BitVec 32) : BitVec 16 :=
   (a >>> if mode &&& aluHighA != 0 then 16 else 0).setWidth 16
+
+end HalfLane
+
+open HalfLane
 
 /-- FP16 `unary_exact<Op, Rdna3, PreserveClampNan>` on one Wave32: DPP routing of A, validation,
 an empty EXEC changes nothing, loose semantics drop a directed guest rounding, then

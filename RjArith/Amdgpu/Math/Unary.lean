@@ -77,11 +77,20 @@ def MathResult.ofHalves (lo hi : MathResult 32) : MathResult 64 :=
 def MathResult.mapD {n : Nat} (g : Vgpr n → Vgpr n) (r : MathResult n) : MathResult n :=
   { r with d := g r.d }
 
+namespace UnaryLane
+
 /-- Compute the active lanes of a destination with a lane function that may fail (the first
 failing active lane fails the call); inactive lanes keep `old`. -/
 def mapExecM {n : Nat} (exec : BitVec n) (old : Vgpr n) (f : Fin n → Except RjError (BitVec 32)) :
     Except RjError (Vgpr n) :=
   (Vector.ofFn fun i : Fin n => i).mapM fun i => if exec.getLsbD i.val then f i else pure old[i]
+
+/-- Whether FP32 bits are a NaN. -/
+def isNaN32 (x : BitVec 32) : Bool := x &&& 0x7fffffff > 0x7f800000
+
+end UnaryLane
+
+open UnaryLane
 
 /-- `sdwa_fixed_round_flags`: SDWA forms evaluate with nearest-even rounding.
 Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_dispatch.h:38-40 @ e74d2436 -/
@@ -92,9 +101,6 @@ def sdwaFixedRoundFlags (flags mode : BitVec 64) : BitVec 64 :=
 Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_dispatch.h:38-40 @ e74d2436 -/
 def sdwaFixedRoundG (g : GuestFp) (mode : BitVec 64) : GuestFp :=
   if mode &&& aluSdwa != 0 then { g with rounding := .nearestEven } else g
-
-/-- Whether FP32 bits are a NaN. -/
-def isNaN32 (x : BitVec 32) : Bool := x &&& 0x7fffffff > 0x7f800000
 
 /-! ## Exact models -/
 
