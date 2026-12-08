@@ -18,8 +18,7 @@ elements with `Field.bits` and sign- or zero-extend or decode them themselves.
   `word_gather`).
 * CDNA dense MFMA (Wave64, `src/mfma/layout.h`): `MfmaShape`, `mfmaOutput` and its inverse
   `mfmaOutputCoord`, `mfmaInputIndex`, the CBSZ/ABID A broadcast `mfmaASourceLane`/`mfmaALane`,
-  the BLGP B permutation `mfmaBLane`, `mfmaPermuteInput`, and the per-architecture broadcast
-  rules `MfmaArch`.
+  the BLGP B permutation `mfmaBLane`, `mfmaPermuteInput`.
 * CDNA sparse SMFMAC (Wave64, `src/mfma/sparse_layout.h`, `src/mfma/sparse_integer.h`):
   `SmfmacLayout`, `smfmacSparseLoc`, `smfmacDenseLoc`, `smfmacIndexShift`.
 * gfx1250 WMMA/SWMMAC (Wave32): `gfx1250Input`, `gfx1250Output`, `gfx1250PackedOutput`,
@@ -399,33 +398,6 @@ def mfmaPermuteInput (perWord aBlockLanes index : Nat) (controls : BitVec 64) (a
   let lane := index / perWord % 64
   let mapped := if a then mfmaALane lane controls aBlockLanes else mfmaBLane lane controls
   index - perWord * lane + perWord * mapped
-
-/-- The CDNA targets whose MFMA lane-control rules differ. -/
-inductive MfmaArch where
-  | gfx908
-  | gfx90a
-  | gfx942
-  | gfx950
-  deriving DecidableEq, Repr
-
-/-- The A broadcast group width (`ABlockLanes`) of the signed-byte MFMA bindings: gfx908 keeps
-the inherited full-wave mapping (0) on every shape; gfx90a broadcasts within adjacent `M`-lane
-blocks on every shape; gfx942 and gfx950 (the shared unsuffixed entries) within `M`-lane blocks on
-batched shapes and over the full wave on single-batch shapes. The FP MFMA bindings state the same
-rule for their batched gfx942/gfx950 forms and the older gfx908/gfx90a forms
-(`rj_arith_mfma.h:66-73,131-136`); each binding passes its own value.
-Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:67-91,137-210 @ e74d2436 -/
-def MfmaArch.aBlockLanes : MfmaArch → MfmaShape → Nat
-  | .gfx908, _ => 0
-  | .gfx90a, s => s.m
-  | .gfx942, s | .gfx950, s => if s.batch > 1 then s.m else 0
-
-/-- Whether CBSZ/ABID/BLGP apply: gfx950 single-batch signed-byte MFMA (the `_gfx950` entries and
-the gfx950-only 16x16x64/32x32x32 forms) ignore them (`effective_controls = 0`).
-Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:33 @ e74d2436 -/
-def MfmaArch.laneControls : MfmaArch → MfmaShape → Bool
-  | .gfx950, s => s.batch ≠ 1
-  | _, _ => true
 
 /-! ## CDNA sparse SMFMAC (Wave64) -/
 

@@ -118,8 +118,17 @@ def plan(rec, rj):
             fields.append('allowSaturation := false')
         if gfx950 == 'true':
             fields.append('gfx950 := true')
-        p.update(kind='mfma', cfg='{ ' + ', '.join(fields) + ' }', lanes=lanes,
-                 counts={'a': nab, 'b': nab, 'c': ncd})
+        literal = '{ ' + ', '.join(fields) + ' }'
+        if wmma == 'true':
+            cfg = literal
+        else:
+            # CDNA: the binding table `Int.MfmaI8.binding` by target; `mfmaI8_bindings` (emitted
+            # below) checks that the table reproduces the upstream template arguments.
+            target = arch or ('gfx950' if gfx950 == 'true' else 'gfx942')
+            assert target in ('gfx908', 'gfx90a', 'gfx942', 'gfx950'), e
+            cfg = f'(.binding .{target} ⟨{m}, {k}, {batch}⟩)'
+            p['binding'] = (f'Int.MfmaI8.binding .{target} ⟨{m}, {k}, {batch}⟩', literal)
+        p.update(kind='mfma', cfg=cfg, lanes=lanes, counts={'a': nab, 'b': nab, 'c': ncd})
         if wmma == 'true':
             p['doc'] = (f'{where}: 16×16×{k} IU8 WMMA; A, B, C and D {vg(nab)} each; SIGNED_A/B select '
                         'signed bytes, CLAMP saturates once after dot + C.')
@@ -314,6 +323,13 @@ def generate(rj):
     parts += [emit_mirror(p) + '\n' for p in plans]
     names = [p['entry'] for p in plans]
     reg = ',\n    '.join(', '.join(names[i:i + 2]) for i in range(0, len(names), 2))
+    bindings = [p['binding'] for p in plans if 'binding' in p]
+    parts.append(
+        '/-- The signed-byte MFMA binding table (`Int.MfmaI8.binding`) reproduces the `evaluate`\n'
+        'template arguments of every CDNA signed-byte MFMA entry.\n'
+        'Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:66-210 @ e74d2436 -/\n'
+        'theorem mfmaI8_bindings :\n    ' +
+        ' ∧\n    '.join(f'{b} = {lit}' for b, lit in bindings) + ' := by\n  decide\n\n')
     parts.append(
         'namespace IntegerMatrix\n\n'
         '/-- The registry of the integer DOT and integer matrix entry points.\n'

@@ -190,6 +190,36 @@ structure MfmaI8 where
   gfx950 : Bool := false
   deriving DecidableEq, Repr
 
+/-- The CDNA targets of the signed-byte MFMA bindings (`matrix_i8.cpp`). Integer only: the FP MFMA
+bindings have lane rules of their own (gfx950 FP32 broadcasts A within `M`-lane blocks even on
+single-batch shapes, falls back to `lane % 16` when the group is wider than the blocks and honours
+CBSZ/ABID/BLGP, `mfma_f32.cpp:242-254,399-413`), so this table must not be used for them.
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:66-210 @ e74d2436 -/
+inductive MfmaI8Target where
+  | gfx908
+  | gfx90a
+  | gfx942
+  | gfx950
+  deriving DecidableEq, Repr
+
+/-- The `evaluate` template arguments of the signed-byte MFMA binding of a shape on a CDNA target:
+gfx908 keeps the inherited full-wave A broadcast on every shape and ignores FP16_OVFL; gfx90a
+broadcasts A within adjacent `M`-lane blocks on every shape and ignores FP16_OVFL; gfx942 (the
+shared unsuffixed entries) broadcasts within `M`-lane blocks on batched shapes and over the full
+wave on single-batch shapes, and saturates the final sum under FP16_OVFL; gfx950 runs batched
+shapes through those shared entries, while its single-batch entries (`_gfx950` and the gfx950-only
+16x16x64/32x32x32) ignore CBSZ/ABID/BLGP and saturate per 16-element K pass. The mirrors are
+generated from this table, and the generated `mfmaI8_bindings` checks it against the template
+arguments of every entry.
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:66-127,136-210 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_mfma.h:88-92,330-336 @ e74d2436 -/
+def MfmaI8.binding : MfmaI8Target → MfmaShape → MfmaI8
+  | .gfx908, s => { shape := s, allowSaturation := false }
+  | .gfx90a, s => { shape := s, aBlockLanes := s.m, allowSaturation := false }
+  | .gfx942, s => { shape := s, aBlockLanes := if s.batch > 1 then s.m else 0 }
+  | .gfx950, s =>
+    if s.batch > 1 then { shape := s, aBlockLanes := s.m } else { shape := s, gfx950 := true }
+
 /-- The `controls` bits a dense entry accepts: CBSZ/ABID/BLGP (`0x3ff`), or SIGNED_A/B and CLAMP
 on gfx1250.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:21-22 @ e74d2436 -/

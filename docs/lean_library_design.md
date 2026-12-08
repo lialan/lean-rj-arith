@@ -315,12 +315,11 @@ decodes it (`extend8`, an FP decoder).
   `multirows`, `blocksPerReg`, `perLane`, `outRegs`; `mfmaOutput` and its inverse
   `mfmaOutputCoord`; `mfmaSourceLane`/`mfmaSourceLocal`/`mfmaInputIndex` (`mfma_input_index`) for
   A and B; lane controls `mfmaASourceLane` (`rj_arith_mfma_a_source_lane`: CBSZ, ABID and the
-  broadcast group width), `mfmaALane`, `mfmaBLane` (BLGP) and `mfmaPermuteInput`. Per target,
-  `MfmaArch.aBlockLanes` gives the A broadcast group width of the signed-byte bindings (gfx908 full
-  wave; gfx90a `M`-lane blocks on every shape; gfx942/gfx950 `M`-lane blocks on batched shapes,
-  full wave on single-batch ones) and `MfmaArch.laneControls` whether CBSZ/ABID/BLGP apply at all
-  (not on gfx950 single-batch forms). FP bindings pass their own `ABlockLanes` template argument;
-  the table documents the integer bindings and the header text, it does not decide FP behaviour.
+  broadcast group width), `mfmaALane`, `mfmaBLane` (BLGP) and `mfmaPermuteInput`. Which group
+  width and controls a target uses is a property of each binding, not of the layout: the
+  signed-byte table is `Int.MfmaI8.binding` (`RjArith/Int/MatrixI8.lean`, checked against every
+  entry by `mfmaI8_bindings`); FP bindings define their own (gfx950 FP32 uses a different A rule,
+  `a_lane_f32_gfx950`, and B rule, `b_lane_perm_gfx950`, which are not here).
 - **CDNA sparse SMFMAC (`src/mfma/sparse_layout.h`).** `SmfmacLayout` (CDNA3/CDNA4 × 16-bit/8-bit),
   `smfmacSparseLoc` (compressed A element and selector nibble), `smfmacDenseLoc` (dense B) and the
   ABID metadata-set selection `smfmacIndexShift setBits controls` (`set_bits = M * K / 64`); the

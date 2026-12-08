@@ -336,118 +336,118 @@ theorem rj_arith_v_dot4_u32_u8_w64_gfx1250_eq (flags inst : BitVec 64) (exec : B
 /-- `V_MFMA_I32_32X32X4_2B_I8`, Wave64: signed bytes, 2 blocks of 32×32, K = 4; A and B 1 VGPR each, C and D 32 VGPRs; CBSZ/ABID (A broadcast within 32-lane blocks) and BLGP, FP16_OVFL saturates the final sum.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:67-71 @ e74d2436 -/
 def rj_arith_v_mfma_i32_32x32x4_2b_i8_w64 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨32, 4, 2⟩, aBlockLanes := 32 } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx942 ⟨32, 4, 2⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 32)
 
 theorem rj_arith_v_mfma_i32_32x32x4_2b_i8_w64_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 32) :
     rj_arith_v_mfma_i32_32x32x4_2b_i8_w64 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨32, 4, 2⟩, aBlockLanes := 32 } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx942 ⟨32, 4, 2⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_32x32x4_2b_i8_w64]
 
 /-- `V_MFMA_I32_16X16X4_4B_I8`, Wave64: signed bytes, 4 blocks of 16×16, K = 4; A and B 1 VGPR each, C and D 16 VGPRs; CBSZ/ABID (A broadcast within 16-lane blocks) and BLGP, FP16_OVFL saturates the final sum.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:74-78 @ e74d2436 -/
 def rj_arith_v_mfma_i32_16x16x4_4b_i8_w64 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨16, 4, 4⟩, aBlockLanes := 16 } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx942 ⟨16, 4, 4⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_i32_16x16x4_4b_i8_w64_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_i32_16x16x4_4b_i8_w64 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨16, 4, 4⟩, aBlockLanes := 16 } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx942 ⟨16, 4, 4⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_16x16x4_4b_i8_w64]
 
 /-- `V_MFMA_I32_4X4X4_16B_I8`, Wave64: signed bytes, 16 blocks of 4×4, K = 4; A and B 1 VGPR each, C and D 4 VGPRs; CBSZ/ABID (A broadcast within 4-lane blocks) and BLGP, FP16_OVFL saturates the final sum.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:81-85 @ e74d2436 -/
 def rj_arith_v_mfma_i32_4x4x4_16b_i8_w64 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨4, 4, 16⟩, aBlockLanes := 4 } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx942 ⟨4, 4, 16⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_i32_4x4x4_16b_i8_w64_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_i32_4x4x4_16b_i8_w64 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨4, 4, 16⟩, aBlockLanes := 4 } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx942 ⟨4, 4, 16⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_4x4x4_16b_i8_w64]
 
 /-- `V_MFMA_I32_32X32X16_I8`, Wave64: signed bytes, 32×32, K = 16; A and B 2 VGPRs each, C and D 16 VGPRs; CBSZ/ABID (full-wave A broadcast) and BLGP, FP16_OVFL saturates the final sum.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:88-92 @ e74d2436 -/
 def rj_arith_v_mfma_i32_32x32x16_i8_w64 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨32, 16, 1⟩ } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx942 ⟨32, 16, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 2) (← f.vgprs "b" 64 2) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_i32_32x32x16_i8_w64_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 2)
     (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_i32_32x32x16_i8_w64 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨32, 16, 1⟩ } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx942 ⟨32, 16, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_32x32x16_i8_w64]
 
 /-- `V_MFMA_I32_32X32X16_I8` (gfx950), Wave64: signed bytes, 32×32, K = 16; A and B 2 VGPRs each, C and D 16 VGPRs; CBSZ/ABID/BLGP ignored, FP16_OVFL saturates.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:95-99 @ e74d2436 -/
 def rj_arith_v_mfma_i32_32x32x16_i8_w64_gfx950 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨32, 16, 1⟩, gfx950 := true } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx950 ⟨32, 16, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 2) (← f.vgprs "b" 64 2) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_i32_32x32x16_i8_w64_gfx950_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 2)
     (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_i32_32x32x16_i8_w64_gfx950 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨32, 16, 1⟩, gfx950 := true } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx950 ⟨32, 16, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_32x32x16_i8_w64_gfx950]
 
 /-- `V_MFMA_I32_16X16X32_I8`, Wave64: signed bytes, 16×16, K = 32; A and B 2 VGPRs each, C and D 4 VGPRs; CBSZ/ABID (full-wave A broadcast) and BLGP, FP16_OVFL saturates the final sum.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:102-106 @ e74d2436 -/
 def rj_arith_v_mfma_i32_16x16x32_i8_w64 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨16, 32, 1⟩ } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx942 ⟨16, 32, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 2) (← f.vgprs "b" 64 2) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_i32_16x16x32_i8_w64_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 2)
     (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_i32_16x16x32_i8_w64 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨16, 32, 1⟩ } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx942 ⟨16, 32, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_16x16x32_i8_w64]
 
 /-- `V_MFMA_I32_16X16X32_I8` (gfx950), Wave64: signed bytes, 16×16, K = 32; A and B 2 VGPRs each, C and D 4 VGPRs; CBSZ/ABID/BLGP ignored, FP16_OVFL saturates per 16-element K pass.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:109-113 @ e74d2436 -/
 def rj_arith_v_mfma_i32_16x16x32_i8_w64_gfx950 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨16, 32, 1⟩, gfx950 := true } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx950 ⟨16, 32, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 2) (← f.vgprs "b" 64 2) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_i32_16x16x32_i8_w64_gfx950_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 2)
     (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_i32_16x16x32_i8_w64_gfx950 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨16, 32, 1⟩, gfx950 := true } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx950 ⟨16, 32, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_16x16x32_i8_w64_gfx950]
 
 /-- `V_MFMA_I32_16X16X64_I8`, Wave64: signed bytes, 16×16, K = 64; A and B 4 VGPRs each, C and D 4 VGPRs; CBSZ/ABID/BLGP ignored, FP16_OVFL saturates per 16-element K pass.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:116-120 @ e74d2436 -/
 def rj_arith_v_mfma_i32_16x16x64_i8_w64 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨16, 64, 1⟩, gfx950 := true } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx950 ⟨16, 64, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 4) (← f.vgprs "b" 64 4) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_i32_16x16x64_i8_w64_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 4)
     (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_i32_16x16x64_i8_w64 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨16, 64, 1⟩, gfx950 := true } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx950 ⟨16, 64, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_16x16x64_i8_w64]
 
 /-- `V_MFMA_I32_32X32X32_I8`, Wave64: signed bytes, 32×32, K = 32; A and B 4 VGPRs each, C and D 16 VGPRs; CBSZ/ABID/BLGP ignored, FP16_OVFL saturates per 16-element K pass.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:123-127 @ e74d2436 -/
 def rj_arith_v_mfma_i32_32x32x32_i8_w64 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨32, 32, 1⟩, gfx950 := true } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx950 ⟨32, 32, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 4) (← f.vgprs "b" 64 4) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_i32_32x32x32_i8_w64_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 4)
     (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_i32_32x32x32_i8_w64 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨32, 32, 1⟩, gfx950 := true } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx950 ⟨32, 32, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_32x32x32_i8_w64]
 
 /-- `V_WMMA_I32_16X16X64_IU8`, Wave32: 16×16×64 IU8 WMMA; A, B, C and D 8 VGPRs each; SIGNED_A/B select signed bytes, CLAMP saturates once after dot + C.
@@ -466,131 +466,131 @@ theorem rj_arith_v_wmma_i32_16x16x64_iu8_w32_eq (flags controls : BitVec 64) (a 
 /-- `V_MFMA_I32_32X32X4_2B_I8` (gfx908), Wave64: signed bytes, 2 blocks of 32×32, K = 4; A and B 1 VGPR each, C and D 32 VGPRs; CBSZ/ABID (full-wave A broadcast) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:137-142 @ e74d2436 -/
 def rj_arith_v_mfma_i32_32x32x4_2b_i8_w64_gfx908 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨32, 4, 2⟩, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx908 ⟨32, 4, 2⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 32)
 
 theorem rj_arith_v_mfma_i32_32x32x4_2b_i8_w64_gfx908_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 32) :
     rj_arith_v_mfma_i32_32x32x4_2b_i8_w64_gfx908 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨32, 4, 2⟩, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx908 ⟨32, 4, 2⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_32x32x4_2b_i8_w64_gfx908]
 
 /-- `V_MFMA_I32_16X16X4_4B_I8` (gfx908), Wave64: signed bytes, 4 blocks of 16×16, K = 4; A and B 1 VGPR each, C and D 16 VGPRs; CBSZ/ABID (full-wave A broadcast) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:145-150 @ e74d2436 -/
 def rj_arith_v_mfma_i32_16x16x4_4b_i8_w64_gfx908 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨16, 4, 4⟩, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx908 ⟨16, 4, 4⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_i32_16x16x4_4b_i8_w64_gfx908_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_i32_16x16x4_4b_i8_w64_gfx908 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨16, 4, 4⟩, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx908 ⟨16, 4, 4⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_16x16x4_4b_i8_w64_gfx908]
 
 /-- `V_MFMA_I32_4X4X4_16B_I8` (gfx908), Wave64: signed bytes, 16 blocks of 4×4, K = 4; A and B 1 VGPR each, C and D 4 VGPRs; CBSZ/ABID (full-wave A broadcast) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:153-158 @ e74d2436 -/
 def rj_arith_v_mfma_i32_4x4x4_16b_i8_w64_gfx908 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨4, 4, 16⟩, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx908 ⟨4, 4, 16⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_i32_4x4x4_16b_i8_w64_gfx908_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_i32_4x4x4_16b_i8_w64_gfx908 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨4, 4, 16⟩, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx908 ⟨4, 4, 16⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_4x4x4_16b_i8_w64_gfx908]
 
 /-- `V_MFMA_I32_32X32X8_I8` (gfx908), Wave64: signed bytes, 32×32, K = 8; A and B 1 VGPR each, C and D 16 VGPRs; CBSZ/ABID (full-wave A broadcast) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:161-165 @ e74d2436 -/
 def rj_arith_v_mfma_i32_32x32x8_i8_w64_gfx908 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨32, 8, 1⟩, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx908 ⟨32, 8, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_i32_32x32x8_i8_w64_gfx908_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_i32_32x32x8_i8_w64_gfx908 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨32, 8, 1⟩, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx908 ⟨32, 8, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_32x32x8_i8_w64_gfx908]
 
 /-- `V_MFMA_I32_16X16X16_I8` (gfx908), Wave64: signed bytes, 16×16, K = 16; A and B 1 VGPR each, C and D 4 VGPRs; CBSZ/ABID (full-wave A broadcast) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:168-172 @ e74d2436 -/
 def rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908 : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨16, 16, 1⟩, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx908 ⟨16, 16, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908 (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨16, 16, 1⟩, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx908 ⟨16, 16, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908]
 
 /-- `V_MFMA_I32_32X32X4_2B_I8` (gfx90a), Wave64: signed bytes, 2 blocks of 32×32, K = 4; A and B 1 VGPR each, C and D 32 VGPRs; CBSZ/ABID (A broadcast within 32-lane blocks) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:175-180 @ e74d2436 -/
 def rj_arith_v_mfma_i32_32x32x4_2b_i8_w64_gfx90a : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨32, 4, 2⟩, aBlockLanes := 32, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx90a ⟨32, 4, 2⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 32)
 
 theorem rj_arith_v_mfma_i32_32x32x4_2b_i8_w64_gfx90a_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 32) :
     rj_arith_v_mfma_i32_32x32x4_2b_i8_w64_gfx90a (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨32, 4, 2⟩, aBlockLanes := 32, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx90a ⟨32, 4, 2⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_32x32x4_2b_i8_w64_gfx90a]
 
 /-- `V_MFMA_I32_16X16X4_4B_I8` (gfx90a), Wave64: signed bytes, 4 blocks of 16×16, K = 4; A and B 1 VGPR each, C and D 16 VGPRs; CBSZ/ABID (A broadcast within 16-lane blocks) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:183-188 @ e74d2436 -/
 def rj_arith_v_mfma_i32_16x16x4_4b_i8_w64_gfx90a : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨16, 4, 4⟩, aBlockLanes := 16, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx90a ⟨16, 4, 4⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_i32_16x16x4_4b_i8_w64_gfx90a_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_i32_16x16x4_4b_i8_w64_gfx90a (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨16, 4, 4⟩, aBlockLanes := 16, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx90a ⟨16, 4, 4⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_16x16x4_4b_i8_w64_gfx90a]
 
 /-- `V_MFMA_I32_4X4X4_16B_I8` (gfx90a), Wave64: signed bytes, 16 blocks of 4×4, K = 4; A and B 1 VGPR each, C and D 4 VGPRs; CBSZ/ABID (A broadcast within 4-lane blocks) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:191-196 @ e74d2436 -/
 def rj_arith_v_mfma_i32_4x4x4_16b_i8_w64_gfx90a : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨4, 4, 16⟩, aBlockLanes := 4, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx90a ⟨4, 4, 16⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_i32_4x4x4_16b_i8_w64_gfx90a_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_i32_4x4x4_16b_i8_w64_gfx90a (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨4, 4, 16⟩, aBlockLanes := 4, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx90a ⟨4, 4, 16⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_4x4x4_16b_i8_w64_gfx90a]
 
 /-- `V_MFMA_I32_32X32X8_I8` (gfx90a), Wave64: signed bytes, 32×32, K = 8; A and B 1 VGPR each, C and D 16 VGPRs; CBSZ/ABID (A broadcast within 32-lane blocks) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:199-203 @ e74d2436 -/
 def rj_arith_v_mfma_i32_32x32x8_i8_w64_gfx90a : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨32, 8, 1⟩, aBlockLanes := 32, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx90a ⟨32, 8, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_i32_32x32x8_i8_w64_gfx90a_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_i32_32x32x8_i8_w64_gfx90a (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨32, 8, 1⟩, aBlockLanes := 32, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx90a ⟨32, 8, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_32x32x8_i8_w64_gfx90a]
 
 /-- `V_MFMA_I32_16X16X16_I8` (gfx90a), Wave64: signed bytes, 16×16, K = 16; A and B 1 VGPR each, C and D 4 VGPRs; CBSZ/ABID (A broadcast within 16-lane blocks) and BLGP, wrapping (FP16_OVFL ignored).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:206-210 @ e74d2436 -/
 def rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx90a : Mirror := fun f => IntegerMatrix.out <$> do
-  Int.mfmaI8 { shape := ⟨16, 16, 1⟩, aBlockLanes := 16, allowSaturation := false } f.flags (← f.word "controls" 64)
+  Int.mfmaI8 (.binding .gfx90a ⟨16, 16, 1⟩) f.flags (← f.word "controls" 64)
     (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx90a_eq (flags controls : BitVec 64) (a b : Vector (Vgpr 64) 1)
     (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx90a (.complete flags none none
       [("controls", .ofWord controls), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      IntegerMatrix.out <$> Int.mfmaI8 { shape := ⟨16, 16, 1⟩, aBlockLanes := 16, allowSaturation := false } flags controls a b c := by
+      IntegerMatrix.out <$> Int.mfmaI8 (.binding .gfx90a ⟨16, 16, 1⟩) flags controls a b c := by
   frame_simp [rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx90a]
 
 /-- `V_SMFMAC_I32_16X16X64_I8`, Wave64: sparse signed bytes, 16×16×64; A 2 VGPRs, B 4 VGPRs, D 4 VGPRs, index 1 VGPR; CBSZ/ABID select metadata, FP16_OVFL saturates the final sum.
@@ -794,6 +794,31 @@ theorem rj_arith_v_swmmac_i32_16x16x64_iu4_w64_eq (flags inst : BitVec 64) (d : 
       [("d", .ofVgprs d), ("a", .ofVgprs a), ("b", .ofVgprs b), ("index", .ofVgprs index)]) =
       IntegerMatrix.out <$> Int.swmmacI32 ⟨4, 64, 64⟩ flags inst d a b index := by
   frame_simp [rj_arith_v_swmmac_i32_16x16x64_iu4_w64]
+
+/-- The signed-byte MFMA binding table (`Int.MfmaI8.binding`) reproduces the `evaluate`
+template arguments of every CDNA signed-byte MFMA entry.
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:66-210 @ e74d2436 -/
+theorem mfmaI8_bindings :
+    Int.MfmaI8.binding .gfx942 ⟨32, 4, 2⟩ = { shape := ⟨32, 4, 2⟩, aBlockLanes := 32 } ∧
+    Int.MfmaI8.binding .gfx942 ⟨16, 4, 4⟩ = { shape := ⟨16, 4, 4⟩, aBlockLanes := 16 } ∧
+    Int.MfmaI8.binding .gfx942 ⟨4, 4, 16⟩ = { shape := ⟨4, 4, 16⟩, aBlockLanes := 4 } ∧
+    Int.MfmaI8.binding .gfx942 ⟨32, 16, 1⟩ = { shape := ⟨32, 16, 1⟩ } ∧
+    Int.MfmaI8.binding .gfx950 ⟨32, 16, 1⟩ = { shape := ⟨32, 16, 1⟩, gfx950 := true } ∧
+    Int.MfmaI8.binding .gfx942 ⟨16, 32, 1⟩ = { shape := ⟨16, 32, 1⟩ } ∧
+    Int.MfmaI8.binding .gfx950 ⟨16, 32, 1⟩ = { shape := ⟨16, 32, 1⟩, gfx950 := true } ∧
+    Int.MfmaI8.binding .gfx950 ⟨16, 64, 1⟩ = { shape := ⟨16, 64, 1⟩, gfx950 := true } ∧
+    Int.MfmaI8.binding .gfx950 ⟨32, 32, 1⟩ = { shape := ⟨32, 32, 1⟩, gfx950 := true } ∧
+    Int.MfmaI8.binding .gfx908 ⟨32, 4, 2⟩ = { shape := ⟨32, 4, 2⟩, allowSaturation := false } ∧
+    Int.MfmaI8.binding .gfx908 ⟨16, 4, 4⟩ = { shape := ⟨16, 4, 4⟩, allowSaturation := false } ∧
+    Int.MfmaI8.binding .gfx908 ⟨4, 4, 16⟩ = { shape := ⟨4, 4, 16⟩, allowSaturation := false } ∧
+    Int.MfmaI8.binding .gfx908 ⟨32, 8, 1⟩ = { shape := ⟨32, 8, 1⟩, allowSaturation := false } ∧
+    Int.MfmaI8.binding .gfx908 ⟨16, 16, 1⟩ = { shape := ⟨16, 16, 1⟩, allowSaturation := false } ∧
+    Int.MfmaI8.binding .gfx90a ⟨32, 4, 2⟩ = { shape := ⟨32, 4, 2⟩, aBlockLanes := 32, allowSaturation := false } ∧
+    Int.MfmaI8.binding .gfx90a ⟨16, 4, 4⟩ = { shape := ⟨16, 4, 4⟩, aBlockLanes := 16, allowSaturation := false } ∧
+    Int.MfmaI8.binding .gfx90a ⟨4, 4, 16⟩ = { shape := ⟨4, 4, 16⟩, aBlockLanes := 4, allowSaturation := false } ∧
+    Int.MfmaI8.binding .gfx90a ⟨32, 8, 1⟩ = { shape := ⟨32, 8, 1⟩, aBlockLanes := 32, allowSaturation := false } ∧
+    Int.MfmaI8.binding .gfx90a ⟨16, 16, 1⟩ = { shape := ⟨16, 16, 1⟩, aBlockLanes := 16, allowSaturation := false } := by
+  decide
 
 namespace IntegerMatrix
 
