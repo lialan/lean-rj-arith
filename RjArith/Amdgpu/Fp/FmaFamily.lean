@@ -20,7 +20,7 @@ in exact modes.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:131-574 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/separately_rounded_mad.cpp:1-289 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Fp
+namespace RjArith.Amdgpu.Fp.FmaFamily
 open RjArith.Float
 
 /-! ## Written lanes -/
@@ -303,4 +303,4 @@ theorem literalFmaLane_examples :
     literalFmaLane false .gfx12 semStrict 0x40000000 0x3f800000 0x40400000 = 0x40a00000 := by
   decide +kernel
 
-end RjArith.Amdgpu.Fp
+end RjArith.Amdgpu.Fp.FmaFamily

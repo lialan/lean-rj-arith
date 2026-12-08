@@ -3,7 +3,7 @@
 # Re-pin probe of the host operand orders (gap G4) that the Lean kernels hard-code as
 # binary-observed definitions (`RjArith.Amdgpu.Fp.FmaFamily.fmamkHostFma`, `fmaakHostFma`,
 # `madHostProduct`, `madHostSum`, `RjArith.Amdgpu.Fp.Mixed.mixedFmaHostFma`, `mixedMadHostFma`,
-# `mixedBf16HostFma`, `RjArith.Amdgpu.Fp.divFma64HostFma`): build argorder.c against the pinned
+# `mixedBf16HostFma`, `RjArith.Amdgpu.Fp.Div.divFma64HostFma`): build argorder.c against the pinned
 # library and fmashim.c as an LD_PRELOAD shim, run it at CPU level 0, name the logged arguments
 # (A, B, C, K) and surviving NaNs, and compare with expected.txt (each distinct call once: the
 # scalar paths evaluate every lane). A difference means the pinned

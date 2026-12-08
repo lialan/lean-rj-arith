@@ -26,7 +26,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:1-244 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma_gfx908.cpp:1-148 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:1-195 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Fp
+namespace RjArith.Amdgpu.Fp.Mixed
 open RjArith.Float
 
 /-- Destination of a mixed FMA (`rocjitsu::arith::MixedFma`): the FP32 word, or the low or high
@@ -475,4 +475,4 @@ theorem mixedFmaInput_examples :
     mixedFmaInput 0x00000001 mixF16A true = 0x00000000 := by
   decide +kernel
 
-end RjArith.Amdgpu.Fp
+end RjArith.Amdgpu.Fp.Mixed

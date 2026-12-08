@@ -24,7 +24,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale_impl.h:1-118 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas_impl.h:1-244 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup_impl.h:1-200 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Fp
+namespace RjArith.Amdgpu.Fp.Div
 open RjArith.Float
 
 /-! ## Operands and IEEE encodings -/
@@ -1114,4 +1114,4 @@ def fixupGfx950HalfEntryWave64 (flags exec inst : BitVec 64) (d a b c : Vector (
   fixupGfx950Half (fun fl e i => fixupWave64 fixupGfx11Half fl e i d a b c)
     (fun fl e i => fixupWave64 (fixupCdna .f16 true) fl e i d a b c) flags exec inst
 
-end RjArith.Amdgpu.Fp
+end RjArith.Amdgpu.Fp.Div
