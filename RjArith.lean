@@ -115,4 +115,8 @@ import RjArith.Api.ConversionBasic
 import RjArith.Amdgpu.Dual
 import RjArith.Api.DualMirror
 import RjArith.Api.Dual
+import RjArith.Amdgpu.Matrix.Accumulate
+import RjArith.Amdgpu.Matrix.Wmma1250
+import RjArith.Amdgpu.Matrix.Swmmac1250
+import RjArith.Api.Wmma1250
 import RjArith.Api.Registry
