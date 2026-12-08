@@ -27,6 +27,7 @@ lake exe rjlint
 lake build rjtest
 python3 -I tools/tests/test_rjtest_malformed.py
 python3 -I tools/tests/test_rjtest_nan.py
+python3 -I tools/tests/test_rjtest_exact_nan.py
 python3 -I tools/tests/test_rjtest_outputs.py
 python3 -I tools/tests/test_registry.py
 python3 -I tools/tests/test_compare_int_mirrors.py

@@ -25,6 +25,11 @@ wave size); then a `Frame` of the record and the mirror's result:
 Comparison: `rc` exactly; on success the outputs by name, each in the allowed set of the mirror's
 representative (`Output.allowed`, NaN freedom). Parts of an output the record does not hold
 (shorter extent) must be unchanged: equal to the pre-call value the mirror read.
+
+With `Ctx.exactNan` (`rjtest --exact-nan`) every output is compared without NaN freedom
+(`ExactNan.mirrorOut`: bit for bit, `ExactNan.allowed_iff`). A record that fails only that way,
+and passes the loose comparison, is a `nanFree` outcome: its outputs differ from the mirror's
+only in the NaN bits of free elements.
 -/
 namespace RjArithTest
 open RjArith
@@ -470,22 +475,83 @@ def compareOut (frame : Frame) (m : MirrorOut) (out : JV) : Except String (Optio
     | none, _ => throw s!"out: missing operand '{o.name}'"
   return none
 
-/-- Outcome of one record. -/
+/-! ## Exact NaN comparison (`rjtest --exact-nan`) -/
+
+namespace ExactNan
+
+/-- A word or word-array field without free elements. -/
+def field : OutField → OutField
+  | .word o => .word { o with free := fun _ => false }
+  | .elems o => .elems { o with free := fun _ _ => false }
+
+/-- An output without NaN freedom: the same representative, every element exact. -/
+def output {n : Nat} : Output n → Output n
+  | .vgprs o => .vgprs { o with free := Freedom.exact }
+  | .word o => .word { o with free := fun _ => false }
+  | .elems o => .elems { o with free := fun _ _ => false }
+  | .status name rep => .status name rep
+  | .struct name fs => .struct name (fs.map field)
+
+/-- A mirror result without NaN freedom. -/
+def mirrorOut (m : MirrorOut) : MirrorOut := ⟨m.lanes, m.outs.map output⟩
+
+theorem field_exact (f : OutField) : (field f).Exact := by
+  cases f with
+  | word o => intro _; rfl
+  | elems o => intro _ _; rfl
+
+theorem output_exact {n : Nat} (o : Output n) : (output o).Exact := by
+  cases o with
+  | vgprs o => intro _ _; rfl
+  | word o => intro _; rfl
+  | elems o => intro _ _; rfl
+  | status => trivial
+  | struct _ fs =>
+    intro f hf
+    obtain ⟨g, -, rfl⟩ := List.mem_map.1 hf
+    exact field_exact g
+
+theorem output_observed {n : Nat} (o : Output n) : (output o).observed = o.observed := by
+  cases o with
+  | struct _ fs =>
+    simp only [output, Output.observed, List.map_map]
+    congr 1
+    apply List.map_congr_left
+    intro f _
+    cases f <;> rfl
+  | _ => rfl
+
+/-- Without NaN freedom a result allows exactly its representatives: every element, NaN or not,
+compares bit for bit. -/
+theorem allowed_iff (m : MirrorOut) (obs : List (Observed m.lanes)) :
+    (mirrorOut m).Allowed obs ↔ obs = m.outs.map Output.observed := by
+  rw [MirrorOut.allowed_exact (mirrorOut m) (fun o ho => ?_) obs]
+  · simp [mirrorOut, List.map_map, Function.comp_def, output_observed]
+  · obtain ⟨p, -, rfl⟩ := List.mem_map.1 ho
+    exact output_exact p
+
+end ExactNan
+
+/-- Outcome of one record. `nanFree`: only under `--exact-nan`, a record that fails the exact
+comparison but passes the loose one (its outputs differ from the mirror's only in the NaN bits of
+free elements); `why` is the exact comparison's first difference. -/
 inductive Outcome where
   | pass
   | fail (why : String)
   | notTranslated (why : String)
+  | nanFree (why : String)
 
-/-- Compare a mirror result with the record's `rc` and `out`. -/
-def judge (frame : Frame) (r : Except RjError MirrorOut) (rc : Nat) (out : JV) :
-    Except String Outcome := do
+/-- Compare a mirror result with the record's `rc` and `out`; with `exact`, without NaN freedom
+(`ExactNan.mirrorOut`). -/
+def judge (frame : Frame) (r : Except RjError MirrorOut) (rc : Nat) (out : JV)
+    (exact : Bool := false) : Except String Outcome := do
   match r with
   | .error (.notTranslated why) => return .notTranslated why
   | .error (.badFrame msg) => throw msg
   | .error e => return if e.code? == some rc then .pass else .fail s!"rc {repr e} vs {rc}"
   | .ok m =>
     if rc != 0 then return .fail s!"expected rc {rc}, Lean succeeded"
-    match ← compareOut frame m out with
+    match ← compareOut frame (if exact then ExactNan.mirrorOut m else m) out with
     | none => return .pass
     | some why => return .fail why
 
@@ -534,8 +600,10 @@ def patternOnly (k : String) (name : String) (i : Nat) : Nat :=
   if name == k || name.startsWith (k ++ ".") || name.startsWith (k ++ "[") then pattern name i
   else 0
 
-/-- Run a mirror on a frame; see the module docstring for the strict and stand-in runs. -/
-def runMirror (mirror : Mirror) (frame : Frame) (rc : Nat) (out : JV) : Except String Outcome := do
+/-- Run a mirror on a frame; see the module docstring for the strict and stand-in runs. `exact`
+compares without NaN freedom (`judge`). -/
+def runMirror (mirror : Mirror) (frame : Frame) (rc : Nat) (out : JV) (exact : Bool := false) :
+    Except String Outcome := do
   match mirror frame with
   | .error (.badFrame _) =>
     let f0 := { frame with fill := some fun _ _ => 0 }
@@ -557,19 +625,20 @@ def runMirror (mirror : Mirror) (frame : Frame) (rc : Nat) (out : JV) : Except S
           return .fail s!"operand {k}: only {ext} recorded although the Lean result depends on more"
       return .fail ("the Lean result depends on storage outside the record " ++
         "(an operand missing from `in`?)")
-    match ← judge f0 r0 rc out with
-    | .pass => judge fp rp rc out
+    match ← judge f0 r0 rc out exact with
+    | .pass => judge fp rp rc out exact
     | o => return o
-  | r => judge frame r rc out
+  | r => judge frame r rc out exact
 
 /-! ## Records -/
 
 /-- Mirrors and declarations a run uses. `testOnly` entries (with their required `src.test`) have
-no declaration. -/
+no declaration. `exactNan`: compare without NaN freedom (`rjtest --exact-nan`). -/
 structure Ctx where
   registry : Std.HashMap String Mirror
   sigs : Std.HashMap String Sig
   testOnly : List (String × String)
+  exactNan : Bool := false
 
 def topKeys : List String :=
   ["v", "entry", "flags", "instruction_flags", "exec", "in", "out", "src"]
@@ -670,8 +739,19 @@ def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do
   let some mirror := ctx.registry[entry]? | return .notTranslated s!"no mirror for {entry}"
   let frame : Frame := { flags := BitVec.ofNat 64 flags,
                          instructionFlags? := inst.map (BitVec.ofNat 64), exec? := exec, operands }
-  let outcome ← runMirror mirror frame rc out
-  if let .pass := outcome then checkExtents inp out
+  let outcome ← runMirror mirror frame rc out ctx.exactNan
+  -- Under `--exact-nan`, a failure that the loose comparison accepts differs only in NaN bits.
+  let outcome ← match outcome with
+    | .fail why =>
+      if ctx.exactNan then
+        match ← runMirror mirror frame rc out with
+        | .pass => pure (.nanFree why)
+        | _ => pure outcome
+      else pure outcome
+    | o => pure o
+  match outcome with
+  | .pass | .nanFree _ => checkExtents inp out
+  | _ => pure ()
   return outcome
 
 end RjArithTest

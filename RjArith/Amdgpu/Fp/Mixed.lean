@@ -18,7 +18,9 @@ Sources are FP32 words or, with `MIX_F16`/`MIX_BF16`, a selected FP16/BF16 half 
 `RjArith.Float.fmaFiniteRoundOdd_eq`, which equals rounding the exact value,
 `RjArith.Float.round_f64_roundOdd_fma_f32`) or narrow an FP32
 intermediate (`halfFmaNarrowExact`, `half_fma_narrow` of a widened `float`). The written half of `d`
-is selected by the destination (`MixedDst`); the other half is preserved.
+is selected by the destination (`MixedDst`); the other half is preserved. The BF16 Compatibility
+results equal upstream's host-double construction under one named premise
+(`RjArith.Amdgpu.Fp.MixedBf16Compat`).
 
 The FP16/BF16 encodings (`f16_to_float`, `float_to_f16`, `float_to_bf16`) are
 `RjArith.Float.Half`'s; the FP16 narrowing and CLAMP (`half_fma_narrow`, `half_fma_clamp`) are
@@ -391,10 +393,11 @@ def bf16Input (raw : BitVec 32) (mode : BitVec 64) : BitVec 32 :=
 /-- `mixed_bf16_value` (result in the low 16 bits for half destinations): an FP32 destination,
 special sources or non-Compatibility semantics take host `fmaf` and CLAMP (NaN to `+0`); a half
 narrows a NaN by truncation with a sticky LSB and anything else by `float_to_bf16`. Compatibility
-half results of finite sources round the exact `a * b + c` once (upstream's TwoSum round-to-odd
-intermediate: its residual step is round to odd at a fixed quantum, `RjArith.Float.jam_of_near`;
-host round-to-nearest, TwoSum exactness and the encoding step are not modelled) after CLAMP on
-that value, in the guest rounding mode with gradual underflow.
+half results of finite sources round the exact `a * b + c` once after CLAMP on that value, in the
+guest rounding mode with gradual underflow. Upstream narrows a host-double TwoSum round-to-odd
+intermediate instead; `RjArith.Amdgpu.Fp.MixedBf16Compat.mixedBf16Value_compat` proves the two
+equal given the named premise `MixedBf16CompatRoundOdd` (TwoSum and the nudge are round to odd;
+not proved).
 `bf16C` (source C is BF16) selects the host operand order (`mixedBf16HostFma`). `g` is the
 decoded guest controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:120-169 @ e74d2436 -/

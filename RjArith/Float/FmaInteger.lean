@@ -17,7 +17,9 @@ widened sources). The key lemmas: a sticky shift is round to odd at a fixed quan
 `roundOdd_jam`), sticky shifts compose (`jam_jam`, `roundOdd_roundOdd`), and an exact sum or
 difference with an even term at the coarser quantum commutes with the sticky shift of the other
 term (`jam_add_mul`, `jam_mul_sub`, `jam_sub_mul`). `jam_of_near` is the residual step of the mixed
-BF16 FMA, which forms its round-to-odd intermediate with host binary64 arithmetic instead.
+BF16 FMA, which forms its round-to-odd intermediate with host binary64 arithmetic instead; that the
+whole host construction is round to odd is the premise
+`RjArith.Amdgpu.Fp.MixedBf16Compat.MixedBf16CompatRoundOdd`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_integer.h:15-87 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:143-152 @ e74d2436
 -/
@@ -942,7 +944,8 @@ theorem finiteValue_convert_f16_f32 {h : BitVec 16} (hfin : Format.f16.isFinite 
 `mixed_bf16_value` (Compatibility semantics) does not call the integer algorithm: it forms the
 binary64 sum `s` of the exact product and the addend in the host's round to nearest, recovers the
 residual `x - s` with TwoSum, and moves an even `s` one encoding step toward a nonzero residual.
-At a fixed quantum this step is round to odd (`jam_of_near`). -/
+At a fixed quantum this step is round to odd (`jam_of_near`); TwoSum exactness and the encoding
+step are the premise `RjArith.Amdgpu.Fp.MixedBf16Compat.MixedBf16CompatRoundOdd`. -/
 
 /-- The residual step at the significand level: when `m` is within one unit of `V / 2^t` (any
 rounding of the sum to the quantum `2^t`, to nearest in particular), moving an even `m` one unit
