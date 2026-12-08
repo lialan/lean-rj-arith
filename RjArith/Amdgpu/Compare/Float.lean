@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: MIT
 import Std.Tactic.BVDecide
+import RjArith.Core.Except
 import RjArith.Int.Compare
+import RjArith.Amdgpu.Policy
 
 /-!
 # Floating-point compares
@@ -205,13 +207,15 @@ structure Evaluation where
 routing): an empty EXEC gives the mask 0 and nothing else; otherwise the Compatibility
 classification (`compat`: Compatibility with CLAMP), then the baseline loop over all 32 lanes
 (`less`, `equal`, `ordered` of every lane), the predicate's mask `& exec`, and in reporting modes
-the OR of `float_compare_exceptions` (signaling with CLAMP) over the active lanes.
+(`report`) the OR of `float_compare_exceptions` (signaling with CLAMP) over the active lanes.
+Inputs flush with the guest's `flushIn` (`g`, decoded once by the caller).
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare.cpp:89-92,107-178 @ e74d2436 -/
-def evaluateWave32Body (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
-    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) : Evaluation :=
+def evaluateWave32Body (w : Width) (p : ComparePredicate) (g : GuestFp) (report : Bool)
+    (mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
+    Evaluation :=
   if exec == 0 then {}
   else
-    let flush := flags &&& fpFlushInputDenormals != 0
+    let flush := g.flushIn
     let x (i : Fin 32) : BitVec 64 := laneInput w (mode &&& aluHighA != 0) a i
     let y (i : Fin 32) : BitVec 64 := laneInput w (mode &&& aluHighB != 0) b i
     let lane (i : Fin 32) := laneCompare w mode flush (x i) (y i)
@@ -220,7 +224,7 @@ def evaluateWave32Body (w : Width) (p : ComparePredicate) (flags mode : BitVec 6
     let ordered := laneMask fun i => (lane i).2.2
     { d := floatCompareResult p less equal ordered &&& exec
       exceptions :=
-        if reportsFpStatus flags then
+        if report then
           activeCauses exec fun i =>
             floatCompareExceptions w (x i) (y i) flush (mode &&& aluClamp != 0)
         else 0
@@ -231,14 +235,15 @@ def evaluateWave32Body (w : Width) (p : ComparePredicate) (flags mode : BitVec 6
 EXEC) and run the body with the low 32 bits of `mode`; otherwise the body runs directly (FP64
 never routes). `compat` requests the Compatibility classification (on the routed sources).
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare.cpp:84-105 @ e74d2436 -/
-def evaluateWave32 (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
-    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) : Evaluation :=
+def evaluateWave32 (w : Width) (p : ComparePredicate) (g : GuestFp) (report : Bool)
+    (mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
+    Evaluation :=
   if exec == 0 then {}
   else if w != .b64 && mode >>> 32 != 0 then
     let routed := Dpp.route exec mode (a[0]'w.words_pos)
-    evaluateWave32Body w p flags (mode &&& 0xffffffff) routed.2 (a.set 0 routed.1 w.words_pos) b
-      compat
-  else evaluateWave32Body w p flags mode exec a b compat
+    evaluateWave32Body w p g report (mode &&& 0xffffffff) routed.2
+      (a.set 0 routed.1 w.words_pos) b compat
+  else evaluateWave32Body w p g report mode exec a b compat
 
 /-- Instruction bits a floating compare accepts besides DPP (`known`): CLAMP, ABS_A/B, NEG_A/B,
 and HIGH_A/B for 16 bits.
@@ -262,8 +267,9 @@ def validateCompare (w : Width) (flags mode : BitVec 64) : Except RjError Unit :
   validate flags ((mode &&& 0xffffffff) &&& ~~~known w) fpControls
 
 /-- `compare_wave32<Bits, Predicate>` (the `_gfx12` Wave32 entry points): resolve Compatibility
-to strict, `validateCompare`, then `evaluateWave32` with the Compatibility classification when
-the call was in Compatibility with CLAMP. Returns the mask `d` and the causes to OR into
+to strict, `validateCompare`, decode the guest FP controls once (`GuestFp.ofFlags`), then
+`evaluateWave32` with the Compatibility classification when the call was in Compatibility with
+CLAMP. Returns the mask `d` and the causes to OR into
 `excp_flag_user`: the reported causes (mode 3) and the Compatibility causes when some active
 selected operand was nonfinite.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare.cpp:181-198 @ e74d2436 -/
@@ -273,15 +279,16 @@ def compareWave32 (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
   let compatibility := flags &&& semanticsMask == semCompatibility
   let flags := resolveCompatibility flags semStrict
   validateCompare w flags mode
-  let r := evaluateWave32 w p flags mode exec a b (compatibility && mode &&& aluClamp != 0)
+  let r := evaluateWave32 w p (GuestFp.ofFlags flags) (reportsFpStatus flags) mode exec a b
+    (compatibility && mode &&& aluClamp != 0)
   return (r.d, r.exceptions ||| r.compat.reported)
 
 /-- `compare_wave64<Bits, Predicate>` (the `_gfx12` Wave64 entry points): resolve Compatibility
-to strict, `validateCompare`; an empty EXEC gives the mask 0; otherwise the low then the high half
-run `evaluateWave32` with their own DPP16 rows (`Dpp.halfWaveFlags`) and EXEC half, and
-`d = hi ++ lo`. Reporting modes OR both halves' causes; otherwise the halves' Compatibility
-statuses are accumulated first and reported when some active operand of either half was
-nonfinite.
+to strict, `validateCompare`; an empty EXEC gives the mask 0; otherwise the guest FP controls are
+decoded once (`GuestFp.ofFlags`) and the low then the high half run `evaluateWave32` with their
+own DPP16 rows (`Dpp.halfWaveFlags`) and EXEC half, and `d = hi ++ lo`. Reporting modes OR
+both halves' causes; otherwise the halves' Compatibility statuses are accumulated first and
+reported when some active operand of either half was nonfinite.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare.cpp:200-275 @ e74d2436 -/
 def compareWave64 (w : Width) (p : ComparePredicate) (flags mode exec : BitVec 64)
     (a b : Vector (Vgpr 64) w.words) : Except RjError (BitVec 64 × BitVec 32) := do
@@ -290,13 +297,15 @@ def compareWave64 (w : Width) (p : ComparePredicate) (flags mode exec : BitVec 6
   let compatReporting := compatibility && mode &&& aluClamp != 0
   validateCompare w flags mode
   if exec == 0 then return (0, 0)
+  let g := GuestFp.ofFlags flags
+  let report := reportsFpStatus flags
   let half (h : Nat) : Evaluation :=
-    evaluateWave32 w p flags (Dpp.halfWaveFlags mode h) (execHalf exec h)
+    evaluateWave32 w p g report (Dpp.halfWaveFlags mode h) (execHalf exec h)
       (a.map fun v => v.half h) (b.map fun v => v.half h) compatReporting
   let lo := half 0
   let hi := half 1
   let causes :=
-    if reportsFpStatus flags then lo.exceptions ||| hi.exceptions
+    if report then lo.exceptions ||| hi.exceptions
     else (lo.compat.or hi.compat).reported
   return (hi.d ++ lo.d, causes)
 
@@ -322,25 +331,10 @@ def compareEntryWave64 (w : Width) (p : ComparePredicate) (flags mode exec : Bit
 
 /-! ## Lemmas -/
 
-/-- Peel one `Except` bind that succeeded. -/
-theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {r : β}
-    (h : (x >>= f) = .ok r) : ∃ y, x = .ok y ∧ f y = .ok r := by
-  cases x with
-  | error e => cases h
-  | ok y => exact ⟨y, rfl, h⟩
-
-/-- DPP routing never adds lanes to EXEC. -/
-theorem route_exec_le (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) :
-    (Dpp.route exec inst a).2 &&& ~~~exec = 0 := by
-  unfold Dpp.route
-  split
-  · simp
-  · exact Dpp.dpp16Source_exec_le exec inst a
-
 /-- The Wave32 loop sets only EXEC lanes. -/
-theorem evaluateWave32Body_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
-    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
-    (evaluateWave32Body w p flags mode exec a b compat).d &&& ~~~exec = 0 := by
+theorem evaluateWave32Body_le_exec (w : Width) (p : ComparePredicate) (g : GuestFp)
+    (report : Bool) (mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words)
+    (compat : Bool) : (evaluateWave32Body w p g report mode exec a b compat).d &&& ~~~exec = 0 := by
   unfold evaluateWave32Body
   split
   · simp
@@ -352,9 +346,10 @@ theorem evaluateWave32Body_le_exec (w : Width) (p : ComparePredicate) (flags mod
 (`V_CMP_NGE = EXEC & ~V_CMP_GE`, `V_CMP_U = EXEC & ~V_CMP_O`, ...): signaling and quiet NaN
 lanes both land on the unordered side. -/
 theorem evaluateWave32Body_complement (w : Width) (p : ComparePredicate) (h : 8 ≤ p.code)
-    (flags mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
-    (evaluateWave32Body w p flags mode exec a b compat).d =
-      exec &&& ~~~(evaluateWave32Body w p.floatBase flags mode exec a b compat).d := by
+    (g : GuestFp) (report : Bool) (mode : BitVec 64) (exec : BitVec 32)
+    (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
+    (evaluateWave32Body w p g report mode exec a b compat).d =
+      exec &&& ~~~(evaluateWave32Body w p.floatBase g report mode exec a b compat).d := by
   unfold evaluateWave32Body
   split
   · rename_i he
@@ -366,18 +361,18 @@ theorem evaluateWave32Body_complement (w : Width) (p : ComparePredicate) (h : 8 
     bv_decide
 
 /-- DPP routing keeps the mask within EXEC. -/
-theorem evaluateWave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
-    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
-    (evaluateWave32 w p flags mode exec a b compat).d &&& ~~~exec = 0 := by
+theorem evaluateWave32_le_exec (w : Width) (p : ComparePredicate) (g : GuestFp) (report : Bool)
+    (mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
+    (evaluateWave32 w p g report mode exec a b compat).d &&& ~~~exec = 0 := by
   unfold evaluateWave32
   split
   · simp
   split
-  · have h1 := route_exec_le exec mode (a[0]'w.words_pos)
+  · have h1 := Dpp.route_exec_le exec mode (a[0]'w.words_pos)
     generalize Dpp.route exec mode (a[0]'w.words_pos) = r at h1 ⊢
-    have hb := evaluateWave32Body_le_exec w p flags (mode &&& 0xffffffff) r.2
+    have hb := evaluateWave32Body_le_exec w p g report (mode &&& 0xffffffff) r.2
       (a.set 0 r.1 w.words_pos) b compat
-    generalize (evaluateWave32Body _ _ _ _ r.2 _ _ _).d = x at hb ⊢
+    generalize (evaluateWave32Body _ _ _ _ _ r.2 _ _ _).d = x at hb ⊢
     generalize r.2 = e at h1 hb ⊢
     bv_decide
   · exact evaluateWave32Body_le_exec ..
@@ -387,7 +382,7 @@ theorem compareWave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : B
     (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32 × BitVec 32)
     (h : compareWave32 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 := by
   unfold compareWave32 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
   exact evaluateWave32_le_exec ..
 
@@ -396,21 +391,23 @@ theorem compareWave64_le_exec (w : Width) (p : ComparePredicate) (flags mode exe
     (a b : Vector (Vgpr 64) w.words) (r : BitVec 64 × BitVec 32)
     (h : compareWave64 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 := by
   unfold compareWave64 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
     simp
   · cases h
-    have l := evaluateWave32_le_exec w p (resolveCompatibility flags semStrict)
-      (Dpp.halfWaveFlags mode 0) (execHalf exec 0) (a.map fun v => v.half 0)
+    have l := evaluateWave32_le_exec w p (GuestFp.ofFlags (resolveCompatibility flags semStrict))
+      (reportsFpStatus (resolveCompatibility flags semStrict)) (Dpp.halfWaveFlags mode 0)
+      (execHalf exec 0) (a.map fun v => v.half 0)
       (b.map fun v => v.half 0)
       ((flags &&& semanticsMask == semCompatibility) && mode &&& aluClamp != 0)
-    have k := evaluateWave32_le_exec w p (resolveCompatibility flags semStrict)
-      (Dpp.halfWaveFlags mode 1) (execHalf exec 1) (a.map fun v => v.half 1)
+    have k := evaluateWave32_le_exec w p (GuestFp.ofFlags (resolveCompatibility flags semStrict))
+      (reportsFpStatus (resolveCompatibility flags semStrict)) (Dpp.halfWaveFlags mode 1)
+      (execHalf exec 1) (a.map fun v => v.half 1)
       (b.map fun v => v.half 1)
       ((flags &&& semanticsMask == semCompatibility) && mode &&& aluClamp != 0)
-    generalize (evaluateWave32 w p _ _ (execHalf exec 0) _ _ _).d = lo at l ⊢
-    generalize (evaluateWave32 w p _ _ (execHalf exec 1) _ _ _).d = hi at k ⊢
+    generalize (evaluateWave32 w p _ _ _ (execHalf exec 0) _ _ _).d = lo at l ⊢
+    generalize (evaluateWave32 w p _ _ _ (execHalf exec 1) _ _ _).d = hi at k ⊢
     simp only [execHalf] at l k
     bv_decide
 
@@ -419,10 +416,10 @@ theorem compareEntryWave32_le_exec (w : Width) (p : ComparePredicate) (flags mod
     (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32)
     (h : compareEntryWave32 w p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
   unfold compareEntryWave32 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
-  · obtain ⟨_, hy, h⟩ := bind_eq_ok h
+  · obtain ⟨_, hy, h⟩ := Except.bind_eq_ok h
     cases h
     exact compareWave32_le_exec _ _ _ _ _ _ _ _ hy
 
@@ -431,32 +428,32 @@ theorem compareEntryWave64_le_exec (w : Width) (p : ComparePredicate) (flags mod
     (a b : Vector (Vgpr 64) w.words) (r : BitVec 64)
     (h : compareEntryWave64 w p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
   unfold compareEntryWave64 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
-  · obtain ⟨_, hy, h⟩ := bind_eq_ok h
+  · obtain ⟨_, hy, h⟩ := Except.bind_eq_ok h
     cases h
     exact compareWave64_le_exec _ _ _ _ _ _ _ _ hy
 
 /-- Without status reporting and Compatibility reporting the loop reports nothing. -/
-theorem evaluateWave32Body_quiet (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
-    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (hr : reportsFpStatus flags = false) :
-    (evaluateWave32Body w p flags mode exec a b false).exceptions = 0 ∧
-      (evaluateWave32Body w p flags mode exec a b false).compat = {} := by
+theorem evaluateWave32Body_quiet (w : Width) (p : ComparePredicate) (g : GuestFp)
+    (mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) :
+    (evaluateWave32Body w p g false mode exec a b false).exceptions = 0 ∧
+      (evaluateWave32Body w p g false mode exec a b false).compat = {} := by
   unfold evaluateWave32Body
-  split <;> simp [hr]
+  split <;> simp
 
 /-- `evaluateWave32_quiet`: as `evaluateWave32Body_quiet`, through DPP routing. -/
-theorem evaluateWave32_quiet (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
-    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (hr : reportsFpStatus flags = false) :
-    (evaluateWave32 w p flags mode exec a b false).exceptions = 0 ∧
-      (evaluateWave32 w p flags mode exec a b false).compat = {} := by
+theorem evaluateWave32_quiet (w : Width) (p : ComparePredicate) (g : GuestFp)
+    (mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) :
+    (evaluateWave32 w p g false mode exec a b false).exceptions = 0 ∧
+      (evaluateWave32 w p g false mode exec a b false).compat = {} := by
   unfold evaluateWave32
   split
   · simp
   split
-  · exact evaluateWave32Body_quiet _ _ _ _ _ _ _ hr
-  · exact evaluateWave32Body_quiet _ _ _ _ _ _ _ hr
+  · exact evaluateWave32Body_quiet ..
+  · exact evaluateWave32Body_quiet ..
 
 /-- Only strict-with-status (mode 3) and Compatibility (mode 7) can write `excp_flag_user`: in
 the other modes a Wave32 compare reports no causes. -/
@@ -470,10 +467,10 @@ theorem compareWave32_causes_zero (w : Width) (p : ComparePredicate) (flags mode
   have hrep : reportsFpStatus flags = false := by simp [reportsFpStatus, h3]
   unfold compareWave32 at h
   rw [hc, hres] at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
-  obtain ⟨he, hs⟩ := evaluateWave32_quiet w p flags mode exec a b hrep
-  simp [Bool.false_and, he, hs, CompatibilityStatus.reported]
+  obtain ⟨he, hs⟩ := evaluateWave32_quiet w p (GuestFp.ofFlags flags) mode exec a b
+  simp [Bool.false_and, hrep, he, hs, CompatibilityStatus.reported]
 
 end Amdgpu.Compare
 end RjArith

@@ -215,7 +215,7 @@ theorem classifyWave32Body_le_exec (w : Width) (flags mode : BitVec 64) (exec : 
     (a : Vector (Vgpr 32) w.words) (b : Vgpr 32) (r : BitVec 32)
     (h : classifyWave32Body w flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
   unfold classifyWave32Body at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
     simp
@@ -229,12 +229,12 @@ theorem classifyWave32_le_exec (w : Width) (flags mode : BitVec 64) (exec : BitV
   unfold classifyWave32 at h
   split at h
   · exact classifyWave32Body_le_exec _ _ _ _ _ _ _ h
-  · obtain ⟨_, _, h⟩ := bind_eq_ok h
+  · obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     split at h
     · cases h
       simp
     · have hb := classifyWave32Body_le_exec _ _ _ _ _ _ _ h
-      have hr := route_exec_le exec mode (a[0]'w.words_pos)
+      have hr := Dpp.route_exec_le exec mode (a[0]'w.words_pos)
       generalize (Dpp.route exec mode (a[0]'w.words_pos)).2 = e at hb hr
       bv_decide
 
@@ -243,12 +243,12 @@ theorem classifyWave64_le_exec (w : Width) (flags mode exec : BitVec 64)
     (a : Vector (Vgpr 64) w.words) (b : Vgpr 64) (r : BitVec 64)
     (h : classifyWave64 w flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
   unfold classifyWave64 Dpp.wave64Halves at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
     simp
-  · obtain ⟨lo, hlo, h⟩ := bind_eq_ok h
-    obtain ⟨hi, hhi, h⟩ := bind_eq_ok h
+  · obtain ⟨lo, hlo, h⟩ := Except.bind_eq_ok h
+    obtain ⟨hi, hhi, h⟩ := Except.bind_eq_ok h
     cases h
     have l := classifyWave32_le_exec _ _ _ _ _ _ _ hlo
     have k := classifyWave32_le_exec _ _ _ _ _ _ _ hhi

@@ -195,7 +195,9 @@ def constantFpMirrorWave64 (value : Bool) (w : Int.Width) : Mirror := fun f => d
     (← f.exec 64)
   return statusOut 64 d "trapsts" s
 
-/-! On complete frames each builder is the entry prologue followed by the kernel. -/
+/-! On complete frames each builder is the entry prologue followed by the kernel. Constant
+compares read no operand besides `trapsts` (floating forms), so their equations hold for any
+operand list (records carry empty `a` and `b`). -/
 
 theorem mirrorGfx12Wave32_eq (w : Int.Width) (p : ComparePredicate) (flags inst : BitVec 64)
     (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (s : BitVec 32) :
@@ -272,20 +274,20 @@ theorem constantMirrorWave64_eq (value : Bool) (w : Int.Width) (flags inst : Bit
   frame_simp [constantMirrorWave64]
 
 theorem constantFpMirrorWave32_eq (value : Bool) (w : Int.Width) (flags inst : BitVec 64)
-    (exec : BitVec 32) (s : BitVec 32) :
-    constantFpMirrorWave32 value w (.complete flags (some inst) (some exec.toNat)
-        [("trapsts", .ofWord s)]) =
+    (exec : BitVec 32) (ops : List (String × Operand)) (s : BitVec 32)
+    (hs : ops.lookup "trapsts" = some (.ofWord s)) :
+    constantFpMirrorWave32 value w (.complete flags (some inst) (some exec.toNat) ops) =
       (fun d => statusOut 32 d "trapsts" s) <$>
         Amdgpu.Compare.constantEntryWave32 value w true flags inst exec := by
-  frame_simp [constantFpMirrorWave32]
+  frame_simp [constantFpMirrorWave32, hs]
 
 theorem constantFpMirrorWave64_eq (value : Bool) (w : Int.Width) (flags inst : BitVec 64)
-    (exec : BitVec 64) (s : BitVec 32) :
-    constantFpMirrorWave64 value w (.complete flags (some inst) (some exec.toNat)
-        [("trapsts", .ofWord s)]) =
+    (exec : BitVec 64) (ops : List (String × Operand)) (s : BitVec 32)
+    (hs : ops.lookup "trapsts" = some (.ofWord s)) :
+    constantFpMirrorWave64 value w (.complete flags (some inst) (some exec.toNat) ops) =
       (fun d => statusOut 64 d "trapsts" s) <$>
         Amdgpu.Compare.constantEntryWave64 value w true flags inst exec := by
-  frame_simp [constantFpMirrorWave64]
+  frame_simp [constantFpMirrorWave64, hs]
 
 /-- Every output of a status-word result is exact: the mask and the status register. -/
 theorem statusOut_exact (lanes : Nat) (d : BitVec lanes) (status : String) (s : BitVec 32) :

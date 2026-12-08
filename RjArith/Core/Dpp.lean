@@ -248,6 +248,14 @@ theorem dpp16Source_exec_le (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) 
   generalize dpp16Destinations inst = m
   split <;> bv_decide
 
+/-- DPP routing never adds lanes to EXEC: DPP8 keeps it, DPP16 filters it (`dpp16Source`). -/
+theorem route_exec_le (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) :
+    (route exec inst a).2 &&& ~~~exec = 0 := by
+  unfold route
+  split
+  · simp
+  · exact dpp16Source_exec_le exec inst a
+
 /-- Lane `i` of the routed DPP16 EXEC: active, enabled by the row and bank masks, and, without
 BOUND_CTRL, with a readable source (in range, and active or FI). -/
 theorem dpp16Source_exec_getLsbD (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32)
