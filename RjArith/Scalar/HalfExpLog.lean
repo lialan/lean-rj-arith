@@ -18,10 +18,11 @@ of the exact real `2^x` or `log2 x`, without host floating point and without tab
   arithmetic: `ln 2 = Σ 1/(k 2^k)`, the exponential and `atanh` series with their tails bounded;
 - the interval ends are rounded with `RjArith.Float.round` (nearest even, `.saturate` overflow
   under FP16_OVFL); since rounding is monotone, equal roundings of both ends are the rounding of
-  the value. Otherwise `p` doubles (from 40 bits, at most 6 times). Neither value can be an FP16
+  the value. Otherwise `p` doubles (fuel 6: 40 bits up to 1280 bits). Neither value can be an FP16
   rounding midpoint (`2^x` is irrational for non-integral rational `x`, `log2 x` for `x` not a
   power of two), so refinement terminates; `notTranslated` reports exhausted fuel, which no FP16
-  input reaches (every input is decided at the first precision, 40 bits).
+  input reaches: `scripts/ci.sh` runs `tools/tests/check_half_exp_log.lean`, which
+  evaluates both functions on every input below and fails on an error result.
 
 Validation: `oracle/gen_half_exp_log.c` tabulates the library's strict-mode
 `rj_arith_v_s_{exp,log}_f16` without modifiers or flush controls, which return upstream's
