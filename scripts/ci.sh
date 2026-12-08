@@ -171,10 +171,16 @@ python3 -I tools/tests/test_gen_vectors.py
 python3 -I oracle/alias/alias_check.py --smoke
 python3 -I tools/tests/test_alias_check.py --harness build/oracle/alias/alias_check
 
+# The replay-verification audit cases on the real corpus: run_vectors.sh refuses vector files that
+# differ from the manifests (P97), and lean_status.py and g4_verification.py refuse results whose
+# provenance does not match the current runner, manifests and files (P98).
+python3 -I tools/tests/test_replay_provenance.py
 # Every vector of the entries with a registered Lean mirror; the translation status derived from
 # the results must equal the committed inventory/lean_status.json, and the inventory (which reads
-# it) must regenerate identically. run_vectors.sh reuses the shard results it cached for the same
-# rjtest binary, entry_points.jsonl, vector files and selection (an earlier replay of this build).
+# it) must regenerate identically. run_vectors.sh checks every vector file against its manifest
+# first, and reuses the shard results it cached for the same rjtest binary, entry_points.jsonl,
+# vector files and selection (an earlier replay of this build); the results carry their
+# provenance, which lean_status.py and g4_verification.py check.
 scripts/run_vectors.sh --registered
 python3 -I tools/lean_status.py
 git diff --exit-code -- inventory/lean_status.json
