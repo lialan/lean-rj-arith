@@ -571,15 +571,6 @@ def wmmaMixed {ar br cr sar sbr : Nat} (s : MixedShape) (flags controls : BitVec
 
 /-! ## FP64 (gfx1251) -/
 
-/-- `dense_f64_read`: the FP64 value of a register pair (low word at `w`, high word in the next
-VGPR), ABS then NEG applied to its encoding.
-Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:13-21 @ e74d2436 -/
-def f64Read {r : Nat} (v : Vector (Vgpr 32) r) (w : Word) (negate absolute : Bool) : BitVec 64 :=
-  let bits : BitVec 64 :=
-    BitVec.ofNat 64 ((word v ⟨w.reg + 1, w.lane⟩).toNat <<< 32 ||| (word v w).toNat)
-  let bits := if absolute then bits &&& 0x7fffffffffffffff else bits
-  if negate then bits ^^^ 0x8000000000000000 else bits
-
 /-- `rj_arith_v_wmma_f64_16x16x4_f64_w32` (`dense_f64_kernel<16, 1, 32>` at the baseline): the
 prologue accepts NEG_LO_A, NEG_LO_B (negate A, B), NEG_C and ABS_C; element (`row`, `col`) is C
 followed by four `fma` steps (`wmmaF64FmaOrder`), computed once and stored as a register pair.

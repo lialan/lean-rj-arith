@@ -17,9 +17,10 @@ accumulation order and grouping (the gfx942-exact even/odd grouping, the order o
 
 Covered:
 
-* Operand addressing: `Word`, `Field`, `word`, `Field.read`, `Field.bits`, `flatIndex`/
-  `Field.ofFlat` (the flattened `(local / PerWord * Lanes + lane) * PerWord + local % PerWord`
-  index of the upstream decoders, elements of at most 32 bits inside one word), and `gather` with
+* Operand addressing: `Word`, `Field`, `word` (and the FP64 pair read `f64Read`), `Field.read`,
+  `Field.bits`, `flatIndex`/`Field.ofFlat` (the flattened
+  `(local / PerWord * Lanes + lane) * PerWord + local % PerWord` index of the upstream decoders,
+  elements of at most 32 bits inside one word), and `gather` with
   `Bijection` (an output layout with its inverse, so that a kernel defined per output word equals
   upstream's store loop over logical elements; `word_gather`); `tabulate2`/`tabulate3`.
 * CDNA dense MFMA (Wave64, `src/mfma/layout.h`): `MfmaShape`, `mfmaOutput` and its inverse
@@ -119,6 +120,15 @@ kernel reads are inside its operands.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:37-38 @ e74d2436 -/
 def word {n r : Nat} (v : Vector (Vgpr n) r) (w : Word) : BitVec 32 :=
   if h : w.reg < r then v[w.reg].lane w.lane else 0
+
+/-- `dense_f64_read`: the FP64 value of a register pair (low word at `w`, high word in the next
+VGPR), ABS then NEG applied to its encoding.
+Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:13-21 @ e74d2436 -/
+def f64Read {n r : Nat} (v : Vector (Vgpr n) r) (w : Word) (negate absolute : Bool) : BitVec 64 :=
+  let bits : BitVec 64 :=
+    BitVec.ofNat 64 ((word v ⟨w.reg + 1, w.lane⟩).toNat <<< 32 ||| (word v w).toNat)
+  let bits := if absolute then bits &&& 0x7fffffffffffffff else bits
+  if negate then bits ^^^ 0x8000000000000000 else bits
 
 /-- A packed field: the bits of word (`reg`, `lane`) from bit `shift` up (`SparseField`).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:33-39 @ e74d2436 -/
