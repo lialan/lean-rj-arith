@@ -16,7 +16,7 @@ integer model of `math/trig_model.h`. The operand is in turns (`sin(2π·x)`).
   `shift - 1`, undefined for `shift = 0`; the Lean definition is total (`shift = 0` would round by
   zero bits plus the low bit). The data-dependent shifts are bounded away from 0: the small-sine
   normal path by `smallSineShift_ge` (`≥ 21`), the zero-origin quadratic by
-  `trigEvaluate_zeroOriginShift_ge_17` (every input reaching it rounds by 17, 21 or 23 bits; 17 at
+  `trigZeroOriginRoundShift_ge_17` (every input reaching it rounds by 17, 21 or 23 bits; 17 at
   `sin 0x3efffffd`); the other calls use the constants 17, 21 and 22.
 - `trigExceptions` is `trig::exceptions<Width>` (FP-status causes).
 - `trigF32`/`trigF16` are the `trig<Cosine, Rdna3>` kernels of both files (DPP routing,
@@ -61,7 +61,7 @@ def trigCoefficient (row column : Nat) : Int := trigCoefficients.getD (32 * row 
 64-bit arithmetic, rounding the discarded bits to nearest with ties to even. Upstream's
 `1 << (shift - 1)` is undefined at `shift = 0`; natural subtraction makes this total, and every
 reachable call shifts by 17 to 24 (gap G6: `smallSineShift_ge`,
-`trigEvaluate_zeroOriginShift_ge_17`).
+`trigZeroOriginRoundShift_ge_17`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:28-33 @ e74d2436 -/
 def trigRoundEven (value : BitVec 64) (shift : Nat) : BitVec 64 :=
   let half : BitVec 64 := 1 <<< (shift - 1)
@@ -142,106 +142,50 @@ quadratic_precision` with `square_precision = min(34, 24 + n)` and
 def zeroOriginShift (normalization : Nat) : Nat :=
   33 + min 34 (24 + normalization) - (34 + normalization)
 
-/-- `trig::evaluate(bits, cosine, denorm, quiet_snan)`: infinities give the default NaN, NaNs
-pass (quieted when `quietSnan`); zeros (and subnormals without input denormals, `denorm` bit 0)
-give 1 or the signed zero; small sine inputs use `smallSine`; inputs of at least 2^23 turns are
-integral (1 or +0). Otherwise the phase (31 fraction bits) is reduced to an octant, and the
-interval polynomial evaluated in fixed point: near-zero sine intervals keep extra product bits,
-the others round the linear term to 28 or 29 bits and floor the quadratic correction.
-Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:87-201 @ e74d2436 -/
-def trigEvaluate (bits : BitVec 32) (cosine : Bool) (denorm : Nat := 3) (quietSnan : Bool := true) :
-    BitVec 32 :=
-  let magnitude := bits &&& 0x7fffffff
-  if magnitude ≥ 0x7f800000 then
-    if magnitude == 0x7f800000 then 0xffc00000
-    else bits ||| if quietSnan then 0x00400000 else 0
-  else if magnitude == 0 || (magnitude < 0x00800000 && denorm &&& 1 = 0) then
-    if cosine then 0x3f800000 else bits &&& 0x80000000
-  else if !cosine && magnitude < 0x39c00000 then smallSine bits denorm
-  else
-  let exponent : Int := ((magnitude >>> 23).toNat : Int) - 127
-  if 23 ≤ exponent then (if cosine then 0x3f800000 else 0)
-  else
+/-- The unbiased exponent of a normal `trig::evaluate` input (`magnitude >> 23` less the bias).
+Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:106 @ e74d2436 -/
+def trigExponent (magnitude : BitVec 32) : Int := ((magnitude >>> 23).toNat : Int) - 127
+
+/-- The phase of an input below 2^23 turns: the 24-bit significand shifted by `exponent + 8` to
+31 fraction bits of a turn (left within 64 bits, or right with truncation).
+Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:110-114 @ e74d2436 -/
+def trigPhase (magnitude : BitVec 32) : BitVec 32 :=
   let mantissa : Nat := (magnitude &&& 0x7fffff).toNat ||| 0x800000
-  let shift : Int := exponent + 8
-  let phase : BitVec 32 :=
-    if 0 ≤ shift then BitVec.ofNat 32 (mantissa * 2 ^ shift.toNat % 2 ^ 64 &&& 0x7fffffff)
-    else if 64 ≤ -shift then 0
-    else BitVec.ofNat 32 (mantissa / 2 ^ (-shift).toNat)
+  let shift : Int := trigExponent magnitude + 8
+  if 0 ≤ shift then BitVec.ofNat 32 (mantissa * 2 ^ shift.toNat % 2 ^ 64 &&& 0x7fffffff)
+  else if 64 ≤ -shift then 0
+  else BitVec.ofNat 32 (mantissa / 2 ^ (-shift).toNat)
+
+/-- A phase reduced to an octant: the quadrant, the reflection of the upper half of the quarter
+turn (`r` its unsigned value), the reduced phase, the table (0 sine, 1 cosine), the interval and
+the fraction within it. -/
+structure TrigOctant where
+  quadrant : BitVec 32
+  reflected : Bool
+  r : BitVec 32
+  reduced : BitVec 32
+  table : Nat
+  index : Nat
+  fraction : BitVec 32
+
+/-- The octant reduction of `trig::evaluate`.
+Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:115-121 @ e74d2436 -/
+def trigOctant (phase : BitVec 32) (cosine : Bool) : TrigOctant :=
   let quadrant := phase >>> 29
   let quarterPhase := phase &&& 0x1fffffff
-  let reflected := quarterPhase ≥ 0x10000000
+  let reflected := decide (quarterPhase ≥ 0x10000000)
   let r : BitVec 32 := if reflected then 1 else 0
   let reduced := if reflected then 0x20000000 - quarterPhase else quarterPhase
   let table : Nat := (if cosine then 1 else 0) ^^^ (quadrant &&& 1).toNat ^^^ r.toNat
   let index := ((reduced - r) >>> 24).toNat
   let fraction := reduced - BitVec.ofNat 32 (index * 2 ^ 24)
-  let column := table * 16 + index
-  let constant := trigCoefficient 0 column
-  let linearC := trigCoefficient 1 column
-  let quadraticC := trigCoefficient 2 column
-  let cubic := trigCoefficient 3 column
-  let result : BitVec 32 :=
-    if table ≠ 0 && reduced - r < 46592 then 0x3f800000
-    else if table = 0 && reduced == 0 then 0
-    else
-      let squareInput := (fraction - r) >>> 7
-      let innerCoordinate := ((fraction - r) &&& ~~~63) + if 0 < cubic then 64 else 0
-      let innerValue := BitVec.ofInt 64 (-quadraticC * 2 ^ 24 - cubic * innerCoordinate.toNat)
-      let stagedInner := trigRoundEven innerValue 17
-      if table = 0 && index < 2 then
-        let width := bitLen fraction.toNat
-        let normalization := trigZeroOriginNormalization index width
-        let offsetShift := if index ≠ 0 then 0 else 4 * (if width < 25 then (25 - width) / 4 else 0)
-        let linearInput : BitVec 64 :=
-          if index ≠ 0 then (trigLinearFraction fraction 2 reflected).setWidth 64
-          else fraction.setWidth 64 <<< offsetShift
-        let linearInput :=
-          if index = 0 && reflected &&
-              (fraction.setWidth 64 <<< normalization) &&& 0xfffff == 0 then
-            linearInput - 1
-          else linearInput
-        let linearPrecision := if index ≠ 0 then 30 else 32 + normalization
-        let quadraticPrecision := 34 + normalization
-        let linear : Int :=
-          (((BitVec.ofInt 32 linearC).setWidth 64 * linearInput) >>>
-            (50 + offsetShift - linearPrecision)).toInt
-        let squarePrecision := min 34 (24 + normalization)
-        let stagedSquare := (squareInput.setWidth 64 * squareInput.setWidth 64) >>>
-          (34 - squarePrecision)
-        let quadratic : Int := -(trigRoundEven (stagedInner * stagedSquare)
-          (zeroOriginShift normalization)).toInt
-        let sum : Int := constant * 2 ^ (quadraticPrecision - 26) +
-          linear * 2 ^ (quadraticPrecision - linearPrecision) + quadratic
-        trigFixedToFloat (BitVec.ofInt 64 sum) quadraticPrecision
-      else
-        let linearInput := trigLinearFraction fraction 4 reflected
-        let product : Int := linearC * linearInput.toNat
-        let absolute := BitVec.ofNat 64 product.natAbs
-        let precision := if absolute.toNat ≥ 2 ^ 45 then 28 else 29
-        let linear : Int := (trigRoundEven absolute (50 - precision)).toInt *
-          (if product < 0 then -1 else 1) * (if precision = 28 then 2 else 1)
-        let stagedSquare := (squareInput.setWidth 64 * squareInput.setWidth 64) >>> 10
-        let quadraticProduct := stagedInner * stagedSquare
-        let bias : BitVec 64 := 1 <<< (if quadraticProduct.toNat ≥ 2 ^ 47 then 23 else 22)
-        let quadratic : Int :=
-          if quadraticProduct ≤ bias then 0
-          else -((quadraticProduct - bias + (1 <<< 29) - 1) >>> 29).toInt
-        trigFixedToFloat (BitVec.ofInt 64 (constant * 8 + linear + quadratic * 2)) 29
-  if result == 0 then 0
-  else
-    let negative := (quadrant >>> 1).toNat ^^^
-      ((if cosine then 1 else 0) &&& quadrant.toNat &&& 1) ^^^
-      (if !cosine && bits >>> 31 != 0 then 1 else 0)
-    result ||| BitVec.ofNat 32 (negative * 2 ^ 31)
+  { quadrant, reflected, r, reduced, table, index, fraction }
 
--- sin(1/4 turn) = 1, cos(0) = 1, sin(1/2 turn) = +0, sin(1/8 turn) = 0x3f3504f4 (one ulp above the
--- correctly rounded value), sin(+inf) = the default NaN.
-example : trigEvaluate 0x3e800000 false = 0x3f800000 := by decide +kernel
-example : trigEvaluate 0x00000000 true = 0x3f800000 := by decide +kernel
-example : trigEvaluate 0x3f000000 false = 0x00000000 := by decide +kernel
-example : trigEvaluate 0x3e000000 false = 0x3f3504f4 := by decide +kernel
-example : trigEvaluate 0x7f800000 false = 0xffc00000 := by decide +kernel
+/-- The `round_even` shift of the zero-origin quadratic product of octant `o`:
+`33 + square_precision - quadratic_precision` at the normalization of `o`'s fraction width.
+Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:149-171 @ e74d2436 -/
+def trigZeroOriginRoundShift (o : TrigOctant) : Nat :=
+  zeroOriginShift (trigZeroOriginNormalization o.index (bitLen o.fraction.toNat))
 
 /-! ### Gap G6: `round_even` shifts -/
 
@@ -275,28 +219,29 @@ theorem zeroOriginShift_ge (index width : Nat) :
 
 /-- In interval 1, or with a fraction of at least 5 bits, the zero-origin shift is at least 17
 (normalization at most 16). Every input reaching the call satisfies one or the other
-(`trigEvaluate_zeroOriginShift_ge_17`). -/
+(`trigZeroOriginRoundShift_ge_17`). -/
 theorem zeroOriginShift_ge_17 (index width : Nat) (h : index ≠ 0 ∨ 5 ≤ width) :
     17 ≤ zeroOriginShift (trigZeroOriginNormalization index width) := by
   unfold zeroOriginShift trigZeroOriginNormalization trigNormalization
   split <;> (try split) <;> omega
 
-/-- The phase of `trigEvaluate` (its `let`s from `magnitude` to `phase`) past the small-sine and
-large-exponent guards is a multiple of 32 (`exponent + 8 ≥ 5`, or a zero phase), or below 2^28,
-and then at least 2^19 for sine (`exponent ≥ -12` there). -/
-theorem trigEvaluate_phase_shape (bits : BitVec 32) (cosine : Bool) :
-    let magnitude := bits &&& 0x7fffffff
-    ¬ (!cosine && magnitude < 0x39c00000) →
-    let exponent : Int := ((magnitude >>> 23).toNat : Int) - 127
-    ¬ 23 ≤ exponent →
+/-- The phase of an input past `trigEvaluate`'s small-sine and large-exponent guards is a
+multiple of 32 (`exponent + 8 ≥ 5`, or a zero phase), or below 2^28, and then at least 2^19 for
+sine (`exponent ≥ -12` there). -/
+theorem trigPhase_shape (magnitude : BitVec 32) (cosine : Bool)
+    (hsmall : ¬ (!cosine && magnitude < 0x39c00000)) (hexp : ¬ 23 ≤ trigExponent magnitude) :
+    (trigPhase magnitude).toNat % 32 = 0 ∨
+      ((trigPhase magnitude).toNat < 2 ^ 28 ∧ (cosine = false → 2 ^ 19 ≤ (trigPhase magnitude).toNat)) := by
+  show let exponent : Int := ((magnitude >>> 23).toNat : Int) - 127
     let mantissa : Nat := (magnitude &&& 0x7fffff).toNat ||| 0x800000
     let shift : Int := exponent + 8
     let phase : BitVec 32 :=
       if 0 ≤ shift then BitVec.ofNat 32 (mantissa * 2 ^ shift.toNat % 2 ^ 64 &&& 0x7fffffff)
       else if 64 ≤ -shift then 0
       else BitVec.ofNat 32 (mantissa / 2 ^ (-shift).toNat)
-    phase.toNat % 32 = 0 ∨ (phase.toNat < 2 ^ 28 ∧ (cosine = false → 2 ^ 19 ≤ phase.toNat)) := by
-  intro magnitude hsmall exponent hexp mantissa shift phase
+    phase.toNat % 32 = 0 ∨ (phase.toNat < 2 ^ 28 ∧ (cosine = false → 2 ^ 19 ≤ phase.toNat))
+  intro exponent mantissa shift phase
+  have hexp : ¬ 23 ≤ exponent := hexp
   have hm1 : 2 ^ 23 ≤ mantissa := Nat.right_le_or
   have hm2 : mantissa < 2 ^ 24 := by
     apply Nat.or_lt_two_pow _ (by decide)
@@ -348,23 +293,25 @@ theorem trigEvaluate_phase_shape (bits : BitVec 32) (cosine : Bool) :
       exact Nat.le_trans (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) hk))
         (by omega)
 
-/-- The octant reduction of `trigEvaluate` (its `let`s from `quadrant` to `fraction`): in
-interval 0 of the zero-origin branch (`table = 0`, a nonzero `reduced`) the fraction of a phase of
-`trigEvaluate_phase_shape`'s form is at least 32. A multiple of 32 stays one through the
-reflection `2^29 - quarterPhase`; a phase below 2^28 is not reflected, has quadrant 0, and reaches
-`table = 0` only for sine, where it is at least 2^19. -/
-theorem trigZeroOriginFraction_ge (phase : BitVec 32) (cosine : Bool)
+/-- The octant reduction (`trigOctant`): in interval 0 of the zero-origin branch (`table = 0`, a
+nonzero `reduced`) the fraction of a phase of `trigPhase_shape`'s form is at least 32. A multiple of
+32 stays one through the reflection `2^29 - quarterPhase`; a phase below 2^28 is not reflected, has
+quadrant 0, and reaches `table = 0` only for sine, where it is at least 2^19. -/
+theorem trigOctant_fraction_ge (phase : BitVec 32) (cosine : Bool)
     (hphase : phase.toNat % 32 = 0 ∨
       (phase.toNat < 2 ^ 28 ∧ (cosine = false → 2 ^ 19 ≤ phase.toNat))) :
-    let quadrant := phase >>> 29
+    ¬ ((trigOctant phase cosine).table = 0 && (trigOctant phase cosine).reduced == 0) →
+      (trigOctant phase cosine).table = 0 → (trigOctant phase cosine).index = 0 →
+      32 ≤ (trigOctant phase cosine).fraction.toNat := by
+  show let quadrant := phase >>> 29
     let quarterPhase := phase &&& 0x1fffffff
-    let reflected := quarterPhase ≥ 0x10000000
+    let reflected := decide (quarterPhase ≥ 0x10000000)
     let r : BitVec 32 := if reflected then 1 else 0
     let reduced := if reflected then 0x20000000 - quarterPhase else quarterPhase
     let table : Nat := (if cosine then 1 else 0) ^^^ (quadrant &&& 1).toNat ^^^ r.toNat
     let index := ((reduced - r) >>> 24).toNat
     let fraction := reduced - BitVec.ofNat 32 (index * 2 ^ 24)
-    ¬ (table = 0 && reduced == 0) → table = 0 → index = 0 → 32 ≤ fraction.toNat := by
+    ¬ (table = 0 && reduced == 0) → table = 0 → index = 0 → 32 ≤ fraction.toNat
   intro quadrant quarterPhase reflected r reduced table index fraction hz ht hi
   have hq : quarterPhase.toNat = phase.toNat % 2 ^ 29 := by
     simp only [quarterPhase, BitVec.toNat_and]
@@ -379,8 +326,8 @@ theorem trigZeroOriginFraction_ge (phase : BitVec 32) (cosine : Bool)
   have hred0 : reduced ≠ 0 := by
     intro h; apply hz; simp [ht, h]
   have hred0' : reduced.toNat ≠ 0 := fun h => hred0 (BitVec.eq_of_toNat_eq (by simpa using h))
-  by_cases hrefl : reflected
-  · have hrefl' : 0x10000000 ≤ quarterPhase.toNat := hrefl
+  by_cases hrefl : reflected = true
+  · have hrefl' : 0x10000000 ≤ quarterPhase.toNat := of_decide_eq_true hrefl
     have hrd : reduced.toNat = 2 ^ 29 - quarterPhase.toNat := by
       simp only [reduced, hrefl, ↓reduceIte]
       rw [BitVec.toNat_sub]
@@ -388,8 +335,9 @@ theorem trigZeroOriginFraction_ge (phase : BitVec 32) (cosine : Bool)
       rw [this]
       omega
     omega
-  · have hrefl' : ¬ 0x10000000 ≤ quarterPhase.toNat := hrefl
-    have hrd : reduced.toNat = quarterPhase.toNat := by simp only [reduced, hrefl, ↓reduceIte]
+  · have hrefl' : ¬ 0x10000000 ≤ quarterPhase.toNat := fun h => hrefl (decide_eq_true h)
+    have hrd : reduced.toNat = quarterPhase.toNat := by
+      simp only [reduced, hrefl, Bool.false_eq_true, ↓reduceIte]
     rcases hphase with h | ⟨h1, h2⟩
     · omega
     · have hr : r.toNat = 0 := by simp [r, hrefl]
@@ -404,53 +352,142 @@ theorem trigZeroOriginFraction_ge (phase : BitVec 32) (cosine : Bool)
       omega
 
 /-- Gap G6 at the zero-origin call site: every input of `trigEvaluate` reaching the zero-origin
-quadratic (its `let`s and branch conditions, past the small-sine and `23 ≤ exponent` guards) rounds
-its product by 17, 21 or 23 bits, so upstream's `round_even` (`1 << (shift - 1)`) is defined there.
-In interval 0 the fraction is at least 32 (`trigEvaluate_phase_shape`,
-`trigZeroOriginFraction_ge`), so the normalization is at most 16 (`zeroOriginShift_ge_17`). -/
-theorem trigEvaluate_zeroOriginShift_ge_17 (bits : BitVec 32) (cosine : Bool) :
-    let magnitude := bits &&& 0x7fffffff
-    ¬ (!cosine && magnitude < 0x39c00000) →
-    let exponent : Int := ((magnitude >>> 23).toNat : Int) - 127
-    ¬ 23 ≤ exponent →
-    let mantissa : Nat := (magnitude &&& 0x7fffff).toNat ||| 0x800000
-    let shift : Int := exponent + 8
-    let phase : BitVec 32 :=
-      if 0 ≤ shift then BitVec.ofNat 32 (mantissa * 2 ^ shift.toNat % 2 ^ 64 &&& 0x7fffffff)
-      else if 64 ≤ -shift then 0
-      else BitVec.ofNat 32 (mantissa / 2 ^ (-shift).toNat)
-    let quadrant := phase >>> 29
-    let quarterPhase := phase &&& 0x1fffffff
-    let reflected := quarterPhase ≥ 0x10000000
-    let r : BitVec 32 := if reflected then 1 else 0
-    let reduced := if reflected then 0x20000000 - quarterPhase else quarterPhase
-    let table : Nat := (if cosine then 1 else 0) ^^^ (quadrant &&& 1).toNat ^^^ r.toNat
-    let index := ((reduced - r) >>> 24).toNat
-    let fraction := reduced - BitVec.ofNat 32 (index * 2 ^ 24)
-    ¬ (table = 0 && reduced == 0) → (table = 0 && index < 2) →
-    let roundShift := zeroOriginShift (trigZeroOriginNormalization index (bitLen fraction.toNat))
-    (index = 0 → 32 ≤ fraction.toNat) ∧ 17 ≤ roundShift ∧
-      (roundShift = 17 ∨ roundShift = 21 ∨ roundShift = 23) := by
-  intro magnitude hsmall exponent hexp mantissa shift phase quadrant quarterPhase reflected r
-    reduced table index fraction hz hb roundShift
-  have hfr : table = 0 → index = 0 → 32 ≤ fraction.toNat :=
-    trigZeroOriginFraction_ge phase cosine (trigEvaluate_phase_shape bits cosine hsmall hexp) hz
-  have ht : table = 0 ∧ index < 2 := by simpa using hb
-  have hw : index = 0 → 6 ≤ bitLen fraction.toNat := by
+quadratic (past the small-sine and `23 ≤ exponent` guards, with `table = 0`, a nonzero `reduced` and
+interval 0 or 1) rounds its product by 17, 21 or 23 bits, so upstream's `round_even`
+(`1 << (shift - 1)`) is defined there. `trigEvaluate` uses this bound at the call, from its own
+branch conditions. In interval 0 the fraction is at least 32 (`trigPhase_shape`,
+`trigOctant_fraction_ge`), so the normalization is at most 16 (`zeroOriginShift_ge_17`). -/
+theorem trigZeroOriginRoundShift_ge_17 (bits : BitVec 32) (cosine : Bool)
+    (hsmall : ¬ (!cosine && (bits &&& 0x7fffffff) < 0x39c00000))
+    (hexp : ¬ 23 ≤ trigExponent (bits &&& 0x7fffffff))
+    (hz : ¬ ((trigOctant (trigPhase (bits &&& 0x7fffffff)) cosine).table = 0 &&
+      (trigOctant (trigPhase (bits &&& 0x7fffffff)) cosine).reduced == 0))
+    (hb : (trigOctant (trigPhase (bits &&& 0x7fffffff)) cosine).table = 0 &&
+      (trigOctant (trigPhase (bits &&& 0x7fffffff)) cosine).index < 2) :
+    let o := trigOctant (trigPhase (bits &&& 0x7fffffff)) cosine
+    (o.index = 0 → 32 ≤ o.fraction.toNat) ∧ 17 ≤ trigZeroOriginRoundShift o ∧
+      (trigZeroOriginRoundShift o = 17 ∨ trigZeroOriginRoundShift o = 21 ∨
+        trigZeroOriginRoundShift o = 23) := by
+  intro o
+  have hfr : o.table = 0 → o.index = 0 → 32 ≤ o.fraction.toNat :=
+    trigOctant_fraction_ge _ cosine (trigPhase_shape _ cosine hsmall hexp) hz
+  have ht : o.table = 0 ∧ o.index < 2 := by
+    have h := hb; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact h
+  have hw : o.index = 0 → 6 ≤ bitLen o.fraction.toNat := by
     intro hi
-    have h32 : 32 ≤ fraction.toNat := hfr ht.1 hi
-    have hne : fraction.toNat ≠ 0 := by omega
-    have : 5 ≤ fraction.toNat.log2 := (Nat.le_log2 hne).2 h32
+    have h32 : 32 ≤ o.fraction.toNat := hfr ht.1 hi
+    have hne : o.fraction.toNat ≠ 0 := by omega
+    have : 5 ≤ o.fraction.toNat.log2 := (Nat.le_log2 hne).2 h32
     simp only [bitLen, hne, ↓reduceIte]
     omega
   refine ⟨hfr ht.1, ?_⟩
-  simp only [roundShift, zeroOriginShift, trigZeroOriginNormalization, trigNormalization]
-  by_cases hi : index = 0
+  simp only [trigZeroOriginRoundShift, zeroOriginShift, trigZeroOriginNormalization,
+    trigNormalization]
+  by_cases hi : o.index = 0
   · have := hw hi
     simp only [hi, ne_eq, not_true_eq_false, ↓reduceIte]
     split <;> omega
   · simp only [hi, ne_eq, not_false_eq_true, ↓reduceIte]
     omega
+
+
+/-- `trig::evaluate(bits, cosine, denorm, quiet_snan)`: infinities give the default NaN, NaNs
+pass (quieted when `quietSnan`); zeros (and subnormals without input denormals, `denorm` bit 0)
+give 1 or the signed zero; small sine inputs use `smallSine`; inputs of at least 2^23 turns are
+integral (1 or +0). Otherwise the phase (31 fraction bits, `trigPhase`) is reduced to an octant
+(`trigOctant`), and the interval polynomial evaluated in fixed point: near-zero sine intervals keep
+extra product bits, the others round the linear term to 28 or 29 bits and floor the quadratic
+correction. The zero-origin `round_even` shift carries its gap-G6 bound, proved from the branch
+conditions (`trigZeroOriginRoundShift_ge_17`).
+Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:87-201 @ e74d2436 -/
+def trigEvaluate (bits : BitVec 32) (cosine : Bool) (denorm : Nat := 3) (quietSnan : Bool := true) :
+    BitVec 32 :=
+  let magnitude := bits &&& 0x7fffffff
+  if magnitude ≥ 0x7f800000 then
+    if magnitude == 0x7f800000 then 0xffc00000
+    else bits ||| if quietSnan then 0x00400000 else 0
+  else if magnitude == 0 || (magnitude < 0x00800000 && denorm &&& 1 = 0) then
+    if cosine then 0x3f800000 else bits &&& 0x80000000
+  else if hsmall : !cosine && magnitude < 0x39c00000 then smallSine bits denorm
+  else
+  if hexp : 23 ≤ trigExponent magnitude then (if cosine then 0x3f800000 else 0)
+  else
+  let o := trigOctant (trigPhase magnitude) cosine
+  let quadrant := o.quadrant
+  let reflected := o.reflected
+  let r := o.r
+  let reduced := o.reduced
+  let table := o.table
+  let index := o.index
+  let fraction := o.fraction
+  let column := table * 16 + index
+  let constant := trigCoefficient 0 column
+  let linearC := trigCoefficient 1 column
+  let quadraticC := trigCoefficient 2 column
+  let cubic := trigCoefficient 3 column
+  let result : BitVec 32 :=
+    if table ≠ 0 && reduced - r < 46592 then 0x3f800000
+    else if hzero : table = 0 && reduced == 0 then 0
+    else
+      let squareInput := (fraction - r) >>> 7
+      let innerCoordinate := ((fraction - r) &&& ~~~63) + if 0 < cubic then 64 else 0
+      let innerValue := BitVec.ofInt 64 (-quadraticC * 2 ^ 24 - cubic * innerCoordinate.toNat)
+      let stagedInner := trigRoundEven innerValue 17
+      if horigin : table = 0 && index < 2 then
+        let width := bitLen fraction.toNat
+        let normalization := trigZeroOriginNormalization index width
+        let offsetShift := if index ≠ 0 then 0 else 4 * (if width < 25 then (25 - width) / 4 else 0)
+        let linearInput : BitVec 64 :=
+          if index ≠ 0 then (trigLinearFraction fraction 2 reflected).setWidth 64
+          else fraction.setWidth 64 <<< offsetShift
+        let linearInput :=
+          if index = 0 && reflected &&
+              (fraction.setWidth 64 <<< normalization) &&& 0xfffff == 0 then
+            linearInput - 1
+          else linearInput
+        let linearPrecision := if index ≠ 0 then 30 else 32 + normalization
+        let quadraticPrecision := 34 + normalization
+        let linear : Int :=
+          (((BitVec.ofInt 32 linearC).setWidth 64 * linearInput) >>>
+            (50 + offsetShift - linearPrecision)).toInt
+        let squarePrecision := min 34 (24 + normalization)
+        let stagedSquare := (squareInput.setWidth 64 * squareInput.setWidth 64) >>>
+          (34 - squarePrecision)
+        -- The shift carries its gap-G6 bound: an edit that loses it fails here.
+        let roundShift : { s : Nat // 17 ≤ s } := ⟨trigZeroOriginRoundShift o,
+          (trigZeroOriginRoundShift_ge_17 bits cosine hsmall hexp hzero horigin).2.1⟩
+        let quadratic : Int := -(trigRoundEven (stagedInner * stagedSquare) roundShift.val).toInt
+        let sum : Int := constant * 2 ^ (quadraticPrecision - 26) +
+          linear * 2 ^ (quadraticPrecision - linearPrecision) + quadratic
+        trigFixedToFloat (BitVec.ofInt 64 sum) quadraticPrecision
+      else
+        let linearInput := trigLinearFraction fraction 4 reflected
+        let product : Int := linearC * linearInput.toNat
+        let absolute := BitVec.ofNat 64 product.natAbs
+        let precision := if absolute.toNat ≥ 2 ^ 45 then 28 else 29
+        let linear : Int := (trigRoundEven absolute (50 - precision)).toInt *
+          (if product < 0 then -1 else 1) * (if precision = 28 then 2 else 1)
+        let stagedSquare := (squareInput.setWidth 64 * squareInput.setWidth 64) >>> 10
+        let quadraticProduct := stagedInner * stagedSquare
+        let bias : BitVec 64 := 1 <<< (if quadraticProduct.toNat ≥ 2 ^ 47 then 23 else 22)
+        let quadratic : Int :=
+          if quadraticProduct ≤ bias then 0
+          else -((quadraticProduct - bias + (1 <<< 29) - 1) >>> 29).toInt
+        trigFixedToFloat (BitVec.ofInt 64 (constant * 8 + linear + quadratic * 2)) 29
+  if result == 0 then 0
+  else
+    let negative := (quadrant >>> 1).toNat ^^^
+      ((if cosine then 1 else 0) &&& quadrant.toNat &&& 1) ^^^
+      (if !cosine && bits >>> 31 != 0 then 1 else 0)
+    result ||| BitVec.ofNat 32 (negative * 2 ^ 31)
+
+-- sin(1/4 turn) = 1, cos(0) = 1, sin(1/2 turn) = +0, sin(1/8 turn) = 0x3f3504f4 (one ulp above the
+-- correctly rounded value), sin(+inf) = the default NaN.
+example : trigEvaluate 0x3e800000 false = 0x3f800000 := by decide +kernel
+example : trigEvaluate 0x00000000 true = 0x3f800000 := by decide +kernel
+example : trigEvaluate 0x3f000000 false = 0x00000000 := by decide +kernel
+example : trigEvaluate 0x3e000000 false = 0x3f3504f4 := by decide +kernel
+example : trigEvaluate 0x7f800000 false = 0xffc00000 := by decide +kernel
 
 /-! ## Exceptions (`trig_exceptions.h`) -/
 
