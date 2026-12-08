@@ -32,12 +32,22 @@ python3 -I tools/tests/test_registry.py
 python3 -I tools/tests/test_compare_int_mirrors.py
 python3 -I tools/tests/test_compare_fp_mirrors.py
 python3 -I tools/tests/test_compare_fp_arch_mirrors.py
+python3 -I tools/tests/test_fp_fma_div_mirrors.py
+python3 -I tools/tests/test_fp_half_mirrors.py
 python3 -I tools/tests/test_scalar_int_mirrors.py
 python3 -I tools/tests/test_math_unary_mirrors.py
 python3 -I tools/tests/test_math_b_mirrors.py
+python3 -I tools/tests/test_conversion_basic_mirrors.py
+python3 -I tools/tests/test_wmma1250_mirrors.py
+python3 -I tools/gen/wmma1250_mirrors.py "$RJ" --check
+python3 -I tools/tests/test_scalar_fp_mirrors.py
 python3 -I tools/tests/test_rjtest_scalar_int.py
 python3 -I tools/tests/test_gen_integer_matrix.py
+python3 -I tools/tests/test_gen_matrix_dot_fp.py
 python3 -I tools/tests/test_fp_misc_mirrors.py
+python3 -I tools/tests/test_dual_mirrors.py
+python3 -I tools/tests/test_fp64_mirrors.py
+python3 -I tools/tests/test_mfma_fp_mirrors.py
 python3 -I tools/tests/test_check_lean_citations.py
 python3 -I tools/check_lean_citations.py "$RJ"
 python3 -I tools/tests/test_run_vectors.py
@@ -63,8 +73,19 @@ for mode in mov_b16 swizzle relative; do
 done
 build/oracle/gen_register_sweeps swap_b16_alias > vectors/register_swap_b16_alias.jsonl
 lake env lean --run tools/tests/check_swap_alias.lean vectors/register_swap_b16_alias.jsonl
+# Exhaustive basic conversions (oracle/exhaustive/conversion_basic.c through
+# scripts/run_exhaustive.sh), smoke subset: a 4-bit, an 8-bit and a 16-bit entry. All 96:
+# `scripts/run_exhaustive.sh build/oracle/conversion_basic`.
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/exhaustive/conversion_basic.c "$BUILD/lib/arith/src/librj_arith.a" \
+  "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/conversion_basic
+scripts/run_exhaustive.sh build/oracle/conversion_basic rj_arith_v_cvt_off_f32_i4_w64 \
+  rj_arith_v_sat_pk4_i4_i8_w32 rj_arith_v_cvt_norm_i16_f16_w64
 # FP16 LOG/EXP (gap G2) against the upstream FNV digests of hardware captures.
 lake exe check_half_log_exp_digests
+# The decode-once multiply-add step of the gfx1250 WMMA kernels (unproved) against the reference
+# step.
+lake exe check_wmma1250_fastpath
 python3 -I tools/tests/test_check_lean_tables.py
 python3 -I tools/check_lean_tables.py "$RJ"
 # host IEEE reference (RjArith.Float.Host) against the oracle host libm: a fixed, deterministic
@@ -73,6 +94,29 @@ mkdir -p build/oracle
 cc -O2 oracle/host_ieee/gen.c -o build/oracle/host_ieee -lm
 build/oracle/host_ieee 200000 > build/oracle/host_ieee.txt
 lake env lean --run oracle/host_ieee/check.lean build/oracle/host_ieee.txt
+# Host operand orders of the pinned library's fmaf/fma, `*` and `+` calls (gap G4) against the
+# binary-observed definitions of the FMA, mixed and division kernels.
+oracle/fma_argorder/check.sh
+# Host fmaf/fma operand orders of the gfx1250 WMMA/SWMMAC baseline paths (gap G4) against the
+# binary-observed orders the Lean kernels hard-code.
+oracle/fma_argorder_wmma1250/check.sh
+# NaN orders of the gfx950 FP32/FP64 MFMA Compatibility reductions (gap G4) against the
+# binary-observed rules the Lean kernels hard-code.
+oracle/fma_order_mfma_gfx950/check.sh
+
+# Scalar FP: every FP16 input of the exact pseudo-scalar EXP/LOG/RCP/RSQ/SQRT rows (the "ci"
+# subset of the pseudo-scalar generator), and corner vectors of the gfx1150 conversions and
+# integral rounding and of MUL/FMA near the output-flush threshold.
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/gen_scalar_pseudo.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" -lm \
+  -o build/oracle/gen_scalar_pseudo
+for entry in $(build/oracle/gen_scalar_pseudo list); do
+  build/oracle/gen_scalar_pseudo "$entry" 0 1 ci
+done | lake exe rjtest -
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/gen_scalar_fp_corners.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" \
+  -lm -o build/oracle/gen_scalar_fp_corners
+build/oracle/gen_scalar_fp_corners | lake exe rjtest -
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).
@@ -82,7 +126,8 @@ python3 -I tools/tests/test_gen_vectors.py
 
 # Every vector of the entries with a registered Lean mirror; the translation status derived from
 # the results must equal the committed inventory/lean_status.json, and the inventory (which reads
-# it) must regenerate identically.
+# it) must regenerate identically. run_vectors.sh reuses the shard results it cached for the same
+# rjtest binary, entry_points.jsonl, vector files and selection (an earlier replay of this build).
 scripts/run_vectors.sh --registered
 python3 -I tools/lean_status.py
 git diff --exit-code -- inventory/lean_status.json

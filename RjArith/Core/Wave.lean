@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MIT
+import RjArith.Core.BitVecRuntime
 /-!
 Wave-level operand vocabulary and EXEC lifting.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:87-101 @ e74d2436

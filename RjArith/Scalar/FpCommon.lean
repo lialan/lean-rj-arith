@@ -1,0 +1,184 @@
+-- SPDX-License-Identifier: MIT
+import RjArith.Amdgpu.Fp.Binary
+import RjArith.Float.Half
+import RjArith.Scalar.Basic
+
+/-!
+# Scalar FP16/FP32: shared encodings and status classifiers
+
+Helpers shared by the scalar FP kernels (`RjArith.Scalar.{Fp,FpCompare,Convert,Round,Fma,Pseudo}`),
+in their own namespace (the scalar integer unit owns `RjArith.Scalar`), opened by those files:
+
+- FP16/FP32 encoding constants of a 32-bit scalar word (upstream's `template <bool Half>`
+  parameters; an FP16 operand occupies the low half of its word);
+- `wordF16ToF32` and `floatToF16Word`: `f16_to_float` (`Float.Convert.widen` without quieting)
+  of a word's low half and `float_to_f16` (`Float.Half.floatToF16`) zero-extended to a word;
+- `prepareGfx1150` (`prepare_gfx1150_scalar`), the semantics policy of the gfx1150 forms;
+- the scalar FP status classifiers of `scalar/fp_status.h` (`scalarInputCauses`,
+  `scalarResultCauses`, `scalarFmaCauses`);
+- `belowFlushThreshold`, the exact-value tininess test of the loose MUL and FMA output flush.
+
+The FP32 cases reuse the shared VALU helpers (`Amdgpu.flushDenormF32`, `Amdgpu.Fp.isNaNF32`,
+`Amdgpu.Fp.binaryInputCausesF32`); the scalar FP16 FMA is `Amdgpu.Fp.HalfFma.halfFmaValue`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/fp_status.h:20-123 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/gfx1150_policy.h:12-19 @ e74d2436
+-/
+namespace RjArith.Scalar.FpCommon
+open RjArith.Float RjArith.Amdgpu
+
+/-! ## Encodings of a scalar word -/
+
+/-- The sign bit (`Half ? 0x8000 : 0x80000000`). -/
+def fpSign (half : Bool) : BitVec 32 := if half then 0x8000 else 0x80000000
+/-- The magnitude mask (`sign - 1`). -/
+def fpMag (half : Bool) : BitVec 32 := if half then 0x7fff else 0x7fffffff
+/-- The infinity magnitude, also the exponent mask. -/
+def fpInf (half : Bool) : BitVec 32 := if half then 0x7c00 else 0x7f800000
+/-- The quiet bit of a NaN. -/
+def fpQuiet (half : Bool) : BitVec 32 := if half then 0x200 else 0x400000
+/-- The smallest normal magnitude. -/
+def fpNormal (half : Bool) : BitVec 32 := if half then 0x400 else 0x800000
+/-- The encoding of 1.0. -/
+def fpOne (half : Bool) : BitVec 32 := if half then 0x3c00 else 0x3f800000
+
+/-- The operand bits of a scalar word: FP16 operands keep the low half (`a &= 65535`). -/
+def fpWord (half : Bool) (x : BitVec 32) : BitVec 32 := if half then x &&& 0xffff else x
+
+/-- Guest input flushing of a scalar operand: a zero exponent field keeps only the sign
+(`if (!(x & inf)) x &= sign`); FP32 is `flush_denorm_f32`. -/
+def flushInput (half : Bool) (x : BitVec 32) : BitVec 32 :=
+  if half then (if x &&& 0x7c00 == 0 then x &&& 0x8000 else x) else flushDenormF32 x
+
+/-- Whether the operand bits encode a NaN (`(x & magnitude) > infinity`). -/
+def isNaNBits (half : Bool) (x : BitVec 32) : Bool :=
+  if half then x &&& 0x7fff > 0x7c00 else Amdgpu.Fp.isNaNF32 x
+
+/-- The value of finite operand bits (`scalar_fp_value<Half>`: the FP16 low half or the FP32
+word; garbage for NaNs and infinities, which callers exclude).
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/fp_status.h:20-23 @ e74d2436 -/
+def fpValue (half : Bool) (bits : BitVec 32) : Exact :=
+  if half then Format.f16.finiteValue (bits.setWidth 16) else Format.f32.finiteValue bits
+
+/-- The finite value of result bits, `none` for NaNs and infinities. -/
+def fpValue? (half : Bool) (bits : BitVec 32) : Option Exact :=
+  if half then Format.f16.toExact? (bits.setWidth 16) else Format.f32.toExact? bits
+
+/-! ## gfx1150 policy -/
+
+/-- `prepare_gfx1150_scalar`: mode 3 is UNSUPPORTED_FP_STATUS; Compatibility resolves to strict;
+reserved modes are INVALID_FLAGS. Returns the resolved flags.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/gfx1150_policy.h:12-19 @ e74d2436 -/
+def prepareGfx1150 (flags : BitVec 64) : Except RjError (BitVec 64) := do
+  if flags &&& semanticsMask == semStrictWithFpStatus then throw .unsupportedFpStatus
+  resolveAndValidate flags semStrict
+
+/-! ## Conversions -/
+
+/-- `f16_to_float` of the low half of a scalar word: exact, a NaN keeping its payload
+unquieted.
+Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-41 @ e74d2436 -/
+def wordF16ToF32 (x : BitVec 32) : BitVec 32 := Float.Convert.widen .f16 .f32 false (x.setWidth 16)
+
+/-- `float_to_f16(value, saturate)` zero-extended to a scalar word. -/
+def floatToF16Word (x : BitVec 32) (saturate : Bool := false) : BitVec 32 :=
+  (Float.Half.floatToF16 x saturate).setWidth 32
+
+/-! ## Loose output flush -/
+
+/-- Whether an exact value is below the output-flush threshold of the loose MUL and FMA models
+(`2^-14 - 2^-26` for FP16 results, `2^-126 - 2^-151` for FP32): a quarter subnormal ULP below
+the smallest normal, the values that round to it only by unbounded-exponent rounding. MUL tests
+the magnitude of the product, FMA the sum with the result's sign folded in.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:123-130 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:88-99 @ e74d2436 -/
+def belowFlushThreshold (half : Bool) (x : Exact) : Bool :=
+  let threshold :=
+    if half then Exact.sub .nearestEven (.pow2 (-14)) (.pow2 (-26))
+    else Exact.sub .nearestEven (.pow2 (-126)) (.pow2 (-151))
+  x.cmp threshold == .lt
+
+/-! ## FP status (`scalar/fp_status.h`) -/
+
+/-- `scalar_input_causes<Half>`: INVALID for a signaling NaN, else INPUT_DENORM for a nonzero
+subnormal unless the guest flushes input denormals (FP32: `binary_input_causes_f32`).
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/fp_status.h:25-38 @ e74d2436 -/
+def scalarInputCauses (half : Bool) (bits : BitVec 32) (g : GuestFp) : BitVec 32 :=
+  if half then
+    let m := bits &&& 0x7fff
+    if m > 0x7c00 && m &&& 0x200 == 0 then exceptionInvalid
+    else if !g.flushIn && m != 0 && m < 0x400 then exceptionInputDenorm
+    else 0
+  else Amdgpu.Fp.binaryInputCausesF32 bits g
+
+/-- `scalar_result_causes<Half>`, gfx1150's inherited classifier of a finite exact value against
+the stored result: nothing when the result has the exact value (zeros of either sign are equal,
+as `double` comparison makes them); otherwise INEXACT with OVERFLOW by rocjitsu's thresholds
+(`|exact| ≥ 2^16 - 2^4` (FP16) or `2^128 - 2^103` (FP32) to nearest, `> limit - ulp` when
+rounding outward, `≥ limit` otherwise), else UNDERFLOW when the stored magnitude is below the
+smallest normal.
+
+Upstream passes a 53-bit round-to-odd `double` of the exact value; the equality and the
+threshold comparisons (thresholds of at most 25 significant bits) agree on the exact value.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/fp_status.h:40-61 @ e74d2436 -/
+def scalarResultCauses (half : Bool) (exact : Exact) (result : BitVec 32) (rounding : RoundingMode) :
+    BitVec 32 :=
+  if (fpValue? half result).any (fun r => r.cmp exact == .eq) then 0
+  else
+    let limitExp : Int := if half then 16 else 128
+    let ulpExp : Int := if half then 5 else 104
+    let limit := Exact.pow2 limitExp
+    let mag := exact.abs
+    let positive := exact.sig != 0 && !exact.neg
+    let negative := exact.sig != 0 && exact.neg
+    let outward := (rounding == .towardPos && positive) || (rounding == .towardNeg && negative)
+    let overflow :=
+      if rounding == .nearestEven then
+        mag.cmp (Exact.sub .nearestEven limit (.pow2 (ulpExp - 1))) != .lt
+      else if outward then mag.cmp (Exact.sub .nearestEven limit (.pow2 ulpExp)) == .gt
+      else mag.cmp limit != .lt
+    exceptionInexact |||
+      (if overflow then exceptionOverflow
+       else if result &&& fpMag half < fpNormal half then exceptionUnderflow else 0)
+
+/-- `scalar_fma_causes<Half, Inherited>(flags, a, b, c, result)`: the causes of the scalar FMA
+model (also used for ADD/SUB/MUL lowered to FMA). Inputs are cut to their format, flushed under
+FLUSH_INPUT_DENORMALS and classified (`scalarInputCauses`); INVALID for 0 × ∞ and for an
+infinite product against an opposite infinite C (non-NaN operands); for finite operands the
+rounding of the exact `a * b + c` against `result`: gfx1150's inherited rule
+(`scalarResultCauses`, `inherited`) or the shared rule (`RjArith.Float.roundingCauses`, skipped
+for an exact zero). A NaN result drops INPUT_DENORM.
+
+The inherited rule's FP64 TwoSum with an odd-nudged sum is the 53-bit round-to-odd value of the
+exact sum (operands of FP16/FP32 cannot overflow FP64), on which `scalarResultCauses` decides as
+on the exact value; the shared rule's `fma_finite_round_odd` likewise.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/fp_status.h:63-123 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/rounding_status.h:42-66 @ e74d2436 -/
+def scalarFmaCauses (half inherited : Bool) (g : GuestFp) (a b c result : BitVec 32) : BitVec 32 :=
+  let s := fpSign half
+  let m := fpMag half
+  let inf := fpInf half
+  let prep (x : BitVec 32) : BitVec 32 :=
+    let x := x &&& (s ||| m)
+    if g.flushIn then flushInput half x else x
+  let a := prep a
+  let b := prep b
+  let c := prep c
+  let causes := scalarInputCauses half a g ||| scalarInputCauses half b g |||
+    scalarInputCauses half c g
+  let x := a &&& m
+  let y := b &&& m
+  let z := c &&& m
+  let invalid := (x == 0 && y == inf) || (x == inf && y == 0) ||
+    ((x == inf || y == inf) && x ≤ inf && y ≤ inf && z == inf && (a ^^^ b ^^^ c) &&& s != 0)
+  let causes := if invalid then causes ||| exceptionInvalid else causes
+  let causes :=
+    if x < inf && y < inf && z < inf then
+      let exact := Exact.fma g.rounding (fpValue half a) (fpValue half b) (fpValue half c)
+      if inherited then causes ||| scalarResultCauses half exact result g.rounding
+      else if exact.sig = 0 then causes
+      else if half then causes ||| (roundingCauses .f16 g.rounding exact (result.setWidth 16)).causes
+      else causes ||| (roundingCauses .f32 g.rounding exact result).causes
+    else causes
+  if result &&& m > inf then causes &&& ~~~exceptionInputDenorm else causes
+
+end RjArith.Scalar.FpCommon

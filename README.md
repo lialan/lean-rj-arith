@@ -69,3 +69,10 @@ python3 -I tools/lean_status.py          # -> inventory/lean_status.json
 python3 -I tools/build_mapping.py && python3 -I tools/report.py   # lean.status, reports/translation_progress.md
 scripts/ci.sh                            # build, lint, runner and generator tests, vectors of registered entries
 ```
+
+`run_vectors.sh` splits large vector files into shards replayed in parallel (`--jobs`, `--shards`)
+and caches the runner output of every shard in `build/vector_cache/`, keyed on the sha256 of the
+rjtest binary, of `inventory/db/entry_points.jsonl`, of the vector file and of the selection, so a
+second replay of the same build (such as the one in `scripts/ci.sh`) reuses it. `--no-cache`
+replays everything; the cache keeps at most `VECTOR_CACHE_MAX_MB` (default 1024) MiB, and
+`rm -rf build/vector_cache` empties it.

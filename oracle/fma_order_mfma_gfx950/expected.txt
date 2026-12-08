@@ -1,0 +1,7 @@
+f32 32x32x1_2b: checked 1851392 skipped 0 A 1851392 B 0 mismatches 0
+f32 16x16x1_4b: checked 925696 skipped 0 A 79552 B 846144 mismatches 0
+f32 4x4x1_16b: checked 231424 skipped 0 A 43392 B 188032 mismatches 0
+f32 32x32x2: checked 1026048 skipped 825344 A 910336 B 115712 mismatches 0
+f32 16x16x4: checked 339968 skipped 585728 A 327424 B 12544 mismatches 0
+f64 16x16x4: checked 65536 mismatches 0
+f64 4x4x4_4b: checked 16384 mismatches 0
