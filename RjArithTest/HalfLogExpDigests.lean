@@ -11,8 +11,9 @@ with full EXEC, lane `i` of call `k` holding input `32 * k + i`; the digest fold
 of every lane's result.
 Upstream: emulation/rocjitsu/lib/arith/tests/math/log_exp_test.cpp:182-259 @ e74d2436
 
-Usage: lake env lean --run tools/tests/check_half_log_exp_digests.lean
+Usage: lake exe check_half_log_exp_digests (compiled; run by scripts/ci.sh)
 -/
+namespace RjArithTest.HalfLogExpDigests
 open RjArith RjArith.Amdgpu.Math
 
 /-- `(denorm_mode, overflow, digests)`; digests in the order LOG signaling, LOG quiet, EXP
@@ -48,20 +49,25 @@ def digestOf (op : UnaryOp) (quiet : Bool) (flags : BitVec 64) : Except RjError 
       digest := (digest ^^^ (r.d.toArray.getD i 0 &&& 0xffff).toNat.toUInt64) * 1099511628211
   return digest
 
+end RjArithTest.HalfLogExpDigests
+
+open RjArith RjArith.Amdgpu.Math RjArithTest.HalfLogExpDigests in
+/-- Every digest, evaluated in parallel (one task per sample, policy and operation). -/
 def main : IO UInt32 := do
+  let jobs := captured.flatMap fun (denormMode, overflow, digests) =>
+    [(UnaryOp.log, false, digests[0]!), (.log, true, digests[1]!), (.exp, false, digests[2]!),
+      (.exp, true, digests[3]!)].map fun (op, quiet, want) =>
+      (s!"{repr op} quiet={quiet} denorm={denormMode} overflow={overflow}", want,
+        Task.spawn fun _ => digestOf op quiet (sampleFlags denormMode overflow quiet))
   let mut failures := 0
-  for (denormMode, overflow, digests) in captured do
-    for (op, quiet, want) in
-        [(UnaryOp.log, false, digests[0]!), (.log, true, digests[1]!), (.exp, false, digests[2]!),
-         (.exp, true, digests[3]!)] do
-      let label := s!"{repr op} quiet={quiet} denorm={denormMode} overflow={overflow}"
-      match digestOf op quiet (sampleFlags denormMode overflow quiet) with
-      | .ok got =>
-        unless got == want do
-          IO.eprintln s!"{label}: digest {hexNat got.toNat}, expected {hexNat want.toNat}"
-          failures := failures + 1
-      | .error e =>
-        IO.eprintln s!"{label}: {repr e}"
+  for (label, want, job) in jobs do
+    match job.get with
+    | .ok got =>
+      unless got == want do
+        IO.eprintln s!"{label}: digest {hexNat got.toNat}, expected {hexNat want.toNat}"
         failures := failures + 1
-  IO.println s!"check_half_log_exp_digests: {32 - failures}/32 digests match"
-  return if failures = 0 then 0 else 1
+    | .error e =>
+      IO.eprintln s!"{label}: {repr e}"
+      failures := failures + 1
+  IO.println s!"check_half_log_exp_digests: {jobs.length - failures}/{jobs.length} digests match"
+  return if failures = 0 && jobs.length = 32 then 0 else 1

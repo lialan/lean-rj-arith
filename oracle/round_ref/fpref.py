@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Independent exact-arithmetic reference (Python Fractions) for RjArith.Float.round, written for
 # the review of the Float layer and extended with the explicit rules for unsigned formats and
-# formats without subnormals (RoundOpts.unsignedNegative, RoundOpts.noSubnormalTiny).
+# formats without subnormals (RoundOpts.unsignedNegative, RoundOpts.noSubnormalTiny), and the
+# Rounded.missingNaN outcome of a NaN rule on a format without a NaN (pseudo-cause MISSING).
 # oracle/round_ref/gen.py draws cases from it; oracle/round_ref/check.lean replays them.
 from fractions import Fraction as Fr
 
@@ -19,6 +20,13 @@ FMTS = {
   'fp6E3M2': dict(signed=True, e=3, m=2, bias=3, sp='none', sub=True),
   'fp4E2M1': dict(signed=True, e=2, m=1, bias=1, sp='none', sub=True),
   'e8m0': dict(signed=False, e=8, m=0, bias=127, sp='nanAllOnes', sub=False),
+  # Test-only formats (no predefined Format): the unsigned and no-subnormal rules on formats
+  # without a NaN (missingNaN), the unsigned E5M3 scale, an IEEE format without fraction bits.
+  'uFnuz': dict(signed=False, e=4, m=3, bias=8, sp='fnuz', sub=True),
+  'uE2M1': dict(signed=False, e=2, m=1, bias=1, sp='none', sub=True),
+  'nsE2M1': dict(signed=True, e=2, m=1, bias=1, sp='none', sub=False),
+  'uE5M3': dict(signed=False, e=5, m=3, bias=15, sp='nanAllOnes', sub=True),
+  'ieeeE5M0': dict(signed=True, e=5, m=0, bias=15, sp='ieee', sub=True),
 }
 
 def emin(f): return (1 if f['sub'] else 0) - f['bias']
@@ -36,7 +44,13 @@ def maxval(f): return mag_value(f, maxmag(f))
 def emax(f): return (maxmag(f) >> f['m']) - f['bias']
 def has_negzero(f): return f['signed'] and f['sp'] != 'fnuz' and f['sub']
 def zero_bits(f, neg): return signmask(f) if (neg and has_negzero(f)) else 0
+def has_nan(f):
+  if f['sp'] == 'ieee': return f['m'] != 0
+  if f['sp'] == 'nanAllOnes': return True
+  if f['sp'] == 'fnuz': return f['signed']
+  return False
 def nan_bits(f, neg):
+  if not has_nan(f): return (signmask(f) if neg else 0) | maxmag(f)
   if f['sp'] == 'ieee': return (signmask(f) if neg else 0) | (((1 << f['e']) - 1) << f['m']) | (1 << (f['m'] - 1))
   if f['sp'] == 'nanAllOnes': return (signmask(f) if neg else 0) | magmask(f)
   if f['sp'] == 'fnuz': return signmask(f)
@@ -61,6 +75,11 @@ def rnd(v, Q, mode, neg):
   return fl + (1 if up else 0)
 
 INV, DEN, DIV0, OVF, UNF, INX = 1, 2, 4, 8, 16, 32
+MISSING = 0x100  # not an RJ_ARITH bit: the Rounded.missingNaN outcome
+
+def nan_rule(f, neg):
+  """The NaN rules' result: the format's NaN with invalid, missingNaN without a NaN."""
+  return nan_bits(f, neg), INV | (0 if has_nan(f) else MISSING)
 
 def smallest_bits(f, neg):
   """The smallest-magnitude encoding: zero, or the smallest normal without subnormals."""
@@ -68,14 +87,14 @@ def smallest_bits(f, neg):
 
 def tiny_ref(f, neg, unf, rule):
   """A format without subnormals below its smallest normal (RoundOpts.noSubnormalTiny)."""
-  if rule == 'nan': return nan_bits(f, neg), INV
+  if rule == 'nan': return nan_rule(f, neg)
   return smallest_bits(f, neg), INX | (UNF if unf else 0)
 
 def round_ref(f, neg, v, mode, tin, flush, sat, need_inexact, neg_rule='nan', tiny_rule='nan'):
   """v >= 0 Fraction, neg its sign. Returns (bits, causes)."""
   if not f['signed'] and neg:
     if v == 0: neg = False
-    elif neg_rule == 'nan': return nan_bits(f, False), INV
+    elif neg_rule == 'nan': return nan_rule(f, False)
     elif neg_rule == 'smallest': return smallest_bits(f, False), INX
     else: neg = False
   if v == 0:
@@ -98,7 +117,9 @@ def round_ref(f, neg, v, mode, tin, flush, sat, need_inexact, neg_rule='nan', ti
   tiny = {'before': tb, 'unbounded': tu, 'after': td}[tin]
   if flush and tiny:
     if f['sub']: return zero_bits(f, neg), INX | UNF
-    return tiny_ref(f, neg, True, tiny_rule)
+    # No zero to flush to: the delivered smallest normal is not tiny under 'after' (Round.lean
+    # tinyUnderflow), as without flushing.
+    return tiny_ref(f, neg, tin != 'after', tiny_rule)
   if not f['sub'] and td:
     return tiny_ref(f, neg, tiny and tin != 'after', tiny_rule)
   inexact = rd != v

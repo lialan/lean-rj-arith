@@ -29,13 +29,14 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:1-337 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
+open HalfLane
 
 /-! ## Integer model (`trig_model.h`) -/
 
 /-- The captured coefficients `coefficients[4][32]` in units of 2^-26, flattened row-major: rows
 constant, linear, quadratic, cubic; columns 0..15 sine and 16..31 cosine over the first octant.
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig_coefficients.h:16-33 @ e74d2436 -/
-def trigCoefficients : Array Int := #[
+def trigCoefficients : Vector Int 128 := #v[
   0, 3292874, 6577818, 9846914, 13092288, 16306122, 19480674, 22608294,
   25681450, 28692736, 31634898, 34500850, 37283686, 39976702, 42573412, 45067558,
   67108864, 67028028, 66785716, 66382510, 65819384, 65097694, 64219178, 63185952,

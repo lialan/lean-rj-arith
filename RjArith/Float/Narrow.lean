@@ -11,7 +11,12 @@ bit; `RjArith.Float.round` stays the exact-value path for everything else.
 
 The shared shape (`finite_narrow.h`, `fp8_narrow_impl.h`, `scaled_narrow_impl.h`):
 
-1. NaN and overflow codes are decided on the FP32 magnitude first (per format and policy);
+1. NaN codes are decided on the FP32 magnitude first (per format and policy), and so is overflow
+   in `narrowFinite` (a magnitude above the largest value saturates); FP8 and scaled FP8
+   (`narrowFp8`, `scaledNarrowFp8Gfx950`) decide overflow after rounding, by the clamp of step 4,
+   except that a target exponent at or above the top of the range (16 for E4M3, 31 for BF8, 32
+   for E5M3 and FNUZ BF8; infinities included) gives the limit directly (`fp8_narrow_impl.h`:
+   "Overflow is decided after rounding near the boundary");
 2. the significand gets its hidden bit and the exponent is rebiased to the target; a target
    subnormal has `alignment = 1 - exponent`;
 3. rounding, by `Rounding`:

@@ -14,6 +14,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/tanh_gfx1250.cpp:1-117 @ e74d243
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
+open UnaryLane HalfLane
 
 /-- `tanh_bits`: a NaN input is quieted; any other input calls glibc `tanhf` (gap G1).
 Upstream: emulation/rocjitsu/lib/arith/src/math/tanh_gfx1250.cpp:20-26 @ e74d2436 -/

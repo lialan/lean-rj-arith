@@ -15,6 +15,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/bf16_gfx1250.cpp:1-225 @ e74d243
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
+open UnaryLane HalfLane
 
 /-- The BF16 operations (`Bf16MathOp`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/x86_64/bf16_math.h:13 @ e74d2436 -/

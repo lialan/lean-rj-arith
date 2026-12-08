@@ -5,12 +5,14 @@
 docs/SPEC.md section 5, requirement 3: a lookup table of the core library is allowed only when
 copied verbatim from upstream, with a check that regenerates or hashes it from the pinned source.
 Each entry of TABLES names a Lean definition (file, `def` name) whose value is one literal list
-(`#v[...]`, `#[...]` or `[...]`) of integers, and the upstream C array (file relative to RJ_DIR,
-array name) it copies; the integer literals of both, in order, must be equal. Multi-dimensional C
-arrays and arrays of structures are flattened in source order (the Lean copy is one flat list), C
-comments are ignored, a minus sign directly after `[`, `{`, `(` or `,` belongs to its literal, and
-an initializer written as an expression (`65462U | (1925U << 16)`) is copied as the same
-expression, so its literals compare in order.
+(`#v[...]` or `[...]`) of integers, and the upstream C array (file relative to RJ_DIR, array name)
+it copies; the integer literals of both, in order, must be equal. Multi-dimensional C arrays and
+arrays of structures are flattened in source order (the Lean copy is one flat list), C comments
+are ignored, a minus sign directly after `[`, `{`, `(` or `,` belongs to its literal, and an
+initializer written as an expression (`65462U | (1925U << 16)`) is copied as the same
+expression, so its literals compare in order. A name with no C array is a scalar initializer
+(`NAME = ...;`), whose literals are the table in order (`c1 = upper ? 12102221u : 12102203u`
+is the two-element table `{upper, lower}`).
 
 Usage: check_lean_tables.py RJ_DIR [--root REPO]
   RJ_DIR  emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -22,20 +24,27 @@ import re
 import sys
 
 MATH = 'lib/arith/src/math/'
-MODELS = 'RjArith/Amdgpu/Math/Models.lean'
+MATH_TABLES = 'RjArith/Amdgpu/Math/Tables.lean'
 TABLES = [
     ('RjArith/Lane/ScreenPartition.lean', 'screenPartitionTable',
      'lib/arith/src/register/screen_partition.cpp', 'screen_partition_table'),
-    (MODELS, 'expCoefficients', MATH + 'exp_model.h', 'coefficients'),
-    (MODELS, 'logCoefficients', MATH + 'log_model.h', 'coefficients'),
-    (MODELS, 'rcpCoefficients', MATH + 'rcp_model.h', 'rcp_coefficients'),
-    (MODELS, 'rcpCorrectionOffsets', MATH + 'rcp_model.h', 'kAmdgpuRcpCorrectionOffsets'),
-    (MODELS, 'rcpCorrections', MATH + 'rcp_model.h', 'kAmdgpuRcpCorrections'),
-    (MODELS, 'rsqCoefficients', MATH + 'rsq_model.h', 'coefficients'),
-    (MODELS, 'rsqCorrectionOffsets', MATH + 'rsq_model.h', 'kAmdgpuRsqCorrectionOffsets'),
-    (MODELS, 'rsqCorrections', MATH + 'rsq_model.h', 'kAmdgpuRsqCorrections'),
-    (MODELS, 'sqrtCoefficients', MATH + 'sqrt_model.h', 'coefficients'),
-    (MODELS, 'sqrtCorrections', MATH + 'sqrt_model.h', 'corrections'),
+    (MATH_TABLES, 'expCoefficients', MATH + 'exp_model.h', 'coefficients'),
+    (MATH_TABLES, 'logCoefficients', MATH + 'log_model.h', 'coefficients'),
+    (MATH_TABLES, 'rcpCoefficients', MATH + 'rcp_model.h', 'rcp_coefficients'),
+    (MATH_TABLES, 'rcpCorrectionOffsets', MATH + 'rcp_model.h', 'kAmdgpuRcpCorrectionOffsets'),
+    (MATH_TABLES, 'rcpCorrections', MATH + 'rcp_model.h', 'kAmdgpuRcpCorrections'),
+    (MATH_TABLES, 'rsqCoefficients', MATH + 'rsq_model.h', 'coefficients'),
+    (MATH_TABLES, 'rsqCorrectionOffsets', MATH + 'rsq_model.h', 'kAmdgpuRsqCorrectionOffsets'),
+    (MATH_TABLES, 'rsqCorrections', MATH + 'rsq_model.h', 'kAmdgpuRsqCorrections'),
+    (MATH_TABLES, 'sqrtCoefficients', MATH + 'sqrt_model.h', 'coefficients'),
+    (MATH_TABLES, 'sqrtCorrections', MATH + 'sqrt_model.h', 'corrections'),
+    (MATH_TABLES, 'logNearOneNegativeC1', MATH + 'log_model.h', 'c1'),
+    (MATH_TABLES, 'logNearOneNegativeC2', MATH + 'log_model.h', 'c2'),
+    (MATH_TABLES, 'logNearOneNegativeC3', MATH + 'log_model.h', 'c3'),
+    (MATH_TABLES, 'logNearOnePositiveConstants', MATH + 'log_model.h', 'constants'),
+    (MATH_TABLES, 'logNearOnePositiveLinears', MATH + 'log_model.h', 'linears'),
+    (MATH_TABLES, 'logNearOnePositiveQuadratics', MATH + 'log_model.h', 'quadratics'),
+    (MATH_TABLES, 'logNearOnePositiveCubics', MATH + 'log_model.h', 'cubics'),
     ('RjArith/Amdgpu/Math/Trig.lean', 'trigCoefficients', MATH + 'trig_coefficients.h',
      'coefficients'),
     ('RjArith/Amdgpu/Math/TrigPreop.lean', 'twoOverPiChunks', MATH + 'trig_preop.cpp', 'chunks'),
@@ -52,7 +61,7 @@ def ints(text):
 
 def lean_table(path, name):
     text = open(path).read()
-    m = re.search(r'^def ' + re.escape(name) + r'\b[^\n]*:=\s*(#v|#)?\[', text, re.M)
+    m = re.search(r'^def ' + re.escape(name) + r'\b[^\n]*:=\s*(#v)?\[', text, re.M)
     if not m:
         raise ValueError(f'{path}: no literal list for def {name}')
     end = text.index(']', m.end())
@@ -63,7 +72,10 @@ def c_table(path, name):
     text = open(path).read()
     m = re.search(r'(?<![A-Za-z0-9_])' + re.escape(name) + r'\s*(\[[^\]]*\]\s*)+=\s*\{', text)
     if not m:
-        raise ValueError(f'{path}: no array {name}')
+        m = re.search(r'(?<![A-Za-z0-9_])' + re.escape(name) + r'\s*=(?!=)\s*([^;{]*);', text)
+        if not m:
+            raise ValueError(f'{path}: no array {name}')
+        return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', m.group(1)))
     depth, end = 1, m.end()
     while depth:
         if end == len(text):

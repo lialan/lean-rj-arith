@@ -19,19 +19,30 @@ values instead, computed here with exact integer interval arithmetic and no tabl
 Both bounds are rounded to FP16; when they agree the common value is the correctly rounded
 result. Otherwise the precision doubles (64 to 2048 bits). Results that are exact (`exp2` of an
 integer, `log2` of a power of two) are computed exactly, every other result is irrational, so a
-precision that separates it from the FP16 rounding boundaries exists. An undecided input would
-be an explicit `notTranslated` error rather than a guess.
+precision that separates it from the FP16 rounding boundaries exists. An undecided input is an
+explicit `notTranslated` error rather than a guess, and so is an input outside the domain (a
+non-finite `exp2` input, a zero, negative or non-finite `log2` input), which the callers handle
+before calling.
 
-The exhaustive comparison `oracle/exhaustive/math_unary_f16.c` (pass `g2`: all 65,536 inputs of
-every FP16 EXP and LOG entry in modes 1, 2 and 7 under every combination of input flushing, output
-flushing, FP16_OVFL and IEEE) found no input where the upstream binary64 evaluation and narrowing
-differs from the correctly rounded value, and no undecided input, so there is no exception list.
-The 32 FNV digests of FP16 hardware captures in upstream `MathHalfLogExp.CapturedDigests` also
-match (`tools/tests/check_half_log_exp_digests.lean`).
+That 2048 bits decide every FP16 input is not proved; it is established by computation. The CI
+check `RjArithTest/HalfLogExpDigests.lean` (`lake exe check_half_log_exp_digests`, run by
+`scripts/ci.sh`) evaluates FP16 EXP and LOG on all 65,536 encodings under every denormal mode,
+with and without FP16_OVFL, so every finite input reaches `correctExp2F16` and every positive
+finite input reaches `correctLog2F16`, with both values of `saturate`; an undecided input would
+fail that check. It matches the 32 FNV digests of FP16 hardware captures in upstream
+`MathHalfLogExp.CapturedDigests`. The exhaustive comparison with upstream,
+`oracle/exhaustive/math_unary_f16.c` pass `g2` (all 65,536 inputs of every FP16 EXP and LOG entry
+in modes 1, 2 and 7 under every combination of input flushing, output flushing, FP16_OVFL and
+IEEE; run by hand, not by `scripts/ci.sh`), found no input where the upstream binary64 evaluation
+and narrowing differs from the correctly rounded value, so there is no exception list.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:40-80 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
+
+/-! ## Interval search -/
+
+namespace G2
 
 /-- `⌈√n⌉`. -/
 def ceilSqrt (n : Nat) : Nat :=
@@ -97,10 +108,18 @@ def searchRound (saturate : Bool) (bounds : Nat → Int × Int × Int) : Option 
     let a := roundF16 saturate lo e
     if a == roundF16 saturate hi e then some a else none
 
+end G2
+
+open G2
+
+/-! ## Entry points -/
+
 /-- Correctly rounded FP16 `exp2` of a finite FP16 input, clamped to [-32, 32] like upstream
-(gap G2): `+∞` or, when `saturate`, `0x7bff` on overflow.
+(gap G2): `+∞` or, when `saturate`, `0x7bff` on overflow. A non-finite input is an error.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:73-77 @ e74d2436 -/
-def correctExp2F16 (x : BitVec 16) (saturate : Bool) : Except RjError (BitVec 16) :=
+def correctExp2F16 (x : BitVec 16) (saturate : Bool) : Except RjError (BitVec 16) := do
+  if x &&& 0x7c00 == 0x7c00 then
+    throw (.notTranslated s!"G2 exp2 of FP16 {x}: the input is not finite")
   let v := Format.f16.finiteValue x
   let m : Int := (if v.neg then -1 else 1) * ((v.sig * 2 ^ (v.exp + 24).toNat : Nat) : Int)
   let m := max (-32 * 2 ^ 24) (min (32 * 2 ^ 24) m)
@@ -111,9 +130,12 @@ def correctExp2F16 (x : BitVec 16) (saturate : Bool) : Except RjError (BitVec 16
     | some r => return r
     | none => throw (.notTranslated s!"G2 exp2 of FP16 {x} undecided at 2048 bits")
 
-/-- Correctly rounded FP16 `log2` of a positive finite nonzero FP16 input (gap G2).
+/-- Correctly rounded FP16 `log2` of a positive finite nonzero FP16 input (gap G2). A zero,
+negative or non-finite input is an error.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:62-72 @ e74d2436 -/
-def correctLog2F16 (x : BitVec 16) (saturate : Bool) : Except RjError (BitVec 16) :=
+def correctLog2F16 (x : BitVec 16) (saturate : Bool) : Except RjError (BitVec 16) := do
+  if x &&& 0x8000 != 0 || x &&& 0x7fff == 0 || x &&& 0x7c00 == 0x7c00 then
+    throw (.notTranslated s!"G2 log2 of FP16 {x}: the input is not positive and finite")
   let v := Format.f16.finiteValue x
   let width := bitLen v.sig
   -- `x = y * 2^E` with `y = sig * 2^-(width - 1) ∈ [1, 2)`.
@@ -129,7 +151,8 @@ def correctLog2F16 (x : BitVec 16) (saturate : Bool) : Except RjError (BitVec 16
 /-! ## Examples -/
 
 /-- Exact and rounded results: `exp2 1 = 2`, `exp2 0.5 = √2 ≈ 0x3da8`, `exp2 -1 = 0.5`,
-`exp2 16` overflows, `log2 2 = 1`, `log2 3 ≈ 1.585 = 0x3e57`, `log2 0.75 ≈ -0.415 = 0xb6a4`. -/
+`exp2 16` overflows, `log2 2 = 1`, `log2 3 ≈ 1.585 = 0x3e57`, `log2 0.75 ≈ -0.415 = 0xb6a4`;
+`exp2 ∞`, `log2 0` and `log2 -1` are errors. -/
 theorem correct_examples :
     (correctExp2F16 0x3c00 false).toOption = some 0x4000 ∧
     (correctExp2F16 0x3800 false).toOption = some 0x3da8 ∧
@@ -138,7 +161,10 @@ theorem correct_examples :
     (correctExp2F16 0x4c00 true).toOption = some 0x7bff ∧
     (correctLog2F16 0x4000 false).toOption = some 0x3c00 ∧
     (correctLog2F16 0x4200 false).toOption = some 0x3e57 ∧
-    (correctLog2F16 0x3a00 false).toOption = some 0xb6a4 := by
+    (correctLog2F16 0x3a00 false).toOption = some 0xb6a4 ∧
+    (correctExp2F16 0x7c00 false).toOption = none ∧
+    (correctLog2F16 0x0000 false).toOption = none ∧
+    (correctLog2F16 0xbc00 false).toOption = none := by
   decide +kernel
 
 end RjArith.Amdgpu.Math
