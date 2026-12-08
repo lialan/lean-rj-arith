@@ -12,7 +12,7 @@ Entry-point mirrors of `src/math/cdna_unary.cpp`, `cdna_half.cpp`, `rcp_iflag.cp
 `tanh_gfx1250.cpp` (declared in `rj_arith_math.h`). The kernels are in
 `RjArith.Amdgpu.Math` (`Cdna`, `RcpIflag`, `Bf16`, `Trig`, `TrigPreop`, `Tanh`); the mirror
 shapes are `unaryMirror` (FP32, FP16 and BF16), `preopMirror` (FP64 in two VGPRs) and
-`withModeOperand` (gfx908 FP16 SIN/COS, whose controls are the scalar `mode`).
+`halfTrigModeMirror` (gfx908 FP16 SIN/COS, whose controls are the scalar `mode`).
 
 NaN freedom follows docs/SPEC.md §3 and the inventory: mode 0 is loose; modes 1 and 7 are
 NaN-free where the inventory says `loose`, mode 1 per call where it says `per-call`; every
@@ -21,7 +21,7 @@ other mode is bit-exact. Gaps: G1 (`tanhf`, `RjArith.Amdgpu.Math.tanhBits`) and 
 -/
 namespace RjArith.Api
 open RjArith RjArith.Amdgpu
-open RjArith.Amdgpu.Math (unaryMirror preopMirror withModeOperand)
+open RjArith.Amdgpu.Math (unaryMirror preopMirror halfTrigModeMirror)
 
 /-- `V_RCP_F32`, gfx942, Wave32: `cdnaEntry .gfx942 .rcp`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_unary.cpp:100-104 @ e74d2436 -/
@@ -682,25 +682,25 @@ def rj_arith_v_cos_f16_w64_gfx12 : Mirror :=
 /-- `V_SIN_F16`, gfx908, Wave32: `halfTrigEntryGfx908 false`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:292-301 @ e74d2436 -/
 def rj_arith_v_sin_f16_w32_gfx908 : Mirror :=
-  withModeOperand <| unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
+  halfTrigModeMirror <| unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
     Math.halfTrigEntryGfx908 false flags inst exec d a
 
 /-- `V_SIN_F16`, gfx908, Wave64: `halfTrigEntryGfx908Wave64 false`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:304-313 @ e74d2436 -/
 def rj_arith_v_sin_f16_w64_gfx908 : Mirror :=
-  withModeOperand <| unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
+  halfTrigModeMirror <| unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
     Math.halfTrigEntryGfx908Wave64 false flags inst exec d a
 
 /-- `V_COS_F16`, gfx908, Wave32: `halfTrigEntryGfx908 true`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:316-325 @ e74d2436 -/
 def rj_arith_v_cos_f16_w32_gfx908 : Mirror :=
-  withModeOperand <| unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
+  halfTrigModeMirror <| unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
     Math.halfTrigEntryGfx908 true flags inst exec d a
 
 /-- `V_COS_F16`, gfx908, Wave64: `halfTrigEntryGfx908Wave64 true`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:328-337 @ e74d2436 -/
 def rj_arith_v_cos_f16_w64_gfx908 : Mirror :=
-  withModeOperand <| unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
+  halfTrigModeMirror <| unaryMirror .f16 "trapsts" ⟨.loose, .exact⟩ fun flags inst exec d a =>
     Math.halfTrigEntryGfx908Wave64 true flags inst exec d a
 
 /-- `V_TRIG_PREOP_F64`, gfx11, Wave32: `rdnaPreopEntry true false`.

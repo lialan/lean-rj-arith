@@ -9,7 +9,7 @@ import RjArith.Amdgpu.Math.TrigPreop
 The FP32, FP16 and BF16 entries of `RjArith.Api.MathB` use `unaryMirror` (for 16-bit formats
 only the written half is free); TRIG_PREOP (`preopMirror`, an FP64 destination in two VGPRs with
 a selector operand) has its own shape, and the gfx908 FP16 SIN/COS entries take their controls
-as the `mode` operand (`withModeOperand`). NaN freedom follows docs/SPEC.md §3 and the
+as the `mode` operand (`halfTrigModeMirror`). NaN freedom follows docs/SPEC.md §3 and the
 inventory's `nan_freedom` (`UnaryFreedom.nanFreeCall`): mode 0 is loose, modes 1 and 7 per the
 entry's rule, every other mode bit-exact.
 -/
@@ -45,7 +45,7 @@ def preopMirror {n : Nat} (status : String) (rule : UnaryFreedom)
 `uint64_t mode` instead of an `instruction_flags` argument): read it and run `m` with it as the
 instruction flags.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:291-337 @ e74d2436 -/
-def withModeOperand (m : Mirror) : Mirror := fun f => do
+def halfTrigModeMirror (m : Mirror) : Mirror := fun f => do
   let mode ← f.word "mode" 64
   m { f with instructionFlags? := some mode }
 

@@ -5,7 +5,7 @@
 The 122 entry points of src/math/cdna_unary.cpp, cdna_half.cpp, rcp_iflag.cpp, bf16_gfx1250.cpp,
 trig.cpp, half_trig.cpp, trig_preop.cpp, cdna_trig_preop.cpp and tanh_gfx1250.cpp each forward
 to one kernel of RjArith/Amdgpu/Math/{Cdna,RcpIflag,Bf16,Trig,TrigPreop,Tanh}.lean behind one of
-three mirror shapes (`unaryMirror`, `preopMirror`, and `withModeOperand` around
+three mirror shapes (`unaryMirror`, `preopMirror`, and `halfTrigModeMirror` around
 `unaryMirror`), so their mirrors and registry are generated from the entry names:
 
 - the kernel and its arguments follow from the upstream file, the operation, the element format,
@@ -223,7 +223,7 @@ def render(entries, ranges, sha):
     w('`tanh_gfx1250.cpp` (declared in `rj_arith_math.h`). The kernels are in')
     w('`RjArith.Amdgpu.Math` (`Cdna`, `RcpIflag`, `Bf16`, `Trig`, `TrigPreop`, `Tanh`); the mirror')
     w('shapes are `unaryMirror` (FP32, FP16 and BF16), `preopMirror` (FP64 in two VGPRs) and')
-    w('`withModeOperand` (gfx908 FP16 SIN/COS, whose controls are the scalar `mode`).')
+    w('`halfTrigModeMirror` (gfx908 FP16 SIN/COS, whose controls are the scalar `mode`).')
     w('')
     w('NaN freedom follows docs/SPEC.md §3 and the inventory: mode 0 is loose; modes 1 and 7 are')
     w('NaN-free where the inventory says `loose`, mode 1 per call where it says `per-call`; every')
@@ -232,7 +232,7 @@ def render(entries, ranges, sha):
     w('-/')
     w('namespace RjArith.Api')
     w('open RjArith RjArith.Amdgpu')
-    w('open RjArith.Amdgpu.Math (unaryMirror preopMirror withModeOperand)')
+    w('open RjArith.Amdgpu.Math (unaryMirror preopMirror halfTrigModeMirror)')
     w('')
     for e in entries:
         shape, fmt, call, short = kernel(e)
@@ -259,7 +259,7 @@ def render(entries, ranges, sha):
         if shape == 'unary':
             w(f'  unaryMirror .{fmt} "{status}" {rule} fun flags inst exec d a =>')
         elif shape == 'mode':
-            w(f'  withModeOperand <| unaryMirror .{fmt} "{status}" {rule} fun flags inst exec d a =>')
+            w(f'  halfTrigModeMirror <| unaryMirror .{fmt} "{status}" {rule} fun flags inst exec d a =>')
         else:
             w(f'  preopMirror (n := {wave}) "{status}" {rule} fun flags inst exec d aHigh b =>')
         w(f'    Math.{call}')
