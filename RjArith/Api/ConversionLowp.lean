@@ -191,6 +191,64 @@ def wideWiden (n r ra : Nat) (src : Scaled.WSource) (dst : Scaled.WDest) (byteSc
 
 /-! ## Builders on complete frames -/
 
+/-- On a complete frame an FP8/BF8 widening mirror, Wave32, is the entry prologue and the kernel on
+the frame's operands (the controls: `mode` when `modeWord`, else the instruction flags). -/
+theorem widenWave32_eq (r : Nat) (bf8 packed half : Bool) (policy : Fp8.WidenPolicy)
+    (looseCompat modeWord : Bool) (flags inst mode : BitVec 64) (exec : BitVec 32)
+    (d : Vector (Vgpr 32) r) (a : Vgpr 32) :
+    widenWave32 r bf8 packed half policy looseCompat modeWord (.complete flags (some inst)
+        (some exec.toNat) [("mode", .ofWord mode), ("d", .ofVgprs d), ("a", .ofVgpr a)]) =
+      (do
+        let m := if modeWord then mode else inst
+        let fl ← if looseCompat then looseOnly flags false else resolveAndValidate flags semStrict
+        lowpOut (if half then .f16 else .f32) (freeIn looseCompat flags)
+            (if half && !packed then halfElem m else allElems) <$>
+          Fp8.widenWave32 r bf8 packed half policy fl exec m d a) := by
+  cases modeWord <;> frame_simp [widenWave32, readMode]
+
+/-- On a complete frame an FP8/BF8 widening mirror, Wave64, is the entry prologue and the kernel on
+the frame's operands. -/
+theorem widenWave64_eq (r : Nat) (bf8 packed half : Bool) (policy : Fp8.WidenPolicy)
+    (looseCompat modeWord : Bool) (flags inst mode : BitVec 64) (exec : BitVec 64)
+    (d : Vector (Vgpr 64) r) (a : Vgpr 64) :
+    widenWave64 r bf8 packed half policy looseCompat modeWord (.complete flags (some inst)
+        (some exec.toNat) [("mode", .ofWord mode), ("d", .ofVgprs d), ("a", .ofVgpr a)]) =
+      (do
+        let m := if modeWord then mode else inst
+        let fl ← if looseCompat then looseOnly flags false else resolveAndValidate flags semStrict
+        lowpOut (if half then .f16 else .f32) (freeIn looseCompat flags)
+            (if half && !packed then halfElem m else allElems) <$>
+          Fp8.widenWave64 r bf8 packed half policy fl exec m d a) := by
+  cases modeWord <;> frame_simp [widenWave64, readMode]
+
+/-- On a complete frame an FP8/BF8 narrowing mirror, Wave32, is the kernel on the frame's operands
+(B zero when the entry has none). -/
+theorem narrowWave32_eq (bf8 stochastic half : Bool) (e : Fp8.NarrowEntry) (modeWord hasB : Bool)
+    (flags inst mode : BitVec 64) (exec : BitVec 32) (d a b : Vgpr 32) :
+    narrowWave32 bf8 stochastic half e modeWord hasB (.complete flags (some inst)
+        (some exec.toNat) [("mode", .ofWord mode), ("d", .ofVgpr d), ("a", .ofVgpr a),
+          ("b", .ofVgpr b)]) =
+      (let m := if modeWord then mode else inst
+       lowpOut (narrowFormat bf8 e.base) (freeIn false flags && e.policy m != .e5m3)
+           (byteElems stochastic m) <$>
+         Fp8.narrowEntry bf8 stochastic half e flags exec m d a
+           (if hasB then b else Vector.replicate 32 0)) := by
+  cases modeWord <;> cases hasB <;> frame_simp [narrowWave32, readMode]
+
+/-- On a complete frame an FP8/BF8 narrowing mirror, Wave64, is the kernel on the frame's
+operands. -/
+theorem narrowWave64_eq (bf8 stochastic half : Bool) (e : Fp8.NarrowEntry) (modeWord hasB : Bool)
+    (flags inst mode : BitVec 64) (exec : BitVec 64) (d a b : Vgpr 64) :
+    narrowWave64 bf8 stochastic half e modeWord hasB (.complete flags (some inst)
+        (some exec.toNat) [("mode", .ofWord mode), ("d", .ofVgpr d), ("a", .ofVgpr a),
+          ("b", .ofVgpr b)]) =
+      (let m := if modeWord then mode else inst
+       lowpOut (narrowFormat bf8 e.base) (freeIn false flags && e.policy m != .e5m3)
+           (byteElems stochastic m) <$>
+         Fp8.narrowEntryWave64 bf8 stochastic half e flags exec m d a
+           (if hasB then b else Vector.replicate 64 0)) := by
+  cases modeWord <;> cases hasB <;> frame_simp [narrowWave64, readMode]
+
 /-- On a complete frame a scaled narrowing mirror is the kernel on the frame's operands. -/
 theorem scaledNarrow_eq (n : Nat) (src : Source) (dst : Dest) (stochastic : Bool) (ra : Nat)
     (flags inst : BitVec 64) (exec : BitVec n) (d b c : Vgpr n) (a : Vector (Vgpr n) ra) :
