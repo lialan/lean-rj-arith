@@ -53,12 +53,23 @@ status. A mismatch that no item matches fails the run, and so does an item whose
 configuration) ran --calls 32 or more calls without a mismatch (a stale item; smaller runs may
 miss the mismatching call).
 
+Modelled configurations (classification.json `modelled`): configurations whose aliased result
+needs an alias rule (the functional prediction does not hold) and that have a Lean aliased-call
+mirror. The harness records every aliased call of those configurations at every CPU level of the
+host (plan line R, `#record` lines; alias_check.cpp) and `lake exe check_alias_rules`
+(RjArithTest/AliasRules.lean) evaluates the mirror on each: rc and the shared VGPR must match.
+Their functional-prediction mismatches are expected and need no classification; a mirror
+mismatch fails the run, and so does a modelled configuration without records. --smoke always
+includes the modelled entries.
+
 --smoke: a few entries per family (covering the family's configuration classes), --calls 12
 unless given. --report FILE writes the status report (oracle/alias/status.md), --json FILE the
 raw per-configuration results.
 
-Exit: 0 when every mismatch is classified and every classification holds, 1 otherwise, 2 on
-errors (usage, unparsed inventory write orders, build failure, crashed entries, missing results).
+Exit: 0 when every mismatch is classified or modelled, every classification holds and every
+modelled configuration matches its Lean mirror, 1 otherwise, 2 on errors (usage, unparsed
+inventory write orders, build failure, crashed entries, missing results or records, a failing
+`lake exe check_alias_rules`).
 
 Usage: alias_check.py [--entries REGEX] [--family NAME] [--smoke] [--calls N] [--jobs N]
                       [--work DIR] [--report FILE] [--json FILE]
@@ -335,12 +346,16 @@ def plan_params():
         raise Error(f'cannot read the generator parameters of the oracle vector manifest: {e}')
 
 
-def plan_block(info, configs, ncalls, seed, budget):
+def plan_block(info, configs, ncalls, seed, budget, record=()):
+    """The harness plan of one entry; `record`: ids of configurations whose aliased calls are
+    recorded (R lines)."""
     s = gen_vectors.entry_seed(info.name, seed)
     plan = gen_vectors.plan_entry(info, budget, s)
     lines = [f'E {info.index} {info.name} {s} ' + ' '.join(info.fills)]
     for c in configs:
         lines.append(f'A {c["id"]} {c["kind"]} {c["x"]} {c["y"]} {c["sx"]} {c["sy"]} {c["last"]}')
+        if c['id'] in record:
+            lines.append(f'R {c["id"]}')
     for k in select_calls(info, plan, ncalls):
         _cat, flags, ctrl, exec_, density = plan[k]
         lines.append(f'C {k} {flags:x} {ctrl:x} {exec_:x} {density}')
@@ -408,13 +423,15 @@ def run_job(exe, plan):
     p = subprocess.run([exe], input=plan, capture_output=True, text=True)
     if p.returncode:
         raise Error(f'alias harness failed (exit {p.returncode}): {p.stderr[-2000:]}')
-    results, crashes = [], []
+    results, crashes, records = [], [], []
     for line in p.stdout.splitlines():
         if line.startswith('#crash '):
             crashes.append(json.loads(line[7:]))
+        elif line.startswith('#record '):
+            records.append(line[8:])
         elif line:
             results.append(json.loads(line))
-    return results, crashes
+    return results, crashes, records
 
 
 def run(exe, blocks, jobs):
@@ -424,20 +441,56 @@ def run(exe, blocks, jobs):
     for k in range(0, len(blocks), JOB_ENTRIES):
         part = blocks[k:k + JOB_ENTRIES]
         groups.append(''.join(t for *_, t in part))
-    results, crashes = [], []
+    results, crashes, records = [], [], []
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-        for r, c in pool.map(lambda g: run_job(exe, g), groups):
+        for r, c, x in pool.map(lambda g: run_job(exe, g), groups):
             results += r
             crashes += c
-    return results, crashes
+            records += x
+    return results, crashes, records
+
+
+def check_records(records, work):
+    """Evaluate the Lean aliased-call mirrors on the recorded aliased calls (lake exe
+    check_alias_rules): {(entry, configuration): {records, match, first}} and the CPU levels."""
+    levels = set()
+    for line in records:
+        try:
+            levels.add(int(json.loads(line)['flags'], 16) & 0xf)
+        except (ValueError, KeyError, TypeError) as e:
+            raise Error(f'bad record line {line[:200]!r}: {e}')
+    os.makedirs(work, exist_ok=True)
+    src, out = os.path.join(work, 'records.jsonl'), os.path.join(work, 'records.out.jsonl')
+    with open(src, 'w') as fh:
+        fh.write(''.join(r + '\n' for r in records))
+    if os.path.exists(out):
+        os.remove(out)
+    try:
+        p = subprocess.run(['lake', 'exe', 'check_alias_rules', src, out], cwd=ROOT,
+                           capture_output=True, text=True)
+    except OSError as e:
+        raise Error(f'lake exe check_alias_rules: {e}')
+    if p.returncode not in (0, 1) or not os.path.exists(out):
+        raise Error(f'lake exe check_alias_rules failed (exit {p.returncode}): '
+                    f'{(p.stderr or p.stdout)[-2000:]}')
+    got = {}
+    with open(out) as fh:
+        for line in fh:
+            r = json.loads(line)
+            got[(r['entry'], r['config'])] = r
+    if sum(r['records'] for r in got.values()) != len(records):
+        raise Error('check_alias_rules did not check every record')
+    return got, sorted(levels)
 
 
 # ---------------------------------------------------------------- classification and report
 def load_classification():
+    """(mismatch items, observations, modelled items) of classification.json."""
     p = path('oracle', 'alias', 'classification.json')
     try:
         data = json.load(open(p))
         items, notes = data['mismatches'], data.get('observations', [])
+        modelled = data.get('modelled', [])
         for it in items:
             re.compile(it['entries'])
             if (it['class'] not in ('i', 'ii', 'iii') or
@@ -446,9 +499,14 @@ def load_classification():
         for n in notes:
             if not isinstance(n['title'], str) or not isinstance(n['text'], str):
                 raise ValueError(f'bad observation {n}')
+        for m in modelled:
+            re.compile(m['entries'])
+            if not all(isinstance(m[k], str) for k in ('config', 'title', 'mirrors', 'rules',
+                                                       'evidence')):
+                raise ValueError(f'bad modelled item {m}')
     except (OSError, ValueError, KeyError, TypeError, re.error) as e:
         raise Error(f'cannot read {p}: {e}')
-    return items, notes
+    return items, notes, modelled
 
 
 def classify(items, entry, cid):
@@ -476,7 +534,8 @@ def fmt(n):
     return f'{n:,}'
 
 
-def report(fname, args, infos, configs, excluded, results, items, notes, verdicts, elapsed):
+def report(fname, args, infos, configs, excluded, results, items, notes, verdicts, elapsed,
+           modelled=(), models=None, levels=()):
     fam = {i.name: i.family for i in infos}
     cfg = {(e, c['id']): c for e, cs in configs.items() for c in cs}
     head = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'], capture_output=True,
@@ -529,11 +588,13 @@ def report(fname, args, infos, configs, excluded, results, items, notes, verdict
     # Totals by family.
     lines += ['', '## Results by family', '',
               'Configurations per class, then calls (every configuration runs every selected '
-              'call), calls the reference executed (checked), those with rc 0, and the '
-              '(entry, configuration) pairs with a mismatch.', '',
+              'call), calls the reference executed (checked), those with rc 0, the modelled '
+              'configurations (checked against Lean aliased-call mirrors) and the other (entry, '
+              'configuration) pairs with a mismatch.', '',
               '| family | entries | with configurations | ' + ' | '.join(CLASSES) +
-              ' | calls | checked | rc 0 | skipped | mismatching configurations |',
-              '|---|---:|---:|' + '---:|' * len(CLASSES) + '---:|---:|---:|---:|---:|']
+              ' | calls | checked | rc 0 | skipped | modelled | mismatching configurations |',
+              '|---|---:|---:|' + '---:|' * len(CLASSES) + '---:|---:|---:|---:|---:|---:|']
+    models = models or {}
     fam_total = collections.Counter(i.family for i in infos)
     tot = collections.Counter()
     by_fam = collections.defaultdict(list)
@@ -546,17 +607,18 @@ def report(fname, args, infos, configs, excluded, results, items, notes, verdict
             entries=len({r['entry'] for r in rs}), calls=sum(r['calls'] for r in rs),
             checked=sum(r['checked'] for r in rs), rc0=sum(r['rc0'] for r in rs),
             skipped=sum(sum(r['skipped'].values()) for r in rs),
-            mism=sum(1 for r in rs if r['mismatch']))
+            modelled=sum(1 for r in rs if (r['entry'], r['config']) in models),
+            mism=sum(1 for r in rs if r['mismatch'] and (r['entry'], r['config']) not in models))
         tot.update(row)
         tot.update({f'c_{k}': v for k, v in cls.items()})
         lines.append(f'| {f_} | {fmt(fam_total[f_])} | {fmt(row["entries"])} | ' +
                      ' | '.join(fmt(cls[c]) for c in CLASSES) +
                      f' | {fmt(row["calls"])} | {fmt(row["checked"])} | {fmt(row["rc0"])} | '
-                     f'{fmt(row["skipped"])} | {fmt(row["mism"])} |')
+                     f'{fmt(row["skipped"])} | {fmt(row["modelled"])} | {fmt(row["mism"])} |')
     lines.append(f'| all | {fmt(len(infos))} | {fmt(tot["entries"])} | ' +
                  ' | '.join(fmt(tot[f"c_{c}"]) for c in CLASSES) +
                  f' | {fmt(tot["calls"])} | {fmt(tot["checked"])} | {fmt(tot["rc0"])} | '
-                 f'{fmt(tot["skipped"])} | {fmt(tot["mism"])} |')
+                 f'{fmt(tot["skipped"])} | {fmt(tot["modelled"])} | {fmt(tot["mism"])} |')
     skipped = collections.Counter()
     for r in results:
         skipped.update(r['skipped'])
@@ -589,8 +651,46 @@ def report(fname, args, infos, configs, excluded, results, items, notes, verdict
     if notes:
         lines += ['', 'Observations (oracle/alias/classification.json):', '']
         lines += [f'- **{n["title"]}.** {n["text"]}' for n in notes]
+    # Modelled configurations.
+    mod = [r for r in results if (r['entry'], r['config']) in models]
+    lines += ['', '## Modelled configurations', '']
+    if not mod:
+        lines.append('None.')
+    else:
+        nrec = sum(models[(r['entry'], r['config'])]['records'] for r in mod)
+        nmatch = sum(models[(r['entry'], r['config'])]['match'] for r in mod)
+        lines += [f'{fmt(len(mod))} configurations whose aliased result follows an alias rule '
+                  'instead of the functional prediction, checked against Lean aliased-call '
+                  'mirrors: every checked call ran aliased at CPU levels '
+                  f'{", ".join(map(str, levels))} (0 baseline; the host\'s x86-64 levels) and '
+                  '`lake exe check_alias_rules` compared rc and the shared VGPR with the mirror: '
+                  f'{fmt(nmatch)} of {fmt(nrec)} aliased calls match.', '',
+                  '| entry | configuration | Lean mirror | checked calls | functional prediction '
+                  'differs | aliased calls (all levels) | match |',
+                  '|---|---|---|---:|---:|---:|---:|']
+        for r in sorted(mod, key=lambda r: (r['entry'], r['config'])):
+            m = models[(r['entry'], r['config'])]
+            it = next(x for x in modelled
+                      if re.fullmatch(x['entries'], r['entry']) and x['config'] == r['config'])
+            mirror = next((x for x in it['mirrors'].split() if r['entry'] in x), it['mirrors'])
+            lines.append(f'| `{r["entry"]}` | `{r["config"]}` | `{mirror}` | {fmt(r["checked"])} '
+                         f'| {fmt(r["mismatch"])} | {fmt(m["records"])} | {fmt(m["match"])} |')
+            if m['match'] != m['records']:
+                lines.append(f'| | first Lean mismatch | {json.dumps(m["first"])} | | | | |')
+        lines.append('')
+        for it in modelled:
+            hits = [r for r in mod if re.fullmatch(it['entries'], r['entry']) and
+                    it['config'] == r['config']]
+            if not hits:
+                continue
+            lines += [f'**{it["title"]}** ({len(hits)} '
+                      f'configuration{"s" if len(hits) != 1 else ""}: '
+                      f'`{it["config"]}` of `{it["entries"]}`). Mirrors: '
+                      + ', '.join(f'`{x}`' for x in it['mirrors'].split()) + '; rules: '
+                      + ', '.join(f'`{x}`' for x in it['rules'].split()) + '.', '',
+                      it['evidence'], '']
     # Mismatches.
-    mism = [r for r in results if r['mismatch']]
+    mism = [r for r in results if r['mismatch'] and (r['entry'], r['config']) not in models]
     lines += ['', '## Mismatches', '']
     if not mism:
         lines.append('None.')
@@ -672,9 +772,14 @@ def main():
                 for x in excluded[info.name]:
                     print(f'{info.name}\texcluded\t{x["pair"]}\t\t\t{x["reason"]}')
             return 0
-        items, notes = load_classification()
+        items, notes, modelled = load_classification()
+
+        def recorded(info):
+            return {c['id'] for c in configs[info.name] if classify(modelled, info.name, c['id'])}
         sel = smoke_selection(infos, configs) if args.smoke else [i for i in infos
                                                                   if configs[i.name]]
+        if args.smoke:
+            sel += [i for i in infos if recorded(i) and i not in sel]
         seed, budget = plan_params()
         exe = build(args.work)
         blocks = []
@@ -682,8 +787,9 @@ def main():
             cost = len(configs[info.name]) * (1 + sum(o[5] for o in info.ops
                                                       if o[1] in VGPR_KINDS)) * max(info.wave, 1)
             blocks.append((info.name, cost, plan_block(info, configs[info.name], args.calls, seed,
-                                                       budget)))
-        results, crashes = run(exe, blocks, args.jobs)
+                                                       budget, recorded(info))))
+        results, crashes, records = run(exe, blocks, args.jobs)
+        models, levels = check_records(records, args.work) if records else ({}, [])
     except Error as e:
         print(f'alias_check: {e}', file=sys.stderr)
         return 2
@@ -698,8 +804,25 @@ def main():
         print(f'alias_check: {len(want - got)} configurations without a result, '
               f'{len(got - want)} unexpected results', file=sys.stderr)
         status = 2
+    for key in set(models) - got:
+        print(f'alias_check: records of a configuration without a result: {key}',
+              file=sys.stderr)
+        status = 2
     verdicts = {}
     for r in results:
+        key = (r['entry'], r['config'])
+        if classify(modelled, *key):
+            m = models.get(key)
+            if r['checked'] and not m:
+                print(f'alias_check: modelled configuration without records: {key}',
+                      file=sys.stderr)
+                status = 2
+            elif m and m['match'] != m['records']:
+                print(f'alias_check: Lean aliased mirror differs: {r["entry"]} {r["config"]}: '
+                      f'{m["match"]} of {m["records"]} match; {json.dumps(m["first"])}',
+                      file=sys.stderr)
+                status = max(status, 1)
+            continue
         it = classify(items, r['entry'], r['config'])
         if r['mismatch']:
             if it:
@@ -718,13 +841,17 @@ def main():
                 fh.write(json.dumps(r, sort_keys=True) + '\n')
     if args.report:
         report(args.report, args, infos, configs, excluded, results, items, notes, verdicts,
-               elapsed)
+               elapsed, modelled, models, levels)
     calls = sum(r['calls'] for r in results)
     checked = sum(r['checked'] for r in results)
-    mism = sum(1 for r in results if r['mismatch'])
+    mism = sum(1 for r in results if r['mismatch'] and (r['entry'], r['config']) not in models)
+    nrec = sum(m['records'] for m in models.values())
+    nmatch = sum(m['match'] for m in models.values())
     print(f'alias_check: {len(sel)} entries, {len(results)} configurations, {calls:,} calls, '
           f'{checked:,} checked, {mism} mismatching configurations '
-          f'({len(verdicts)} classified), {len(crashes)} crashed entries, {elapsed:.0f} s')
+          f'({len(verdicts)} classified), {len(models)} modelled ({nmatch:,} of {nrec:,} aliased '
+          f'calls match the Lean mirrors, CPU levels {",".join(map(str, levels)) or "-"}), '
+          f'{len(crashes)} crashed entries, {elapsed:.0f} s')
     return status
 
 
