@@ -85,7 +85,8 @@ def rcpDatapath (m29 : BitVec 29) : BitVec 64 :=
   let linear : Nat := if linearProduct ≥ 2 ^ 44 then roundShift linearProduct 21
     else (linearProduct + 0x17ffff) >>> 21
   let constant : Nat := tab rcpCoefficients 0 segment * 512 + (if segment ≠ 0 then 256 else 0)
-  BitVec.ofInt 64 ((constant : Int) - linear * 64 + higherOrder (tab rcpCoefficients 2 segment) f 8 12)
+  BitVec.ofInt 64
+    ((constant : Int) - linear * 64 + higherOrder (tab rcpCoefficients 2 segment) f 8 12)
 
 /-- `1 / sqrt((1 + m29 / 2^29) * 2^parity) * 2^36` (`rsq_datapath`), modulo 2^64; the table
 index is `parity * 32 + segment`; the last segment's linear term does not see offset bits 4 and 5.
@@ -99,7 +100,8 @@ def rsqDatapath (parity : BitVec 1) (m29 : BitVec 29) : BitVec 64 :=
   let linear : Nat :=
     (linearProduct + (if linearProduct ≥ 2 ^ 43 then 0x17ffff else 0x1bffff)) >>> 21
   let constant : Nat := tab rsqCoefficients 0 index * 1024 + (if segment ≠ 0 then 512 else 0)
-  BitVec.ofInt 64 ((constant : Int) - linear * 128 + higherOrder (tab rsqCoefficients 2 index) f 9 11)
+  BitVec.ofInt 64
+    ((constant : Int) - linear * 128 + higherOrder (tab rsqCoefficients 2 index) f 9 11)
 
 /-- `sqrt((1 + m28 / 2^28) * 2^parity) * 2^35` (`sqrt_datapath`), modulo 2^64; the table index
 is `parity * 16 + segment`.
@@ -111,8 +113,10 @@ def sqrtDatapath (parity : BitVec 1) (m28 : BitVec 28) : BitVec 64 :=
   let linearProduct := tab sqrtCoefficients 1 index * f
   let linear : Nat := if linearProduct ≥ 2 ^ 45 then roundShift linearProduct 22
     else (linearProduct + 2 ^ 20) >>> 22
-  let constant : Nat := 2 ^ 35 + tab sqrtCoefficients 0 index * 1024 + (if segment ≠ 15 then 512 else 0)
-  BitVec.ofInt 64 ((constant : Int) + linear * 128 - higherOrder (tab sqrtCoefficients 2 index) f 8 11)
+  let constant : Nat :=
+    2 ^ 35 + tab sqrtCoefficients 0 index * 1024 + (if segment ≠ 15 then 512 else 0)
+  BitVec.ofInt 64
+    ((constant : Int) + linear * 128 - higherOrder (tab sqrtCoefficients 2 index) f 8 11)
 
 /-- `(2^52 + fraction52) * 2^(exponent - 52)` as an encoding (`encode`): infinity above the
 normal range, the fields in it, and below it the significand shifted right (truncated).

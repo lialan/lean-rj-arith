@@ -189,7 +189,8 @@ theorem fp8ToF32_examples :
 other, where `halfOf` reads it back. -/
 theorem writeHalf_halves (old : BitVec 32) (v : BitVec 16) :
     (writeHalf old false v >>> 16 = old >>> 16 ∧ halfOf (writeHalf old false v) false = v) ∧
-    (writeHalf old true v &&& 0xffff = old &&& 0xffff ∧ halfOf (writeHalf old true v) true = v) := by
+      (writeHalf old true v &&& 0xffff = old &&& 0xffff ∧
+        halfOf (writeHalf old true v) true = v) := by
   have lo : ∀ i, i < 32 → (0x0000ffff#32).getLsbD i = decide (i < 16) := by decide
   have hi : ∀ i, i < 32 → (0xffff0000#32).getLsbD i = decide (16 ≤ i) := by decide
   simp only [writeHalf, halfOf, Bool.false_eq_true, ↓reduceIte]

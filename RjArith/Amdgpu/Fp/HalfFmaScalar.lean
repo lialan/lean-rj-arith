@@ -88,7 +88,8 @@ theorem halfFmaNarrowExact_examples :
 /-- CLAMP: negatives and NaNs to `+0`, above 1.0 (infinity included) to 1.0, others kept. -/
 theorem halfFmaClamp_examples :
     halfFmaClamp 0xbc00 = 0 ∧ halfFmaClamp 0x8000 = 0 ∧ halfFmaClamp 0x7e00 = 0 ∧
-    halfFmaClamp 0x7c00 = 0x3c00 ∧ halfFmaClamp 0x4000 = 0x3c00 ∧ halfFmaClamp 0x3800 = 0x3800 := by
+    halfFmaClamp 0x7c00 = 0x3c00 ∧ halfFmaClamp 0x4000 = 0x3c00 ∧
+    halfFmaClamp 0x3800 = 0x3800 := by
   decide +kernel
 
 end RjArith.Amdgpu.Fp.HalfFmaScalar
