@@ -78,5 +78,6 @@ import RjArith.Api.IntegerMatrix
 import RjArith.Scalar.FpCommon
 import RjArith.Scalar.FpCompare
 import RjArith.Scalar.HalfExpLog
+import RjArith.Scalar.Round
 import RjArith.Api.ScalarFp
 import RjArith.Api.Registry

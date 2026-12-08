@@ -196,7 +196,8 @@ class Ctx:
         return f'(← f.word "{pname}" {width(self.ptype(pname))})'
 
     def status_name(self):
-        names = [n for _, n, r in self.params if r == 'status_out']
+        names = [n for _, n, r in self.params
+                 if r == 'status_out' or (n == 'fp_status' and r == 'scalar_out')]
         if len(names) != 1:
             raise Error(f'{self.name}: expected one status output, got {names}')
         return names[0]

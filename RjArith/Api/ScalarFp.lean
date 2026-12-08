@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Scalar.FpCompare
+import RjArith.Scalar.Round
 
 /-!
 # Scalar FP entry points (`rj_arith_scalar.h`)
@@ -770,6 +771,198 @@ def rj_arith_s_cmp_nlt_f16_gfx1250 : Mirror := fun f => do
     (← f.word "b" 32) status
   return Scalar.out [.mask "scc" r.1, .status "excp_flag_user" r.2]
 
+/-- `S_CEIL_F32`: `Round.entry .ceil`; Compatibility resolves to strict-with-FP-status; mode 3 ORs
+its causes into `excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:100-111 @ e74d2436 -/
+def rj_arith_s_ceil_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entry .ceil false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CEIL_F16`: `Round.entry .ceil`; Compatibility resolves to strict-with-FP-status; mode 3 ORs
+its causes into `excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:116-127 @ e74d2436 -/
+def rj_arith_s_ceil_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entry .ceil true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_FLOOR_F32`: `Round.entry .floor`; Compatibility resolves to strict-with-FP-status; mode 3 ORs
+its causes into `excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:132-143 @ e74d2436 -/
+def rj_arith_s_floor_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entry .floor false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_FLOOR_F16`: `Round.entry .floor`; Compatibility resolves to strict-with-FP-status; mode 3 ORs
+its causes into `excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:148-159 @ e74d2436 -/
+def rj_arith_s_floor_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entry .floor true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_TRUNC_F32`: `Round.entry .trunc`; Compatibility resolves to strict-with-FP-status; mode 3 ORs
+its causes into `excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:164-175 @ e74d2436 -/
+def rj_arith_s_trunc_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entry .trunc false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_TRUNC_F16`: `Round.entry .trunc`; Compatibility resolves to strict-with-FP-status; mode 3 ORs
+its causes into `excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:180-191 @ e74d2436 -/
+def rj_arith_s_trunc_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entry .trunc true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_RNDNE_F32`: `Round.entry .nearest`; Compatibility resolves to strict-with-FP-status; mode 3
+ORs its causes into `excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:196-207 @ e74d2436 -/
+def rj_arith_s_rndne_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entry .nearest false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_RNDNE_F16`: `Round.entry .nearest`; Compatibility resolves to strict-with-FP-status; mode 3
+ORs its causes into `excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:212-223 @ e74d2436 -/
+def rj_arith_s_rndne_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entry .nearest true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CEIL_F16`, gfx1250: `Round.entryGfx1250 .ceil`; strict modes are rejected; never writes
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:227-230 @ e74d2436 -/
+def rj_arith_s_ceil_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entryGfx1250 .ceil true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CEIL_F32`, gfx1250: `Round.entryGfx1250 .ceil`; strict modes are rejected; never writes
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:234-237 @ e74d2436 -/
+def rj_arith_s_ceil_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entryGfx1250 .ceil false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_FLOOR_F16`, gfx1250: `Round.entryGfx1250 .floor`; strict modes are rejected; never writes
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:241-244 @ e74d2436 -/
+def rj_arith_s_floor_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entryGfx1250 .floor true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_FLOOR_F32`, gfx1250: `Round.entryGfx1250 .floor`; strict modes are rejected; never writes
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:248-251 @ e74d2436 -/
+def rj_arith_s_floor_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entryGfx1250 .floor false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_TRUNC_F16`, gfx1250: `Round.entryGfx1250 .trunc`; strict modes are rejected; never writes
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:255-258 @ e74d2436 -/
+def rj_arith_s_trunc_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entryGfx1250 .trunc true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_TRUNC_F32`, gfx1250: `Round.entryGfx1250 .trunc`; strict modes are rejected; never writes
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:262-265 @ e74d2436 -/
+def rj_arith_s_trunc_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entryGfx1250 .trunc false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_RNDNE_F16`, gfx1250: `Round.entryGfx1250 .nearest`; strict modes are rejected; never writes
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:269-272 @ e74d2436 -/
+def rj_arith_s_rndne_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entryGfx1250 .nearest true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f16 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_RNDNE_F32`, gfx1250: `Round.entryGfx1250 .nearest`; strict modes are rejected; never writes
+`excp_flag_user`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:276-279 @ e74d2436 -/
+def rj_arith_s_rndne_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let r ← Round.entryGfx1250 .nearest false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1, 7] .f32 r.1, .status "excp_flag_user" r.2]
+
+/-- `S_CEIL_F16`, gfx1150: `Round.entryGfx1150 .ceil`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:282-285 @ e74d2436 -/
+def rj_arith_s_ceil_f16_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Round.entryGfx1150 .ceil true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "fp_status" r.2]
+
+/-- `S_FLOOR_F16`, gfx1150: `Round.entryGfx1150 .floor`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:288-291 @ e74d2436 -/
+def rj_arith_s_floor_f16_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Round.entryGfx1150 .floor true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "fp_status" r.2]
+
+/-- `S_TRUNC_F16`, gfx1150: `Round.entryGfx1150 .trunc`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:294-297 @ e74d2436 -/
+def rj_arith_s_trunc_f16_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Round.entryGfx1150 .trunc true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "fp_status" r.2]
+
+/-- `S_RNDNE_F16`, gfx1150: `Round.entryGfx1150 .nearest`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:300-303 @ e74d2436 -/
+def rj_arith_s_rndne_f16_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Round.entryGfx1150 .nearest true f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "fp_status" r.2]
+
+/-- `S_CEIL_F32`, gfx1150: `Round.entryGfx1150 .ceil`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:306-309 @ e74d2436 -/
+def rj_arith_s_ceil_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Round.entryGfx1150 .ceil false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
+/-- `S_FLOOR_F32`, gfx1150: `Round.entryGfx1150 .floor`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:312-315 @ e74d2436 -/
+def rj_arith_s_floor_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Round.entryGfx1150 .floor false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
+/-- `S_TRUNC_F32`, gfx1150: `Round.entryGfx1150 .trunc`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:318-321 @ e74d2436 -/
+def rj_arith_s_trunc_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Round.entryGfx1150 .trunc false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
+/-- `S_RNDNE_F32`, gfx1150: `Round.entryGfx1150 .nearest`; Compatibility ORs its causes into
+`fp_status`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:324-327 @ e74d2436 -/
+def rj_arith_s_rndne_f32_gfx1150 : Mirror := fun f => do
+  let status ← f.word "fp_status" 32
+  let r ← Round.entryGfx1150 .nearest false f.flags (← f.instructionFlags) (← f.word "a" 32) status
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 r.1, .status "fp_status" r.2]
+
 namespace ScalarFp
 
 /-- The scalar FP registry: every translated entry point of `src/scalar/scalar_compare.cpp`,
@@ -801,7 +994,14 @@ def registry : List (String × Mirror) :=
     rj_arith_s_cmp_nlg_f32_gfx1250, rj_arith_s_cmp_nlg_f16_gfx1250, rj_arith_s_cmp_ngt_f32_gfx1250,
     rj_arith_s_cmp_ngt_f16_gfx1250, rj_arith_s_cmp_nle_f32_gfx1250, rj_arith_s_cmp_nle_f16_gfx1250,
     rj_arith_s_cmp_neq_f32_gfx1250, rj_arith_s_cmp_neq_f16_gfx1250, rj_arith_s_cmp_nlt_f32_gfx1250,
-    rj_arith_s_cmp_nlt_f16_gfx1250]
+    rj_arith_s_cmp_nlt_f16_gfx1250, rj_arith_s_ceil_f32, rj_arith_s_ceil_f16, rj_arith_s_floor_f32,
+    rj_arith_s_floor_f16, rj_arith_s_trunc_f32, rj_arith_s_trunc_f16, rj_arith_s_rndne_f32,
+    rj_arith_s_rndne_f16, rj_arith_s_ceil_f16_gfx1250, rj_arith_s_ceil_f32_gfx1250,
+    rj_arith_s_floor_f16_gfx1250, rj_arith_s_floor_f32_gfx1250, rj_arith_s_trunc_f16_gfx1250,
+    rj_arith_s_trunc_f32_gfx1250, rj_arith_s_rndne_f16_gfx1250, rj_arith_s_rndne_f32_gfx1250,
+    rj_arith_s_ceil_f16_gfx1150, rj_arith_s_floor_f16_gfx1150, rj_arith_s_trunc_f16_gfx1150,
+    rj_arith_s_rndne_f16_gfx1150, rj_arith_s_ceil_f32_gfx1150, rj_arith_s_floor_f32_gfx1150,
+    rj_arith_s_trunc_f32_gfx1150, rj_arith_s_rndne_f32_gfx1150]
 
 end ScalarFp
 
