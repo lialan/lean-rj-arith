@@ -16,4 +16,6 @@ import RjArith.Int.BitCount
 import RjArith.Int.Bitfield
 import RjArith.Api.Integer
 import RjArith.Api.IntegerBits
+import RjArith.Int.Compare
+import RjArith.Api.CompareInt
 import RjArith.Api.Registry
