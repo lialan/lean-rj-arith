@@ -82,7 +82,8 @@ python3 -I tools/tests/test_gen_vectors.py
 
 # Every vector of the entries with a registered Lean mirror; the translation status derived from
 # the results must equal the committed inventory/lean_status.json, and the inventory (which reads
-# it) must regenerate identically.
+# it) must regenerate identically. run_vectors.sh reuses the shard results it cached for the same
+# rjtest binary, entry_points.jsonl, vector files and selection (an earlier replay of this build).
 scripts/run_vectors.sh --registered
 python3 -I tools/lean_status.py
 git diff --exit-code -- inventory/lean_status.json
