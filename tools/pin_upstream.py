@@ -5,11 +5,14 @@
 Usage: pin_upstream.py UPSTREAM_DIR BUILD_DIR REPO_DIR
   UPSTREAM_DIR contains rocm-systems/ and rocjitsu-test-corpus/.
 """
+import ctypes
+import ctypes.util
 import hashlib
 import json
 import os
 import platform
 import shlex
+import struct
 import subprocess
 import sys
 
@@ -69,19 +72,55 @@ def arith_flag_sets(build):
     return sets
 
 
+FMA3_PROBE = {'fmaf(1, qNaN 0x7fc00009, sNaN 0x7f800005)': '0x7fc00009',
+              'fma(0, inf, qNaN 0x7ff8000000000009)': '0x7ff8000000000009'}
+
+
+def fma_probe():
+    """glibc's fmaf/fma, as the dynamic linker resolves them (dlsym runs the ifunc), on NaN
+    operands that tell its implementations apart; the same probe as oracle/host_ieee/gen.c. The
+    fma3 path returns the first NaN quieted and a NaN addend for 0 * inf + qNaN; the software path
+    returns sNaN 5 quieted (0x7fc00005) and the default NaN (0xfff8000000000000)."""
+    libm = ctypes.CDLL(ctypes.util.find_library('m'))
+    fmaf, fma = libm.fmaf, libm.fma
+    fmaf.argtypes, fmaf.restype = [ctypes.c_float] * 3, ctypes.c_float
+    fma.argtypes, fma.restype = [ctypes.c_double] * 3, ctypes.c_double
+    f32 = lambda bits: ctypes.c_float.from_buffer_copy(struct.pack('<I', bits))
+    f64 = lambda bits: ctypes.c_double.from_buffer_copy(struct.pack('<Q', bits))
+    bits64 = lambda v: struct.unpack('<Q', struct.pack('<d', v))[0]
+    # ctypes widens the float result to a Python float (double) exactly; narrow its bits back.
+    v = fmaf(f32(0x3f800000), f32(0x7fc00009), f32(0x7f800005))
+    r = bits64(v)
+    if (r >> 52) & 0x7ff == 0x7ff:
+        r32 = (r >> 32) & 0x80000000 | 0x7f800000 | (r >> 29) & 0x7fffff
+    else:
+        r32 = struct.unpack('<I', struct.pack('<f', v))[0]
+    r64 = bits64(fma(f64(0), f64(0x7ff0000000000000), f64(0x7ff8000000000009)))
+    return dict(zip(FMA3_PROBE, (f'{r32:#010x}', f'{r64:#018x}')))
+
+
 def libm_dispatch():
-    """CPU features and glibc tunables that select libm's fmaf/fma implementation at run time."""
+    """What selects libm's fmaf/fma implementation at run time, and the one selected. glibc 2.35
+    takes the fma3 path (__fmaf_fma3/__fma_fma3) when FMA is usable, decided from the CPU fma bit
+    alone (no AVX2 check), else FMA4, else SSE2 software; the behavioural probe decides."""
     flags = set()
     with open('/proc/cpuinfo') as f:
         for line in f:
             if line.startswith('flags'):
                 flags = set(line.split(':', 1)[1].split())
                 break
+    probe = fma_probe()
+    fma3 = probe == FMA3_PROBE
+    if not fma3:
+        print(f'pin_upstream: glibc is not on its fma3 fmaf/fma path: {probe}', file=sys.stderr)
     return {
-        'cpu_flags': {name: name in flags for name in ('avx2', 'fma')},
+        'glibc': os.confstr('CS_GNU_LIBC_VERSION'),
+        'cpu_flags': {name: name in flags for name in ('fma', 'fma4')},
         'glibc_tunables': os.environ.get('GLIBC_TUNABLES'),
-        'requirement': 'glibc on its FMA-instruction fmaf/fma path: CPU fma and avx2, '
-                       'GLIBC_TUNABLES unset (docs/SPEC.md section 3)',
+        'probe': probe,
+        'selected': '__fmaf_fma3/__fma_fma3 (fma3 path)' if fma3 else 'not the fma3 path',
+        'requirement': 'glibc on its fma3 fmaf/fma path (FMA usable; glibc 2.35 tests the CPU '
+                       'fma bit alone), as the probe shows (docs/SPEC.md section 3)',
     }
 
 

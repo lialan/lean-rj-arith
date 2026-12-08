@@ -9,6 +9,7 @@ import RjArith.Api.Register
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
 import RjArith.Api.MathUnary
+import RjArith.Api.CompareFp
 
 namespace RjArith.Api
 
@@ -17,6 +18,6 @@ namespace RjArith.Api
 registered is not translated.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/rj_arith.h:7-21 @ e74d2436 -/
 def registry : List (String × Mirror) :=
-  Integer.registry ++ IntegerBits.registry ++ CompareInt.registry ++ IntegerArith.registry ++ IntegerWide.registry ++ Register.registry ++ ScalarInt.registry ++ IntegerMatrix.registry ++ FpBinary.registry ++ MathUnary.registry
+  Integer.registry ++ IntegerBits.registry ++ CompareInt.registry ++ IntegerArith.registry ++ IntegerWide.registry ++ Register.registry ++ ScalarInt.registry ++ IntegerMatrix.registry ++ FpBinary.registry ++ MathUnary.registry ++ CompareFp.registry
 
 end RjArith.Api

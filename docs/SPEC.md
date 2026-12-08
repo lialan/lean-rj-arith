@@ -147,19 +147,23 @@ For entry point `e` and semantics mode `m`, the reference `R(e, m)` is:
   inputs,
 - on an x86-64 host in the default FP environment (round-to-nearest-even,
   denormals enabled, exceptions masked), which the library contract requires,
-  whose glibc runs its FMA-instruction `fmaf`/`fma` (CPU `fma` and `avx2`,
-  `GLIBC_TUNABLES` unset).
+  whose glibc runs its fma3 `fmaf`/`fma` (`__fmaf_fma3`/`__fma_fma3`: FMA
+  usable, which default tunables give on the oracle host).
 
 **Host libm dispatch**: glibc 2.35 selects its `fmaf`/`fma` implementation at
-run time from the CPU features and `GLIBC_TUNABLES`. Every implementation is
-correctly rounded, but the NaN results differ: the FMA-instruction path returns
-the first NaN of x, y, z, while the software paths (no FMA/AVX2, or
-`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA`) can return another NaN operand
-and, for double `fma`, the default NaN for 0 × ∞ + NaN. The reference is
-defined on the FMA path with default tunables; `inventory/upstream.lock.json`
-(`host.libm_dispatch`) records the oracle host's features and tunables,
-`oracle/host_ieee` refuses to run elsewhere, and `RjArith.Float.Host.fma`
-models that path.
+run time (`__fmaf_ifunc`/`__fma_ifunc`): the fma3 path (one FMA instruction)
+when FMA is usable, which glibc decides from the CPU `fma` bit alone (no AVX2
+check: `GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2` keeps it), else FMA4, else the
+SSE2 software path (also chosen by `GLIBC_TUNABLES=glibc.cpu.hwcaps=-FMA`).
+Every implementation is correctly rounded, but the NaN results differ: the fma3
+path returns the first NaN of x, y, z, quieted, while the software path can
+return another NaN operand and, for double `fma`, the default NaN for
+0 × ∞ + NaN. The reference is defined on the fma3 path;
+`inventory/upstream.lock.json` (`host.libm_dispatch`) records the glibc
+version, the CPU `fma`/`fma4` bits, the tunables and the implementation a
+behavioural NaN probe selected, `oracle/host_ieee` runs the same probe and
+refuses to run on another path, and `RjArith.Float.Host.fma` models the fma3
+path.
 
 **Observable result**: the return code; on success, every destination word
 (including inactive lanes, which must be unchanged), every scalar output (carry
