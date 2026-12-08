@@ -91,7 +91,7 @@ def isFiniteF32 (x : BitVec 32) : Bool := x &&& 0x7f800000 != 0x7f800000
 /-- `mfma_clamp_overflow` (FP16_OVFL on the `Default` model): an infinite result of a finite C
 whose `n` selected A (`x`) and B (`y`) factors are all finite becomes the adjacent finite encoding
 (the largest finite value of its sign).
-Upstream: emulation/rocjitsu/src/mfma/layout.h:63-81 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/layout.h:63-81 @ e74d2436 -/
 def clampOverflow (n : Nat) (x y : Nat → BitVec 32) (result initial : BitVec 32) : BitVec 32 :=
   if !isInfF32 result || !isFiniteF32 initial then result
   else if loop n (fun k ok => ok && isFiniteF32 (x k) && isFiniteF32 (y k)) true then result - 1
