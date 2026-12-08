@@ -80,4 +80,5 @@ import RjArith.Amdgpu.Conversion.Fp8
 import RjArith.Amdgpu.Conversion.Scaled
 import RjArith.Amdgpu.Conversion.WideScaled
 import RjArith.Amdgpu.Conversion.OlderCdna
+import RjArith.Api.ConversionLowp
 import RjArith.Api.Registry
