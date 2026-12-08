@@ -59,12 +59,16 @@ static uint64_t V(double f) { uint64_t x; memcpy(&x, &f, 8); return x; }
 // tests the CPU fma bit alone, no AVX2; docs/SPEC.md section 3): refuse to produce cases on any
 // other libm path, whose NaN results differ (RjArith.Float.Host.fma). The NaN probe below decides
 // (tools/pin_upstream.py records the same probe in inventory/upstream.lock.json).
+// libm fmaf/fma are called through volatile function pointers so the compiler can neither
+// inline them nor commute the multiplicands: the NaN result depends on argument position.
+static float (*volatile fmaf_p)(float, float, float) = fmaf;
+static double (*volatile fma_p)(double, double, double) = fma;
 static void require_fma_path(void) {
   const char *tunables = getenv("GLIBC_TUNABLES");
   volatile float one = F(0x3f800000), qnan = F(0x7fc00009), snan = F(0x7f800005);
   volatile double zero = D(0), inf = D(0x7ff0000000000000ull), dqnan = D(0x7ff8000000000009ull);
-  uint32_t f = U(fmaf(one, qnan, snan));
-  uint64_t d = V(fma(zero, inf, dqnan));
+  uint32_t f = U(fmaf_p(one, qnan, snan));
+  uint64_t d = V(fma_p(zero, inf, dqnan));
   int cpu = __builtin_cpu_supports("fma") != 0;
   if (!cpu || f != 0x7fc00009u || d != 0x7ff8000000000009ull) {
     fprintf(stderr,
@@ -101,7 +105,7 @@ int main(int argc, char **argv) {
       case 2: r = U(x * y); break;
       case 3: r = U(x / y); break;
       case 4: r = U(sqrtf(x)); break;
-      case 5: r = U(fmaf(x, y, z)); break;
+      case 5: r = U(fmaf_p(x, y, z)); break;
       case 6: { volatile double w = x; uint64_t q = V(w); printf("cvt32 %x 0 0 %" PRIx64 "\n", a, q); continue; }
       case 7: r = (x < y) | (x == y) << 1 | (x <= y) << 2 | (x > y) << 3 | (x != y) << 4; break;
       }
@@ -118,7 +122,7 @@ int main(int argc, char **argv) {
       case 11: r = V(x / y); break;
       case 12: r = V(sqrt(x)); break;
       case 13: { volatile float w = (float)x; printf("cvt64 %" PRIx64 " 0 0 %x\n", a, U(w)); continue; }
-      case 14: { uint64_t c = f64(); volatile double z = D(c); r = V(fma(x, y, z));
+      case 14: { uint64_t c = f64(); volatile double z = D(c); r = V(fma_p(x, y, z));
                  printf("fma64 %" PRIx64 " %" PRIx64 " %" PRIx64 " %" PRIx64 "\n", a, b, c, r); continue; }
       }
       static const char *nm[] = {"add64", "sub64", "mul64", "div64", "sqrt64"};
