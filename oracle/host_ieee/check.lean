@@ -34,6 +34,8 @@ def check (line : String) : Option String :=
       | "sqrt64" => (Host.sqrt .f64 a64).toNat
       | "cvt64" => (Host.convert .f64 .f32 a64).toNat
       | "fma64" => (Host.fma .f64 a64 b64 (BitVec.ofNat 64 c)).toNat
+      | "ldexp32" => (Host.ldexp .f32 a32 b32.toInt).toNat
+      | "ldexp64" => (Host.ldexp .f64 a64 b32.toInt).toNat
       | _ => 0xdeadbeef
     if got == r then none else some s!"{line} lean {got}"
   | _ => some s!"bad line {line}"
