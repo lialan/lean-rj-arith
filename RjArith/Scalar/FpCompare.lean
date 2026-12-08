@@ -65,17 +65,17 @@ def integerEntry (flags inst : BitVec 64) (body : BitVec 32) : Except RjError (B
   Scalar.prologue flags inst compareFpFlags
   return body
 
-/-- `floating<Bits, Predicate>(flags, mode, scc, a, b, excp_flag_user)`: validate; in mode 3
+/-- `floating<Bits, Predicate>(flags, mode, scc, a, b, excp_flag_user)` with the guest controls
+`g` of `flags` decoded by the caller: validate; in mode 3
 OR `floatCompareExceptions` of the raw words into the status; cut FP16 operands to 16 bits and
 apply input flushing (`Amdgpu.Compare.flushInput`); ordered when neither is a NaN; FP32
 compares as host `float`, FP16 by the integer key `x ^ ((-(x >> 15) & 0x7fff) | 0x8000)` after
 mapping both zeros to `+0` (`Amdgpu.Compare.orderKey`); SCC is `floatCompareResult` at one-bit
 masks. Returns SCC and the status word.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_compare.cpp:52-100 @ e74d2436 -/
-def floating (half : Bool) (p : ComparePredicate) (flags inst : BitVec 64) (a b status : BitVec 32) :
-    Except RjError (BitVec 32 × BitVec 32) := do
+def floatingG (half : Bool) (p : ComparePredicate) (flags : BitVec 64) (g : GuestFp)
+    (inst : BitVec 64) (a b status : BitVec 32) : Except RjError (BitVec 32 × BitVec 32) := do
   validate flags inst compareFpFlags
-  let g := GuestFp.ofFlags flags
   let status := if reportsFpStatus flags then status ||| compareExceptions half a b g.flushIn
     else status
   let w := width half
@@ -95,6 +95,12 @@ def floating (half : Bool) (p : ComparePredicate) (flags inst : BitVec 64) (a b 
     (BitVec.ofBool ordered)
   return (result.setWidth 32, status)
 
+/-- `floatingG` with the guest controls decoded from `flags`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_compare.cpp:52-100 @ e74d2436 -/
+def floating (half : Bool) (p : ComparePredicate) (flags inst : BitVec 64)
+    (a b status : BitVec 32) : Except RjError (BitVec 32 × BitVec 32) :=
+  floatingG half p flags (GuestFp.ofFlags flags) inst a b status
+
 /-- The unsuffixed FP compare entries (`rj_arith_s_cmp_<p>_f{16,32}`): resolve Compatibility to
 strict-with-FP-status, reject reserved modes and a high `instruction_flags` word, then
 `floating`.
@@ -106,8 +112,8 @@ def floatingEntry (half : Bool) (p : ComparePredicate) (flags inst : BitVec 64)
   floating half p flags inst a b status
 
 /-- `floating_gfx1250<Bits, Predicate>`: resolve Compatibility to loose, `validate` (the whole
-64-bit `instruction_flags`), reject strict modes, drop input flushing in Compatibility, then
-`floating` without modifiers (no status: the resolved mode is at most 1).
+64-bit `instruction_flags`), reject strict modes, drop input flushing in Compatibility (in `g`,
+not `flags`), then `floatingG` without modifiers (no status: the resolved mode is at most 1).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_compare.cpp:102-120 @ e74d2436 -/
 def floatingGfx1250 (half : Bool) (p : ComparePredicate) (flags inst : BitVec 64)
     (a b status : BitVec 32) : Except RjError (BitVec 32 × BitVec 32) := do
@@ -115,8 +121,9 @@ def floatingGfx1250 (half : Bool) (p : ComparePredicate) (flags inst : BitVec 64
   let flags := resolveCompatibility flags semLoose
   validate flags inst compareFpFlags
   if semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
-  let flags := if compatibility then flags &&& ~~~fpFlushInputDenormals else flags
-  floating half p flags 0 a b status
+  let g := GuestFp.ofFlags flags
+  let g := if compatibility then { g with flushIn := false } else g
+  floatingG half p flags g 0 a b status
 
 /-! ## Examples -/
 

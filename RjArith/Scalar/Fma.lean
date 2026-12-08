@@ -21,7 +21,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:21-169 @ e74d24
 namespace RjArith.Scalar.Fma
 open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
 
-/-- `run<Half, Accumulate, Legacy, Gfx1150>(flags, mode, d, a, b, c)`: validate (flush
+/-- `run<Half, Accumulate, Legacy, Gfx1150>(flags, mode, d, a, b, c)` with the guest controls
+`g` of `flags` decoded by the caller: validate (flush
 controls, the rounding mode, IEEE mode on gfx1150; no `instruction_flags` bit); C is the old `d`
 when accumulating; cut FP16 operands; input flushing. The loose model runs for gfx1250 FP16
 (`half && legacy`) and outside the exact modes when `legacy` or the rounding is nearest even:
@@ -35,11 +36,10 @@ residual, `absolute < threshold || (absolute == threshold && tail < 0)`, which i
 comparison as the threshold is an FP64 value). Otherwise the exact models: `halfFmaValue` or
 `fmaValueF32` (RDNA3 NaN rules on gfx1150).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:23-111 @ e74d2436 -/
-def run (half accumulate legacy gfx1150 : Bool) (flags inst : BitVec 64) (d a b c : BitVec 32) :
-    Except RjError (BitVec 32) := do
+def runG (half accumulate legacy gfx1150 : Bool) (flags : BitVec 64) (g : GuestFp)
+    (inst : BitVec 64) (d a b c : BitVec 32) : Except RjError (BitVec 32) := do
   validate flags inst (fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpRoundMask |||
     (if gfx1150 then fpIeeeMode else 0))
-  let g := GuestFp.ofFlags flags
   let c := if accumulate then d else c
   let s := fpSign half
   let inf := fpInf half
@@ -76,6 +76,12 @@ def run (half accumulate legacy gfx1150 : Bool) (flags inst : BitVec 64) (d a b 
     return (halfFmaValue gfx1150 g (a.setWidth 16) (b.setWidth 16) (c.setWidth 16)).setWidth 32
   return Amdgpu.Fp.fmaValueF32 a b c g ⟨gfx1150, false⟩
 
+/-- `runG` with the guest controls decoded from `flags`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:23-111 @ e74d2436 -/
+def run (half accumulate legacy gfx1150 : Bool) (flags inst : BitVec 64) (d a b c : BitVec 32) :
+    Except RjError (BitVec 32) :=
+  runG half accumulate legacy gfx1150 flags (GuestFp.ofFlags flags) inst d a b c
+
 /-- `run_policy<Half, Accumulate, Gfx1150>`: gfx1150 first applies `prepareGfx1150`;
 Compatibility resolves to strict; reserved modes are INVALID_FLAGS, mode 3 UNSUPPORTED_FP_STATUS,
 a high `instruction_flags` word INVALID_FLAGS; C is the old `d` when accumulating; then `run`
@@ -90,14 +96,15 @@ def policyEntry (half accumulate gfx1150 : Bool) (flags inst : BitVec 64)
   if reportsFpStatus flags then throw .unsupportedFpStatus
   if inst >>> 32 != 0 then throw .invalidFlags
   let c := if accumulate then d else c
-  let r ← run half false false gfx1150 flags inst d a b c
+  let g := GuestFp.ofFlags flags
+  let r ← runG half false false gfx1150 flags g inst d a b c
   if !compatibility then return (r, status)
-  return (r, status ||| scalarFmaCauses half gfx1150 (GuestFp.ofFlags flags) a b c r)
+  return (r, status ||| scalarFmaCauses half gfx1150 g a b c r)
 
 /-- `run_gfx1250<Half, Accumulate>`: resolve Compatibility to loose (FP16) or strict (FP32),
 validate (flush controls, and the rounding mode for FP32; the whole 64-bit `instruction_flags`),
 reject a requested strict mode (2 or 3), drop the flush controls and FP16_OVFL for FP16 in
-Compatibility, then the legacy `run` without modifiers.
+Compatibility (in `g`, not `flags`), then the legacy `runG` without modifiers.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:143-167 @ e74d2436 -/
 def entryGfx1250 (half accumulate : Bool) (flags inst : BitVec 64) (d a b c : BitVec 32) :
     Except RjError (BitVec 32) := do
@@ -107,10 +114,11 @@ def entryGfx1250 (half accumulate : Bool) (flags inst : BitVec 64) (d a b c : Bi
     (if half then 0 else fpRoundMask))
   if semantics == semStrict || semantics == semStrictWithFpStatus then
     throw .unsupportedSemantics
-  let flags := if half && semantics == semCompatibility then
-      flags &&& ~~~(fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fp16Ovfl)
-    else flags
-  run half accumulate true false flags 0 d a b c
+  let g := GuestFp.ofFlags flags
+  let g := if half && semantics == semCompatibility then
+      { g with flushIn := false, flushOut := false, fp16Ovfl := false }
+    else g
+  runG half accumulate true false flags g 0 d a b c
 
 /-! ## Examples -/
 

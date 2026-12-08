@@ -53,7 +53,8 @@ def fusedValue (op : Op) (half gfx1150 : Bool) (g : GuestFp) (a b : BitVec 32) :
   if half then (halfFmaValue gfx1150 g (a.setWidth 16) (b.setWidth 16) (c.setWidth 16)).setWidth 32
   else Amdgpu.Fp.fmaValueF32 a b c g ⟨gfx1150, false⟩
 
-/-- `run<Op, Half, Gfx1150>(flags, mode, d, a, b)`: validate (flush controls, the rounding mode
+/-- `run<Op, Half, Gfx1150>(flags, mode, d, a, b)` with the guest controls `g` of `flags`
+decoded by the caller: validate (flush controls, the rounding mode
 for arithmetic, IEEE mode on gfx1150; no `instruction_flags` bit); cut FP16 operands; input
 flushing; ADD/SUB/MUL with a directed rounding mode, or in an exact mode with a NaN or infinite
 operand, give `fusedValue`; otherwise the host `float` operation (FP16 widened by
@@ -62,11 +63,10 @@ arithmetic under FLUSH_OUTPUT_DENORMALS a zero-exponent result keeps its sign, a
 exact product of finite operands has a magnitude below `belowFlushThreshold` flushes too.
 Returns `d` (FP16 zero-extended).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:48-136 @ e74d2436 -/
-def run (op : Op) (half gfx1150 : Bool) (flags inst : BitVec 64) (a b : BitVec 32) :
-    Except RjError (BitVec 32) := do
+def runG (op : Op) (half gfx1150 : Bool) (flags : BitVec 64) (g : GuestFp) (inst : BitVec 64)
+    (a b : BitVec 32) : Except RjError (BitVec 32) := do
   validate flags inst (fpFlushInputDenormals ||| fpFlushOutputDenormals |||
     (if op.isArithmetic then fpRoundMask else 0) ||| (if gfx1150 then fpIeeeMode else 0))
-  let g := GuestFp.ofFlags flags
   let inf := fpInf half
   let s := fpSign half
   let a := fpWord half a
@@ -96,6 +96,12 @@ def run (op : Op) (half gfx1150 : Bool) (flags inst : BitVec 64) (a b : BitVec 3
     return if tiny then result &&& s else result
   return result
 
+/-- `runG` with the guest controls decoded from `flags`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:48-136 @ e74d2436 -/
+def run (op : Op) (half gfx1150 : Bool) (flags inst : BitVec 64) (a b : BitVec 32) :
+    Except RjError (BitVec 32) :=
+  runG op half gfx1150 flags (GuestFp.ofFlags flags) inst a b
+
 /-- `run_policy<Op, Half, Gfx1150>`: gfx1150 first applies `prepareGfx1150`; Compatibility
 resolves to strict; reserved modes are INVALID_FLAGS, mode 3 UNSUPPORTED_FP_STATUS, a high
 `instruction_flags` word INVALID_FLAGS; then `run`. In Compatibility the status ORs the causes
@@ -109,9 +115,9 @@ def policyEntry (op : Op) (half gfx1150 : Bool) (flags inst : BitVec 64) (a b st
   let flags ← resolveAndValidate flags semStrict
   if reportsFpStatus flags then throw .unsupportedFpStatus
   if inst >>> 32 != 0 then throw .invalidFlags
-  let d ← run op half gfx1150 flags inst a b
-  if !compatibility then return (d, status)
   let g := GuestFp.ofFlags flags
+  let d ← runG op half gfx1150 flags g inst a b
+  if !compatibility then return (d, status)
   let causes :=
     if op.isArithmetic then
       let s := fpSign half
@@ -125,7 +131,7 @@ def policyEntry (op : Op) (half gfx1150 : Bool) (flags inst : BitVec 64) (a b st
 
 /-- `run_gfx1250<Op, Half>`: resolve Compatibility to loose, validate (flush controls, the whole
 64-bit `instruction_flags`), reject strict modes; Compatibility drops FP16_OVFL and, for
-arithmetic, both flush controls; then `run` without modifiers.
+arithmetic, both flush controls (in `g`, not `flags`); then `runG` without modifiers.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:177-198 @ e74d2436 -/
 def entryGfx1250 (op : Op) (half : Bool) (flags inst : BitVec 64) (a b : BitVec 32) :
     Except RjError (BitVec 32) := do
@@ -133,13 +139,13 @@ def entryGfx1250 (op : Op) (half : Bool) (flags inst : BitVec 64) (a b : BitVec 
   let flags := resolveCompatibility flags semLoose
   validate flags inst (fpFlushInputDenormals ||| fpFlushOutputDenormals)
   if semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
-  let flags :=
+  let g := GuestFp.ofFlags flags
+  let g :=
     if compatibility then
-      let flags := flags &&& ~~~fp16Ovfl
-      if op.isArithmetic then flags &&& ~~~(fpFlushInputDenormals ||| fpFlushOutputDenormals)
-      else flags
-    else flags
-  run op half false flags 0 a b
+      let g := { g with fp16Ovfl := false }
+      if op.isArithmetic then { g with flushIn := false, flushOut := false } else g
+    else g
+  runG op half false flags g 0 a b
 
 /-! ## Examples -/
 

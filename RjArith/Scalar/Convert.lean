@@ -122,8 +122,9 @@ def Op.halfSource : Op → Bool
   | .halfToFloat | .highHalfToFloat => true
   | _ => false
 
-/-- `run<Op, LegacyNaN>(flags, mode, d, a, b)`: validate (flush controls, the rounding mode for
-rounded conversions; no `instruction_flags` bit), then:
+/-- `run<Op, LegacyNaN>(flags, mode, d, a, b)` with the guest controls `g` of `flags` decoded by
+the caller: validate (flush controls, the rounding mode for rounded conversions; no
+`instruction_flags` bit), then:
 
 - integer → FP32: `fromInteger` in the guest rounding mode;
 - FP32 → FP16 with a directed mode: `narrowF16` of the flushed source (FP16_OVFL saturating,
@@ -139,11 +140,10 @@ rounded conversions; no `instruction_flags` bit), then:
 Returns `d` (FP16 results zero-extended).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:37-125 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float_conversion.h:21-96 @ e74d2436 -/
-def run (op : Op) (legacyNaN : Bool) (flags inst : BitVec 64) (a b : BitVec 32) :
-    Except RjError (BitVec 32) := do
+def runG (op : Op) (legacyNaN : Bool) (flags : BitVec 64) (g : GuestFp) (inst : BitVec 64)
+    (a b : BitVec 32) : Except RjError (BitVec 32) := do
   validate flags inst (fpFlushInputDenormals ||| fpFlushOutputDenormals |||
     (if op.rounded then fpRoundMask else 0))
-  let g := GuestFp.ofFlags flags
   match op with
   | .signedToFloat => return fromInteger true g.rounding a
   | .unsignedToFloat => return fromInteger false g.rounding a
@@ -176,7 +176,14 @@ def run (op : Op) (legacyNaN : Bool) (flags inst : BitVec 64) (a b : BitVec 32) 
       return if result &&& 0x7c000000 == 0 then result &&& 0x8000ffff else result
     | _ => return wordF16ToF32 a
 
-/-- `conversion_causes<Op, FractionalInexact, Inherited>(flags, a, result)`: the packed form
+/-- `runG` with the guest controls decoded from `flags`.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:37-125 @ e74d2436 -/
+def run (op : Op) (legacyNaN : Bool) (flags inst : BitVec 64) (a b : BitVec 32) :
+    Except RjError (BitVec 32) :=
+  runG op legacyNaN flags (GuestFp.ofFlags flags) inst a b
+
+/-- `conversion_causes<Op, FractionalInexact, Inherited>(flags, a, result)` with the guest
+controls `g` of `flags`: the packed form
 reports nothing; integer → FP32 classifies the exact integer against `result`
 (`scalarResultCauses` when `inherited`, else `roundingCauses` of a nonzero source); the FP
 sources (the high half for `HI`) give `scalarInputCauses`, are flushed under
@@ -185,9 +192,8 @@ below the destination range or a truncation above it, and with `fractionalInexac
 a discarded fraction; FP ↔ FP classifies a finite value against `result` (inherited), or a
 finite nonzero one (`roundingCauses`).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:127-178 @ e74d2436 -/
-def conversionCauses (op : Op) (fractionalInexact inherited : Bool) (flags : BitVec 64)
+def conversionCauses (op : Op) (fractionalInexact inherited : Bool) (g : GuestFp)
     (a result : BitVec 32) : BitVec 32 :=
-  let g := GuestFp.ofFlags flags
   match op with
   | .packedHalfRtz => 0
   | .signedToFloat | .unsignedToFloat =>
@@ -233,14 +239,15 @@ def policyEntry (op : Op) (flags inst : BitVec 64) (a b status : BitVec 32) :
   let flags ← resolveAndValidate flags semStrict
   if reportsFpStatus flags then throw .unsupportedFpStatus
   if inst >>> 32 != 0 then throw .invalidFlags
-  let d ← run op false flags inst a b
+  let g := GuestFp.ofFlags flags
+  let d ← runG op false flags g inst a b
   if op != .packedHalfRtz && compatibility then
-    return (d, status ||| conversionCauses op false false flags a d)
+    return (d, status ||| conversionCauses op false false g a d)
   return (d, status)
 
 /-- `run_gfx1250<Op>`: resolve Compatibility to loose, validate (flush controls, the whole 64-bit
-`instruction_flags`), reject strict modes; Compatibility drops both flush controls (FP16_OVFL
-stays); then `run` with legacy NaNs and no modifiers.
+`instruction_flags`), reject strict modes; Compatibility drops both flush controls (in `g`, not
+`flags`; FP16_OVFL stays); then `runG` with legacy NaNs and no modifiers.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:204-221 @ e74d2436 -/
 def entryGfx1250 (op : Op) (flags inst : BitVec 64) (a b : BitVec 32) :
     Except RjError (BitVec 32) := do
@@ -248,17 +255,17 @@ def entryGfx1250 (op : Op) (flags inst : BitVec 64) (a b : BitVec 32) :
   let flags := resolveCompatibility flags semLoose
   validate flags inst (fpFlushInputDenormals ||| fpFlushOutputDenormals)
   if semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
-  let flags :=
-    if compatibility then flags &&& ~~~(fpFlushInputDenormals ||| fpFlushOutputDenormals)
-    else flags
-  run op true flags 0 a b
+  let g := GuestFp.ofFlags flags
+  let g := if compatibility then { g with flushIn := false, flushOut := false } else g
+  runG op true flags g 0 a b
 
 /-- `run_gfx1150<Op>`: `prepareGfx1150`, validate (flush controls, IEEE mode, the rounding mode
 for rounded conversions; no `instruction_flags` bit), then the conversion model `ToFloat` with
 the guest controls (`float_policy`: input flush, rounding mode, FLUSH_OUTPUT_DENORMALS flushing
 tiny results, FP16_OVFL saturating FP16): integer → FP32 `fromInteger`, FP32 → FP16
 `narrowF16`, FP16 → FP32 `widenF16` quieting NaNs under MODE.IEEE, the packed form `narrowF16`
-of both words toward zero; FP32 → integer is `run` without IEEE mode. In Compatibility the
+of both words toward zero; FP32 → integer is `runG` without IEEE mode (cleared in the
+validated `flags` and in `g`). In Compatibility the
 status ORs `conversionCauses` with gfx1150's inherited rule and fractional INEXACT (the packed
 form classifies each half as FP32 → FP16 toward zero). Returns `d` and the status word.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:223-268 @ e74d2436
@@ -270,8 +277,8 @@ def entryGfx1150 (op : Op) (flags inst : BitVec 64) (a b status : BitVec 32) :
   let flags ← prepareGfx1150 flags
   validate flags inst (fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpIeeeMode |||
     (if op.rounded then fpRoundMask else 0))
-  let flags := if op == .packedHalfRtz then (flags &&& ~~~fpRoundMask) ||| fpRoundZero else flags
   let g := GuestFp.ofFlags flags
+  let g := if op == .packedHalfRtz then { g with rounding := .towardZero } else g
   let flush (half : Bool) (x : BitVec 32) : BitVec 32 := if g.flushIn then flushInput half x else x
   let toHalf (x : BitVec 32) : BitVec 32 :=
     (narrowF16 (roundOpts g.rounding g.flushOut g.fp16Ovfl) (flush false x)).setWidth 32
@@ -283,12 +290,13 @@ def entryGfx1150 (op : Op) (flags inst : BitVec 64) (a b status : BitVec 32) :
       let input := if op == .highHalfToFloat then a >>> 16 else a
       pure (widenF16 g.ieee ((flush true (input &&& 0xffff)).setWidth 16))
     | .packedHalfRtz => pure (toHalf a ||| (toHalf b <<< 16))
-    | _ => run op false (flags &&& ~~~fpIeeeMode) (inst &&& 0xffffffff) a b
+    | _ =>
+      runG op false (flags &&& ~~~fpIeeeMode) { g with ieee := false } (inst &&& 0xffffffff) a b
   if !compatibility then return (d, status)
   if op == .packedHalfRtz then
-    return (d, status ||| conversionCauses .floatToHalf false true flags a (d &&& 0xffff) |||
-      conversionCauses .floatToHalf false true flags b (d >>> 16))
-  return (d, status ||| conversionCauses op true true flags a d)
+    return (d, status ||| conversionCauses .floatToHalf false true g a (d &&& 0xffff) |||
+      conversionCauses .floatToHalf false true g b (d >>> 16))
+  return (d, status ||| conversionCauses op true true g a d)
 
 /-! ## Examples -/
 
