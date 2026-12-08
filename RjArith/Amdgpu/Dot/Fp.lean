@@ -841,13 +841,17 @@ theorem dotBits_examples :
     gfx12DotBits false true [0x7e00, 0x3c00] [0x3c00, 0x3c00] 0 = 0xfe3d := by
   decide +kernel
 
-/-- gfx11 model examples: `1·1 + 1·1 + 0 = 2`, `1·1 + 1·1 + 1 = 3` packed FP16, an opposing zero
-product costs one unit in C's sign frame (`1 + (−0)·1 + 0·0` is `1 - 2^-23`, the FP32 just below
-1, as `0x3f7fffff`), and a factor NaN. -/
+/-- gfx11 model examples: `1·1 + 1·1 + 0 = 2`, `1·1 + 1·1 + 1 = 3` packed FP16, a factor NaN,
+and the opposing zero product, which costs one grid unit in C's sign frame. With C = 1 the grid
+is `2^-26` and the FP32 rounding removes the unit (`1 + (−0)·1 + 0·0 = 1`, `0x3f800000`); with
+C = +0 the `1·1` product sets a `2^-24` grid and the unit survives (`1·1 + (−0)·1 + 0 = 1 - 2^-24`,
+`0x3f7fffff`). Both match the strict `rj_arith_v_dot2_f32_f16_w32`.
+Upstream: emulation/rocjitsu/lib/arith/src/dot/gfx11_dot2.h:103,180-198 @ e74d2436 -/
 theorem gfx11Dot2Bits_examples :
     gfx11Dot2Bits false false 0x3c00 0x3c00 0x3c00 0x3c00 0 = 0x40000000 ∧
     gfx11Dot2Bits false true 0x3c00 0x3c00 0x3c00 0x3c00 0x3f800000 = 0x4200 ∧
     gfx11Dot2Bits false false 0x8000 0x3c00 0x0000 0x0000 0x3f800000 = 0x3f800000 ∧
+    gfx11Dot2Bits false false 0x3c00 0x3c00 0x8000 0x3c00 0 = 0x3f7fffff ∧
     gfx11Dot2Bits true false 0x7fc1 0x3f80 0 0 0 = factorNan := by
   decide +kernel
 
