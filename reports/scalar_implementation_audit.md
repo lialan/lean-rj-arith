@@ -89,102 +89,37 @@ Probe label from `entry_probe.mode7_matches` (the explicit modes whose rc and ev
 
 Static resolution inside the probe match set: 3,309 / 3,463 (95.6%) of the entries with a static value; static value unknown for 601 / 4,064 (14.8%).
 
-## Planned Lean kernels
+## Lean mirrors
 
-Distinct kernels (rule in `tools/build_mapping.py`): 912 / 4,067 (22.4%) of the entries.
+Module declaring the registered mirror of each entry (`lean.mirror_module`; none for entries without a registered mirror).
 
-| Kernel namespace | Entries |
+| Mirror module | Entries |
 |---|---|
-| `RjArith.Amdgpu.Compare` | 648 / 4,067 (15.9%) |
-| `RjArith.Amdgpu.Fp` | 595 / 4,067 (14.6%) |
-| `RjArith.Amdgpu.Conversion` | 369 / 4,067 (9.1%) |
-| `RjArith.Int` | 314 / 4,067 (7.7%) |
-| `RjArith.Amdgpu.Math` | 203 / 4,067 (5.0%) |
-| `RjArith.Amdgpu.Compare.FloatCompare` | 168 / 4,067 (4.1%) |
-| `RjArith.Amdgpu.Compare.IntegerCompare` | 144 / 4,067 (3.5%) |
-| `RjArith.Amdgpu.Compare.FloatCompareGfx10` | 128 / 4,067 (3.1%) |
-| `RjArith.Amdgpu.Scalar` | 117 / 4,067 (2.9%) |
-| `RjArith.Amdgpu.Compare.FloatCompareGfx908` | 96 / 4,067 (2.4%) |
-| `RjArith.Lane` | 79 / 4,067 (1.9%) |
-| `RjArith.Amdgpu.Compare.FloatCompareHalfGfx10` | 64 / 4,067 (1.6%) |
-| `RjArith.Amdgpu.Dual` | 58 / 4,067 (1.4%) |
-| `RjArith.Amdgpu.Math.HalfUnary` | 56 / 4,067 (1.4%) |
-| `RjArith.Amdgpu.Conversion.WideScaledNarrow` | 54 / 4,067 (1.3%) |
-| `RjArith.Amdgpu.Graphics` | 54 / 4,067 (1.3%) |
-| `RjArith.Amdgpu.Mfma` | 49 / 4,067 (1.2%) |
-| `RjArith.Amdgpu.Conversion.Normalized` | 48 / 4,067 (1.2%) |
-| `RjArith.Amdgpu.Conversion.Fp8Conversion` | 40 / 4,067 (1.0%) |
-| `RjArith.Amdgpu.Scalar.ScalarFp` | 38 / 4,067 (0.9%) |
-| `RjArith.Amdgpu.Conversion.ScaledNarrow` | 36 / 4,067 (0.9%) |
-| `RjArith.Amdgpu.Mfma.SmfmacFloat` | 36 / 4,067 (0.9%) |
-| `RjArith.Amdgpu.Wmma` | 36 / 4,067 (0.9%) |
-| `RjArith.Amdgpu.Conversion.Conversion32` | 32 / 4,067 (0.8%) |
-| `RjArith.Amdgpu.Conversion.WideScaledWiden` | 27 / 4,067 (0.7%) |
-| `RjArith.Amdgpu.Conversion.ScaledWiden` | 26 / 4,067 (0.6%) |
-| `RjArith.Int.IntegerDot` | 26 / 4,067 (0.6%) |
-| `RjArith.Int.Integer16` | 26 / 4,067 (0.6%) |
-| `RjArith.Amdgpu.Mfma.MfmaF32` | 24 / 4,067 (0.6%) |
-| `RjArith.Amdgpu.Scalar.ScalarConvert` | 24 / 4,067 (0.6%) |
-| `RjArith.Int.MatrixI8` | 20 / 4,067 (0.5%) |
-| `RjArith.Amdgpu.Dot` | 18 / 4,067 (0.4%) |
-| `RjArith.Int.IntegerTernary` | 18 / 4,067 (0.4%) |
-| `RjArith.Amdgpu.Fp.DivFixup` | 17 / 4,067 (0.4%) |
-| `RjArith.Int.Integer16Ternary` | 16 / 4,067 (0.4%) |
-| `RjArith.Amdgpu.Mfma.MfmaFp8` | 16 / 4,067 (0.4%) |
-| `RjArith.Amdgpu.Scalar.ScalarRound` | 16 / 4,067 (0.4%) |
-| `RjArith.Amdgpu.Wmma.WmmaGfx1250Fp8` | 16 / 4,067 (0.4%) |
-| `RjArith.Amdgpu.Wmma.SwmmacGfx1250Float` | 13 / 4,067 (0.3%) |
-| `RjArith.Amdgpu.Conversion.Fp8Narrow` | 12 / 4,067 (0.3%) |
-| `RjArith.Amdgpu.Fp.HalfMad` | 12 / 4,067 (0.3%) |
-| `RjArith.Amdgpu.Fp.MixedMad` | 12 / 4,067 (0.3%) |
-| `RjArith.Int.IntegerAdd` | 12 / 4,067 (0.3%) |
-| `RjArith.Amdgpu.Scalar.ScalarFma` | 12 / 4,067 (0.3%) |
-| `RjArith.Amdgpu.Scalar.PseudoScalar` | 10 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Conversion.ByteConversion` | 9 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Conversion.IntegerConversion` | 8 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Dot.Fp8Dot` | 8 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Dot.CdnaDot` | 8 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Fp.DivScale` | 8 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Graphics.Cube` | 8 / 4,067 (0.2%) |
-| `RjArith.Int.Integer64` | 8 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Math.Bf16Gfx1250` | 8 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Math.Trig` | 8 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Math.HalfTrig` | 8 / 4,067 (0.2%) |
-| `RjArith.Lane.DsPermute` | 8 / 4,067 (0.2%) |
-| `RjArith.Lane.RelativeMove` | 8 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Wmma.WmmaReplicated` | 8 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Wmma.Wmma` | 8 / 4,067 (0.2%) |
-| `RjArith.Int.SparseMatrixI8` | 7 / 4,067 (0.2%) |
-| `RjArith.Lane.ScalarMove` | 7 / 4,067 (0.2%) |
-| `RjArith.Amdgpu.Fp.MixedFmaGfx908` | 6 / 4,067 (0.1%) |
-| `RjArith.Int.Carry` | 6 / 4,067 (0.1%) |
-| `RjArith.Lane.PackedPermute` | 6 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Wmma.WmmaGfx1250Mixed` | 6 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Fp.PackedBf16` | 5 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Fp.Gfx1150Fp32` | 5 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Wmma.WmmaGfx1250Half` | 5 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Conversion.NibblePack` | 4 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Dot.Dot` | 4 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Fp.SeparatelyRoundedMad` | 4 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Fp.LegacyMul` | 4 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Fp.HalfFma` | 4 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Fp.DivFmas` | 4 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Mfma.MfmaF64` | 4 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Mfma.MfmaMixed` | 4 / 4,067 (0.1%) |
-| `RjArith.Lane.Permlane` | 4 / 4,067 (0.1%) |
-| `RjArith.Lane.PairMove` | 4 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Fp.MixedBf16` | 3 / 4,067 (0.1%) |
-| `RjArith.Int.PackedU64` | 3 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.Math.CdnaTrigPreop` | 3 / 4,067 (0.1%) |
-| `RjArith.Amdgpu.ImageFootprint` | 2 / 4,067 (0.0%) |
-| `RjArith.Amdgpu.Conversion.Pack` | 2 / 4,067 (0.0%) |
-| `RjArith.Amdgpu.Fp.Gfx908Fp32` | 2 / 4,067 (0.0%) |
-| `RjArith.Amdgpu.Graphics.Bvh` | 2 / 4,067 (0.0%) |
-| `RjArith.Amdgpu.Math.TanhGfx1250` | 2 / 4,067 (0.0%) |
-| `RjArith.Amdgpu.Math.TrigPreop` | 2 / 4,067 (0.0%) |
-| `RjArith.Amdgpu.Math.Unary` | 2 / 4,067 (0.0%) |
-| `RjArith.Lane.Cndmask` | 2 / 4,067 (0.0%) |
-| `RjArith.Amdgpu.Common` | 1 / 4,067 (0.0%) |
+| `RjArith.Api.CompareFpArch` | 672 / 4,067 (16.5%) |
+| `RjArith.Api.CompareFp` | 432 / 4,067 (10.6%) |
+| `RjArith.Api.ConversionBasic` | 390 / 4,067 (9.6%) |
+| none | 344 / 4,067 (8.5%) |
+| `RjArith.Api.ScalarFp` | 204 / 4,067 (5.0%) |
+| `RjArith.Api.FpHalf` | 196 / 4,067 (4.8%) |
+| `RjArith.Api.MathUnary` | 170 / 4,067 (4.2%) |
+| `RjArith.Api.IntegerArith` | 155 / 4,067 (3.8%) |
+| `RjArith.Api.Fp64` | 153 / 4,067 (3.8%) |
+| `RjArith.Api.FpMisc` | 152 / 4,067 (3.7%) |
+| `RjArith.Api.ScalarInt` | 148 / 4,067 (3.6%) |
+| `RjArith.Api.CompareInt` | 144 / 4,067 (3.5%) |
+| `RjArith.Api.MfmaFp` | 133 / 4,067 (3.3%) |
+| `RjArith.Api.FpFmaDiv` | 128 / 4,067 (3.1%) |
+| `RjArith.Api.MathB` | 122 / 4,067 (3.0%) |
+| `RjArith.Api.IntegerWide` | 81 / 4,067 (2.0%) |
+| `RjArith.Api.Register` | 74 / 4,067 (1.8%) |
+| `RjArith.Api.IntegerBits` | 66 / 4,067 (1.6%) |
+| `RjArith.Api.IntegerMatrix` | 59 / 4,067 (1.5%) |
+| `RjArith.Api.Dual` | 58 / 4,067 (1.4%) |
+| `RjArith.Api.FpBinary` | 52 / 4,067 (1.3%) |
+| `RjArith.Api.MatrixOlder` | 50 / 4,067 (1.2%) |
+| `RjArith.Api.Wmma1250` | 42 / 4,067 (1.0%) |
+| `RjArith.Api.DotFp` | 38 / 4,067 (0.9%) |
+| `RjArith.Api.Integer` | 4 / 4,067 (0.1%) |
 
 | Lean status | Entries |
 |---|---|

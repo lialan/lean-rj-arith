@@ -37,20 +37,27 @@ def tier(e, m):
 
 
 # integer/boolean.cpp:471: rj_arith_v_bitop3_b32_w32 returns bitop3<false>(...) after
-# resolve_compatibility(flags, BIT_EXACT_STRICT); RjArith/Int/Bitop3.lean defines
-# RjArith.Int.bitop3 and RjArith/Api/Integer.lean the flat-namespace mirror. lean.status is the
-# entry's status in inventory/lean_status.json (tools/lean_status.py), not-started without it.
+# resolve_compatibility(flags, BIT_EXACT_STRICT); RjArith/Api/Integer.lean declares its registered
+# flat-namespace mirror. The MathUnary mirrors follow a `namespace RjArith.Amdgpu.Math` block that
+# ends before `namespace RjArith.Api`. lean.status is the entry's status in
+# inventory/lean_status.json (tools/lean_status.py), not-started without it; mirror_module is
+# present exactly for the registered entries.
 b = mapping['rj_arith_v_bitop3_b32_w32']
 assert b['defined_at'].endswith('src/integer/boolean.cpp:471'), b['defined_at']
 assert b['forwards_to']['kind'] == 'explicit-template' and b['forwards_to']['name'] == 'bitop3'
-assert b['lean']['kernel'] == 'RjArith.Int.bitop3' and b['lean']['module'] == 'RjArith.Int.Bitop3', b['lean']
 assert b['lean']['mirror'] == 'RjArith.Api.rj_arith_v_bitop3_b32_w32', b['lean']
-assert b['lean']['mirror_module'] == 'RjArith.Api.Integer' and 'mirror_existing' not in b['lean']
+assert b['lean']['mirror_module'] == 'RjArith.Api.Integer', b['lean']
+assert b['lean']['strategy'] == 'explicit-template bitop3' and 'kernel' not in b['lean'], b['lean']
+r = mapping['rj_arith_v_exp_f32_w32']['lean']
+assert r['mirror'] == 'RjArith.Api.rj_arith_v_exp_f32_w32', r
+assert r['mirror_module'] == 'RjArith.Api.MathUnary', r
 status_path = os.path.join(os.path.dirname(os.path.abspath(db)), 'lean_status.json')
 lean_status = json.load(open(status_path))['entries'] if os.path.exists(status_path) else {}
 for e, r in mapping.items():
     want = lean_status[e]['status'] if e in lean_status else 'not-started'
     assert r['lean']['status'] == want, (e, r['lean']['status'], want)
+    registered = e in lean_status and lean_status[e]['registered']
+    assert ('mirror_module' in r['lean']) == registered, (e, r['lean'])
 assert all(r['lean']['status'] in ('not-started', 'failing', 'partial', 'passing')
            for r in mapping.values())
 assert b['gaps'] == [] and not b['closure']['host_fp'] and b['closure']['libm_shipped'] == []

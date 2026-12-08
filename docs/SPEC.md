@@ -452,16 +452,16 @@ literal string `"unknown"`, never omitted):
   "controls": {"flags": ["semantics", "cpu"], "instruction_flags": ["DPP8", "DPP16", "..."]},
   "modes": {"0": "ok", "1": "ok", "2": "ok", "3": "ok", "7": "strict"},
   "closure": {"functions": ["..."], "host_ops": [], "external_calls": [], "status": "closed"},
-  "lean": {"module": "RjArith.Amdgpu.Integer.Carry", "kernel": "RjArith.Int.addCo",
-           "mirror": "RjArith.Api.rj_arith_v_add_co_u32_w32", "status": "not-started"},
+  "lean": {"mirror": "RjArith.Api.rj_arith_v_add_co_u32_w32", "mirror_module": "RjArith.Api.IntegerWide",
+           "strategy": "explicit-template run", "status": "passing"},
   "verification": {"upstream_tests": "unknown", "differential": "unknown", "exhaustive": "n/a", "proofs": []}
 }
 ```
 
 ### 7.3 Required summary statistics (all generated, each with its denominator)
 
-Total public entry points; arithmetic vs utility; unique templates and unique
-kernels; gfx1250-reachable entries; entries with a baseline path (expected:
+Total public entry points; arithmetic vs utility; unique templates; registered
+Lean mirrors per mirror module; gfx1250-reachable entries; entries with a baseline path (expected:
 all); per mode: supported / rejected / data-dependent; closed vs unresolved
 closures; entries whose closure contains host FP (split: IEEE-modelable vs
 libm vs NaN-choice); gfx1250 instructions by classification (below), with

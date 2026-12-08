@@ -61,23 +61,17 @@ together with a rule):
                   ({at file:line, quote sentence, match kind}) or the ambiguous candidates;
                   status_tier/status_evidence_at for mode 3; isa_identity_at lists ISA-identity
                   clauses that matched the entry (recorded, never a tier).
-  lean            mirror RjArith.Api.<entry> (flat namespace) in mirror_module
-                  RjArith.Api.<Family> (Family = M1 header family in CamelCase).
-                  The kernel follows public forwards (forwards_to.kind "public") to the final
-                  entry (kernel_source when it differs); its identifier is that entry's forwarding
-                  target (explicit-template or internal name, last :: component) or, for inline
-                  bodies, the entry name without rj_arith_ and the wave suffix. Namespace:
-                  RjArith.Int when the final entry is defined in a file of primitive integer-ops,
-                  RjArith.Lane for lane-permutation-exec, else RjArith.Amdgpu.<Family>. kernel =
-                  <ns>.<lowerCamel(id)>, module = <ns>.<UpperCamel(id)> (BITOP3:
-                  RjArith.Int.bitop3 in RjArith.Int.Bitop3); when the same identifier comes from
-                  several defining files in one namespace (e.g. many files define `run`), the file
-                  stem is inserted: <ns>.<FileStem>.<id> in module <ns>.<FileStem>. strategy names
-                  the forwarding shape (kind and target). mirror_existing records the declared
-                  name of a def of that entry name in RjArith/Api/*.lean when it differs from
-                  mirror. status: the entry's status in inventory/lean_status.json (not-started,
-                  failing, partial or passing; tools/lean_status.py: registered rjtest mirror and
-                  vector results), "not-started" when that file is absent.
+  lean            mirror and mirror_module: for an entry inventory/lean_status.json records as
+                  registered, the declared name of its mirror (namespaces as declared) and the
+                  module RjArith.Api.<File> declaring it, found through the `mirrors%` registries
+                  of RjArith/Api/*.lean; otherwise mirror is the conventional RjArith.Api.<entry>
+                  and mirror_module is absent (no unit has created it; the Lean kernels behind a
+                  mirror are named by its unit, not planned here). kernel_source: the final entry
+                  after public forwards (forwards_to.kind "public") when it differs. strategy
+                  names the forwarding shape (kind and target). status: the entry's status in
+                  inventory/lean_status.json (not-started, failing, partial or passing;
+                  tools/lean_status.py: registered rjtest mirror and vector results),
+                  "not-started" when that file is absent.
   verification    upstream_vectors: per-entry record count from the V1 manifest (a
                   records_by_entry map at top level or under "entries"; entries missing from the
                   map count 0); without such a map, 0 for entries the manifest lists as not
@@ -558,7 +552,6 @@ VALUE_SCALARS = {'a', 'b', 'c', 'literal', 'lo', 'hi'}
 BOOL_SCALARS = {'condition', 'input_scc', 'input_carry'}
 CONTROL_SCALARS = {'controls', 'mode'}
 C_WIDTH = {'uint8_t': 8, 'uint16_t': 16, 'uint32_t': 32, 'uint64_t': 64, 'int32_t': 32}
-FAMILY_CAMEL = {'fp': 'Fp', 'mfma': 'Mfma', 'wmma': 'Wmma', 'image_footprint': 'ImageFootprint'}
 
 
 def path(*parts):
@@ -588,16 +581,6 @@ def dump_jsonl(p, rows):
     with open(p, 'w') as f:
         for r in rows:
             f.write(json.dumps(r, separators=(',', ':')) + '\n')
-
-
-def camel(s, upper):
-    parts = [p for p in re.split(r'[^A-Za-z0-9]+', s) if p]
-    out = ''.join(p[:1].upper() + p[1:] for p in parts)
-    return out if upper else out[:1].lower() + out[1:]
-
-
-def family_camel(f):
-    return FAMILY_CAMEL.get(f, camel(f, True))
 
 
 # ---------------------------------------------------------------- loading
@@ -1890,24 +1873,42 @@ def build_gaps(db, nan, nan_line, spec_path, freedom):
     return out + generated + notes
 
 
-# ---------------------------------------------------------------- lean naming
-def lean_existing():
-    """entry -> declared name of its mirror in RjArith/Api/*.lean."""
-    out, api = {}, path('RjArith', 'Api')
-    if not os.path.isdir(api):
-        return out
-    for name in sorted(os.listdir(api)):
+# ---------------------------------------------------------------- lean mirrors
+LEAN_SCOPE = re.compile(r'(namespace|section|end)\b[ \t]*(\S*)')
+LEAN_MIRROR_DEF = re.compile(r'(?:(?:private|protected|noncomputable|partial)\s+)*def\s+(rj_arith_\w+)\b')
+LEAN_REGISTRY = re.compile(r'mirrors%\s*\[([^\]]*)\]')
+
+
+def lean_mirrors():
+    """entry -> (declared name, module) of the mirror listed by a `mirrors%` registry in
+    RjArith/Api/*.lean; the module is the file declaring the def (else the registry's)."""
+    api = path('RjArith', 'Api')
+    declared, listed = {}, {}
+    for name in sorted(os.listdir(api)) if os.path.isdir(api) else ():
         if not name.endswith('.lean'):
             continue
-        text = read_text(os.path.join(api, name))
-        ns = re.search(r'^namespace\s+(\S+)', text, re.M)
-        for d in re.finditer(r'^def\s+(rj_arith_\w+)', text, re.M):
-            out[d.group(1)] = (ns.group(1) + '.' if ns else '') + d.group(1)
-    return out
+        module, text, scopes = f'RjArith.Api.{name[:-5]}', read_text(os.path.join(api, name)), []
+        for line in text.splitlines():
+            m = LEAN_SCOPE.match(line)
+            if m:
+                if m.group(1) == 'end':
+                    if scopes:
+                        scopes.pop()
+                else:
+                    scopes.append(m.group(2) if m.group(1) == 'namespace' else '')
+                continue
+            d = LEAN_MIRROR_DEF.match(line)
+            if d:
+                full = '.'.join([x for x in scopes if x] + [d.group(1)])
+                declared.setdefault(d.group(1), (full, module))
+        for reg in LEAN_REGISTRY.finditer(text):
+            for ident in re.findall(r'[\w.]+', reg.group(1)):
+                listed.setdefault(ident.rsplit('.', 1)[-1], module)
+    return {e: declared.get(e, (f'RjArith.Api.{e}', mod)) for e, mod in listed.items()}
 
 
 def kernel_source(db, e):
-    """(final entry after public forwards, kernel identifier, defining file, namespace)."""
+    """The final entry after public forwards."""
     seen, cur = set(), e
     while db.impl[cur]['forwards_to']['kind'] == 'public' and cur not in seen:
         seen.add(cur)
@@ -1915,52 +1916,27 @@ def kernel_source(db, e):
         if target not in db.impl:
             break
         cur = target
-    fwd = db.impl[cur]['forwards_to']
-    if fwd['kind'] in ('explicit-template', 'internal') and fwd['name']:
-        ident = fwd['name'].split('::')[-1]
+    return cur
+
+
+def lean_record(db, e, mirrors):
+    """The lean record of entry e; see the module docstring."""
+    own = db.impl[e]['forwards_to']
+    if own['kind'] == 'public':
+        strategy = f'public-forward {own["name"]}'
+    elif own['kind'] in ('explicit-template', 'internal'):
+        strategy = f'{own["kind"]} {own["name"]}'
     else:
-        ident = re.sub(r'_w(?:32|64)(?=_|$)', '', cur[len('rj_arith_'):])
-    rel = db.impl[cur]['defined_at'].rsplit(':', 1)[0].replace(f'{ARITH_REL}/', '', 1)
-    return cur, ident, rel
-
-
-def lean_plan(db, prim_of_file, existing):
-    """entry -> lean record; see the module docstring for the naming rule."""
-    raw = {}
-    for e in db.order:
-        cur, ident, rel = kernel_source(db, e)
-        fam = family_camel(db.ep[cur]['family'])
-        ns = {'integer-ops': 'RjArith.Int', 'lane-permutation-exec': 'RjArith.Lane'}.get(
-            prim_of_file(rel), f'RjArith.Amdgpu.{fam}')
-        raw[e] = (cur, ident, rel, ns)
-    files = collections.defaultdict(set)
-    for cur, ident, rel, ns in raw.values():
-        files[(ns, ident)].add(rel)
-    out = {}
-    for e, (cur, ident, rel, ns) in raw.items():
-        if len(files[(ns, ident)]) > 1:
-            stem = camel(os.path.splitext(os.path.basename(rel))[0], True)
-            module, kernel = f'{ns}.{stem}', f'{ns}.{stem}.{camel(ident, False)}'
-        else:
-            module, kernel = f'{ns}.{camel(ident, True)}', f'{ns}.{camel(ident, False)}'
-        own = db.impl[e]['forwards_to']
-        if own['kind'] == 'public':
-            strategy = f'public-forward {own["name"]}'
-        elif own['kind'] in ('explicit-template', 'internal'):
-                strategy = f'{own["kind"]} {own["name"]}'
-        else:
-            strategy = 'inline'
-        rec = {'module': module, 'kernel': kernel, 'mirror': f'RjArith.Api.{e}',
-               'mirror_module': f'RjArith.Api.{family_camel(db.ep[e]["family"])}',
-               'strategy': strategy, 'status': 'not-started'}
-        if cur != e:
-            rec['kernel_source'] = cur
-        if e in db.lean_status:
-            rec['status'] = db.lean_status[e]['status']
-        if e in existing and existing[e] != rec['mirror']:
-            rec['mirror_existing'] = existing[e]
-        out[e] = rec
-    return out
+        strategy = 'inline'
+    rec = {'mirror': f'RjArith.Api.{e}', 'strategy': strategy, 'status': 'not-started'}
+    cur = kernel_source(db, e)
+    if cur != e:
+        rec['kernel_source'] = cur
+    if e in db.lean_status:
+        rec['status'] = db.lean_status[e]['status']
+        if db.lean_status[e]['registered'] and e in mirrors:
+            rec['mirror'], rec['mirror_module'] = mirrors[e]
+    return rec
 
 
 # ---------------------------------------------------------------- exhaustive candidates
@@ -2095,17 +2071,6 @@ def controls(db, e):
 
 def build(db, text, gaps_rows, prim_ids, freedom):
     fn_prim = prim_ids
-    file_prim = {}
-
-    def prim_of_file(rel):
-        if rel not in file_prim:
-            file_prim[rel] = None
-            for p, _, _, pats in PRIMITIVES:
-                if any(fnmatch.fnmatchcase(rel, pat) for pat in pats):
-                    file_prim[rel] = p
-                    break
-        return file_prim[rel]
-
     reach = collections.defaultdict(list)
     for g in db.gfx:
         for e in g['rj_wave32_reachable']:
@@ -2115,7 +2080,7 @@ def build(db, text, gaps_rows, prim_ids, freedom):
         if g.get('entry') is not None:
             gap_by_pair[(g['entry'], g['mode'])].append((g['gap'], g['kind']))
     encodings = {g['instruction']: g['xml_encodings'] for g in db.gfx}
-    lean = lean_plan(db, prim_of_file, lean_existing())
+    mirrors = lean_mirrors()
     man = db.manifest or {}
     counts = man.get('records_by_entry') or (man.get('entries') or {}).get('records_by_entry')
     not_exercised = set((man.get('entries') or {}).get('not_exercised', []))
@@ -2218,7 +2183,7 @@ def build(db, text, gaps_rows, prim_ids, freedom):
             r['closure']['dynamic_size'] = dyn_sizes
             r['operands'] = operands(db, text, e, ok)
         r['gaps'] = sorted({gid for m in MODES for gid, _ in gap_by_pair.get((e, m), [])})
-        r['lean'] = lean[e]
+        r['lean'] = lean_record(db, e, mirrors)
         if counts is not None:
             vectors = counts.get(e, 0)
         elif e in not_exercised:
@@ -2374,8 +2339,8 @@ def views(db, mapping, coverage, views_dir):
               + [f'support_{m}' for m in SEM_MODES] + [f'tier_{m}' for m in SEM_MODES]
               + [f'nan_freedom_{m}' for m in SEM_MODES]
               + ['compat_probe', 'compat_static', 'compat_consistent', 'static_closure',
-                 'host_fp', 'libm_shipped', 'primitives', 'gaps', 'lean_kernel', 'lean_module',
-                 'lean_mirror', 'lean_status', 'exhaustive_candidate', 'exhaustive_bits',
+                 'host_fp', 'libm_shipped', 'primitives', 'gaps', 'lean_mirror',
+                 'lean_mirror_module', 'lean_status', 'exhaustive_candidate', 'exhaustive_bits',
                  'upstream_vectors'])
     rows = []
     for r in mapping:
@@ -2391,7 +2356,7 @@ def views(db, mapping, coverage, views_dir):
                        compat.get('consistent', ''), r['closure']['static_size'],
                        r['closure']['host_fp'], ' '.join(r['closure']['libm_shipped']),
                        ' '.join(r['primitives']['static']), ' '.join(r['gaps']),
-                       r['lean']['kernel'], r['lean']['module'], r['lean']['mirror'],
+                       r['lean']['mirror'], r['lean'].get('mirror_module', ''),
                        r['lean']['status'], r['verification']['exhaustive_candidate'],
                        r['verification']['exhaustive_bits'], r['verification']['upstream_vectors']])
     write_csv(os.path.join(views_dir, 'semantic_mapping.csv'), header, rows)

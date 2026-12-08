@@ -330,13 +330,13 @@ def scalar_implementation_audit(inv, S):
     out.append(f'\nStatic resolution inside the probe match set: '
                f'{S.pct("compat_consistent", cons["True"], known)} of the entries with a static '
                f'value; static value unknown for {S.pct("compat_static_unknown", cons["unknown"], n)}.\n')
-    out.append('## Planned Lean kernels\n')
-    kernels = {r['lean']['kernel'] for r in inv.mapping}
-    out.append(f'Distinct kernels (rule in `tools/build_mapping.py`): '
-               f'{S.pct("kernels", len(kernels), len(inv.mapping))} of the entries.\n')
-    ns = collections.Counter(r['lean']['kernel'].rsplit('.', 1)[0] for r in inv.mapping)
-    out.append(table(['Kernel namespace', 'Entries'],
-                     [[code(k), S.pct(f'ns.{k}', c, len(inv.mapping))] for k, c in ns.most_common()]))
+    out.append('## Lean mirrors\n')
+    out.append('Module declaring the registered mirror of each entry (`lean.mirror_module`; none '
+               'for entries without a registered mirror).\n')
+    mods = collections.Counter(r['lean'].get('mirror_module') for r in inv.mapping)
+    out.append(table(['Mirror module', 'Entries'],
+                     [[code(k) if k else 'none', S.pct(f'mirror_module.{k}', c, len(inv.mapping))]
+                      for k, c in sorted(mods.items(), key=lambda kc: (-kc[1], kc[0] or ''))]))
     status = collections.Counter(r['lean']['status'] for r in inv.mapping)
     out.append('\n' + table(['Lean status', 'Entries'],
                             [[s, S.pct(f'lean_status.{s}', c, len(inv.mapping))]

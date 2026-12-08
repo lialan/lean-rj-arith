@@ -950,549 +950,153 @@
    "denominator": 4064
   },
   {
-   "name": "scalar_implementation_audit:kernels",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.CompareFpArch",
    "report": "scalar_implementation_audit",
-   "numerator": 912,
+   "numerator": 672,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Compare",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.CompareFp",
    "report": "scalar_implementation_audit",
-   "numerator": 648,
+   "numerator": 432,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.ConversionBasic",
    "report": "scalar_implementation_audit",
-   "numerator": 595,
+   "numerator": 390,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion",
+   "name": "scalar_implementation_audit:mirror_module.None",
    "report": "scalar_implementation_audit",
-   "numerator": 369,
+   "numerator": 344,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Int",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.ScalarFp",
    "report": "scalar_implementation_audit",
-   "numerator": 314,
+   "numerator": 204,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Math",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.FpHalf",
    "report": "scalar_implementation_audit",
-   "numerator": 203,
+   "numerator": 196,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Compare.FloatCompare",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.MathUnary",
    "report": "scalar_implementation_audit",
-   "numerator": 168,
+   "numerator": 170,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Compare.IntegerCompare",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.IntegerArith",
+   "report": "scalar_implementation_audit",
+   "numerator": 155,
+   "denominator": 4067
+  },
+  {
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.Fp64",
+   "report": "scalar_implementation_audit",
+   "numerator": 153,
+   "denominator": 4067
+  },
+  {
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.FpMisc",
+   "report": "scalar_implementation_audit",
+   "numerator": 152,
+   "denominator": 4067
+  },
+  {
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.ScalarInt",
+   "report": "scalar_implementation_audit",
+   "numerator": 148,
+   "denominator": 4067
+  },
+  {
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.CompareInt",
    "report": "scalar_implementation_audit",
    "numerator": 144,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Compare.FloatCompareGfx10",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.MfmaFp",
+   "report": "scalar_implementation_audit",
+   "numerator": 133,
+   "denominator": 4067
+  },
+  {
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.FpFmaDiv",
    "report": "scalar_implementation_audit",
    "numerator": 128,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Scalar",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.MathB",
    "report": "scalar_implementation_audit",
-   "numerator": 117,
+   "numerator": 122,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Compare.FloatCompareGfx908",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.IntegerWide",
    "report": "scalar_implementation_audit",
-   "numerator": 96,
+   "numerator": 81,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Lane",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.Register",
    "report": "scalar_implementation_audit",
-   "numerator": 79,
+   "numerator": 74,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Compare.FloatCompareHalfGfx10",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.IntegerBits",
    "report": "scalar_implementation_audit",
-   "numerator": 64,
+   "numerator": 66,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Dual",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.IntegerMatrix",
+   "report": "scalar_implementation_audit",
+   "numerator": 59,
+   "denominator": 4067
+  },
+  {
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.Dual",
    "report": "scalar_implementation_audit",
    "numerator": 58,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Math.HalfUnary",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.FpBinary",
    "report": "scalar_implementation_audit",
-   "numerator": 56,
+   "numerator": 52,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.WideScaledNarrow",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.MatrixOlder",
    "report": "scalar_implementation_audit",
-   "numerator": 54,
+   "numerator": 50,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Graphics",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.Wmma1250",
    "report": "scalar_implementation_audit",
-   "numerator": 54,
+   "numerator": 42,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Mfma",
-   "report": "scalar_implementation_audit",
-   "numerator": 49,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.Normalized",
-   "report": "scalar_implementation_audit",
-   "numerator": 48,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.Fp8Conversion",
-   "report": "scalar_implementation_audit",
-   "numerator": 40,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Scalar.ScalarFp",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.DotFp",
    "report": "scalar_implementation_audit",
    "numerator": 38,
    "denominator": 4067
   },
   {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.ScaledNarrow",
-   "report": "scalar_implementation_audit",
-   "numerator": 36,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Mfma.SmfmacFloat",
-   "report": "scalar_implementation_audit",
-   "numerator": 36,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Wmma",
-   "report": "scalar_implementation_audit",
-   "numerator": 36,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.Conversion32",
-   "report": "scalar_implementation_audit",
-   "numerator": 32,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.WideScaledWiden",
-   "report": "scalar_implementation_audit",
-   "numerator": 27,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.ScaledWiden",
-   "report": "scalar_implementation_audit",
-   "numerator": 26,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.IntegerDot",
-   "report": "scalar_implementation_audit",
-   "numerator": 26,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.Integer16",
-   "report": "scalar_implementation_audit",
-   "numerator": 26,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Mfma.MfmaF32",
-   "report": "scalar_implementation_audit",
-   "numerator": 24,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Scalar.ScalarConvert",
-   "report": "scalar_implementation_audit",
-   "numerator": 24,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.MatrixI8",
-   "report": "scalar_implementation_audit",
-   "numerator": 20,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Dot",
-   "report": "scalar_implementation_audit",
-   "numerator": 18,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.IntegerTernary",
-   "report": "scalar_implementation_audit",
-   "numerator": 18,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.DivFixup",
-   "report": "scalar_implementation_audit",
-   "numerator": 17,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.Integer16Ternary",
-   "report": "scalar_implementation_audit",
-   "numerator": 16,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Mfma.MfmaFp8",
-   "report": "scalar_implementation_audit",
-   "numerator": 16,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Scalar.ScalarRound",
-   "report": "scalar_implementation_audit",
-   "numerator": 16,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Wmma.WmmaGfx1250Fp8",
-   "report": "scalar_implementation_audit",
-   "numerator": 16,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Wmma.SwmmacGfx1250Float",
-   "report": "scalar_implementation_audit",
-   "numerator": 13,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.Fp8Narrow",
-   "report": "scalar_implementation_audit",
-   "numerator": 12,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.HalfMad",
-   "report": "scalar_implementation_audit",
-   "numerator": 12,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.MixedMad",
-   "report": "scalar_implementation_audit",
-   "numerator": 12,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.IntegerAdd",
-   "report": "scalar_implementation_audit",
-   "numerator": 12,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Scalar.ScalarFma",
-   "report": "scalar_implementation_audit",
-   "numerator": 12,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Scalar.PseudoScalar",
-   "report": "scalar_implementation_audit",
-   "numerator": 10,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.ByteConversion",
-   "report": "scalar_implementation_audit",
-   "numerator": 9,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.IntegerConversion",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Dot.Fp8Dot",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Dot.CdnaDot",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.DivScale",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Graphics.Cube",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.Integer64",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Math.Bf16Gfx1250",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Math.Trig",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Math.HalfTrig",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Lane.DsPermute",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Lane.RelativeMove",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Wmma.WmmaReplicated",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Wmma.Wmma",
-   "report": "scalar_implementation_audit",
-   "numerator": 8,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.SparseMatrixI8",
-   "report": "scalar_implementation_audit",
-   "numerator": 7,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Lane.ScalarMove",
-   "report": "scalar_implementation_audit",
-   "numerator": 7,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.MixedFmaGfx908",
-   "report": "scalar_implementation_audit",
-   "numerator": 6,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.Carry",
-   "report": "scalar_implementation_audit",
-   "numerator": 6,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Lane.PackedPermute",
-   "report": "scalar_implementation_audit",
-   "numerator": 6,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Wmma.WmmaGfx1250Mixed",
-   "report": "scalar_implementation_audit",
-   "numerator": 6,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.PackedBf16",
-   "report": "scalar_implementation_audit",
-   "numerator": 5,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.Gfx1150Fp32",
-   "report": "scalar_implementation_audit",
-   "numerator": 5,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Wmma.WmmaGfx1250Half",
-   "report": "scalar_implementation_audit",
-   "numerator": 5,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.NibblePack",
+   "name": "scalar_implementation_audit:mirror_module.RjArith.Api.Integer",
    "report": "scalar_implementation_audit",
    "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Dot.Dot",
-   "report": "scalar_implementation_audit",
-   "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.SeparatelyRoundedMad",
-   "report": "scalar_implementation_audit",
-   "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.LegacyMul",
-   "report": "scalar_implementation_audit",
-   "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.HalfFma",
-   "report": "scalar_implementation_audit",
-   "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.DivFmas",
-   "report": "scalar_implementation_audit",
-   "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Mfma.MfmaF64",
-   "report": "scalar_implementation_audit",
-   "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Mfma.MfmaMixed",
-   "report": "scalar_implementation_audit",
-   "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Lane.Permlane",
-   "report": "scalar_implementation_audit",
-   "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Lane.PairMove",
-   "report": "scalar_implementation_audit",
-   "numerator": 4,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.MixedBf16",
-   "report": "scalar_implementation_audit",
-   "numerator": 3,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Int.PackedU64",
-   "report": "scalar_implementation_audit",
-   "numerator": 3,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Math.CdnaTrigPreop",
-   "report": "scalar_implementation_audit",
-   "numerator": 3,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.ImageFootprint",
-   "report": "scalar_implementation_audit",
-   "numerator": 2,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Conversion.Pack",
-   "report": "scalar_implementation_audit",
-   "numerator": 2,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Fp.Gfx908Fp32",
-   "report": "scalar_implementation_audit",
-   "numerator": 2,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Graphics.Bvh",
-   "report": "scalar_implementation_audit",
-   "numerator": 2,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Math.TanhGfx1250",
-   "report": "scalar_implementation_audit",
-   "numerator": 2,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Math.TrigPreop",
-   "report": "scalar_implementation_audit",
-   "numerator": 2,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Math.Unary",
-   "report": "scalar_implementation_audit",
-   "numerator": 2,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Lane.Cndmask",
-   "report": "scalar_implementation_audit",
-   "numerator": 2,
-   "denominator": 4067
-  },
-  {
-   "name": "scalar_implementation_audit:ns.RjArith.Amdgpu.Common",
-   "report": "scalar_implementation_audit",
-   "numerator": 1,
    "denominator": 4067
   },
   {
