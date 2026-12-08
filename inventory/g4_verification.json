@@ -1,7 +1,7 @@
 {
  "format": 1,
  "upstream_commit": "e74d2436033fa1b00b26d3fbff0d9a7fbd70b9d3",
- "oracle_manifest_sha256": "d11a52c81e7121ce684f218de0a696e4619a5c6ea07c0e46cd8bddcb7dba07b6",
+ "oracle_manifest_sha256": "e8676d515adaf627a18d4c1db8700d27079bc259171d95e2897a07ddf35bddb6",
  "selection": null,
  "summary": {
   "rows": 922,

@@ -161,6 +161,10 @@ python3 -I tools/exhaustive_coverage.py --check
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).
 git diff --exit-code -- inventory/oracle_vectors.manifest.json
+# The manifest fingerprints every input of the generator (generator.inputs_sha256: its code files
+# and the inventory fields it reads); a changed input regenerates and fails (exit 1) even when the
+# records are identical, until the regenerated manifest (build/oracle/gen/check.manifest.json) is
+# committed. The input lists themselves are checked by test_gen_vectors.py (items 9 and 10).
 python3 -I tools/gen_vectors.py --check
 python3 -I tools/tests/test_gen_vectors.py
 # Aliasing configurations (oracle/alias): a smoke run of a few entries per family in every

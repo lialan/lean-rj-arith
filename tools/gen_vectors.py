@@ -10,11 +10,12 @@ writes
   vectors/oracle/<family>.jsonl.gz         format v1 records (docs/vector-format.md): gzip with
                                            mtime 0, entries in inventory order, calls in plan
                                            order, src {"generator", "seed", "index"}
-  inventory/oracle_vectors.manifest.json   generator version, parameters and source hash, per
-                                           file records, content_sha256 (sha256 of the
-                                           uncompressed records, `zcat F | sha256sum`) and
-                                           gz_bytes, per entry records by mode and rc, planned
-                                           calls by category, failed calls, crashes
+  inventory/oracle_vectors.manifest.json   generator version, parameters and input fingerprints
+                                           (inputs_sha256, below), per file records,
+                                           content_sha256 (sha256 of the uncompressed records,
+                                           `zcat F | sha256sum`) and gz_bytes, per entry records
+                                           by mode and rc, planned calls by category, failed
+                                           calls, crashes
 Each record's operands have exact extents, computed per call exactly as the V1 recorder computes
 them (tools/record_tests/reference.h): extents that depend on controls (HIGH_D, DPP, register
 counts) are found per call. Identical records of an entry (same flags, instruction_flags, exec
@@ -112,13 +113,27 @@ Each family file and the manifest is written to a temporary file in its director
 renamed over the old one (os.replace): a concurrent reader (a replay of vectors/oracle during a
 regeneration) reads the old file or the new one, never a partial one.
 
+Input fingerprints (generator.inputs_sha256 of the manifest): "code", the sha256 of every
+repository file the generator imports, compiles or includes (CODE_INPUTS); "data", per inventory
+file of DATA_INPUTS the sha256 of a canonical projection: the fields the plan, the fills and the
+call adapters read (DATA_INPUTS paths), of the selected entries only, keyed as the generator keys
+the records (a later duplicate replaces an earlier one). Other fields, other entries and other
+inventory files do not count. tools/tests/test_gen_vectors.py checks both lists against what the
+generator imports, runs, includes and reads.
+
 --check verifies DIR against the manifest instead: it hashes the uncompressed records of every
-file the manifest lists; when one is missing or differs, or the generator sources changed since
-the manifest was written (generator.sources_sha256), it regenerates them with the manifest's seed,
-budget and selection (the new manifest goes to the work directory) and compares the content of
-the two manifests: everything except the sources hash and the gzip sizes, i.e. the parameters,
-per-file records and content hashes, totals and records_by_entry. Exit 0 when they agree.
-The compressed bytes are informational: another zlib may compress the same records differently.
+file the manifest lists and the current inputs. When every file matches and so does every input
+fingerprint it exits 0 without regenerating. Otherwise (a file is missing or differs, an input
+changed since the manifest was written, or the manifest records no fingerprints) it names the
+reasons, regenerates the files with the manifest's seed, budget and selection (the new manifest
+goes to the work directory, check.manifest.json) and compares the content of the two manifests:
+everything except the input fingerprints and the gzip sizes, i.e. the parameters, per-file
+records and content hashes, totals and records_by_entry. Exit 0 when the records agree and the
+inputs had not changed; exit 1 when the committed manifest does not match the inputs: the records
+differ, or they agree but the manifest records other fingerprints (install the regenerated
+manifest, which differs from it only there and in the gzip sizes); exit 2 on errors (an
+unreadable manifest, a harness that fails to build or run, crashed entries). The compressed
+bytes are informational: another zlib may compress the same records differently.
 
 Usage: gen_vectors.py [--entries REGEX] [--family NAME] [--budget N] [--seed N] [--jobs N]
                       [--out DIR] [--manifest FILE] [--work DIR]
@@ -138,6 +153,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -154,9 +170,37 @@ RESERVED_MODE = 4
 # constant sets 4..8 (oracle/gen/gen_vectors.cpp CONSTANT_SETS: qnan, snan, denorm, zero, ones).
 INPUT_SETS = [0, 1, 2, 3, 4, 5, 6, 7, 8]
 JOB_ENTRIES = 8
-SOURCES = ['tools/gen_vectors.py', 'oracle/gen/gen_vectors.cpp', 'tools/record_tests/reference.h',
-           'tools/record_tests/recorder.h', 'tools/record_tests/gen_wrappers.py',
-           'oracle/probe/probe_inputs.h']
+NAN_PAIR_MODES = (2, 3)
+# Input fingerprints (module docstring). Code: this module, the modules it imports and the
+# harness sources with their #include closure in the repository.
+CODE_INPUTS = ['tools/gen_vectors.py', 'tools/gen_probe.py', 'tools/record_tests/gen_wrappers.py',
+               'oracle/gen/gen_vectors.cpp', 'oracle/probe/probe_inputs.h',
+               'tools/record_tests/reference.h', 'tools/record_tests/recorder.h']
+# Data: inventory file -> the paths read of its records (dotted keys, '*' every key or element).
+# entry_points: the selection and gen_wrappers.describe/entry_table; semantic_mapping: fills,
+# supported modes, nan_pair rows and controls, entry_table NaN formats and masks; entry_modes:
+# extents (gen_wrappers.describe); entry_probe: accepted controls of mode 0 and read outputs.
+ENTRY_POINTS = 'inventory/db/entry_points.jsonl'
+SEMANTIC_MAPPING = 'inventory/db/semantic_mapping.jsonl'
+ENTRY_MODES = 'inventory/db/entry_modes.jsonl'
+ENTRY_PROBE = 'inventory/db/entry_probe.jsonl'
+UPSTREAM_LOCK = 'inventory/upstream.lock.json'
+DATA_INPUTS = {
+    ENTRY_POINTS: ['entry', 'category', 'family', 'wave', 'params'],
+    SEMANTIC_MAPPING: (['entry', 'mnemonic', 'arch_suffix', 'operands.outputs.*.name',
+                        'operands.outputs.*.nan_layout.format',
+                        'operands.outputs.*.nan_layout.width', 'modes.*.nan_freedom',
+                        'controls.accepted.2'] +
+                       [f'modes.{m}.any_success' for m in SEM_MODES] +
+                       [f'modes.{m}.g4' for m in NAN_PAIR_MODES]),
+    ENTRY_MODES: ['entry', 'mode', 'read_extent', 'write_extent', 'output_read_extent',
+                  'read_extent_elems'],
+    ENTRY_PROBE: ['entry', 'accepted_controls.0.instruction_flags.accepted',
+                  'accepted_controls.0.instruction_flags.rejected',
+                  'accepted_controls.0.flags.accepted', 'accepted_controls.0.flags.rejected',
+                  'reads_output', 'reads_output_by_mode'],
+    UPSTREAM_LOCK: ['rocm_systems.commit'],
+}
 
 DPP8, DPP_FI, DPP16, DPP_BOUND_CTRL = 1 << 32, 1 << 33, 1 << 34, 1 << 35
 DPP16_RANGES = [('quad_perm', 0x000, 0x0ff), ('row_shl', 0x101, 0x10f), ('row_shr', 0x111, 0x11f),
@@ -573,7 +617,6 @@ def plan_text(info, budget, seed):
 
 
 # ---------------------------------------------------------------- nan_pair
-NAN_PAIR_MODES = (2, 3)
 NAN_FORMATS = ('f16', 'bf16', 'f32', 'f64', 'fp8', 'bf8', 'fp8n', 'bf8n')
 NAN_ACCUMULATOR = re.compile(r'(?:^|_)(?:fmac|dot2acc|smfmac)(?:_|$)')
 NAN_MIX = re.compile(r'^v_(?:fma|mad)_mix')
@@ -679,7 +722,7 @@ def build(work):
     """Generate the call adapters and build the harness; return its path."""
     rj, lib = os.environ['RJ'], os.environ['BUILD']
     os.makedirs(work, exist_ok=True)
-    recs, mapping, modes = gen_wrappers.load_db(path('inventory', 'db'))
+    recs, mapping, modes = load_db()
     text = '\n'.join(['// SPDX-License-Identifier: MIT',
                       '// Generated by tools/gen_vectors.py (gen_wrappers.entry_table, direct calls);'
                       ' do not edit.',
@@ -753,7 +796,8 @@ def content_sha256(p):
 def content_view(manifest):
     """The manifest without the fields that may change while the records do not."""
     m = json.loads(json.dumps(manifest))
-    m['generator'].pop('sources_sha256', None)
+    m['generator'].pop('inputs_sha256', None)
+    m['generator'].pop('sources_sha256', None)  # manifests before inputs_sha256
     for f in m['files'].values():
         f.pop('gz_bytes', None)
     m['totals'].pop('bytes_gz', None)
@@ -777,37 +821,127 @@ def content_diff(a, b):
     return out
 
 
-def sources_sha256():
-    h = hashlib.sha256()
-    for rel in SOURCES:
-        with open(path(rel), 'rb') as f:
-            data = f.read()
-        h.update(f'{rel}\0{len(data)}\0'.encode() + data)
-    return h.hexdigest()
+# ---------------------------------------------------------------- inventory and input fingerprints
+def read_inventory(p):
+    """The records of a JSON-lines inventory file, or the document of a JSON one. Every inventory
+    read of the plan, the fills and the adapters goes through here."""
+    with open(p) as f:
+        if p.endswith('.jsonl'):
+            return [json.loads(line) for line in f]
+        return json.load(f)
+
+
+def load_db():
+    """gen_wrappers.load_db of inventory/db through read_inventory."""
+    return gen_wrappers.load_db(path('inventory', 'db'), read=read_inventory)
+
+
+def load_probe():
+    """entry_probe records by entry."""
+    return {r['entry']: r for r in read_inventory(path(ENTRY_PROBE))}
+
+
+def upstream_commit():
+    return read_inventory(path(UPSTREAM_LOCK))['rocm_systems']['commit']
+
+
+def selected(ep, entries_re, family):
+    """Whether an arithmetic entry_points record is in the selection (--entries, --family)."""
+    return ((not entries_re or re.search(entries_re, ep['entry'])) and
+            (not family or ep['family'] == family))
 
 
 def load_infos(entries_re, family):
-    db = path('inventory', 'db')
-    recs, mapping, modes = gen_wrappers.load_db(db)
-    probe = {}
-    for line in open(os.path.join(db, 'entry_probe.jsonl')):
-        r = json.loads(line)
-        probe[r['entry']] = r
-    infos = []
-    for i, ep in enumerate(recs):
-        e = ep['entry']
-        if entries_re and not re.search(entries_re, e):
-            continue
-        if family and ep['family'] != family:
-            continue
-        infos.append(Info(i, ep, mapping[e], probe[e], modes[e]))
-    return infos
+    recs, mapping, modes = load_db()
+    probe = load_probe()
+    return [Info(i, ep, mapping[ep['entry']], probe[ep['entry']], modes[ep['entry']])
+            for i, ep in enumerate(recs) if selected(ep, entries_re, family)]
+
+
+def path_tree(paths):
+    """{key: subtree} of dotted paths; a subtree None is the whole value."""
+    tree = {}
+    for p in paths:
+        *inner, last = p.split('.')
+        node = tree
+        for k in inner:
+            if k in node and node[k] is None:
+                break
+            node = node.setdefault(k, {})
+        else:
+            node[last] = None
+    return tree
+
+
+def merge_trees(a, b):
+    if a is None or b is None:
+        return None
+    out = dict(a)
+    for k, t in b.items():
+        out[k] = merge_trees(out[k], t) if k in out else t
+    return out
+
+
+def project(v, tree):
+    """v restricted to a path_tree: the keys of a dict the tree names ('*' every key, a missing
+    key stays missing), every element of a list under '*'; a value where the tree expects
+    another container is kept whole."""
+    if tree is None:
+        return v
+    if isinstance(v, dict):
+        out = {}
+        for k, x in v.items():
+            subs = [tree[s] for s in (k, '*') if s in tree]
+            if subs:
+                out[k] = project(x, subs[0] if len(subs) == 1 else merge_trees(*subs))
+        return out
+    if isinstance(v, list) and set(tree) == {'*'}:
+        return [project(x, tree['*']) for x in v]
+    return v
+
+
+def sha256_json(v):
+    return hashlib.sha256(json.dumps(v, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def inputs_sha256(entries_re, family):
+    """{"code": {file: sha256}, "data": {inventory file: sha256 of its projection}} of a
+    selection (module docstring)."""
+    code = {}
+    for rel in CODE_INPUTS:
+        with open(path(rel), 'rb') as f:
+            code[rel] = hashlib.sha256(f.read()).hexdigest()
+    trees = {rel: path_tree(paths) for rel, paths in DATA_INPUTS.items()}
+    recs, mapping, modes = load_db()
+    probe = load_probe()
+    sel = [r for r in recs if selected(r, entries_re, family)]
+    names = [r['entry'] for r in sel]
+    proj = {
+        ENTRY_POINTS: [project(r, trees[ENTRY_POINTS]) for r in sel],
+        SEMANTIC_MAPPING: [[e, project(mapping.get(e), trees[SEMANTIC_MAPPING])] for e in names],
+        ENTRY_MODES: [[e, [[m, project(r, trees[ENTRY_MODES])] for m, r in
+                           sorted(modes.get(e, {}).items(), key=lambda x: json.dumps(x[0]))]]
+                      for e in names],
+        ENTRY_PROBE: [[e, project(probe.get(e), trees[ENTRY_PROBE])] for e in names],
+        UPSTREAM_LOCK: project(read_inventory(path(UPSTREAM_LOCK)), trees[UPSTREAM_LOCK]),
+    }
+    return {'code': code, 'data': {rel: sha256_json(proj[rel]) for rel in DATA_INPUTS}}
+
+
+def changed_inputs(recorded, current):
+    """Names of the inputs whose fingerprints differ ("code F", "data F")."""
+    if not (isinstance(recorded, dict) and all(isinstance(recorded.get(k), dict) for k in current)):
+        return ['every input (the manifest records none)']
+    return [f'{kind} {name}' for kind in current
+            for name in sorted(set(recorded[kind]) | set(current[kind]))
+            if recorded[kind].get(name) != current[kind].get(name)]
 
 
 def generate(args, entries, family, seed, budget, manifest_path, previous):
     """Generate the selection into args.out and write its manifest; return (manifest, status).
     previous: the manifest whose files this run replaces, or None."""
     start = time.time()
+    inputs = inputs_sha256(entries, family)
     exe = build(args.work)
     infos = load_infos(entries, family)
     if not infos:
@@ -873,14 +1007,13 @@ def generate(args, entries, family, seed, budget, manifest_path, previous):
     totals['bytes_gz'] = sum(f['gz_bytes'] for f in files.values())
     totals['entries'] = len(infos)
     totals['entries_with_records'] = sum(1 for r in by_entry.values() if r['total'])
-    lock = json.load(open(path('inventory', 'upstream.lock.json')))
     manifest = {
         'format': MANIFEST_FORMAT,
-        'upstream_commit': lock['rocm_systems']['commit'],
+        'upstream_commit': upstream_commit(),
         'reference': 'R(e, m): the pinned library at CPU level 0 (flags bits 3..0 = 0), default host '
                      'FP environment, separate operand storage, exact extents (reference.h)',
         'generator': {'name': 'tools/gen_vectors.py', 'version': VERSION,
-                      'sources_sha256': sources_sha256(), 'seed': seed, 'budget': budget,
+                      'inputs_sha256': inputs, 'seed': seed, 'budget': budget,
                       'modes': list(SEM_MODES) + [RESERVED_MODE],
                       'selection': ({'entries': entries, 'family': family}
                                     if entries or family else None)},
@@ -908,15 +1041,17 @@ def file_matches(item):
 
 
 def check(args):
-    """--check (module docstring); returns the exit status."""
+    """--check (module docstring); returns the exit status: 0 the manifest matches, 1 it does not,
+    2 errors (main turns exceptions into 2)."""
     try:
         committed = json.load(open(args.manifest))
     except (OSError, ValueError) as e:
         print(f'gen_vectors: cannot read {args.manifest}: {e}', file=sys.stderr)
-        return 1
-    if committed.get('format') != MANIFEST_FORMAT:
-        print(f'gen_vectors: {args.manifest} has format {committed.get("format")}, want '
-              f'{MANIFEST_FORMAT}: regenerate it', file=sys.stderr)
+        return 2
+    if not isinstance(committed, dict) or committed.get('format') != MANIFEST_FORMAT:
+        fmt = committed.get('format') if isinstance(committed, dict) else None
+        print(f'gen_vectors: {args.manifest} has format {fmt}, want {MANIFEST_FORMAT}: '
+              f'regenerate it', file=sys.stderr)
         return 1
     g = committed['generator']
     if same_path(args.manifest, DEFAULT_MANIFEST) and g['selection'] is not None:
@@ -934,28 +1069,37 @@ def check(args):
         if extra:
             print(f'gen_vectors: warning: {args.out} holds files the manifest does not list: {extra}',
                   file=sys.stderr)
-    sources_changed = g['sources_sha256'] != sources_sha256()
-    if not stale and not sources_changed:
-        print(f'gen_vectors: {len(names)} files in {args.out} match {args.manifest}')
+    sel = g['selection'] or {}
+    changed = changed_inputs(g.get('inputs_sha256'),
+                             inputs_sha256(sel.get('entries'), sel.get('family')))
+    if not stale and not changed:
+        print(f'gen_vectors: {len(names)} files in {args.out} and the inputs match {args.manifest}')
         return 0
     why = ([f'{len(stale)} missing or differing files ({", ".join(stale[:4])})'] if stale else []) + \
-        (['generator sources changed'] if sources_changed else [])
+        ([f'inputs changed since the manifest was written: {", ".join(changed)}']
+         if changed else [])
     print(f'gen_vectors: regenerating: {"; ".join(why)}')
-    sel = g['selection'] or {}
     regenerated = os.path.join(args.work, 'check.manifest.json')
     new, status = generate(args, sel.get('entries'), sel.get('family'), g['seed'], g['budget'],
                            regenerated, committed)
     diff = content_diff(content_view(committed), content_view(new))
     if diff:
         print(f'gen_vectors: the regenerated records differ from {args.manifest} (new manifest: '
-              f'{regenerated}):', file=sys.stderr)
+              f'{regenerated}' + (f'; changed inputs: {", ".join(changed)}' if changed else '') +
+              '):', file=sys.stderr)
         for d in diff:
             print(f'  {d}', file=sys.stderr)
         return 1
-    print(f'gen_vectors: regenerated records identical to {args.manifest}' +
-          (' (the generator sources changed: rerun gen_vectors.py to record their hash)'
-           if sources_changed else ''))
-    return status
+    if status:
+        print(f'gen_vectors: {len(new["crashed"])} entries crashed in the harness', file=sys.stderr)
+        return 2
+    if changed:
+        print(f'gen_vectors: the regenerated records are identical to {args.manifest}, but it '
+              f'records other input fingerprints: {", ".join(changed)}; install {regenerated} '
+              f'over it (it differs only in the fingerprints and gzip sizes)', file=sys.stderr)
+        return 1
+    print(f'gen_vectors: regenerated records identical to {args.manifest}')
+    return 0
 
 
 def main():
@@ -989,7 +1133,15 @@ def main():
     if args.check:
         if args.entries or args.family:
             ap.error('--check takes the selection from the manifest')
-        return check(args)
+        try:
+            return check(args)
+        except SystemExit as e:
+            if e.code is None or isinstance(e.code, int):
+                raise
+            print(e.code, file=sys.stderr)
+        except Exception:  # noqa: BLE001  (fail closed: any error is exit 2, not a match)
+            traceback.print_exc()
+        return 2
     if (args.entries or args.family) and (same_path(args.out, DEFAULT_OUT) or
                                           same_path(args.manifest, DEFAULT_MANIFEST)):
         ap.error('--entries/--family generate a partial set: pass --out and --manifest outside '
