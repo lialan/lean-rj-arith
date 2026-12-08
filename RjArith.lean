@@ -34,4 +34,17 @@ import RjArith.Int.Carry
 import RjArith.Int.Sad
 import RjArith.Int.PackedU64
 import RjArith.Api.IntegerWide
+import RjArith.Lane.Common
+import RjArith.Lane.Move
+import RjArith.Lane.Cndmask
+import RjArith.Lane.Swap
+import RjArith.Lane.LaneTransfer
+import RjArith.Lane.Permlane
+import RjArith.Lane.DsPermute
+import RjArith.Lane.DsSwizzle
+import RjArith.Lane.RelativeMove
+import RjArith.Lane.PackedPermute
+import RjArith.Lane.PairMove
+import RjArith.Lane.ScreenPartition
+import RjArith.Api.Register
 import RjArith.Api.Registry
