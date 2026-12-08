@@ -7,12 +7,12 @@
  },
  "summary": {
   "entries": 4064,
-  "registered": 524,
+  "registered": 672,
   "by_status": {
-   "not-started": 3540,
+   "not-started": 3392,
    "failing": 0,
    "partial": 0,
-   "passing": 524
+   "passing": 672
   }
  },
  "entries": {
@@ -20753,232 +20753,916 @@
    }
   },
   "rj_arith_s_pack_ll_b32_b16": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_pack_lh_b32_b16": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_pack_hl_b32_b16": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_pack_hh_b32_b16": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bitreplicate_b64_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_cselect_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_cselect_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_quadmask_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_quadmask_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_wqm_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_wqm_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_round_mode": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 392,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_denorm_mode": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 388,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_getpc_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_getpc_b64_gfx12": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 10,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_get_pc_i64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_xor_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_nand_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_nor_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_xnor_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not0_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_not0_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not1_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_not1_saveexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not0_wrexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not1_wrexec_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_xor_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_nand_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_nor_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_xnor_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not0_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_not0_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not1_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_not1_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not0_wrexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not1_wrexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_andn1_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_andn2_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_orn1_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_orn2_saveexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_andn1_wrexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_andn2_wrexec_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 400,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_movrels_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_movrels_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_movreld_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_movreld_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_movrelsd_2_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 248,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_mov_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_mov_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_cmov_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_cmov_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_movk_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_cmovk_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_cmpk_eq_i32": {
    "registered": false,
@@ -21349,368 +22033,1460 @@
    "status": "not-started"
   },
   "rj_arith_s_bfe_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bfe_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bfe_u64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bfe_i64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bfm_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bfm_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bcnt0_i32_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bcnt0_i32_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bcnt1_i32_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bcnt1_i32_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_ctz_i32_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_ff1_i32_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_ctz_i32_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_ff1_i32_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_clz_i32_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_flbit_i32_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_clz_i32_u64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_flbit_i32_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_cls_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_flbit_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_cls_i32_i64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_flbit_i32_i64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bitset0_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 391,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bitset0_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 389,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bitset1_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 386,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_bitset1_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 389,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_xor_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_xor_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_nand_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_nand_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_nor_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_nor_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_xnor_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_xnor_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not1_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_andn2_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_and_not1_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_andn2_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_not1_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_orn2_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_or_not1_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_orn2_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_not_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_not_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_brev_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_brev_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_lshl_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_lshl_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_lshr_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_lshr_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_ashr_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_ashr_i64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_lshl1_add_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_lshl2_add_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_lshl3_add_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_lshl4_add_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_add_co_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_sub_co_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_add_co_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_sub_co_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_add_co_ci_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_sub_co_ci_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_add_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_sub_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_add_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_sub_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_addc_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_subb_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_addk_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_sext_i32_i8": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_sext_i32_i16": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_abs_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_absdiff_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_min_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_min_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_max_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_max_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_mul_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_mul_hi_u32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_mul_hi_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_add_nc_u64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_sub_nc_u64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_mul_u64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_addk_co_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_mulk_i32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 388,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_ff0_i32_b32": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_s_ff0_i32_b64": {
-   "registered": false,
-   "status": "not-started"
+   "registered": true,
+   "status": "passing",
+   "upstream": {
+    "pass": 387,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   },
+   "oracle": {
+    "pass": 395,
+    "fail": 0,
+    "notTranslated": 0,
+    "notTranslatedDecided": 0
+   }
   },
   "rj_arith_v_s_exp_f32": {
    "registered": false,
