@@ -25,4 +25,13 @@ import RjArith.Int.Int16Ternary
 import RjArith.Int.Ternary
 import RjArith.Int.MinMax
 import RjArith.Api.IntegerArith
+import RjArith.Int.Wide
+import RjArith.Int.Mul
+import RjArith.Int.Mad
+import RjArith.Int.Mad64
+import RjArith.Int.Int64
+import RjArith.Int.Carry
+import RjArith.Int.Sad
+import RjArith.Int.PackedU64
+import RjArith.Api.IntegerWide
 import RjArith.Api.Registry
