@@ -11,8 +11,8 @@ gfx1030), gfx11 (`rdna3`), gfx12, CDNA (gfx908, gfx942, gfx950) and gfx1250, Wav
 at CPU level 0, with the FP16 helpers they share (`common/packed_alu.h`, `fp/half_fma_scalar.h`)
 and the inherited Compatibility FP-status classifiers (`fp/gfx942_half_status.h`,
 `fp/gfx10_half_status.h`). The FP16 encodings and register halves (`f16ToF32`, `floatToF16`,
-`halfOf`, `flushF16`) are `RjArith.Float.Half`'s, the narrowing `halfFmaNarrow` is
-`RjArith.Amdgpu.Math`'s and `halfFmaClamp` is `RjArith.Amdgpu.Fp.Exponent`'s.
+`halfOf`, `flushF16`) are `RjArith.Float.Half`'s; the narrowing and CLAMP (`halfFmaNarrow`,
+`halfFmaClamp`) are `RjArith.Amdgpu.Fp.HalfFmaScalar`'s.
 
 - `halfBinary` is the `half_binary<Op, Packed, Rdna3, ExactCapable>` template: DPP routing of A
   (ordinary forms), validation, the strict-semantics opt-out, the RDNA3 OMOD gate, then one of
@@ -35,8 +35,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:59-72 @ e74d2436
 namespace RjArith.Amdgpu.Fp.Half
 open RjArith.Float
 open RjArith.Float.Half (f16ToF32 floatToF16 halfOf flushF16)
-open RjArith.Amdgpu.Math (halfFmaNarrow)
-open RjArith.Amdgpu.Fp.Exponent (halfFmaClamp)
+open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrow halfFmaClamp)
 
 /-! ## FP16 encodings and FP64 intermediates -/
 

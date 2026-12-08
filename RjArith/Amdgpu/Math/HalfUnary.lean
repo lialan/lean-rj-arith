@@ -2,6 +2,7 @@
 import RjArith.Amdgpu.Math.Unary
 import RjArith.Amdgpu.Math.CorrectExp2Log2
 import RjArith.Float.Half
+import RjArith.Amdgpu.Fp.HalfFmaScalar
 
 /-!
 # FP16 unary math
@@ -25,6 +26,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1-1626 @ e74d2436
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
 open RjArith.Float.Half (f16ToF32 floatToF16)
+open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrow)
 open UnaryLane
 
 /-! ## Exact models -/

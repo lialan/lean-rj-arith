@@ -30,8 +30,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:1-274 @ e74d2436
 namespace RjArith.Amdgpu.Fp.HalfFma
 open RjArith.Float RjArith.Amdgpu.Fp.Half
 open RjArith.Float.Half (f16ToF32 floatToF16 halfOf writeHalf)
-open RjArith.Amdgpu.Math (halfFmaNarrow)
-open RjArith.Amdgpu.Fp.Exponent (halfFmaClamp)
+open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrow halfFmaClamp)
 
 /-! ## Shared helpers -/
 

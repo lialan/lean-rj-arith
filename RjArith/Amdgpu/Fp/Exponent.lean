@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.Select
+import RjArith.Amdgpu.Fp.HalfFmaScalar
 
 /-!
 # Exponent scaling and extraction
@@ -40,6 +41,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:19-273 @ e74d243
 namespace RjArith.Amdgpu.Fp
 open RjArith.Float
 open RjArith.Float.Half (f16ToF32 floatToF16 halfOf writeHalf flushF16)
+open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrowExact halfFmaNarrowOpts halfFmaClamp)
 
 /-! ## Results -/
 
@@ -390,29 +392,13 @@ def frexpF64Wave64Entry (gfx12 : Bool) (flags inst exec : BitVec 64) (d : Vgpr 6
 
 /-! ## FP16 LDEXP and FREXP_EXP -/
 
-namespace Exponent
-
-/-- FP16 CLAMP of an LDEXP result (`half_fma_clamp`): negatives and NaNs become `+0`, values above
-1.0 become 1.0.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:74-77 @ e74d2436 -/
-def halfFmaClamp (v : BitVec 16) : BitVec 16 :=
-  if v &&& 0x8000 != 0 || v &&& 0x7fff > 0x7c00 then 0 else if v > 0x3c00 then 0x3c00 else v
-
-end Exponent
-
-/-- The rounding of `half_fma_narrow`: the guest rounding, gradual underflow, and overflow to
-infinity (nearest, or directed away from zero) or the largest finite value (toward zero, or
-FP16_OVFL saturation).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:32-57 @ e74d2436 -/
-def halfNarrowOpts (g : GuestFp) : RoundOpts :=
-  { mode := g.rounding, overflow := if g.fp16Ovfl then .saturate else .ieee }
-
-/-- `half_fma_narrow` of an exact FP64 value; `none` is an infinity of sign `neg`.
+/-- `half_fma_narrow` (`halfFmaNarrowExact`) of an exact FP64 value in the guest rounding and
+FP16_OVFL; `none` is an infinity of sign `neg`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:32-57 @ e74d2436 -/
 def halfNarrow (g : GuestFp) (x : Option Exact) (neg : Bool) : BitVec 16 :=
   match x with
-  | some x => (round .f16 (halfNarrowOpts g) x).bits
-  | none => Format.f16.overflowBits (halfNarrowOpts g) neg
+  | some x => halfFmaNarrowExact g.fp16Ovfl g.rounding x
+  | none => Format.f16.overflowBits (halfFmaNarrowOpts g.fp16Ovfl g.rounding) neg
 
 /-- One lane of the exact FP16 LDEXP (`ldexp_rounded`): ABS and NEG of the selected A half; NaN and
 infinity pass (signaling NaNs quieted when `quiet`) with CLAMP unless DX10_CLAMP_OFF keeps a NaN;
@@ -429,7 +415,7 @@ def ldexpRoundedF16 (g : GuestFp) (inst : BitVec 64) (quiet : Bool) (a b : BitVe
   if mag ≥ 0x7c00 then
     let encoded := bits ||| (if mag > 0x7c00 && quiet then 0x200 else 0)
     if inst &&& aluClamp != 0 && !(mag > 0x7c00 && g.dx10ClampOff) then
-      Exponent.halfFmaClamp encoded
+      halfFmaClamp encoded
     else encoded
   else
     let bits := if g.flushIn then flushF16 bits else bits
@@ -449,7 +435,7 @@ def ldexpRoundedF16 (g : GuestFp) (inst : BitVec 64) (quiet : Bool) (a b : BitVe
           let narrowed := halfNarrow g (some scaled) false
           if scaled.cmpAbs (.pow2 (-14)) == .lt then narrowed &&& 0x8000 else narrowed
       else encoded
-    if inst &&& aluClamp != 0 then Exponent.halfFmaClamp encoded else encoded
+    if inst &&& aluClamp != 0 then halfFmaClamp encoded else encoded
 
 /-- One lane of the loose FP16 LDEXP (the scalar loop of `half_exponent<true, GuestDenormals>`):
 guest input flushing when `guest`; host `ldexpf` (`Host.ldexp`) of the widened, modified A by the

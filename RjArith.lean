@@ -23,6 +23,7 @@ import RjArith.Amdgpu.Modifiers
 import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.Binary
 import RjArith.Amdgpu.Fp.Select
+import RjArith.Amdgpu.Fp.HalfFmaScalar
 import RjArith.Amdgpu.Fp.Exponent
 import RjArith.Amdgpu.Fp.Legacy
 import RjArith.Amdgpu.Fp.FmaFamily
