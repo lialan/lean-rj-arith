@@ -28,6 +28,12 @@ Upstream: emulation/rocjitsu/lib/arith/src/register/ds_permute.cpp:53-54 @ e74d2
 def dsLane (group lane address : BitVec 32) : BitVec 32 :=
   (lane &&& ~~~(group - 1)) ||| ((address >>> 2) &&& (group - 1))
 
+/-- The lane that lane `l` addresses: `dsLane` of its ADDR word plus `offset` (`uint32_t`).
+Upstream: emulation/rocjitsu/lib/arith/src/register/ds_permute.cpp:53-54 @ e74d2436 -/
+def dsSelected {n : Nat} (group : BitVec 32) (addr : Vgpr n) (offset : BitVec 16) (l : Nat) :
+    Nat :=
+  (dsLane group (BitVec.ofNat 32 l) (addr.lane l + offset.setWidth 32)).toNat
+
 /-- PERMUTE's source for destination lane `dst`: the highest lane `l` that is active in EXEC and
 addresses `dst` (`sel l = dst`), or `none`.
 Upstream: emulation/rocjitsu/lib/arith/src/register/ds_permute.cpp:57-63 @ e74d2436 -/
@@ -42,8 +48,7 @@ def dsPermute {n : Nat} (backward readInactive : Bool) (group : BitVec 32) (flag
     (exec : BitVec n) (d addr data : Vgpr n) (offset : BitVec 16) : Except RjError (Vgpr n) := do
   noDppValidate flags mode
   if exec == 0 then return d
-  let sel (l : Nat) : Nat :=
-    (dsLane group (BitVec.ofNat 32 l) (addr.lane l + offset.setWidth 32)).toNat
+  let sel := dsSelected group addr offset
   if backward then
     return Vgpr.mapExec exec d fun i =>
       let s := sel i.val
@@ -98,5 +103,32 @@ theorem scatterSource_spec {n : Nat} (exec : BitVec n) (sel : Nat → Nat) (dst 
       have := List.pairwise_append.1 hsorted
       have := (List.pairwise_cons.1 this.2.1).1 m hin
       omega
+
+/-- PERMUTE has no source for a destination exactly when no active lane addresses it. -/
+theorem scatterSource_eq_none {n : Nat} (exec : BitVec n) (sel : Nat → Nat) (dst : Nat) :
+    scatterSource exec sel dst = none ↔ ∀ l < n, ¬(exec.getLsbD l = true ∧ sel l = dst) := by
+  unfold scatterSource
+  rw [List.find?_eq_none]
+  simp
+
+/-- PERMUTE: an active destination lane that no active lane addresses receives zero. -/
+theorem dsPermute_unaddressed {n : Nat} (readInactive : Bool) (group : BitVec 32)
+    (flags mode : BitVec 64) (exec : BitVec n) (d addr data r : Vgpr n) (offset : BitVec 16)
+    (h : dsPermute false readInactive group flags mode exec d addr data offset = .ok r) (i : Fin n)
+    (hi : exec.getLsbD i = true)
+    (hnone : ∀ l < n, ¬(exec.getLsbD l = true ∧ dsSelected group addr offset l = i.val)) :
+    r[i] = 0 := by
+  obtain ⟨⟨⟩, hv⟩ := ok_of_bind (by unfold dsPermute at h; exact h)
+  have he : (exec == 0) = false := by
+    simp only [beq_eq_false_iff_ne, ne_eq]
+    intro h0
+    subst h0
+    simp at hi
+  have hs := (scatterSource_eq_none exec (dsSelected group addr offset) i.val).2 hnone
+  simp only [dsPermute, hv, ok_bind, he, Bool.false_eq_true, ↓reduceIte, pure_eq_ok] at h
+  rw [← ok_inj h]
+  simp only [Vgpr.mapExec]
+  rw [BitVec.getLsbD_eq_getElem i.isLt] at hi
+  simp [hi, hs]
 
 end RjArith.Lane

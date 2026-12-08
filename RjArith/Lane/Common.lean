@@ -11,7 +11,7 @@ mirrors (`RjArith.Api.Register`):
 - `noDppValidate`: the prologue of every lane operation without DPP: bits 32..63 of the controls
   are `INVALID_FLAGS`, then `validate` rejects every low bit (upstream spells it out in each file;
   `lane_transfer.cpp` names it `validate`);
-- `Vgpr.zero`, `Vgpr.setLane`, `regAt`: total, index-based access to lanes and register-file views;
+- `zeroVgpr`, `regAt`, `setReg`: total, index-based access to register-file views;
 - result builders for the output shapes of the register family (one or two exact integer VGPR
   outputs, multi-VGPR outputs, scalar words, element arrays).
 
@@ -39,7 +39,9 @@ Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_register
 def regAt {n r : Nat} (file : Vector (Vgpr n) r) (i : Nat) : Vgpr n :=
   file.getD i (zeroVgpr n)
 
-/-- Replace register `i` of a register-file view (no change past the view). -/
+/-- Replace register `i` of a register-file view (no change past the view): the store of a
+relative move or swap into its register file.
+Upstream: emulation/rocjitsu/lib/arith/src/register/relative_move.cpp:42 @ e74d2436 -/
 def setReg {n r : Nat} (file : Vector (Vgpr n) r) (i : Nat) (v : Vgpr n) : Vector (Vgpr n) r :=
   Vector.ofFn fun j => if j.val = i then v else file[j]
 
@@ -79,6 +81,9 @@ theorem ok_of_bind {ε α β : Type} {x : Except ε α} {f : α → Except ε β
   cases x with
   | error e => exact absurd h (by simp [bind, Except.bind])
   | ok y => exact ⟨y, rfl⟩
+
+theorem error_bind {ε α β : Type} (e : ε) (f : α → Except ε β) :
+    (Except.error e >>= f : Except ε β) = .error e := rfl
 
 theorem ok_bind {ε α β : Type} (x : α) (f : α → Except ε β) :
     (Except.ok x >>= f : Except ε β) = f x := rfl

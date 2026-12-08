@@ -20,13 +20,14 @@ namespace RjArith.Lane
 
 /-- One lane of `permute<Bits, Lanes>` on the bit vectors of the table (`32 * w` bits, B's words
 then A's, lowest first) and the selectors (C1:C0): element `e` of the result is the `bits`-wide
-table element at index `selectors[4e+3:4e]`.
+table element at index `selectors[4e+3:4e]`. Shift amounts are bit vectors, so `bv_decide`
+handles symbolic selectors (`packedPermuteBits_b4_broadcast`).
 Upstream: emulation/rocjitsu/lib/arith/src/register/packed_permute.cpp:44-65 @ e74d2436 -/
 def packedPermuteBits (bits w : Nat) (table : BitVec (32 * w)) (selectors : BitVec 64) :
     BitVec (32 * w) :=
   (List.range 16).foldl (init := 0) fun acc e =>
-    let sel := (selectors.extractLsb' (4 * e) 4).toNat
-    let value : BitVec (32 * w) := (table >>> (sel * bits)) &&& ((1 <<< bits) - 1)
+    let sel : BitVec (32 * w) := (selectors.extractLsb' (4 * e) 4).setWidth (32 * w)
+    let value := (table >>> (sel * BitVec.ofNat (32 * w) bits)) &&& ((1 <<< bits) - 1)
     acc ||| (value <<< (e * bits))
 
 /-- `permute<Bits, Lanes>`: controls above bit 31 are `INVALID_FLAGS`, every low control is
@@ -55,9 +56,10 @@ theorem packedPermuteBits_b8_identity (table : BitVec 128) :
   simp only [packedPermuteBits, List.range, List.range.loop, List.foldl]
   bv_decide
 
-/-- B4 with every selector equal to `k` broadcasts table element `k`. -/
-theorem packedPermuteBits_b4_broadcast (table : BitVec 64) :
-    packedPermuteBits 4 2 table 0 = ((table &&& 0xf) * 0x1111111111111111) := by
+/-- B4 with every selector equal to `k` broadcasts table element `k`, for every `k` and table. -/
+theorem packedPermuteBits_b4_broadcast (table : BitVec 64) (k : BitVec 4) :
+    packedPermuteBits 4 2 table (k.setWidth 64 * 0x1111111111111111) =
+      ((table >>> (k.setWidth 64 * 4)) &&& 0xf) * 0x1111111111111111 := by
   simp only [packedPermuteBits, List.range, List.range.loop, List.foldl]
   bv_decide
 

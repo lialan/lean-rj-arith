@@ -183,20 +183,22 @@ theorem permlaneLane_identity (lane : BitVec 5) :
   unfold permlaneLane permlaneSelector
   bv_decide
 
-/-- BCAST, UP and DOWN read within the lane's group, for every power-of-two width up to 64 and
-every selector (in `uint32_t` arithmetic). -/
-theorem groupSource_group (selector lane width : BitVec 32) (hl : lane < 64)
-    (hw0 : width ≠ 0) (hwp : width &&& (width - 1) = 0) (hw : width ≤ 64) :
-    groupSource .bcast 64 width selector lane &&& ~~~(width - 1) = lane &&& ~~~(width - 1) ∧
-    groupSource .up 64 width selector lane &&& ~~~(width - 1) = lane &&& ~~~(width - 1) ∧
-    groupSource .down 64 width selector lane &&& ~~~(width - 1) = lane &&& ~~~(width - 1) := by
+/-- BCAST, UP and DOWN read within the lane's group, for both wave sizes, every power-of-two
+width up to the wave size and every selector (in `uint32_t` arithmetic). -/
+theorem groupSource_group (lanes selector lane width : BitVec 32) (hn : lanes = 32 ∨ lanes = 64)
+    (hl : lane < lanes) (hw0 : width ≠ 0) (hwp : width &&& (width - 1) = 0) (hw : width ≤ lanes) :
+    groupSource .bcast lanes width selector lane &&& ~~~(width - 1) = lane &&& ~~~(width - 1) ∧
+    groupSource .up lanes width selector lane &&& ~~~(width - 1) = lane &&& ~~~(width - 1) ∧
+    groupSource .down lanes width selector lane &&& ~~~(width - 1) = lane &&& ~~~(width - 1) := by
   simp only [groupSource]
   bv_decide
 
-/-- XOR never reads past the group's upper boundary nor past the wave. -/
-theorem groupSource_xor_bound (selector lane width : BitVec 32) (hl : lane < 64)
-    (hw0 : width ≠ 0) (hwp : width &&& (width - 1) = 0) (hw : width ≤ 64) :
-    groupSource .xor 64 width selector lane < 64 := by
+/-- XOR may read an earlier group, but never above the lane's own group (its upper boundary
+`(lane & ~(width - 1)) + width`) and never past the wave, for both wave sizes. -/
+theorem groupSource_xor_bound (lanes selector lane width : BitVec 32) (hn : lanes = 32 ∨ lanes = 64)
+    (hl : lane < lanes) (hw0 : width ≠ 0) (hwp : width &&& (width - 1) = 0) (hw : width ≤ lanes) :
+    groupSource .xor lanes width selector lane < (lane &&& ~~~(width - 1)) + width ∧
+      groupSource .xor lanes width selector lane < lanes := by
   simp only [groupSource]
   bv_decide
 
