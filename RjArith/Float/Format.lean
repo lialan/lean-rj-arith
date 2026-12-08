@@ -171,8 +171,16 @@ def maxFiniteMag (f : Format) : Nat :=
 /-- Whether the format has infinities. -/
 def hasInf (f : Format) : Bool := f.specials == .ieee
 
-/-- Whether the format has NaNs. -/
-def hasNaN (f : Format) : Bool := f.specials != .none
+/-- Whether the format has a NaN encoding: IEEE formats with a fraction field, the `nanAllOnes`
+formats and signed FNUZ formats. `specials := .none`, an IEEE format without fraction bits (its
+all-ones exponent holds only infinities) and an unsigned FNUZ format (no sign bit for the `0x80`
+NaN) have none; every predefined format but FP6 and FP4 has one. -/
+def hasNaN (f : Format) : Bool :=
+  match f.specials with
+  | .ieee => f.manBits != 0
+  | .nanAllOnes => true
+  | .fnuz => f.signed
+  | .none => false
 
 /-- Whether the format has a zero (formats without subnormals, such as E8M0, have none). -/
 def hasZero (f : Format) : Bool := f.subnormals

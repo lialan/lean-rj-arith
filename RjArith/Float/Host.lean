@@ -105,18 +105,22 @@ def sqrt (f : Format) (x : BitVec f.width) : BitVec f.width :=
       else roundRne f (a.sqrt (f.manBits + 1))
     | _ => defaultNaN f
 
-/-- `fma(x, y, z)` (C `fmaf`/`fma`, glibc 2.35 on the oracle host, which dispatches to the x86
-FMA instructions): the correctly rounded `x * y + z`; a NaN operand gives a quiet copy of the
-first NaN of `x`, `y`, `z`; otherwise an invalid product (0 × ∞) or ∞ − ∞ gives the default NaN.
-The NaN choice was observed on the oracle host (all combinations of quiet, signaling, infinite,
-zero and finite operands). glibc's software paths, selected without FMA/AVX2 (or with
-`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA`), choose differently: software `fmaf` evaluates in
+/-- `fma(x, y, z)` (C `fmaf`/`fma`, glibc 2.35 on the oracle host, whose
+`__fmaf_ifunc`/`__fma_ifunc` select the fma3 path `__fmaf_fma3`/`__fma_fma3`, one FMA instruction,
+whenever FMA is usable: the CPU `fma` bit alone, no AVX2 check): the correctly rounded
+`x * y + z`; a NaN operand gives a quiet copy of the first NaN of `y`, `x`, `z` (glibc's
+`__fmaf_fma3` computes `vfmadd213ss`, whose first NaN source is `y`); otherwise an invalid product
+(0 × ∞) or ∞ − ∞ gives the default NaN. The NaN choice is checked on the oracle host by
+`oracle/host_ieee` (CI replays a fixed case set, including both multiplicands NaN):
+`fmaf(qNaN 1, qNaN 2, qNaN 3)` gives `0x7fc00002`, `fmaf(qNaN 1, 2, qNaN 3)` gives `0x7fc00001`. glibc's software
+path, selected when FMA is not usable (and FMA4 neither) or with
+`GLIBC_TUNABLES=glibc.cpu.hwcaps=-FMA`, chooses differently: software `fmaf` evaluates in
 `double` and can return another NaN operand (`fmaf(1, qNaN 0x7fc00009, sNaN 0x7f800005)` gives
 `0x7fc00005`, not `0x7fc00009`; `fmaf(sNaN, 1, qNaN)` swaps likewise) while still returning a NaN
 addend for 0 × ∞ + qNaN; software `fma` returns the default NaN for 0 × ∞ + qNaN. Values agree
 on every path (correctly rounded). -/
 def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
-  match (sse f).select [x, y, z] with
+  match (sse f).select [y, x, z] with
   | some r => r
   | none =>
     let invalidProduct := (f.isInf x && f.isZero y) || (f.isZero x && f.isInf y)
@@ -131,6 +135,25 @@ def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
         match f.toExact? x, f.toExact? y, f.toExact? z with
         | some a, some b, some c => roundRne f (Exact.fma .nearestEven a b c)
         | _, _, _ => defaultNaN f
+
+/-- `ldexpf(x, e)`/`ldexp(x, e)` (`__builtin_ldexpf`/`__builtin_ldexp`, glibc `scalbnf`/`scalbn`
+on the oracle host): a NaN gives its quiet copy (glibc returns `x + x`), infinities and zeros are
+unchanged, and a finite `x` gives `x * 2^e` correctly rounded to nearest even with gradual
+underflow and overflow to infinity. `e` is clamped to `±4 * (bias + manBits)`: beyond that every
+nonzero finite `x` already overflows or rounds to zero, so the clamp changes no result and keeps
+the arithmetic small. Checked on the oracle host by `oracle/host_ieee` (`ldexp32`, `ldexp64`).
+Upstream: emulation/rocjitsu/lib/arith/src/common/math.h:11-13 @ e74d2436 -/
+def ldexp (f : Format) (x : BitVec f.width) (e : Int) : BitVec f.width :=
+  match (sse f).select [x] with
+  | some r => r
+  | none =>
+    match f.decode x with
+    | .finite a =>
+      if a.sig = 0 then x
+      else
+        let bound : Int := 4 * (f.bias + f.manBits : Nat)
+        roundRne f (a.scale (max (-bound) (min bound e)))
+    | _ => x
 
 /-- Format conversion (`float` ↔ `double`, `cvtss2sd`/`cvtsd2ss`): values rounded to nearest
 even; NaNs quieted, keeping the sign and the payload's top bits. -/
@@ -215,6 +238,26 @@ theorem nan_examples :
     fma .f32 0x00000000 0x7f800000 0x7fc00009 = 0x7fc00009 ∧
     fma .f32 0x00000000 0x7f800000 0x3f800000 = 0xffc00000 ∧
     fma .f32 0x3f800000 0x3f800000 0x7f800009 = 0x7fc00009 := by
+  decide +kernel
+
+/-- `ldexp`: exact scaling, subnormal results rounded once (ties to even), overflow, zeros and
+infinities unchanged, NaNs quieted, exponents far outside the range. -/
+theorem ldexp_examples :
+    ldexp .f32 0x3f800000 1 = 0x40000000 ∧
+    ldexp .f32 0x00000001 149 = 0x3f800000 ∧
+    ldexp .f32 0x3fc00000 (-149) = 0x00000002 ∧
+    ldexp .f32 0x3fc00000 (-150) = 0x00000001 ∧
+    ldexp .f32 0x3f800000 (-150) = 0x00000000 ∧
+    ldexp .f32 0xbf800000 (-150) = 0x80000000 ∧
+    ldexp .f32 0x7f7fffff 1 = 0x7f800000 ∧
+    ldexp .f32 0x80000000 100 = 0x80000000 ∧
+    ldexp .f32 0xff800000 (-100) = 0xff800000 ∧
+    ldexp .f32 0x7f800001 3 = 0x7fc00001 ∧
+    ldexp .f32 0x00000001 2147483647 = 0x7f800000 ∧
+    ldexp .f32 0x7f7fffff (-2147483648) = 0x00000000 ∧
+    ldexp .f64 0x3ff0000000000000 (-1074) = 0x0000000000000001 ∧
+    ldexp .f64 0x3ff0000000000000 (-1075) = 0x0000000000000000 ∧
+    ldexp .f64 0xfff0000000000001 0 = 0xfff8000000000001 := by
   decide +kernel
 
 theorem convert_examples :
