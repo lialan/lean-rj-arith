@@ -209,12 +209,16 @@ def CompatTarget.reporting (t : CompatTarget) (flags : BitVec 64) : Bool :=
   flags &&& semanticsMask == semCompatibility &&
     (t == .gfx908 || flags &&& fpDx10ClampOff != 0)
 
+namespace Legacy
+
 /-- The lanes a Wave32 call with DPP routing of A writes after a successful run: EXEC without
 DPP; nothing for a zero DPP16 row or bank mask; else the routed EXEC (`Dpp.route`). -/
 def dppWritten (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) : BitVec 32 :=
   if inst >>> 32 == 0 then exec
   else if inst &&& dpp16 != 0 && (inst &&& dppRowMask == 0 || inst &&& dppBankMask == 0) then 0
   else (Dpp.route exec inst a).2
+
+end Legacy
 
 /-- `rj_arith_v_fma_f32_w64` (`fma_wave64<true, false>`): Compatibility resolves to strict, then
 `fmaWithDpp` (gfx11) validates on EXEC 0 and runs each half with its DPP16 rows. Defined here for
@@ -227,7 +231,7 @@ def fmaWave64Gfx11 (flags exec inst : BitVec 64) (d a b c : Vgpr 64) :
   Dpp.wave64Halves exec inst (.unchanged d)
     (fun h inst exec => do
       let r ← fmaWithDpp .gfx11 false flags exec inst (d.half h) (a.half h) (b.half h) (c.half h)
-      return ⟨r, dppWritten exec inst (a.half h), 0⟩)
+      return ⟨r, Legacy.dppWritten exec inst (a.half h), 0⟩)
     BinaryResult.ofHalves
 
 /-- The numerical model of one Wave32 (`numeric<Op, 32>`): the gfx11 entries
@@ -243,7 +247,7 @@ def compatNumeric32 (op : CompatOp) (flags : BitVec 64) (exec : BitVec 32) (mods
     | .mul => binaryPolicy .mul .gfx11 flags exec mods d a b
     | .fma => do
       let r ← fmaEntry .gfx11 flags exec mods d a b c
-      pure ⟨r, dppWritten exec mods a, 0⟩
+      pure ⟨r, Legacy.dppWritten exec mods a, 0⟩
   return { r with causes := 0 }
 
 /-- The numerical model of one Wave64 (`numeric<Op, 64>`): the gfx11 Wave64 entries.

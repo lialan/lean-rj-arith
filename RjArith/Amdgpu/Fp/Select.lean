@@ -14,16 +14,19 @@ MIN3_NUM/MAX3_NUM of gfx1250 and gfx950, at CPU level 0.
   `RjArith.Amdgpu.Fp.Binary` (`minmax`, `minmaxLegacy`).
 - `minmax3F32`/`minmax3F16` are the `minmax3` templates: DPP routing of A, validation, the RDNA3
   OMOD gate for legacy output, then per lane source modifiers, input flushing, the selection and
-  `selectionOutput`; FP16 selects in FP32 (`f16ToF32`, exact) and narrows back (`floatToF16`, exact
-  for every selected value), reading and writing the halves that `ALU_HIGH_*` name.
+  `selectionOutput`; FP16 selects in FP32 (`Select.f16ToF32`, exact) and narrows back
+  (`Select.floatToF16`, exact for every selected value), reading and writing the halves that
+  `ALU_HIGH_*` name.
 - `packedSelection` is `packed_selection<Lanes, Maximum, Propagate, Gfx950>`: per result half the
   packed selectors and negations (`packedHalfFlags`) drive the FP16 `minmax3`, then the inherited
   gfx1250 form canonicalizes NaNs to `0x7e00` and honours Compatibility output flushing; strict
   semantics reject an active selected NaN operand (`packedHasNaN`, the data-dependent strict
   rejection of `rj_arith_fp.h`).
 
-The FP16 encodings `f16ToF32` and `floatToF16` translate `common/float_encoding.h` bit for bit; the
-Float layer has no FP16 ↔ FP32 encoding conversion with upstream's NaN-payload rule.
+The FP16 encodings `Select.f16ToF32` and `Select.floatToF16` translate `common/float_encoding.h`
+bit for bit; the Float layer has no FP16 ↔ FP32 encoding conversion with upstream's NaN-payload
+rule. The FP16 helpers live in `Select` (unit-local names) so they do not clash with other units'
+FP16 helpers in `RjArith.Amdgpu.Fp`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/minmax.cpp:19-127 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_minmax.cpp:20-215 @ e74d2436
 -/
@@ -31,6 +34,8 @@ namespace RjArith.Amdgpu.Fp
 open RjArith.Float
 
 /-! ## FP16 encodings (`common/float_encoding.h`) -/
+
+namespace Select
 
 /-- Widen an FP16 encoding to FP32 (`f16_to_float`): exact for every value; subnormals are
 normalized; infinities and NaNs keep sign and payload (`fraction << 13`), so a signaling NaN stays
@@ -97,6 +102,8 @@ def writeHalf (old : BitVec 32) (high : Bool) (v : BitVec 16) : BitVec 32 :=
 /-- Guest input flushing of FP16 bits: a subnormal becomes the zero of its sign. -/
 def flushF16 (flushIn : Bool) (bits : BitVec 16) : BitVec 16 :=
   if flushIn && bits &&& 0x7fff < 0x400 then bits &&& 0x8000 else bits
+
+end Select
 
 /-! ## Ternary selection -/
 
@@ -282,13 +289,13 @@ ABS and NEG, the selection in FP32, nearest-even narrowing and `selectionOutput`
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_minmax.cpp:66-105 @ e74d2436 -/
 def minmax3LaneF16 (op : Minmax3) (g : GuestFp) (mode : BitVec 64) (a b c : BitVec 32) :
     BitVec 16 :=
-  let ab := flushF16 g.flushIn (halfOf a (mode &&& aluHighA != 0))
-  let bb := flushF16 g.flushIn (halfOf b (mode &&& aluHighB != 0))
-  let cb := flushF16 g.flushIn (halfOf c (mode &&& aluHighC != 0))
-  let x := aluInputBits (f16ToF32 ab) mode
-  let y := aluInputBits (f16ToF32 bb) (mode >>> 1)
-  let z := aluInputBits (f16ToF32 cb) (mode >>> 2)
-  selectionOutput .f16 (floatToF16 (op.select g.ieee x y z) false) mode g
+  let ab := Select.flushF16 g.flushIn (Select.halfOf a (mode &&& aluHighA != 0))
+  let bb := Select.flushF16 g.flushIn (Select.halfOf b (mode &&& aluHighB != 0))
+  let cb := Select.flushF16 g.flushIn (Select.halfOf c (mode &&& aluHighC != 0))
+  let x := aluInputBits (Select.f16ToF32 ab) mode
+  let y := aluInputBits (Select.f16ToF32 bb) (mode >>> 1)
+  let z := aluInputBits (Select.f16ToF32 cb) (mode >>> 2)
+  selectionOutput .f16 (Select.floatToF16 (op.select g.ieee x y z) false) mode g
 
 /-- `minmax3<Op>` on FP16: as `minmax3F32` (validation also accepts `ALU_HIGH_*`; DX10_CLAMP_OFF
 and the RDNA3 OMOD gate for legacy operations), writing the half of D that `ALU_HIGH_D` selects.
@@ -304,8 +311,8 @@ def minmax3F16 (op : Minmax3) (flags : BitVec 64) (exec : BitVec 32) (mode : Bit
     let mode := if op.legacy then rdna3OutputModifiers g mode else mode
     if exec == 0 then return .unchanged d
     let high := mode &&& aluHighD != 0
-    return ⟨Vgpr.mapExec exec d fun i => writeHalf d[i] high (minmax3LaneF16 op g mode a[i] b[i] c[i]),
-      exec, 0⟩
+    return ⟨Vgpr.mapExec exec d fun i =>
+      Select.writeHalf d[i] high (minmax3LaneF16 op g mode a[i] b[i] c[i]), exec, 0⟩
 
 /-- `minmax3_wave64<Op>` on FP16 (`Dpp.wave64Halves`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_minmax.cpp:116-141 @ e74d2436 -/
@@ -344,7 +351,8 @@ def packedHasNaN {n : Nat} (exec : BitVec n) (mode : BitVec 64) (a b c : Vgpr n)
   (List.finRange n).any fun i =>
     exec.getLsbD i.val && [false, true].any fun high =>
       let selected := packedHalfFlags mode high >>> 9
-      let nanAt (w : BitVec 32) (k : Nat) : Bool := halfOf w (selected.getLsbD k) &&& 0x7fff > 0x7c00
+      let nanAt (w : BitVec 32) (k : Nat) : Bool :=
+        Select.halfOf w (selected.getLsbD k) &&& 0x7fff > 0x7c00
       nanAt a[i] 0 || nanAt b[i] 1 || nanAt c[i] 2
 
 /-- The FP16 selection of a packed form: MINIMUM3/MAXIMUM3 when propagating, else
@@ -381,7 +389,8 @@ def packedBlock (op : Minmax3) (propagate gfx950 compatibility : Bool) (flags : 
   let half (high : Bool) : Except RjError (Vgpr 32) := do
     let selection := packedHalfFlags mode high &&& ~~~aluClamp
     let r ← minmax3F16 op arithmetic exec selection (Vector.replicate 32 0) a b c
-    return Vector.ofFn fun i => packedFinish propagate gfx950 compatibility g mode (r.d[i] &&& 0xffff)
+    return Vector.ofFn fun i =>
+      packedFinish propagate gfx950 compatibility g mode (r.d[i] &&& 0xffff)
   let lo ← half false
   let hi ← half true
   return Vector.ofFn fun i => lo[i] ||| (hi[i] <<< 16)
@@ -411,7 +420,8 @@ def packedSelection (maximum propagate gfx950 : Bool) (flags inst : BitVec 64) (
   if exec == 0 then return .unchanged d
   if propagate && !gfx950 && strictNumeric && packedHasNaN exec inst a b c then
     throw .unsupportedSemantics
-  let r ← packedBlock (packedOp maximum propagate) propagate gfx950 compatibility flags exec inst a b c
+  let r ←
+    packedBlock (packedOp maximum propagate) propagate gfx950 compatibility flags exec inst a b c
   return ⟨Vgpr.mapExec exec d fun i => r[i], exec, 0⟩
 
 /-- `packed_selection<64, Maximum, Propagate, Gfx950>`: as `packedSelection`, the two 32-lane
@@ -436,13 +446,14 @@ def packedSelectionWave64 (maximum propagate gfx950 : Bool) (flags inst exec : B
 infinity; rounding ties to even, overflow with and without saturation, a NaN whose top payload
 bits are zero. -/
 theorem f16_encoding_examples :
-    f16ToF32 0x3c00 = 0x3f800000 ∧ f16ToF32 0x0001 = 0x33800000 ∧ f16ToF32 0x7d00 = 0x7fa00000 ∧
-    f16ToF32 0xfc00 = 0xff800000 ∧ f16ToF32 0x83ff = 0xb87fc000 ∧
-    floatToF16 0x3f800000 false = 0x3c00 ∧ floatToF16 0x33800000 false = 0x0001 ∧
-    floatToF16 0x3f801000 false = 0x3c00 ∧ floatToF16 0x3f803000 false = 0x3c02 ∧
-    floatToF16 0x47800000 false = 0x7c00 ∧ floatToF16 0x47800000 true = 0x7bff ∧
-    floatToF16 0x7f800001 false = 0x7c01 ∧ floatToF16 0x33000000 false = 0x0000 ∧
-    floatToF16 0x33000001 false = 0x0001 := by
+    Select.f16ToF32 0x3c00 = 0x3f800000 ∧ Select.f16ToF32 0x0001 = 0x33800000 ∧
+    Select.f16ToF32 0x7d00 = 0x7fa00000 ∧ Select.f16ToF32 0xfc00 = 0xff800000 ∧
+    Select.f16ToF32 0x83ff = 0xb87fc000 ∧
+    Select.floatToF16 0x3f800000 false = 0x3c00 ∧ Select.floatToF16 0x33800000 false = 0x0001 ∧
+    Select.floatToF16 0x3f801000 false = 0x3c00 ∧ Select.floatToF16 0x3f803000 false = 0x3c02 ∧
+    Select.floatToF16 0x47800000 false = 0x7c00 ∧ Select.floatToF16 0x47800000 true = 0x7bff ∧
+    Select.floatToF16 0x7f800001 false = 0x7c01 ∧ Select.floatToF16 0x33000000 false = 0x0000 ∧
+    Select.floatToF16 0x33000001 false = 0x0001 := by
   decide +kernel
 
 /-- Ternary selections: number rule medians, propagation, CDNA median with signed zeros, legacy

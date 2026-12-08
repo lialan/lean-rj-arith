@@ -8,7 +8,7 @@ The kernels of `src/fp/ldexp.cpp`, `src/fp/frexp_exp.cpp` and `src/fp/half_expon
 V_LDEXP_F32/F64/F16 and V_FREXP_EXP_I32_F32/I32_F64/I16_F16 for gfx11 (`rdna3`, the unsuffixed
 `trapsts` entries), gfx12 (`_gfx12`), gfx942 and gfx950, Wave32 and Wave64, at CPU level 0.
 
-- FP32/FP64 LDEXP is upstream's integer model in every mode (`ldexpBits`: input flushing,
+- FP32/FP64 LDEXP is upstream's integer model in every mode (`Exponent.ldexpBits`: input flushing,
   normalization, the exponent adjustment clamped to ±4096, overflow per the guest rounding, and the
   subnormal rounding with guard and sticky bits), then the separate OMOD/CLAMP stage
   (`ldexpOutput`, `floatOutput`); OMOD flushes the tiny domain.
@@ -67,6 +67,8 @@ def LdexpTarget.isCdna : LdexpTarget → Bool
 
 /-! ## FP32/FP64 LDEXP -/
 
+namespace Exponent
+
 /-- `ldexp_bits<Width>`: NaN and infinity unchanged (a signaling NaN quieted when `quietSnan`);
 zeros and flushed subnormals become the zero of their sign; subnormals are normalized; the
 adjustment is clamped to ±4096; past the range the result is infinity or the largest finite value
@@ -109,6 +111,8 @@ def ldexpBits (f : Format) (bits : BitVec f.width) (adjustment : Int) (g : Guest
           else kept
         BitVec.ofNat _ (sign + if flushOut then 0 else kept)
 
+end Exponent
+
 /-- The separate OMOD/CLAMP stage of LDEXP (`ldexp_output`): `floatOutput` with finite overflow
 per the guest rounding; DX10_CLAMP_OFF keeps a NaN through CLAMP.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:72-86 @ e74d2436 -/
@@ -120,15 +124,20 @@ def ldexpOutput (f : Format) (value : BitVec f.width) (g : GuestFp) (inst : BitV
   let preserveNaN := g.dx10ClampOff && f.mag value > inf
   floatOutput f value (if preserveNaN then inst &&& ~~~aluClamp else inst) overflow
 
-/-- One lane of LDEXP (`ldexp_value`): ABS and NEG of A, `ldexpBits` (OMOD forces output
+namespace Exponent
+
+/-- One lane of LDEXP (`ldexp_value`): ABS and NEG of A, `Exponent.ldexpBits` (OMOD forces output
 flushing), then `ldexpOutput`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:88-107 @ e74d2436 -/
 def ldexpValue (f : Format) (input : BitVec f.width) (adjustment : Int) (g : GuestFp)
     (inst : BitVec 64) (quietSnan : Bool) : BitVec f.width :=
   let input := if inst &&& aluAbsA != 0 then BitVec.ofNat _ (f.mag input) else input
   let input := if inst &&& aluNegA != 0 then input ^^^ BitVec.ofNat _ f.signMask else input
-  let value := ldexpBits f input adjustment g (g.flushOut || inst &&& aluOmodHalf != 0) quietSnan
+  let value :=
+    Exponent.ldexpBits f input adjustment g (g.flushOut || inst &&& aluOmodHalf != 0) quietSnan
   ldexpOutput f value g inst
+
+end Exponent
 
 /-- Validation of the `ldexp` template (32-bit controls: ABS/NEG of A, OMOD, CLAMP; guest IEEE,
 flushing, rounding, and DX10_CLAMP_OFF on RDNA3).
@@ -139,8 +148,8 @@ def ldexpCheck (rdna3 : Bool) (flags inst : BitVec 64) : Except RjError Unit :=
       if rdna3 then fpDx10ClampOff else 0)
 
 /-- `ldexp<false, Rdna3, Cdna>` (FP32) at CPU level 0: validation, the RDNA3 OMOD gate, an empty
-EXEC changes nothing, then `ldexpValue` per active lane with B as a signed 32-bit adjustment;
-signaling NaNs are quieted except for exact gfx11 semantics without IEEE mode.
+EXEC changes nothing, then `Exponent.ldexpValue` per active lane with B as a signed 32-bit
+adjustment; signaling NaNs are quieted except for exact gfx11 semantics without IEEE mode.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:200-258 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:109-137 @ e74d2436 -/
 def ldexpF32 (t : LdexpTarget) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
@@ -151,7 +160,8 @@ def ldexpF32 (t : LdexpTarget) (flags : BitVec 64) (exec : BitVec 32) (inst : Bi
   let inst := if t.isRdna3 then rdna3OutputModifiers g inst else inst
   if exec == 0 then return .unchanged d
   let quiet := t.isCdna || !t.isRdna3 || g.ieee || !isExact flags
-  return ⟨Vgpr.mapExec exec d fun i => ldexpValue .f32 a[i] b[i].toInt g inst quiet, exec, 0⟩
+  return ⟨Vgpr.mapExec exec d fun i =>
+    Exponent.ldexpValue .f32 a[i] b[i].toInt g inst quiet, exec, 0⟩
 
 /-- `ldexp<true, Rdna3, Cdna>` (FP64, A and D in two VGPRs, low word first, B one VGPR).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:200-258 @ e74d2436
@@ -166,7 +176,7 @@ def ldexpF64 (t : LdexpTarget) (flags : BitVec 64) (exec : BitVec 32) (inst : Bi
   let quiet := t.isCdna || !t.isRdna3 || g.ieee || !isExact flags
   let value (i : Fin 32) : BitVec 64 :=
     let input : BitVec 64 := a[1][i] ++ a[0][i]
-    ldexpValue .f64 input b[i].toInt g inst quiet
+    Exponent.ldexpValue .f64 input b[i].toInt g inst quiet
   return ⟨#v[Vgpr.mapExec exec d[0] fun i => (value i).setWidth 32,
     Vgpr.mapExec exec d[1] fun i => (value i >>> 32).setWidth 32], exec⟩
 
@@ -211,7 +221,8 @@ gfx11; FP-status semantics are rejected by the Wave32 validation call), or the g
 whose Wave64 template receives the requested flags.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:364-372 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:480-499 @ e74d2436 -/
-def ldexpWave64Prologue (t : LdexpTarget) (flags inst : BitVec 64) : Except RjError (BitVec 64) := do
+def ldexpWave64Prologue (t : LdexpTarget) (flags inst : BitVec 64) :
+    Except RjError (BitVec 64) := do
   if t == .gfx942 then
     let _ ← ldexpGfx942Prologue flags inst
     return flags
@@ -367,11 +378,15 @@ def frexpF64Wave64Entry (gfx12 : Bool) (flags inst exec : BitVec 64) (d : Vgpr 6
 
 /-! ## FP16 LDEXP and FREXP_EXP -/
 
+namespace Exponent
+
 /-- FP16 CLAMP of an LDEXP result (`half_fma_clamp`): negatives and NaNs become `+0`, values above
 1.0 become 1.0.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:74-77 @ e74d2436 -/
 def halfFmaClamp (v : BitVec 16) : BitVec 16 :=
   if v &&& 0x8000 != 0 || v &&& 0x7fff > 0x7c00 then 0 else if v > 0x3c00 then 0x3c00 else v
+
+end Exponent
 
 /-- The rounding of `half_fma_narrow`: the guest rounding, gradual underflow, and overflow to
 infinity (nearest, or directed away from zero) or the largest finite value (toward zero, or
@@ -395,17 +410,18 @@ result (a tiny result becomes `+0`, results below 2^-14 after scaling signed zer
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:20-86 @ e74d2436 -/
 def ldexpRoundedF16 (g : GuestFp) (inst : BitVec 64) (quiet : Bool) (a b : BitVec 32) :
     BitVec 16 :=
-  let bits := halfOf a (inst &&& aluHighA != 0)
+  let bits := Select.halfOf a (inst &&& aluHighA != 0)
   let bits := if inst &&& aluAbsA != 0 then bits &&& 0x7fff else bits
   let bits := if inst &&& aluNegA != 0 then bits ^^^ 0x8000 else bits
   let mag := bits &&& 0x7fff
   if mag ≥ 0x7c00 then
     let encoded := bits ||| (if mag > 0x7c00 && quiet then 0x200 else 0)
-    if inst &&& aluClamp != 0 && !(mag > 0x7c00 && g.dx10ClampOff) then halfFmaClamp encoded
+    if inst &&& aluClamp != 0 && !(mag > 0x7c00 && g.dx10ClampOff) then
+      Exponent.halfFmaClamp encoded
     else encoded
   else
-    let bits := flushF16 g.flushIn bits
-    let exponent := max (-64) (min 64 (halfOf b (inst &&& aluHighB != 0)).toInt)
+    let bits := Select.flushF16 g.flushIn bits
+    let exponent := max (-64) (min 64 (Select.halfOf b (inst &&& aluHighB != 0)).toInt)
     let value := (Format.f16.finiteValue bits).scale exponent
     let tiny := value.cmpAbs (.pow2 (-14)) == .lt
     let encoded := halfNarrow g (some value) false
@@ -421,7 +437,7 @@ def ldexpRoundedF16 (g : GuestFp) (inst : BitVec 64) (quiet : Bool) (a b : BitVe
           let narrowed := halfNarrow g (some scaled) false
           if scaled.cmpAbs (.pow2 (-14)) == .lt then narrowed &&& 0x8000 else narrowed
       else encoded
-    if inst &&& aluClamp != 0 then halfFmaClamp encoded else encoded
+    if inst &&& aluClamp != 0 then Exponent.halfFmaClamp encoded else encoded
 
 /-- Host `ldexpf` of FP32 bits: a NaN quieted (glibc returns `x + x`), infinities and zeros
 unchanged, finite values `x * 2^e` correctly rounded to nearest even (gradual underflow, overflow
@@ -439,17 +455,17 @@ with OMOD a value below 2^-14 becomes `+0`, else it is rounded to FP16 first; `a
 flushing of values tiny before rounding when `guest`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:179-210 @ e74d2436 -/
 def ldexpLooseF16 (g : GuestFp) (guest : Bool) (inst : BitVec 64) (a b : BitVec 32) : BitVec 16 :=
-  let bits := halfOf a (inst &&& aluHighA != 0)
-  let bits := if guest then flushF16 g.flushIn bits else bits
-  let exponent := max (-64) (min 64 (halfOf b (inst &&& aluHighB != 0)).toInt)
-  let value := hostLdexpF32 (aluInputBits (f16ToF32 bits) inst) exponent
+  let bits := Select.halfOf a (inst &&& aluHighA != 0)
+  let bits := if guest then Select.flushF16 g.flushIn bits else bits
+  let exponent := max (-64) (min 64 (Select.halfOf b (inst &&& aluHighB != 0)).toInt)
+  let value := hostLdexpF32 (aluInputBits (Select.f16ToF32 bits) inst) exponent
   let tinyBefore := value &&& 0x7fffffff < 0x38800000
   let value :=
     if inst &&& aluOmodHalf != 0 then
-      (if tinyBefore then 0 else f16ToF32 (floatToF16 value g.fp16Ovfl))
+      (if tinyBefore then 0 else Select.f16ToF32 (Select.floatToF16 value g.fp16Ovfl))
     else value
   let modifiers := if g.dx10ClampOff && isNaNF32 value then inst &&& ~~~aluClamp else inst
-  let result := floatToF16 (aluOutputF16 false value modifiers) g.fp16Ovfl
+  let result := Select.floatToF16 (aluOutputF16 false value modifiers) g.fp16Ovfl
   if guest && g.flushOut && tinyBefore then result &&& 0x8000 else result
 
 /-- The FP16 frexp exponent: `field - 14` for normals, `-24 + bitLength(fraction)` for preserved
@@ -490,9 +506,9 @@ def halfExponent (ldexp rdna3 forceQuiet : Bool) (flags : BitVec 64) (exec : Bit
           let guest := flags &&& (fpFlushInputDenormals ||| fpFlushOutputDenormals |||
             fpDx10ClampOff) != 0
           fun i => ldexpLooseF16 g guest inst a[i] b[i]
-      else fun i => frexpExpF16 (halfOf a[i] (inst &&& aluHighA != 0)) g.flushIn
+      else fun i => frexpExpF16 (Select.halfOf a[i] (inst &&& aluHighA != 0)) g.flushIn
     let high := inst &&& aluHighD != 0
-    return ⟨Vgpr.mapExec exec d fun i => writeHalf d[i] high (lane i), exec, 0⟩
+    return ⟨Vgpr.mapExec exec d fun i => Select.writeHalf d[i] high (lane i), exec, 0⟩
 
 /-- `half_exponent_wave64<Ldexp>` (`Dpp.wave64Halves`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:246-273 @ e74d2436 -/
@@ -529,7 +545,8 @@ def ldexpF16Wave64Entry (t : LdexpTarget) (flags inst exec : BitVec 64) (d a b :
 /-- gfx950 FP16 LDEXP prologue: `strictPrologue`; `half_exponent<true>` (RDNA3) validates on
 EXEC 0; requested strict semantics with DPP are unsupported. Returns the resolved flags.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:447-467 @ e74d2436 -/
-def ldexpF16Gfx950Prologue (flags inst : BitVec 64) (d a b : Vgpr 32) : Except RjError (BitVec 64) := do
+def ldexpF16Gfx950Prologue (flags inst : BitVec 64) (d a b : Vgpr 32) :
+    Except RjError (BitVec 64) := do
   let requestedMode2 := flags &&& semanticsMask == semStrict
   let flags ← strictPrologue flags
   let _ ← halfExponent true true false flags 0 inst d a b
@@ -575,16 +592,16 @@ def frexpF16Wave64Entry (gfx12 : Bool) (flags inst exec : BitVec 64) (d a : Vgpr
 /-- FP32 LDEXP: scaling, overflow per rounding, subnormal rounding (ties to even, outward), signed
 zero for flushed results, quieting, the ±4096 clamp. -/
 theorem ldexpBits_examples :
-    ldexpBits .f32 0x3f800000 1 (.ofFlags 0) false true = 0x40000000 ∧
-    ldexpBits .f32 0x3f800000 128 (.ofFlags 0) false true = 0x7f800000 ∧
-    ldexpBits .f32 0x3f800000 128 (.ofFlags fpRoundZero) false true = 0x7f7fffff ∧
-    ldexpBits .f32 0x3fc00000 (-150) (.ofFlags 0) false true = 0x00000001 ∧
-    ldexpBits .f32 0x3f800000 (-150) (.ofFlags 0) false true = 0x00000000 ∧
-    ldexpBits .f32 0x3f800000 (-150) (.ofFlags fpRoundUp) false true = 0x00000001 ∧
-    ldexpBits .f32 0xbf800000 (-130) (.ofFlags 0) true true = 0x80000000 ∧
-    ldexpBits .f32 0x7f800001 3 (.ofFlags 0) false true = 0x7fc00001 ∧
-    ldexpBits .f32 0x00000001 100000 (.ofFlags 0) false true = 0x7f800000 ∧
-    ldexpBits .f64 0x3ff0000000000000 (-1075) (.ofFlags 0) false true = 0 := by
+    Exponent.ldexpBits .f32 0x3f800000 1 (.ofFlags 0) false true = 0x40000000 ∧
+    Exponent.ldexpBits .f32 0x3f800000 128 (.ofFlags 0) false true = 0x7f800000 ∧
+    Exponent.ldexpBits .f32 0x3f800000 128 (.ofFlags fpRoundZero) false true = 0x7f7fffff ∧
+    Exponent.ldexpBits .f32 0x3fc00000 (-150) (.ofFlags 0) false true = 0x00000001 ∧
+    Exponent.ldexpBits .f32 0x3f800000 (-150) (.ofFlags 0) false true = 0x00000000 ∧
+    Exponent.ldexpBits .f32 0x3f800000 (-150) (.ofFlags fpRoundUp) false true = 0x00000001 ∧
+    Exponent.ldexpBits .f32 0xbf800000 (-130) (.ofFlags 0) true true = 0x80000000 ∧
+    Exponent.ldexpBits .f32 0x7f800001 3 (.ofFlags 0) false true = 0x7fc00001 ∧
+    Exponent.ldexpBits .f32 0x00000001 100000 (.ofFlags 0) false true = 0x7f800000 ∧
+    Exponent.ldexpBits .f64 0x3ff0000000000000 (-1075) (.ofFlags 0) false true = 0 := by
   decide +kernel
 
 /-- FREXP_EXP: normals, subnormals (preserved and flushed), specials. -/

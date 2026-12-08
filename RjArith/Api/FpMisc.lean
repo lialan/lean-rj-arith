@@ -32,16 +32,22 @@ namespace FpMisc
 /-- Whether a call is NaN-free (docs/SPEC.md §3): mode 0 always; mode 1 when `mode1` (the entry
 runs the loose model, or strict semantics would reject this call); mode 7 when `mode7` (the
 entry's Compatibility runs the loose model). Bit-exact modes 2 and 3 never.
-Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
+Spec: docs/SPEC.md §3 "NaN freedom (decision 6)"
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:16-29 @ e74d2436 -/
 def nanFree (flags : BitVec 64) (mode1 mode7 : Bool) : Bool :=
   let semantics := flags &&& semanticsMask
   semantics == semLoose || (semantics == semBestEffort && mode1) ||
     (semantics == semCompatibility && mode7)
 
-/-- Every element of a lane (FP32 and FP64 results, both halves of packed FP16). -/
+/-- Every element of a lane (FP32 and FP64 results, both halves of packed FP16): the active lanes
+take the whole result word.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/minmax.cpp:93 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_minmax.cpp:209-213 @ e74d2436 -/
 def allElems : Nat → Bool := fun _ => true
 
-/-- The FP16 element an `ALU_HIGH_D` result writes: the high half when set, else the low half. -/
+/-- The FP16 element an `ALU_HIGH_D` result writes: the high half when set, else the low half.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_minmax.cpp:108 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:176,229-233 @ e74d2436 -/
 def halfElems (inst : BitVec 64) : Nat → Bool :=
   fun e => e == if inst &&& aluHighD != 0 then 1 else 0
 
