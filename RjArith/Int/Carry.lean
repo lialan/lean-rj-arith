@@ -20,6 +20,7 @@ add or subtract per lane with a carry (borrow) lane mask out and, for the CI for
 
 The scalar carry is written after VGPR D (it matters only when the outputs alias).
 Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_integer.h:97-130 @ e74d2436
+Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_integer.h:969-973 @ e74d2436
 -/
 namespace RjArith.Int
 
@@ -81,6 +82,7 @@ def carry (op : CarryOp) (withCarry : Bool) (flags mode : BitVec 64) (exec : Bit
 empty EXEC (carry 0 is written), otherwise run `carry` on the low and the high 32 lanes, each
 with its own two DPP16 rows and its half of `inputCarry`; the 64-bit carry is the high half's
 mask above the low half's (`Dpp.wave64Halves`).
+Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_integer.h:969-973 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/integer/carry.cpp:91-125 @ e74d2436 -/
 def carryWave64 (op : CarryOp) (withCarry : Bool) (flags mode exec : BitVec 64) (d a b : Vgpr 64)
     (inputCarry : BitVec 64) : Except RjError (Vgpr 64 × BitVec 64) :=

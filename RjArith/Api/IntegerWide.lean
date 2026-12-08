@@ -54,16 +54,21 @@ def madCo64 (signed : Bool) (f : Frame) : Except RjError (Vector (Vgpr 64) 2 × 
   Int.mad64Wave64 signed flags (inst.setWidth 32) (← f.exec 64) (← f.vgprs "d" 64 2)
     (← f.vgpr "a" 64) (← f.vgpr "b" 64) (← f.vgprs "c" 64 2)
 
-/-- Resolving Compatibility to strict twice is resolving it once. -/
+/-- Resolving Compatibility to strict twice is resolving it once (proved without `bv_decide`, so
+the forwarding `_eq` theorems carry no native-code trust). -/
 theorem resolveCompatibility_strict_idem (x : BitVec 64) :
     resolveCompatibility (resolveCompatibility x semStrict) semStrict =
       resolveCompatibility x semStrict := by
+  have hs : (x &&& ~~~semanticsMask ||| semStrict) &&& semanticsMask = semStrict := by
+    rw [BitVec.and_or_distrib_right, BitVec.and_assoc, BitVec.not_and_self,
+      show (0 : BitVec 64) = 0#64 from rfl, BitVec.and_zero, BitVec.zero_or]
+    rfl
   unfold resolveCompatibility
   by_cases h : (x &&& semanticsMask == semCompatibility) = true
   · have h2 : ((x &&& ~~~semanticsMask ||| semStrict) &&& semanticsMask == semCompatibility) =
         false := by
-      simp only [semanticsMask, semCompatibility, semStrict]
-      bv_decide
+      rw [hs]
+      rfl
     rw [ite_eq_left h, ite_eq_right (by simp [h2])]
   · rw [ite_eq_right h, ite_eq_right h]
 
@@ -730,7 +735,11 @@ def rj_arith_v_pk_sub_nc_u64_w32 : Mirror := fun f => IntegerWide.outD <$> do
     (← f.vgprs "a" 32 4) (← f.vgprs "b" 32 4) #v[]
 
 /-- `V_PK_LSHL_ADD_U64`, Wave32 (gfx1251): two `(A << B) + C` per lane, one U32 count per element;
-no controls. `evaluate<Op>` resolves Compatibility itself and has no separate semantics check.
+no controls. `evaluate<Op>` resolves Compatibility itself and has no separate semantics check. The
+header restricts active counts to [0,4]. For counts of 64 and above upstream CPU level 0 returns
+`(A << (count & 63)) + C` while the AVX2/AVX-512 levels return `C`; the mirror follows level 0, the
+reference. Counts above 4 are outside the contract.
+Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_integer.h:31-36 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/integer/packed_u64.cpp:56-60 @ e74d2436 -/
 def rj_arith_v_pk_lshl_add_u64_w32 : Mirror := fun f => IntegerWide.outD <$> do
   Int.packedU64 .shiftAdd f.flags (← f.instructionFlags) (← f.exec 32) (← f.vgprs "d" 32 4)

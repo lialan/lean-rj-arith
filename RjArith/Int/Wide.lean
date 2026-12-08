@@ -52,17 +52,6 @@ def uint32Max : BitVec 64 := 0xffffffff
 Upstream: emulation/rocjitsu/lib/arith/src/integer/integer64.cpp:64 @ e74d2436 -/
 def lane64 (v : Vector (Vgpr 32) 2) (i : Fin 32) : BitVec 64 := v[1][i] ++ v[0][i]
 
-/-- Lane `i` of VGPR `r` of a multi-VGPR operand; 0 past its last VGPR (a total accessor for
-operands whose VGPR count depends on the operation).
-Upstream: emulation/rocjitsu/lib/arith/src/integer/packed_u64_impl.h:114-121 @ e74d2436 -/
-def regAt {k : Nat} (v : Vector (Vgpr 32) k) (r : Nat) (i : Fin 32) : BitVec 32 :=
-  if h : r < k then v[r][i] else 0
-
-/-- Lane `i` of VGPRs `r` (low) and `r + 1` (high) as one 64-bit value (`regAt` words).
-Upstream: emulation/rocjitsu/lib/arith/src/integer/packed_u64_impl.h:114-121 @ e74d2436 -/
-def pairAt {k : Nat} (v : Vector (Vgpr 32) k) (r : Nat) (i : Fin 32) : BitVec 64 :=
-  regAt v (r + 1) i ++ regAt v r i
-
 /-- The two VGPR words of a 64-bit lane result, low word first (`uint32_t(result >> 32 * reg)`).
 Upstream: emulation/rocjitsu/lib/arith/src/integer/integer64.cpp:73-79 @ e74d2436 -/
 def words64 (x : BitVec 64) : Vector (BitVec 32) 2 := #v[x.extractLsb' 0 32, x.extractLsb' 32 32]
