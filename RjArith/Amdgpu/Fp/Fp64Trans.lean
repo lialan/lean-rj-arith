@@ -17,7 +17,7 @@ them first (shared-primitive note in the unit report).
 Upstream: emulation/rocjitsu/lib/arith/src/math/trans_f64_model.h:1-201 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary_f64_exact.h:1-67 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Fp.TransF64
+namespace RjArith.Amdgpu.Fp.Fp64Trans
 
 /-! ## Coefficient tables -/
 
@@ -123,8 +123,8 @@ def sqrtC2 : Vector Nat 32 := #v[
   25208 ||| (249 <<< 16), 23712 ||| (225 <<< 16), 22358 ||| (205 <<< 16), 21129 ||| (186 <<< 16),
   20008 ||| (171 <<< 16), 18982 ||| (156 <<< 16), 18042 ||| (144 <<< 16), 17176 ||| (133 <<< 16)]
 
-/-- Entry `i` of a table, 0 past its end (callers index within range). -/
-def tab {k : Nat} (v : Vector Nat k) (i : Nat) : Nat := v.toArray.getD i 0
+/-- Entry `i` of a table of `2^k` entries; a `k`-bit index is always in range. -/
+def tab {k : Nat} (v : Vector Nat (2 ^ k)) (i : BitVec k) : Nat := v[i.toNat]'i.isLt
 
 /-! ## `trans_f64_model.h` -/
 
@@ -173,24 +173,25 @@ theorem innerPositive_tables :
     innerPositive sqrtC2 8 11 = true := by
   decide +kernel
 
-/-- `1 / (1 + m29 / 2^29) * 2^35` for `m29 ∈ [1, 2^29)` (`rcp_datapath`), modulo 2^64.
+/-- `1 / (1 + m29 / 2^29) * 2^35` for `m29 ≠ 0` (`rcp_datapath`), modulo 2^64: the top 5 bits
+select the segment, the low 24 are the offset into it.
 Upstream: emulation/rocjitsu/lib/arith/src/math/trans_f64_model.h:79-90 @ e74d2436 -/
-def rcpDatapath (m29 : Nat) : BitVec 64 :=
-  let segment := m29 >>> 24
-  let f := m29 &&& 0xffffff
+def rcpDatapath (m29 : BitVec 29) : BitVec 64 :=
+  let segment := m29.extractLsb' 24 5
+  let f := (m29.extractLsb' 0 24).toNat
   let linearProduct := tab rcpC1 segment * f
   let linear : Nat := if linearProduct ≥ 2 ^ 44 then roundShift linearProduct 21
     else (linearProduct + 0x17ffff) >>> 21
   let constant : Nat := tab rcpC0 segment * 512 + (if segment ≠ 0 then 256 else 0)
   BitVec.ofInt 64 ((constant : Int) - linear * 64 + higherOrder (tab rcpC2 segment) f 8 12)
 
-/-- `1 / sqrt((1 + m29 / 2^29) * 2^parity) * 2^36` (`rsq_datapath`), modulo 2^64; the last
-segment's linear term does not see offset bits 4 and 5.
+/-- `1 / sqrt((1 + m29 / 2^29) * 2^parity) * 2^36` (`rsq_datapath`), modulo 2^64; the table
+index is `parity * 32 + segment`; the last segment's linear term does not see offset bits 4 and 5.
 Upstream: emulation/rocjitsu/lib/arith/src/math/trans_f64_model.h:92-104 @ e74d2436 -/
-def rsqDatapath (parity m29 : Nat) : BitVec 64 :=
-  let segment := m29 >>> 24
-  let index := parity * 32 + segment
-  let f := m29 &&& 0xffffff
+def rsqDatapath (parity : BitVec 1) (m29 : BitVec 29) : BitVec 64 :=
+  let segment := m29.extractLsb' 24 5
+  let index := parity ++ segment
+  let f := (m29.extractLsb' 0 24).toNat
   let linearInput := if segment = 31 then f &&& 0xffffcf else f
   let linearProduct := tab rsqC1 index * linearInput
   let linear : Nat :=
@@ -198,12 +199,13 @@ def rsqDatapath (parity m29 : Nat) : BitVec 64 :=
   let constant : Nat := tab rsqC0 index * 1024 + (if segment ≠ 0 then 512 else 0)
   BitVec.ofInt 64 ((constant : Int) - linear * 128 + higherOrder (tab rsqC2 index) f 9 11)
 
-/-- `sqrt((1 + m28 / 2^28) * 2^parity) * 2^35` (`sqrt_datapath`), modulo 2^64.
+/-- `sqrt((1 + m28 / 2^28) * 2^parity) * 2^35` (`sqrt_datapath`), modulo 2^64; the table index
+is `parity * 16 + segment`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/trans_f64_model.h:106-119 @ e74d2436 -/
-def sqrtDatapath (parity m28 : Nat) : BitVec 64 :=
-  let segment := m28 >>> 24
-  let index := parity * 16 + segment
-  let f := m28 &&& 0xffffff
+def sqrtDatapath (parity : BitVec 1) (m28 : BitVec 28) : BitVec 64 :=
+  let segment := m28.extractLsb' 24 4
+  let index := parity ++ segment
+  let f := (m28.extractLsb' 0 24).toNat
   let linearProduct := tab sqrtC1 index * f
   let linear : Nat := if linearProduct ≥ 2 ^ 45 then roundShift linearProduct 22
     else (linearProduct + 2 ^ 20) >>> 22
@@ -242,7 +244,7 @@ def magnitude (op : Op) (mag : BitVec 64) : BitVec 64 :=
     else (exponent0, fraction0)
   match op with
   | .rcp =>
-    let m29 := (fraction >>> 23).toNat
+    let m29 := fraction.extractLsb' 23 29
     if fraction = 0 then encode (-exponent) 0
     else if fraction = kFraction then encode (-exponent - 1) 0 + 1
     else if m29 = 0 then (if -exponent > 1023 then kInfinity else encode (-exponent) 0 - 1)
@@ -250,13 +252,14 @@ def magnitude (op : Op) (mag : BitVec 64) : BitVec 64 :=
   | .rsq =>
     let parity := (exponent % 2).toNat
     let half := (exponent - parity) / 2
-    let m29 := (fraction >>> 23).toNat
+    let m29 := fraction.extractLsb' 23 29
     if parity == 0 && m29 == 0 then encode (-half) 0 - (if fraction ≠ 0 then 1 else 0)
-    else encode (-half - 1) ((rsqDatapath parity m29 - (1 <<< 35 : BitVec 64)) <<< 17)
+    else encode (-half - 1) ((rsqDatapath (.ofNat 1 parity) m29 - (1 <<< 35 : BitVec 64)) <<< 17)
   | .sqrt =>
     let parity := (exponent % 2).toNat
     let half := (exponent - parity) / 2
-    encode half ((sqrtDatapath parity (fraction >>> 24).toNat - (1 <<< 35 : BitVec 64)) <<< 17)
+    encode half ((sqrtDatapath (.ofNat 1 parity) (fraction.extractLsb' 24 28) -
+      (1 <<< 35 : BitVec 64)) <<< 17)
 
 /-- RCP, RSQ or SQRT of a source with ABS/NEG and input flushing applied (`trans_f64_bits<Op>`):
 NaNs keep sign and payload (quieted when `quietNaN`); a negative RSQ/SQRT source gives `-NaN`;
@@ -334,4 +337,4 @@ theorem bits_examples :
     bits .rsq 0x7ff0000000000000 true = 0 := by
   decide +kernel
 
-end RjArith.Amdgpu.Fp.TransF64
+end RjArith.Amdgpu.Fp.Fp64Trans

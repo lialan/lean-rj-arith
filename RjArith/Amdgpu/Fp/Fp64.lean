@@ -12,7 +12,7 @@ gfx942/gfx950 and gfx1250, Wave32 and Wave64. An FP64 lane is a low/high VGPR pa
 
 - `fp64` is the `fp64<Op, Rdna3, Cdna, AcceptExact, NativeMath, LegacyRound, LegacyNative>`
   template (`Cfg` holds the flags): validation, then in exact modes the TRANS-unit model of
-  RCP/RSQ/SQRT (`exactTrans`, `RjArith.Amdgpu.Fp.TransF64`), else the scalar loop (`lane`).
+  RCP/RSQ/SQRT (`exactTrans`, `RjArith.Amdgpu.Fp.Fp64Trans`), else the scalar loop (`lane`).
 - In `lane`, finite ADD/MUL/FMA in a directed rounding mode take upstream's 128-bit integer FMA
   (`fma_finite_f64`), which is one correct rounding of the exact `a * b + c` (`fmaFinite`:
   `RjArith.Float.Exact.fma` and `RjArith.Float.round`); everything else that upstream computes
@@ -391,10 +391,10 @@ def writeF64 (exec : BitVec 32) (d : Vector (Vgpr 32) 2) (r : Vector (BitVec 64)
 def noSource : Vector (Vgpr 32) 2 := Vector.replicate 2 (Vector.replicate 32 0)
 
 /-- Exact RCP/RSQ/SQRT through the TRANS-unit model (`fp64_exact<Op>`): validation (A's ABS/NEG,
-OMOD and CLAMP; DX10_CLAMP_OFF only on RDNA3), no FP status, then `TransF64.exactValue` on every
+OMOD and CLAMP; DX10_CLAMP_OFF only on RDNA3), no FP status, then `Fp64Trans.exactValue` on every
 active lane; gfx11 applies its OMOD gate and keeps signaling NaNs outside IEEE mode.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:23-73 @ e74d2436 -/
-def exactTrans (op : TransF64.Op) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
+def exactTrans (op : Fp64Trans.Op) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
     (rdna3 : Bool) (d a : Vector (Vgpr 32) 2) : Except RjError (Vector (Vgpr 32) 2) := do
   let known := aluAbsA ||| aluNegA ||| aluOmodMask ||| aluClamp
   validate flags (inst &&& ~~~known) (fpRoundMask ||| fpIeeeMode ||| fpFlushInputDenormals |||
@@ -405,11 +405,11 @@ def exactTrans (op : TransF64.Op) (flags : BitVec 64) (exec : BitVec 32) (inst :
   let inst := if rdna3 then rdna3OutputModifiers g inst else inst
   let quietSnan := !rdna3 || g.ieee
   let r : Vector (BitVec 64) 32 := Vector.ofFn fun i =>
-    TransF64.exactValue op g.flushIn g.flushOut g.dx10ClampOff inst (laneF64 a i) quietSnan
+    Fp64Trans.exactValue op g.flushIn g.flushOut g.dx10ClampOff inst (laneF64 a i) quietSnan
   return writeF64 exec d r
 
 /-- The TRANS-model operation of RCP, RSQ and SQRT. -/
-def Op.trans? : Op → Option TransF64.Op
+def Op.trans? : Op → Option Fp64Trans.Op
   | .rcp => some .rcp
   | .rsq => some .rsq
   | .sqrt => some .sqrt
@@ -665,7 +665,7 @@ theorem writeF64_inactive (exec : BitVec 32) (d : Vector (Vgpr 32) 2) (r : Vecto
   rcases k with ⟨_ | _ | _, hk⟩ <;> first | omega | simp [writeF64, Vgpr.mapExec, h]
 
 /-- With an empty EXEC a successful exact TRANS call leaves D unchanged. -/
-theorem exactTrans_exec_zero (op : TransF64.Op) (flags inst : BitVec 64) (rdna3 : Bool)
+theorem exactTrans_exec_zero (op : Fp64Trans.Op) (flags inst : BitVec 64) (rdna3 : Bool)
     (d a r : Vector (Vgpr 32) 2) (h : exactTrans op flags 0 inst rdna3 d a = .ok r) : r = d := by
   simp only [exactTrans] at h
   revert h
