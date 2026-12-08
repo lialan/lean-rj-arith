@@ -5,8 +5,11 @@
 docs/SPEC.md section 5, requirement 3: a lookup table of the core library is allowed only when
 copied verbatim from upstream, with a check that regenerates or hashes it from the pinned source.
 Each entry of TABLES names a Lean definition (file, `def` name) whose value is one literal list
-(`#v[...]` or `[...]`) of integers, and the upstream C array (file relative to RJ_DIR, array name)
-it copies; the integer literals of both, in order, must be equal.
+(`#v[...]`, `#[...]` or `[...]`) of integers, and the upstream C array (file relative to RJ_DIR,
+array name) it copies; the integer literals of both, in order, must be equal. Multi-dimensional C
+arrays and arrays of structures are flattened in source order (the Lean copy is one flat list), C
+comments are ignored, and an initializer written as an expression (`65462U | (1925U << 16)`) is
+copied as the same expression, so its literals compare in order.
 
 Usage: check_lean_tables.py RJ_DIR [--root REPO]
   RJ_DIR  emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -17,9 +20,21 @@ import os
 import re
 import sys
 
+MATH = 'lib/arith/src/math/'
+MODELS = 'RjArith/Amdgpu/Math/Models.lean'
 TABLES = [
     ('RjArith/Lane/ScreenPartition.lean', 'screenPartitionTable',
      'lib/arith/src/register/screen_partition.cpp', 'screen_partition_table'),
+    (MODELS, 'expCoefficients', MATH + 'exp_model.h', 'coefficients'),
+    (MODELS, 'logCoefficients', MATH + 'log_model.h', 'coefficients'),
+    (MODELS, 'rcpCoefficients', MATH + 'rcp_model.h', 'rcp_coefficients'),
+    (MODELS, 'rcpCorrectionOffsets', MATH + 'rcp_model.h', 'kAmdgpuRcpCorrectionOffsets'),
+    (MODELS, 'rcpCorrections', MATH + 'rcp_model.h', 'kAmdgpuRcpCorrections'),
+    (MODELS, 'rsqCoefficients', MATH + 'rsq_model.h', 'coefficients'),
+    (MODELS, 'rsqCorrectionOffsets', MATH + 'rsq_model.h', 'kAmdgpuRsqCorrectionOffsets'),
+    (MODELS, 'rsqCorrections', MATH + 'rsq_model.h', 'kAmdgpuRsqCorrections'),
+    (MODELS, 'sqrtCoefficients', MATH + 'sqrt_model.h', 'coefficients'),
+    (MODELS, 'sqrtCorrections', MATH + 'sqrt_model.h', 'corrections'),
 ]
 
 INT = re.compile(r'0[xX][0-9a-fA-F]+|[0-9]+')
@@ -31,7 +46,7 @@ def ints(text):
 
 def lean_table(path, name):
     text = open(path).read()
-    m = re.search(r'^def ' + re.escape(name) + r'\b[^\n]*:=\s*(#v)?\[', text, re.M)
+    m = re.search(r'^def ' + re.escape(name) + r'\b[^\n]*:=\s*(#v|#)?\[', text, re.M)
     if not m:
         raise ValueError(f'{path}: no literal list for def {name}')
     end = text.index(']', m.end())
@@ -40,11 +55,17 @@ def lean_table(path, name):
 
 def c_table(path, name):
     text = open(path).read()
-    m = re.search(re.escape(name) + r'\s*\[[^\]]*\]\s*=\s*\{', text)
+    m = re.search(r'(?<![A-Za-z0-9_])' + re.escape(name) + r'\s*(\[[^\]]*\]\s*)+=\s*\{', text)
     if not m:
         raise ValueError(f'{path}: no array {name}')
-    end = text.index('}', m.end())
-    return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', text[m.end():end]))
+    depth, end = 1, m.end()
+    while depth:
+        if end == len(text):
+            raise ValueError(f'{path}: unterminated array {name}')
+        depth += {'{': 1, '}': -1}.get(text[end], 0)
+        end += 1
+    body = re.sub(r'/\*.*?\*/', '', re.sub(r'//[^\n]*', '', text[m.end():end - 1]), flags=re.S)
+    return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', body))
 
 
 def main(argv):

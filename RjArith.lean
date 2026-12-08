@@ -75,4 +75,9 @@ import RjArith.Scalar.Pack
 import RjArith.Scalar.GuestMode
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
+import RjArith.Amdgpu.Math.Models
+import RjArith.Amdgpu.Math.CorrectExp2Log2
+import RjArith.Amdgpu.Math.Unary
+import RjArith.Amdgpu.Math.HalfUnary
+import RjArith.Api.MathUnary
 import RjArith.Api.Registry
