@@ -27,8 +27,8 @@ that carries floating-point data has a `Format` (`Format.ofElem?`), and the gene
 
 Unsigned and extended-exponent variants are `Format` values with `signed := false`,
 `specials := .nanAllOnes` (the all-ones exponent holds normals) or `subnormals := false`.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/float_output.h:13-21 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/fp_format.h:1-60 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/float_output.h:19-26 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/fp_format.h:16-38 @ e74d2436
 -/
 namespace RjArith.Float
 
