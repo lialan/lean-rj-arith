@@ -15,8 +15,11 @@ binary family calls: `binary_exact` evaluates ADD as `FMA(A, 1, B)` and MUL as
 mode, with tininess judged after rounding with an unbounded exponent, so that output flushing
 keeps a value that rounds up to the smallest normal. Upstream computes the same value through an
 integer round-to-odd FP64 intermediate (`fma_finite_round_odd`, 53 ≥ 24 + 2 bits) narrowed by
-`fma_narrow_f32`; rounding the exact value directly is the specification form of that pipeline
-(`RjArith.Float.Exact.roundOdd`).
+`fma_narrow_f32`; rounding the exact value directly is the specification form of that pipeline:
+narrowing the binary64 encoding of `RjArith.Float.Exact.roundOdd 53` of the exact value equals
+rounding the exact value, in every mode and option (`RjArith.Float.round_f64_roundOdd_fma_f32`),
+and the integer algorithm computes exactly that encoding for nonzero results
+(`RjArith.Float.fmaFiniteRoundOdd_eq`).
 
 The loose branch of `fma` (host `fmaf`) is modelled with `RjArith.Float.Host.fma`; the binary
 family never reaches it (it always passes exact semantics).

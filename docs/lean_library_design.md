@@ -420,8 +420,9 @@ decodes it (`extend8`, an FP decoder).
   `exactProductFactor?`) and run a step with finite operands as one exact operation and one
   rounding: `fmaChainDec_eq` and `nanFmaChainDec_eq` prove the fused chains equal to
   `fmaChain`/`nanFmaChain`; the unfused `MulAddOrder.stepDec` is valid because
-  `exactProductFactor?` admits only factors whose products are exact in binary32, which is not
-  proved but checked by `check_wmma1250_fastpath`.
+  `exactProductFactor?` admits only factors whose products are exact in binary32
+  (`roundRne_mul_exactProductFactor`), and `MulAddOrder.stepDec_eq`/`mulAddChainDec_eq` prove it
+  equal to `mulAddChain`; `check_wmma1250_fastpath` remains as a compiled smoke test.
 - **CDNA dense MFMA (Wave64, `src/mfma/layout.h`).** `MfmaShape` (`m`, `k`, `batch`) with
   `multirows`, `blocksPerReg`, `perLane`, `outRegs`; `mfmaOutput` and its inverse
   `mfmaOutputCoord`; `mfmaSourceLane`/`mfmaSourceLocal`/`mfmaInputIndex` (`mfma_input_index`) for
@@ -584,7 +585,9 @@ not model.
    (the specification form the prover wants); when an intermediate has fewer bits, or upstream
    observes the intermediate itself, use `Exact.roundOdd`/`roundPrec` explicitly. The FP32 FMA
    (`fmaValueF32` = `round .f32 { mode, tininess := .unboundedExponent, flushOutput }` of
-   `a * b + c`) is validated this way against every FP32 binary vector.
+   `a * b + c`) is validated this way against every FP32 binary vector. `Float/FmaInteger`
+   transliterates `fma_finite_round_odd` and proves it returns the binary64 encoding of
+   `Exact.roundOdd 53` of the exact sum for every nonzero result (`fmaFiniteRoundOdd_eq`).
 6. Host-float code (loose loops, inherited status classifiers) translates operation by
    operation with `Float/Host`, in source order: `x + y` is `Host.add f x y` (the NaN of a
    two-NaN call is `x`'s). Those NaNs matter only on bit-exact paths (gap G4); in this unit they

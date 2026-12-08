@@ -13,7 +13,8 @@ Sources are FP32 words or, with `MIX_F16`/`MIX_BF16`, a selected FP16/BF16 half 
 (`mixedFmaInput`, `bf16Input`). FP32 results use the FMA model of `RjArith.Amdgpu.Fp.Fma`
 (`fmaValueF32`) or host `fmaf` (`RjArith.Float.Host.fma`); FP16 results round the exact
 `a * b + c` once (`mixedFmaHalfValue`: upstream narrows an integer round-to-odd FP64 intermediate,
-which equals rounding the exact value, `RjArith.Float.Exact.roundOdd`) or narrow an FP32
+`RjArith.Float.fmaFiniteRoundOdd_eq`, which equals rounding the exact value,
+`RjArith.Float.round_f64_roundOdd_fma_f32`) or narrow an FP32
 intermediate (`halfNarrowF32`, `half_fma_narrow` of a widened `float`). The written half of `d`
 is selected by the destination (`MixedDst`); the other half is preserved.
 
@@ -425,7 +426,9 @@ def bf16Input (raw : BitVec 32) (mode : BitVec 64) : BitVec 32 :=
 special sources or non-Compatibility semantics take host `fmaf` and CLAMP (NaN to `+0`); a half
 narrows a NaN by truncation with a sticky LSB and anything else by `float_to_bf16`. Compatibility
 half results of finite sources round the exact `a * b + c` once (upstream's TwoSum round-to-odd
-intermediate) after CLAMP on that value, in the guest rounding mode with gradual underflow.
+intermediate: its residual step is round to odd at a fixed quantum, `RjArith.Float.jam_of_near`;
+host round-to-nearest, TwoSum exactness and the encoding step are not modelled) after CLAMP on
+that value, in the guest rounding mode with gradual underflow.
 `bf16C` (source C is BF16) selects the host operand order (`mixedBf16HostFma`). `g` is the
 decoded guest controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:120-169 @ e74d2436 -/
