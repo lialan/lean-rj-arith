@@ -28,8 +28,10 @@ the builders of RjArith/Api/DualMirror.lean, so they are generated from the upst
   inventory/db/semantic_mapping.jsonl defined in one of those files, at the line found upstream;
 - a mirror inherits the NaN freedom of the ordinary entry's mirror, so the entry's inventory
   `nan_freedom` must be one this generator expects (NAN_FREEDOM: exactly the modes 0, 1, 2, 3
-  and 7; mode 0 `loose`; mode 1 `loose`, `unknown`, `none` or absent; modes 2, 3 and 7 exact),
-  and mode 1 must be `loose` exactly when the ordinary entry's is; anything else is an error;
+  and 7; mode 0 `loose`; mode 1 `loose`, `unknown`, `none` or absent; modes 2 and 3 exact; mode 7
+  exact in dual.cpp, `loose`, `unknown`, `none` or absent in the PASS_THROUGH files), mode 1 must
+  be `loose` exactly when the ordinary entry's is, and so must mode 7 in the PASS_THROUGH files;
+  anything else is an error;
 - the module that defines each ordinary entry's mirror (`def <entry> : Mirror` in
   RjArith/Api/*.lean) is imported; a missing one is an error unless the entry is in DEFERRED,
   whose entries wait for a translation unit that has not landed and are left unregistered
@@ -63,12 +65,13 @@ SLOT = {'dual.cpp': 'RDNA VOPDXY', 'dual_gfx1150.cpp': 'gfx1150 VOPDXY',
 DEFERRED = {
 }
 
-# The `nan_freedom` values each mode of a dual entry may have (None: absent). Mode 7 is exact:
-# no dual entry's Compatibility runs the loose model at the pin (the RDNA bodies resolve it to
-# strict), and per-call freedom would need the ordinary entry's rule; either needs a review of the
-# builders.
+# The `nan_freedom` values each mode of a dual entry may have (None: absent). The dual.cpp bodies
+# resolve Compatibility to strict, so mode 7 is exact there; the PASS_THROUGH bodies pass `flags`
+# to the ordinary entry unchanged, so mode 7 is the ordinary entry's (checked in `nan_freedom`).
+# Per-call freedom would need the ordinary entry's rule and a review of the builders.
 NAN_FREEDOM = {'0': ('loose',), '1': ('loose', 'unknown', 'none', None), '2': ('none', None),
-               '3': ('none', None), '7': ('unknown', 'none', None)}
+               '3': ('none', None), '7': ('loose', 'unknown', 'none', None)}
+PASS_THROUGH = ('dual_gfx1150.cpp', 'dual_gfx1250.cpp')
 
 # Upstream mask names of the gfx1250 `execute` calls and their Lean constants.
 MASKS = {'RJ_ARITH_ALU_NEG_A': 'aluNegA', 'RJ_ARITH_ALU_NEG_B': 'aluNegB',
@@ -282,14 +285,15 @@ def load_rows(root, rj):
             if e['target'] not in rows:
                 raise Error(f'{name}: forwards to {e["target"]}, which is not in '
                             'semantic_mapping.jsonl')
-            nan_freedom(name, mapping[name], rows[e['target']])
+            nan_freedom(name, mapping[name], rows[e['target']], f)
             entries.append(e)
     return entries, check_execute(rj), sha
 
 
-def nan_freedom(name, row, target):
-    """Check the inventory NaN freedom of a dual entry against NAN_FREEDOM and, in mode 1, the
-    ordinary entry's (the mirror is that entry's mirror)."""
+def nan_freedom(name, row, target, f):
+    """Check the inventory NaN freedom of a dual entry (defined in `f`) against NAN_FREEDOM and,
+    in mode 1 and in a PASS_THROUGH file mode 7, the ordinary entry's (the mirror is that entry's
+    mirror)."""
     modes = row['modes']
     if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
         raise Error(f'{name}: inventory modes '
@@ -300,10 +304,14 @@ def nan_freedom(name, row, target):
         if not isinstance(modes[m], dict) or value not in allowed:
             raise Error(f'{name}: mode {m} nan_freedom {value!r}, expected one of '
                         f'{", ".join(str(a) for a in allowed)}')
-    theirs = target['modes']['1'].get('nan_freedom')
-    if (modes['1'].get('nan_freedom') == 'loose') != (theirs == 'loose'):
-        raise Error(f'{name}: mode 1 nan_freedom {modes["1"].get("nan_freedom")!r}, but '
-                    f'{target["entry"]} (whose mirror it runs) has {theirs!r}')
+    if f not in PASS_THROUGH and modes['7'].get('nan_freedom') == 'loose':
+        raise Error(f"{name}: mode 7 nan_freedom 'loose', but {f} resolves Compatibility to "
+                    'strict')
+    for m in ('1', '7') if f in PASS_THROUGH else ('1',):
+        theirs = target['modes'][m].get('nan_freedom')
+        if (modes[m].get('nan_freedom') == 'loose') != (theirs == 'loose'):
+            raise Error(f'{name}: mode {m} nan_freedom {modes[m].get("nan_freedom")!r}, but '
+                        f'{target["entry"]} (whose mirror it runs) has {theirs!r}')
 
 
 def shape(name, f, body):

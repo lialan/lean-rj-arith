@@ -215,7 +215,9 @@ that contract.
   values stay bit-exact with respect to the baseline path.
 - **Element formats.** `f16`, `bf16`, `f32`, `f64`; OCP `fp8_e4m3` (NaN is
   S.1111.111), OCP `bf8_e5m2` (exponent all ones, mantissa nonzero); FNUZ
-  `fp8_e4m3_fnuz` and `bf8_e5m2_fnuz` (single NaN encoding `0x80`); `fp6`/`fp4`
+  `fp8_e4m3_fnuz` and `bf8_e5m2_fnuz` (single NaN encoding `0x80`); unsigned
+  `fp8_e5m3` (single NaN encoding `0xff`), which CLAMP selects per call for the
+  gfx1250 FP8 narrowings (the output's `clamp` format); `fp6`/`fp4`
   and `int` (no NaN). An operand's lane bits (its VGPR words for that lane
   concatenated, VGPR 0 lowest) split into elements of the format's width.
 - **Semantics.** A mirror returns a representative result and a freedom map.
@@ -239,14 +241,16 @@ that contract.
   NaN-free (`helper-strict`). Where the upstream header or source promises
   deterministic NaN priority in Compatibility (e.g. `rj_arith_wmma.h:43,61`,
   `src/fp/fp64.cpp:79`), mode 7 is not NaN-free for that entry
-  (`upstream-nan-priority`, 109 entries); contradicting data is upstream
-  finding U4. When the format width does not divide the lane bits, the bits
-  above the last whole element compare exactly.
+  (`upstream-nan-priority`, 103 entries); contradicting data is upstream
+  finding U4. A mode-7 resolution chosen by a control word (gfx942
+  `V_CVT_F16_F32` resolves loose only under SDWA, `conversion16.cpp:721`) is
+  not NaN-free (`compat-conditional`). When the format width does not divide
+  the lane bits, the bits above the last whole element compare exactly.
 - **Measured at the pin** (`reports/semantic_gap_report.md`): NaN-free calls are
-  loose for all 4,064 entries in mode 0; in mode 1 675 loose and 111 per-call;
-  in mode 7 495 loose; modes 2 and 3 none. G4: every observed row except two in
-  mode 7 is covered; open candidate rows remain 718 (mode 1), 674 (mode 2), 248
-  (mode 3) and 888 (mode 7).
+  loose for all 4,064 entries in mode 0; in mode 1 669 loose and 167 per-call;
+  in mode 7 512 loose; modes 2 and 3 none. G4: every observed row except two in
+  mode 7 is covered; open candidate rows remain 724 (mode 1), 674 (mode 2), 248
+  (mode 3) and 873 (mode 7).
 
 ## 4. Semantic variants and qualification
 
@@ -417,6 +421,7 @@ inventory/
   db/m5b_nan_only.jsonl          M5b: (entry, mode, input) triples whose outputs differ only in NaN words between builds
   db/entry_modes.jsonl           M8: per (entry, mode) rc, output hashes, extents
   db/entry_probe.jsonl           M8: per entry mode support, mode-7 matches, accepted controls, in/out operands
+  db/control_combinations.jsonl  M8: per entry two- and three-bit control combinations where strict disagrees with the single-bit rule
   db/gfx1250_instructions.jsonl  M7: per gfx1250 instruction handler join
   db/gfx1250_coverage.jsonl      per gfx1250 instruction final class and flags
   db/semantic_mapping.jsonl      the joined per-entry record below
@@ -452,16 +457,16 @@ literal string `"unknown"`, never omitted):
   "controls": {"flags": ["semantics", "cpu"], "instruction_flags": ["DPP8", "DPP16", "..."]},
   "modes": {"0": "ok", "1": "ok", "2": "ok", "3": "ok", "7": "strict"},
   "closure": {"functions": ["..."], "host_ops": [], "external_calls": [], "status": "closed"},
-  "lean": {"module": "RjArith.Amdgpu.Integer.Carry", "kernel": "RjArith.Int.addCo",
-           "mirror": "RjArith.Api.rj_arith_v_add_co_u32_w32", "status": "not-started"},
+  "lean": {"mirror": "RjArith.Api.rj_arith_v_add_co_u32_w32", "mirror_module": "RjArith.Api.IntegerWide",
+           "strategy": "explicit-template run", "status": "passing"},
   "verification": {"upstream_tests": "unknown", "differential": "unknown", "exhaustive": "n/a", "proofs": []}
 }
 ```
 
 ### 7.3 Required summary statistics (all generated, each with its denominator)
 
-Total public entry points; arithmetic vs utility; unique templates and unique
-kernels; gfx1250-reachable entries; entries with a baseline path (expected:
+Total public entry points; arithmetic vs utility; unique templates; registered
+Lean mirrors per mirror module; gfx1250-reachable entries; entries with a baseline path (expected:
 all); per mode: supported / rejected / data-dependent; closed vs unresolved
 closures; entries whose closure contains host FP (split: IEEE-modelable vs
 libm vs NaN-choice); gfx1250 instructions by classification (below), with

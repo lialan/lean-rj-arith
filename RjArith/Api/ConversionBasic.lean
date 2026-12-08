@@ -561,25 +561,27 @@ def rj_arith_v_cvt_u16_f16_w64_gfx950 : Mirror := fun f => do
     fun flags exec => Conversion.cvt16W64 .gfx950 .halfToUnsigned flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx950, Wave32: `Conversion.cvt16W32 .gfx950 .floatToHalf`; `d` FP16 (the half
-`ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
+`ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
+unchanged.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/conversion16.cpp:803-812 @ e74d2436 -/
 def rj_arith_v_cvt_f16_f32_w32_gfx950 : Mirror := fun f => do
   let inst ← f.instructionFlags
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
     fun flags exec => Conversion.cvt16W32 .gfx950 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx950, Wave64: `Conversion.cvt16W64 .gfx950 .floatToHalf`; `d` FP16 (the half
-`ALU_HIGH_D` selects), NaN-free in mode 0; `trapsts` unchanged.
+`ALU_HIGH_D` selects), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts`
+unchanged.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/conversion16.cpp:814-823 @ e74d2436 -/
 def rj_arith_v_cvt_f16_f32_w64_gfx950 : Mirror := fun f => do
   let inst ← f.instructionFlags
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f exec .f16 [0] false (ConversionBasic.highHalf inst) (some "trapsts")
+  ConversionBasic.out f exec .f16 [0] true (ConversionBasic.highHalf inst) (some "trapsts")
     fun flags exec => Conversion.cvt16W64 .gfx950 .floatToHalf flags inst exec d a
 
 /-- `V_CVT_F16_F32`, gfx1250, Wave32: `Conversion.cvt16W32 .gfx1250 .floatToHalf`; `d` FP16 (the
@@ -751,25 +753,25 @@ def rj_arith_v_cvt_f32_f16_w64_gfx942 : Mirror := fun f => do
     fun flags exec => Conversion.cvt16W64 .gfx942 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx950, Wave32: `Conversion.cvt16W32 .gfx950 .halfToFloat`; `d` FP32 (one
-element), NaN-free in mode 0; `trapsts` unchanged.
+element), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts` unchanged.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/conversion16.cpp:972-981 @ e74d2436 -/
 def rj_arith_v_cvt_f32_f16_w32_gfx950 : Mirror := fun f => do
   let inst ← f.instructionFlags
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) (some "trapsts")
     fun flags exec => Conversion.cvt16W32 .gfx950 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F32_F16`, gfx950, Wave64: `Conversion.cvt16W64 .gfx950 .halfToFloat`; `d` FP32 (one
-element), NaN-free in mode 0; `trapsts` unchanged.
+element), NaN-free in mode 0, in mode 1 when strict rejects the call; `trapsts` unchanged.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/conversion16.cpp:983-992 @ e74d2436 -/
 def rj_arith_v_cvt_f32_f16_w64_gfx950 : Mirror := fun f => do
   let inst ← f.instructionFlags
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f exec .f32 [0] false (fun _ => true) (some "trapsts")
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) (some "trapsts")
     fun flags exec => Conversion.cvt16W64 .gfx950 .halfToFloat flags inst exec d a
 
 /-- `V_CVT_F16_I16`, gfx10, Wave32: `Conversion.cvt16W32 .gfx10 .signedToHalf`; `d` FP16 (the half
@@ -4591,25 +4593,25 @@ def rj_arith_v_cvt_sr_pk_f16_f32_w64 : Mirror := fun f => do
     fun flags exec => Conversion.cvtF16W64 .f16 .stochasticPack false flags inst exec d a b c
 
 /-- `V_CVT_F32_BF16`, gfx950, Wave32: `Conversion.cvtF16W32 .bf16 .widen true`; `d` FP32 (one
-element), NaN-free in mode 0.
+element), NaN-free in mode 0, in mode 1 when strict rejects the call.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion.cpp:313-317 @ e74d2436 -/
 def rj_arith_v_cvt_f32_bf16_w32_gfx950 : Mirror := fun f => do
   let inst ← f.word "mode" 64
   let exec ← f.exec 32
   let d ← f.vgpr "d" 32
   let a ← f.vgpr "a" 32
-  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) none
     fun flags exec => Conversion.cvtF16W32 .bf16 .widen true flags inst exec d a (ConversionBasic.zero 32) (ConversionBasic.zero 32)
 
 /-- `V_CVT_F32_BF16`, gfx950, Wave64: `Conversion.cvtF16W64 .bf16 .widen true`; `d` FP32 (one
-element), NaN-free in mode 0.
+element), NaN-free in mode 0, in mode 1 when strict rejects the call.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion.cpp:320-324 @ e74d2436 -/
 def rj_arith_v_cvt_f32_bf16_w64_gfx950 : Mirror := fun f => do
   let inst ← f.word "mode" 64
   let exec ← f.exec 64
   let d ← f.vgpr "d" 64
   let a ← f.vgpr "a" 64
-  ConversionBasic.out f exec .f32 [0] false (fun _ => true) none
+  ConversionBasic.out f exec .f32 [0] true (fun _ => true) none
     fun flags exec => Conversion.cvtF16W64 .bf16 .widen true flags inst exec d a (ConversionBasic.zero 64) (ConversionBasic.zero 64)
 
 /-- `V_CVT_PK_BF16_F32`, gfx950, Wave32: `Conversion.cvtF16W32 .bf16 .pack true`; `d` BF16 (both

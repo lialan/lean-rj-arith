@@ -4,7 +4,8 @@
 
 Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failure):
   cardinality       4,067 M1 declarations (4,064 arithmetic); impl/closure/semantic_mapping one
-                    record per declaration; entry_probe one per arithmetic entry; entry_modes and
+                    record per declaration; entry_probe and control_combinations one per
+                    arithmetic entry; entry_modes and
                     dynamic_closure 4,064 x 8; gfx1250_coverage one per gfx1250_instructions record,
                     instruction names unique
   commit            every record's upstream_commit (and stats.json's, and when present the V1
@@ -23,11 +24,13 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     well formed; text-tier modes have entry-level evidence
   nan-freedom       (SPEC 3) per arithmetic (entry, mode) nan_freedom is absent (none) or loose,
                     per-call or unknown, with a rule for modes 1 and 7, or none with a rule
-                    (helper-strict, upstream-nan-priority) and evidence; mode 0 is loose, modes 2
-                    and 3 are none, per-call only in mode 1; utility entries have none; every
-                    output operand has a nan_layout {format, width} of a known format (why when
-                    format or width is unknown); evidence and layout at/quote are cited upstream
-                    lines (checked with the citations)
+                    (exact-closure, helper-strict, upstream-nan-priority) and evidence; mode 0 is
+                    loose, modes 2 and 3 are none, per-call only in mode 1; control exceptions
+                    are {controls [two masks], strict rejects|accepts}, and a strict-combinations
+                    row has one strict rejects; utility entries have none; every output operand has a nan_layout {format, width} of a known format
+                    (why when format or width is unknown; a clamp format, fp8_e5m3, only with its
+                    at/quote); evidence and layout at/quote are cited upstream lines (checked with
+                    the citations)
   gaps              G1-G6 present; generated rows reference existing (entry, mode) pairs; the G4
                     triples reproduce the M5b m8_outputs:nan_only counts; every G4 row carries its
                     (entry, mode)'s nan_freedom and covered_by_nan_freedom, covered only for loose
@@ -45,9 +48,9 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     (qualification_text evidence, per-mode evidence, write_order, exec, ambiguous
                     candidates) name an existing line of the pinned checkout and the quoted
                     sentence starts on that line (comment markers stripped, lines joined);
-                    inventory/db/*.jsonl:line citations name a record of the same entry (and mode)
-                    whose content the generated quote states; docs/SPEC.md citations name the
-                    gap's table row or the decision line
+                    inventory/db/*.jsonl:line citations name a record of the same entry (and mode,
+                    or a gap row's evidence_mode) whose content the generated quote states;
+                    docs/SPEC.md citations name the gap's table row or the decision line
   regenerate        (default; --no-regenerate skips it; needs RJ) copies inventory/ to a temporary
                     directory, reruns tools/build_mapping.py and tools/report.py there and fails
                     on any byte difference from the committed semantic_mapping, primitives, gaps,
@@ -76,9 +79,10 @@ CLASSES = {'rj-arith/exact', 'rj-arith/compat-only', 'rj-arith/host-dependent', 
 STAT = re.compile(r'(\d[\d,]*) / (\d[\d,]*) \((\d+\.\d)%\)')
 MAX_BYTES = 16_000_000
 FREEDOM = {'loose', 'per-call', 'unknown'}   # "none" is written by omission or with a rule
-NONE_RULES = {'helper-strict', 'upstream-nan-priority'}
+NONE_RULES = {'exact-closure', 'helper-strict', 'upstream-nan-priority'}
 LAYOUTS = {'f16', 'bf16', 'f32', 'f64', 'fp8_e4m3', 'bf8_e5m2', 'fp8_e4m3_fnuz', 'bf8_e5m2_fnuz',
            'fp6', 'fp4', 'int', 'unknown'}
+CLAMP_LAYOUTS = {'fp8_e5m3'}   # the format CLAMP selects per call (single NaN encoding)
 
 
 def jsonl(p):
@@ -195,8 +199,8 @@ def main():
     C = Checker()
     commit = json.load(open(os.path.join(inv, 'upstream.lock.json')))['rocm_systems']['commit']
     names = ['entry_points', 'impl', 'functions', 'closure', 'entry_modes', 'entry_probe',
-             'dynamic_closure', 'gfx1250_instructions', 'semantic_mapping', 'primitives', 'gaps',
-             'gfx1250_coverage']
+             'control_combinations', 'dynamic_closure', 'gfx1250_instructions',
+             'semantic_mapping', 'primitives', 'gaps', 'gfx1250_coverage']
     t = {n: jsonl(os.path.join(db, n + '.jsonl')) for n in names}
     eps = [r['entry'] for r in t['entry_points']]
     arith = [r['entry'] for r in t['entry_points'] if r['category'] == 'arithmetic']
@@ -208,6 +212,7 @@ def main():
         'impl': (len(t['impl']), len(eps)), 'closure': (len(t['closure']), len(eps)),
         'semantic_mapping': (len(t['semantic_mapping']), len(eps)),
         'entry_probe': (len(t['entry_probe']), len(arith)),
+        'control_combinations': (len(t['control_combinations']), len(arith)),
         'entry_modes': (len(t['entry_modes']), len(arith) * 8),
         'dynamic_closure': (len(t['dynamic_closure']), len(arith) * 8),
         'gfx1250_coverage': (len(t['gfx1250_coverage']), len(gfx_names)),
@@ -259,6 +264,7 @@ def main():
     want_mode = collections.Counter((e, m) for e in arith for m in range(8))
     for n, want, mode in (('impl', want_all, False), ('closure', want_all, False),
                           ('semantic_mapping', want_all, False), ('entry_probe', want_ar, False),
+                          ('control_combinations', want_ar, False),
                           ('entry_modes', want_mode, True), ('dynamic_closure', want_mode, True)):
         got = keyset(t[n], mode)
         C.check(f'entry-coverage {n}', got == want,
@@ -345,7 +351,8 @@ def main():
             if not lay or lay.get('format') not in LAYOUTS or not (
                     isinstance(lay.get('width'), int) or lay.get('width') == 'unknown') or \
                     ('unknown' in (lay['format'], lay['width'])) != ('why' in lay) or \
-                    ('at' in lay) != ('quote' in lay):
+                    ('at' in lay) != ('quote' in lay) or \
+                    ('clamp' in lay and (lay['clamp'] not in CLAMP_LAYOUTS or 'at' not in lay)):
                 problems.append((e, o['name'], lay))
         for m, mm in r['modes'].items():
             f = mm.get('nan_freedom')
@@ -358,6 +365,13 @@ def main():
             else:
                 ok = f is None or (f in FREEDOM and mm.get('nan_freedom_rule')
                                    and (f != 'per-call' or m == '1'))
+            exc = mm.get('nan_freedom_control_exceptions', [])
+            if exc and not all(x.get('strict') in ('rejects', 'accepts') and
+                               len(x.get('controls', [])) == 2 for x in exc):
+                ok = False
+            if mm.get('nan_freedom_rule') == 'strict-combinations' and \
+                    not any(x['strict'] == 'rejects' for x in exc):
+                ok = False
             if not ok:
                 problems.append((e, m, f))
     C.check('nan-freedom', not problems, f'{len(mapping):,} records, {outputs:,} output operands; '
@@ -516,7 +530,7 @@ def main():
                     if not read_lines(spec)[dl - 1].strip().startswith(g['decision']['text'][:30]):
                         cite.fail(g['id'], g['decision']['source'], 'not the decision line')
             elif g.get('entry'):
-                cite.record(g['id'], g['evidence'], g['entry'], g['mode'])
+                cite.record(g['id'], g['evidence'], g['entry'], g.get('evidence_mode', g['mode']))
                 if g.get('source_row'):
                     rel, line = g['source_row'].rsplit(':', 1)
                     row = json.loads(cite.lines(rel)[int(line) - 1])

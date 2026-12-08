@@ -147,8 +147,8 @@ class Inv:
 
     def tables(self):
         names = ['entry_points', 'impl', 'functions', 'closure', 'entry_modes', 'entry_probe',
-                 'dynamic_closure', 'gfx1250_instructions', 'semantic_mapping', 'primitives',
-                 'gaps', 'gfx1250_coverage']
+                 'control_combinations', 'dynamic_closure', 'gfx1250_instructions',
+                 'semantic_mapping', 'primitives', 'gaps', 'gfx1250_coverage']
         return [(n, jsonl(os.path.join(self.db, n + '.jsonl'))) for n in names]
 
 
@@ -192,6 +192,8 @@ def upstream_source_audit(inv, S):
               'closure': 'M5 per-entry static closure (`tools/ir_callgraph.py`)',
               'entry_modes': 'M8 oracle probe, per (entry, mode) (`tools/run_probe.py`)',
               'entry_probe': 'M8 oracle probe, per entry (`tools/run_probe.py`)',
+              'control_combinations': 'M8 control combinations (`tools/run_probe.py '
+                                      '--combinations`)',
               'dynamic_closure': 'M5b dynamic closure (`tools/dynamic_closure.py`)',
               'gfx1250_instructions': 'M7 VM bindings (`tools/gfx1250_join.py`)',
               'semantic_mapping': 'join (`tools/build_mapping.py`)',
@@ -201,6 +203,7 @@ def upstream_source_audit(inv, S):
     rows = []
     unit = {'entry_points': 'declaration', 'impl': 'declaration', 'functions': 'M5 function',
             'closure': 'declaration', 'entry_modes': '(entry, mode)', 'entry_probe': 'arithmetic entry',
+            'control_combinations': 'arithmetic entry',
             'dynamic_closure': '(entry, mode)', 'gfx1250_instructions': 'instruction',
             'semantic_mapping': 'declaration', 'primitives': 'primitive group',
             'gaps': 'gap or (entry, mode) gap row', 'gfx1250_coverage': 'instruction'}
@@ -330,13 +333,13 @@ def scalar_implementation_audit(inv, S):
     out.append(f'\nStatic resolution inside the probe match set: '
                f'{S.pct("compat_consistent", cons["True"], known)} of the entries with a static '
                f'value; static value unknown for {S.pct("compat_static_unknown", cons["unknown"], n)}.\n')
-    out.append('## Planned Lean kernels\n')
-    kernels = {r['lean']['kernel'] for r in inv.mapping}
-    out.append(f'Distinct kernels (rule in `tools/build_mapping.py`): '
-               f'{S.pct("kernels", len(kernels), len(inv.mapping))} of the entries.\n')
-    ns = collections.Counter(r['lean']['kernel'].rsplit('.', 1)[0] for r in inv.mapping)
-    out.append(table(['Kernel namespace', 'Entries'],
-                     [[code(k), S.pct(f'ns.{k}', c, len(inv.mapping))] for k, c in ns.most_common()]))
+    out.append('## Lean mirrors\n')
+    out.append('Module declaring the registered mirror of each entry (`lean.mirror_module`; none '
+               'for entries without a registered mirror).\n')
+    mods = collections.Counter(r['lean'].get('mirror_module') for r in inv.mapping)
+    out.append(table(['Mirror module', 'Entries'],
+                     [[code(k) if k else 'none', S.pct(f'mirror_module.{k}', c, len(inv.mapping))]
+                      for k, c in sorted(mods.items(), key=lambda kc: (-kc[1], kc[0] or ''))]))
     status = collections.Counter(r['lean']['status'] for r in inv.mapping)
     out.append('\n' + table(['Lean status', 'Entries'],
                             [[s, S.pct(f'lean_status.{s}', c, len(inv.mapping))]

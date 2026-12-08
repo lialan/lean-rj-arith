@@ -116,6 +116,15 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out = with_mode('rj_arith_v_min3_f32_w32', '1',
                         {'nan_freedom': 'per-call', 'nan_freedom_rule': 'other'})
     assert rc == 2 and 'unsupported per-call rule other' in out, out
+    # A strict-controls mask with control exceptions does not state which calls strict rejects.
+    rc, out = with_mode('rj_arith_v_ldexp_f32_w32_gfx950', '1',
+                        {'nan_freedom_control_exceptions': [{'controls': ['0x10040', '0x200000'],
+                                                             'strict': 'rejects'}]})
+    assert rc == 2 and 'the strict-controls mask has control exceptions' in out, out
+    # strict-combinations (gfx950 MINIMUM3/MAXIMUM3) is exact, like an absent value.
+    rc, out = with_mode('rj_arith_v_maximum3_f32_w32_gfx950', '1', {'nan_freedom': 'none'},
+                        '--check')
+    assert rc == 0, out
 
 # Fail closed on a doctored or malformed inventory, and on an entry body that differs from its
 # shape anywhere (not only in the final return).

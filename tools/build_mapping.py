@@ -4,7 +4,7 @@
 
 Reads only committed data: the per-method tables in inventory/db (M1 entry_points, M4 impl, M5
 functions/closure, M5b dynamic_closure and m5b_nan_only, M7 gfx1250_instructions, M8
-entry_modes/entry_probe, discrepancies/*), the optional V1 manifest
+entry_modes/entry_probe/control_combinations, discrepancies/*), the optional V1 manifest
 (inventory/upstream_vectors.manifest.json), the optional translation status
 (inventory/lean_status.json, tools/lean_status.py), docs/SPEC.md, RjArith/Api/*.lean and upstream text
 (header contracts and COVERAGE.md under $RJ/lib/arith), and writes
@@ -34,8 +34,14 @@ together with a rule):
                   not 0), unsupported/crash masks when non-zero; other modes unknown.
   exec            semantics "masked" when the declaration has exec_mask, else "ignores EXEC", citing
                   rj_arith_common.h; details "unknown".
-  write_order     header-contract sentences that state an output write order (WRITE_ORDER), with
-                  file:line, applicable to the entry by the contract rule below; else "unknown".
+  write_order     header sentences that state an output write order (WRITE_ORDER), with
+                  file:line (TextIndex.write_order): those of the entry's contract that apply to it
+                  by the contract rule below; else those of the entry a `same ... contract as
+                  rj_arith_X` sentence names; else, for a spelling note (SPELLING), those of the
+                  declaration above the note; else, for an entry with two or more outputs, those of
+                  the nearest section block above it (a comment block followed by a blank line and
+                  another comment block). A sentence naming an output the entry lacks (OUTPUT_WORDS)
+                  is dropped. Else "unknown".
   modes[m]        the semantic modes 0, 1, 2, 3, 7: support (entry_probe.mode_support), any_success
                   (some M8 input set returns rc 0), data_dependent_rc, qualification (below);
                   for modes with any_success the M5b host FP ops (from the M5 fp_ops of the
@@ -46,8 +52,8 @@ together with a rule):
                   contains 3 -> strict+status; [1] -> best-effort; else contains 0 -> loose),
                   matches (numeric_matches only where they differ), static (M4 compat_resolution as
                   a label) and consistent (the static mode is in the match set; "unknown" without
-                  an M4 value). nan_freedom, nan_freedom_rule and nan_freedom_controls: NaN
-                  freedom (below). The reserved modes 4..6 are summarized in reserved_modes.
+                  an M4 value). nan_freedom, nan_freedom_rule, nan_freedom_controls and
+                  nan_freedom_control_exceptions: NaN freedom (below). The reserved modes 4..6 are summarized in reserved_modes.
   operands        inputs/outputs by M1 role with M8 extents: read_extent(_elems) of mode 0 (plus
                   the mode-7 value where it differs), write_extent (or write_extent_by_mode where
                   successful modes differ), output_read/value_extent, reads_output(_by_mode);
@@ -61,23 +67,17 @@ together with a rule):
                   ({at file:line, quote sentence, match kind}) or the ambiguous candidates;
                   status_tier/status_evidence_at for mode 3; isa_identity_at lists ISA-identity
                   clauses that matched the entry (recorded, never a tier).
-  lean            mirror RjArith.Api.<entry> (flat namespace) in mirror_module
-                  RjArith.Api.<Family> (Family = M1 header family in CamelCase).
-                  The kernel follows public forwards (forwards_to.kind "public") to the final
-                  entry (kernel_source when it differs); its identifier is that entry's forwarding
-                  target (explicit-template or internal name, last :: component) or, for inline
-                  bodies, the entry name without rj_arith_ and the wave suffix. Namespace:
-                  RjArith.Int when the final entry is defined in a file of primitive integer-ops,
-                  RjArith.Lane for lane-permutation-exec, else RjArith.Amdgpu.<Family>. kernel =
-                  <ns>.<lowerCamel(id)>, module = <ns>.<UpperCamel(id)> (BITOP3:
-                  RjArith.Int.bitop3 in RjArith.Int.Bitop3); when the same identifier comes from
-                  several defining files in one namespace (e.g. many files define `run`), the file
-                  stem is inserted: <ns>.<FileStem>.<id> in module <ns>.<FileStem>. strategy names
-                  the forwarding shape (kind and target). mirror_existing records the declared
-                  name of a def of that entry name in RjArith/Api/*.lean when it differs from
-                  mirror. status: the entry's status in inventory/lean_status.json (not-started,
-                  failing, partial or passing; tools/lean_status.py: registered rjtest mirror and
-                  vector results), "not-started" when that file is absent.
+  lean            mirror and mirror_module: for an entry inventory/lean_status.json records as
+                  registered, the declared name of its mirror (namespaces as declared) and the
+                  module RjArith.Api.<File> declaring it, found through the `mirrors%` registries
+                  of RjArith/Api/*.lean; otherwise mirror is the conventional RjArith.Api.<entry>
+                  and mirror_module is absent (no unit has created it; the Lean kernels behind a
+                  mirror are named by its unit, not planned here). kernel_source: the final entry
+                  after public forwards (forwards_to.kind "public") when it differs. strategy
+                  names the forwarding shape (kind and target). status: the entry's status in
+                  inventory/lean_status.json (not-started, failing, partial or passing;
+                  tools/lean_status.py: registered rjtest mirror and vector results),
+                  "not-started" when that file is absent.
   verification    upstream_vectors: per-entry record count from the V1 manifest (a
                   records_by_entry map at top level or under "entries"; entries missing from the
                   map count 0); without such a map, 0 for entries the manifest lists as not
@@ -188,7 +188,10 @@ edges from functions of P to functions of Q.
 Gaps: G1-G6 are parsed from docs/SPEC.md section 10 (with the section 11 decision 3 applied to
 G1/G3). Generated rows (all lower bounds: M5b closures cover default controls and the eight M8
 input sets): every (entry, mode) whose M5b libm_called (reference build) contains tanhf (G1),
-exp2/log2 (G2) or exp2f/log2f (G3), kind libm-noncr; every (entry, mode) of
+exp2/log2 (G2) or exp2f/log2f (G3), kind libm-noncr, and the mode-0 rows again for mode 1 where
+its nan_freedom is per-call (the calls strict rejects run the loose model, which the
+default-control mode-1 closure need not show, e.g. gfx950 V_EXP_F32 with an active OMOD,
+cdna_unary.cpp:81-90; evidence_mode 0 marks the cited mode-0 closure); every (entry, mode) of
 inventory/db/m5b_nan_only.jsonl (NaN-only output differences between the instrumented and
 reference builds, written by tools/dynamic_closure.py; the triple counts must equal M5b's
 m8_outputs:nan_only row), kind nan-observed; and every (entry, mode) with any_success whose
@@ -207,22 +210,36 @@ free (a NaN may be any NaN of the element's format), everything else stays exact
              CPU level 0 for the call's inputs and controls);
   unknown    the data cannot decide; treated as not NaN-free;
   none       bit-exact; the field is omitted (absence means "none") unless a rule decided it
-             (helper-strict, upstream-nan-priority). Utility entries: n/a.
+             (exact-closure, helper-strict, upstream-nan-priority). Utility entries: n/a.
 nan_freedom_rule names the rule behind a written value; nan_freedom_controls is the [control-word
-mask, flags mask] of control bits M8 accepts alone in mode 0 and not in mode 2;
-nan_freedom_evidence lists {at, quote} upstream citations (helper resolver sites, NaN promises,
-best-effort fallbacks).
+mask, flags mask] of control bits M8 accepts alone in mode 0 and not in mode 2 (a single-bit
+summary); nan_freedom_control_exceptions lists the two- and three-bit combinations (M8
+control_combinations, mode 1 accepting them) on which that summary is wrong, as {controls (the
+same mask form), strict: "rejects" (no bit is rejected alone) or "accepts" (one is)}, e.g. gfx950
+V_MFMA_F32 strict accepts FLUSH_INPUT with FLUSH_OUTPUT and rejects CBSZ 5 and 6
+(mfma_f32.cpp:412);
+nan_freedom_evidence lists {at, quote} upstream citations (helper or exact resolver sites, NaN
+promises, best-effort fallbacks).
 Conservative reading of SPEC 3 (fewer calls free; closures are the M5b dynamic closures over the
 eight M8 input sets with default controls, P = entry_probe.mode7_matches, S = M4
 compat_resolution):
   mode 0     loose (SPEC 3: "mode 0").
   modes 2, 3 none (SPEC 3: bit-exact paths).
   mode 1     (SPEC 3: "mode 1 when strict semantics would reject that call (best-effort
-             fallback)".) Mode 1 never succeeds: none. Mode 2 succeeds on no input set: loose
+             fallback)".) Mode 1 never succeeds: none. Mode 2 succeeds on no input set: per-call
+             (strict-fallback, below) when a function of the mode-1 closure holds a best-effort
+             fallback (its guard holds for every probed call but not for other controls, e.g.
+             gfx950 V_MAD_MIX_F32 outside IEEE mode, mixed_mad.cpp:179-190); else loose
              (strict-rejects) when the mode-1 closure equals the mode-0 closure, i.e. the fallback
-             executes the loose model's code; else unknown (closure-differs: best-effort runs code
-             that mode 0 does not, e.g. the integer model of gfx1250 V_ADD_F32, so a strict
-             rejection alone does not show that the loose model runs). Mode 2 data-dependent:
+             executes the loose model's code; else none (exact-closure, the exact resolver sites
+             as evidence) when mode 7 is exact by code (M4 static strict or strict+status, or
+             helper-strict: only exact literals at the resolver sites of the mode-7 closure), the
+             mode-1 closure equals the mode-7 closure and mode 1
+             gives mode 7's rc and outputs on every input set (best effort runs the exact path
+             that strict refuses to promise, e.g. the integer model of gfx1250 V_ADD_F32 or
+             gfx908 FP16 RCP, half_unary.cpp:409-414); else unknown (closure-differs: best-effort
+             runs code that mode 0 does not, so a strict rejection alone does not show that the
+             loose model runs). Mode 2 data-dependent:
              per-call (strict-data) when on every input set mode 1 equals mode 0 where mode 2
              rejects and mode 2 where it accepts (rc and output hashes) and the mode-1 closure lies
              in the union of the mode-0 and mode-2 closures; else unknown (data-split). Mode 2
@@ -233,7 +250,12 @@ compat_resolution):
              (SourceIndex.fallback_sites: under one guard, strict returns
              RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS and best effort reruns the call with
              RJ_ARITH_SEMANTICS_LOOSE; e.g. gfx950_trans_f64 under an active OMOD, fp64.cpp:1603,
-             which the default-control probe never activates); else none.
+             which the default-control probe never activates); else per-call
+             (strict-combinations) when strict rejects a two- or three-bit combination that mode
+             1 accepts although it accepts each bit alone (e.g. gfx950 V_CVT_F16_F32 keeps SDWA
+             only under an active OMOD, SDWA with OMOD and FLUSH_OUTPUT, conversion16.cpp:806);
+             else none. The per-call rows that record nan_freedom_controls (strict-controls,
+             strict-data) also record their nan_freedom_control_exceptions.
   mode 7     (SPEC 3: "mode 7 when the entry's compatibility resolves to the loose model (its
              probe match set contains mode 0, or its static resolution is LOOSE through
              resolve_compatibility(..., LOOSE) or loose_only)".) Decision table in the
@@ -241,7 +263,7 @@ compat_resolution):
              (strict wins over the probe, e.g. gfx942 V_CEIL_F32 runs its exact path in mode 7);
              helper-level resolution, which M4 leaves unresolved: the resolve_compatibility and
              loose_only call sites in the functions the mode-7 M5b closure executes (only exact
-             literals: none, helper-strict, e.g. V_PK_MINIMUM3_F16 at half_minmax.cpp:152; an
+             literals: none, helper-strict, e.g. gfx908 V_SIN_F16 at half_trig.cpp:184; an
              unconditional exact or best-effort site next to one that may be LOOSE keeps a
              probe-loose entry unknown, helper-mixed); the probe match set P; equal M5b closures
              of modes 7 and 0. Interpretations: "contains mode 0" is the compat probe label loose
@@ -253,10 +275,15 @@ compat_resolution):
              selection, policy, payload, quieting, canonical NaNs), mode 7 is none
              (upstream-nan-priority) even if the probe or a LOOSE resolution would allow
              freedom. Attached: the governing header comment block (the last one before the
-             declaration) of the entry and of the public entries it reaches, all architectures
-             (conservative); comments above and inside the functions of the mode-7 closure,
-             skipping pieces that name only other architectures (shared templates). The gap
+             declaration) of the entry and of the public entries it reaches, unless the block
+             names only other architectures than its entry's; the comments above and inside the
+             functions of the mode-7 closure, skipping pieces that name only other architectures
+             (shared templates); when the entry's definition starts by resolving Compatibility to
+             LOOSE, only its own header block and definition comments (entry_promises). The gap
              report lists the promised entries whose data shows NaN-only differences (U4).
+             An exact value without an M4 static resolution or a promise is unknown
+             (reaches-loose) when a public entry the entry reaches is loose in mode 7, since
+             controls the probe did not set may hand it the unresolved Compatibility.
 nan_layout (operands.outputs[*]; SPEC 3 "Element formats"): {format, width} of the elements an
 output's lane bits split into (its VGPR words for one lane concatenated, VGPR 0 lowest; a pointer
 output's bytes little-endian), plus why when unknown:
@@ -276,9 +303,11 @@ output's bytes little-endian), plus why when unknown:
              unsuffixed MFMA/SMFMAC forms (rj_arith_mfma.h:456, :580), OCP fp8_e4m3/bf8_e5m2 for
              _gfx950, _gfx12, _gfx1250 and the unsuffixed conversions (rj_arith_conversion.h:109,
              :1690); an FP8 destination of a _gfx1250 or unsuffixed form whose governing header
-             comment block (the last one before the declaration) says CLAMP selects unsigned E5M3
-             (rj_arith_conversion.h:1609, :1694) is unknown (the format is chosen per call and
-             E5M3 is not a SPEC 3 format); no type token (image_*) is unknown. Packed results
+             comment block (the last one before the declaration) has a sentence saying CLAMP
+             selects unsigned E5M3 (rj_arith_conversion.h:1608, :1694; cited in at/quote) adds
+             clamp fp8_e5m3: the format of calls with CLAMP set, whose sole NaN is 0xff, so
+             freedom cannot change them (common/x86_64/fp8.h:53); no type token (image_*) is
+             unknown. Packed results
              (pk, F16/BF16 WMMA) split per element by the width.
 G4 rows (gaps.jsonl, SPEC 3 "Effect on gaps") carry nan_freedom (of their (entry, mode)) and
 covered_by_nan_freedom: true for loose, and for per-call nan-observed rows all of whose input sets
@@ -495,6 +524,12 @@ WRITE_ORDER = re.compile(
     r"last store wins|later writes win|writes D\[0\] before D\[1\]|then D1, then carry are "
     r"written|writes low then high|high word (?:is written last|wins)|D\[?1\]? wins|"
     r"condition is written after", re.I)
+# A contract sentence that hands the entry another entry's contract, a contract block that only
+# respells the declarations above it, and the output words of write-order sentences (an entry
+# without that output parameter takes no such sentence).
+SAME_CONTRACT = re.compile(r"\bsame\b[^.;]*?\bcontract as (rj_arith_\w+)", re.I)
+SPELLING = re.compile(r"\bspellings?\b", re.I)
+OUTPUT_WORDS = {'carry': re.compile(r"\bcarry\b", re.I), 'scc': re.compile(r"\bSCC\b")}
 FORM_TYPE = {'FP8': 'fp8', 'BF8': 'bf8', 'FP6': 'fp6', 'BF6': 'bf6', 'FP4': 'fp4', 'FP16': 'f16',
              'F16': 'f16', 'BF16': 'bf16', 'FP32': 'f32', 'F32': 'f32', 'FP64': 'f64', 'F64': 'f64',
              'XF32': 'xf32', 'E8M0': 'e8m0', 'I8': 'i8', 'U8': 'u8', 'I16': 'i16', 'U16': 'u16',
@@ -539,7 +574,6 @@ VALUE_SCALARS = {'a', 'b', 'c', 'literal', 'lo', 'hi'}
 BOOL_SCALARS = {'condition', 'input_scc', 'input_carry'}
 CONTROL_SCALARS = {'controls', 'mode'}
 C_WIDTH = {'uint8_t': 8, 'uint16_t': 16, 'uint32_t': 32, 'uint64_t': 64, 'int32_t': 32}
-FAMILY_CAMEL = {'fp': 'Fp', 'mfma': 'Mfma', 'wmma': 'Wmma', 'image_footprint': 'ImageFootprint'}
 
 
 def path(*parts):
@@ -571,16 +605,6 @@ def dump_jsonl(p, rows):
             f.write(json.dumps(r, separators=(',', ':')) + '\n')
 
 
-def camel(s, upper):
-    parts = [p for p in re.split(r'[^A-Za-z0-9]+', s) if p]
-    out = ''.join(p[:1].upper() + p[1:] for p in parts)
-    return out if upper else out[:1].lower() + out[1:]
-
-
-def family_camel(f):
-    return FAMILY_CAMEL.get(f, camel(f, True))
-
-
 # ---------------------------------------------------------------- loading
 class Db:
     def __init__(self, db, manifest_path):
@@ -601,6 +625,7 @@ class Db:
         for i, r in enumerate(jsonl(os.path.join(db, 'entry_probe.jsonl')), 1):
             self.probe[r['entry']] = r
             self.probe_line[r['entry']] = i
+        self.combos = {r['entry']: r for r in jsonl(os.path.join(db, 'control_combinations.jsonl'))}
         self.dyn, self.dyn_line = {}, {}
         for i, r in enumerate(jsonl(os.path.join(db, 'dynamic_closure.jsonl')), 1):
             self.dyn[(r['entry'], r['mode'])] = r
@@ -698,6 +723,23 @@ def header_blocks(rj):
             else:
                 i += 1
         out[name] = blocks
+    return out
+
+
+def section_blocks(rj):
+    """header name -> [(first line, last line, pieces)] of the section blocks: comment blocks
+    followed by a blank line and then another comment block (a preamble, not a contract)."""
+    hdir = os.path.join(rj, 'lib/arith/include/rj_arith/detail')
+    out = {}
+    for name, blocks in header_blocks(rj).items():
+        lines = read_lines(os.path.join(hdir, name))
+        out[name] = []
+        for first, last, pieces in blocks:
+            k = last
+            while k < len(lines) and not lines[k].strip():
+                k += 1
+            if k > last and k < len(lines) and lines[k].strip().startswith('//'):
+                out[name].append((first, last, pieces))
     return out
 
 
@@ -959,6 +1001,52 @@ class TextIndex:
                 forms[(p.at_file, p.starts[0][1])].add((r['mnemonic'], r['arch_suffix']))
         self.multi = {e: isinstance(p, Passage) and len(forms[(p.at_file, p.starts[0][1])]) > 1
                       for e, p in self.passage.items()}
+        self.sections = section_blocks(rj)
+        self.recs = {r['entry']: r for r in entries}
+        self.by_header = collections.defaultdict(list)
+        for r in entries:
+            self.by_header[r['header']].append((int(r['declared_at'].rsplit(':', 1)[1]), r))
+        self.orders = {}
+
+    def write_order(self, rec, seen=()):
+        """The write-order statements of an entry (see `write_order` in the module docstring)."""
+        e = rec['entry']
+        if e in self.orders:
+            return self.orders[e]
+        names = {n for _, n, _ in rec['params']}
+        outputs = sum(1 for _, _, role in rec['params'] if role in ('vgpr_out', 'scalar_out'))
+
+        def fits(sentence):
+            return all(n in names or not word.search(sentence) for n, word in OUTPUT_WORDS.items())
+        stem = re.sub(r'_w(?:32|64)(?=_|$)', '', e[len('rj_arith_'):])
+        passage, order, refs = self.passage[e], [], []
+        if isinstance(passage, Passage):
+            for at, sentence in passage.sentences():
+                if WRITE_ORDER.search(sentence) and fits(sentence) and \
+                        self.contract_applies(rec, stem, sentence)[0]:
+                    order.append({'at': at, 'quote': sentence})
+                refs += [m.group(1) for m in SAME_CONTRACT.finditer(sentence)]
+        decl = int(rec['declared_at'].rsplit(':', 1)[1])
+        top = passage.starts[0][1] if isinstance(passage, Passage) else decl
+        if not order and refs:
+            order = [x for ref in refs if ref in self.recs and ref not in seen + (e,)
+                     for x in self.write_order(self.recs[ref], seen + (e,)) or []
+                     if fits(x['quote'])]
+        elif not order and isinstance(passage, Passage) and SPELLING.search(passage.text):
+            above = [r for line, r in self.by_header[rec['header']] if line < top]
+            if above:
+                prev = max(above, key=lambda r: int(r['declared_at'].rsplit(':', 1)[1]))
+                order = [x for x in self.write_order(prev, seen + (e,)) or [] if fits(x['quote'])]
+        if not order and outputs >= 2:
+            blocks = [b for b in self.sections.get(rec['header'], []) if b[1] < top]
+            if blocks:
+                first, _, pieces = blocks[-1]
+                section = Passage(f'{ARITH_REL}/include/rj_arith/detail/{rec["header"]}', first,
+                                  pieces)
+                order = [{'at': at, 'quote': sentence} for at, sentence in section.sentences()
+                         if WRITE_ORDER.search(sentence) and fits(sentence)]
+        self.orders[e] = order
+        return order
 
     def sentence_at(self, header, phrase):
         """file:line of the header comment line on which phrase starts."""
@@ -994,7 +1082,7 @@ class TextIndex:
     def qualify(self, rec):
         """Entry-level text tier: {'tier', 'evidence', 'ambiguous'?, 'status_tier',
         'status_evidence_at', 'contract'?} and the write-order statements."""
-        suffix, hits, order = rec['arch_suffix'], [], []
+        suffix, hits = rec['arch_suffix'], []
         stem = re.sub(r'_w(?:32|64)(?=_|$)', '', rec['entry'][len('rj_arith_'):])
         passage = self.passage[rec['entry']]
         if passage == 'mismatch':
@@ -1002,8 +1090,6 @@ class TextIndex:
                     'contract': 'not located in header'}, 'unknown'
         if passage:
             for at, sentence in passage.sentences():
-                if WRITE_ORDER.search(sentence) and self.contract_applies(rec, stem, sentence)[0]:
-                    order.append({'at': at, 'quote': sentence})
                 for clause in split_clauses(sentence):
                     info = clause_info(clause)
                     if not (info['tier'] or info['feature']):
@@ -1080,7 +1166,7 @@ class TextIndex:
             out['status_evidence_at'] = sorted({x['at'] for x in status})
             if amb:
                 out['status_evidence'] = [{k: v for k, v in x.items() if k != 'tier'} for x in status]
-        return out, order or 'unknown'
+        return out, self.write_order(rec) or 'unknown'
 
 
 # ---------------------------------------------------------------- per-mode facts
@@ -1192,16 +1278,54 @@ def strict_only_controls(db, e):
     return masks if masks != ['0x0', '0x0'] else None
 
 
+def control_exceptions(db, e):
+    """[{controls, strict}] of the two- and three-bit control combinations of the M8 combination
+    pass (control_combinations.jsonl) on which the single-bit summary is wrong and mode 1
+    succeeds: strict rejects although no bit is rejected alone (strict "rejects"), or accepts
+    although one is (strict "accepts")."""
+    return [{'controls': x['controls'], 'strict': 'rejects' if x['rc']['2'] else 'accepts'}
+            for x in db.combos[e]['exceptions'] or [] if x['rc']['1'] == 0]
+
+
+def control_fields(mask, exceptions):
+    """The nan_freedom_controls and nan_freedom_control_exceptions fields of a per-call mode."""
+    out = {'nan_freedom_controls': mask} if mask else {}
+    if exceptions:
+        out['nan_freedom_control_exceptions'] = exceptions
+    return out or None
+
+
+def exact_mode7_sites(db, src, e):
+    """[{at, quote}] of the exact resolver sites of the mode-7 closure when mode 7 is exact by
+    code: M4 static strict or strict+status, or unresolved with only exact literals at the sites
+    (helper-strict); else None."""
+    sites = src.resolver_sites(db.dyn[(e, 7)]['functions'])
+    exact = [{'at': at, 'quote': name} for at, name, m in sites if m <= EXACT_SEM]
+    static = M4_MODE.get(db.impl[e]['compat_resolution'])
+    if static in (2, 3) or (static is None and sites and len(exact) == len(sites)):
+        return exact or None
+    return None
+
+
 def nan_freedom_mode1(db, src, e):
     """(freedom, rule, controls, evidence) of mode 1; see the module docstring."""
     if not success(db, e, 1):
         return 'none', None, None, None
     if not success(db, e, 2):
-        if dyn_functions(db, e, 1) == dyn_functions(db, e, 0):
+        c1 = dyn_functions(db, e, 1)
+        sites = src.fallback_sites(c1)
+        if sites:
+            return 'per-call', 'strict-fallback', None, sites
+        if c1 == dyn_functions(db, e, 0):
             return 'loose', 'strict-rejects', None, None
+        if success(db, e, 7) and c1 == dyn_functions(db, e, 7) and same_outputs(db, e, 1, 7):
+            sites = exact_mode7_sites(db, src, e)
+            if sites:
+                return 'none', 'exact-closure', None, sites
         return 'unknown', 'closure-differs', None, None
     r0, r1, r2 = (db.modes[(e, m)] for m in (0, 1, 2))
-    ctrl = strict_only_controls(db, e)
+    mask, exceptions = strict_only_controls(db, e), control_exceptions(db, e)
+    ctrl = control_fields(mask, exceptions)
     if r2['data_dependent_rc']:
         def out(r, s):
             return r['rc_by_input'][s], (r['outputs_hash_by_input'] or {}).get(s)
@@ -1211,19 +1335,28 @@ def nan_freedom_mode1(db, src, e):
                 else ('unknown', 'data-split', None, None))
     if not same_outputs(db, e, 1, 2):
         return 'unknown', 'not-strict', None, None
-    if ctrl:
+    if mask:
         return 'per-call', 'strict-controls', ctrl, None
     if dyn_functions(db, e, 1) == dyn_functions(db, e, 2):
         sites = src.fallback_sites(db.dyn[(e, 1)]['functions'])
         if sites:
             return 'per-call', 'strict-fallback', None, sites
+    if any(x['strict'] == 'rejects' for x in exceptions):
+        return 'per-call', 'strict-combinations', ctrl, None
     return 'none', None, None, None
 
 
 # ---------------------------------------------------------------- upstream source scans
 EXACT_SEM = {'BIT_EXACT_STRICT', 'BIT_EXACT_STRICT_WITH_FP_STATUS'}
 RESOLVER_CALL = re.compile(r'\b(resolve_compatibility|loose_only)\s*\(')
+STATUS_ONLY = re.compile(r'\breports_fp_status\s*\(\s*(?:rocjitsu::arith::)?\Z')
+LOOSE_FIRST = re.compile(
+    r'\s*(?:flags\s*=\s*(?:rocjitsu::arith::)?resolve_compatibility\s*\(\s*flags\s*,\s*'
+    r'RJ_ARITH_SEMANTICS_LOOSE\s*\)\s*;|if\s*\(\s*int\s+error\s*=\s*(?:rocjitsu::arith::)?'
+    r'loose_only\s*\(\s*flags\b)')
 SEM_LITERAL = re.compile(r'RJ_ARITH_SEMANTICS_(\w+)')
+CONST_BIT = re.compile(r'\s*constexpr\s+uint(?:32|64)_t\s+(RJ_ARITH_\w+)\s*=\s*1U?L*L*\s*<<\s*'
+                       r'(\d+)\s*;')
 NAN_TERM = re.compile(r'\b-?[sq]?NaNs?\b|\bquiet')
 NAN_PIECE_SPLIT = re.compile(r';\s*|\.\s+|,\s+(?=(?:and|whereas|while)\b)')
 FALLBACK_STRICT = re.compile(
@@ -1258,6 +1391,9 @@ class SourceIndex:
 
     def __init__(self, rj, functions):
         self.rj, self.functions, self.files, self.cache = rj, functions, {}, {}
+        self.by_name = collections.defaultdict(list)
+        for f in functions:
+            self.by_name[f['name']].append(f['id'])
 
     def lines(self, rel):
         if rel not in self.files:
@@ -1293,10 +1429,34 @@ class SourceIndex:
         self.cache[fid] = out
         return out
 
-    def resolver_sites(self, fids):
-        """[(file:line, frozenset of semantics literals or {'?'})] of resolve_compatibility and
-        loose_only calls in the given functions (validation.h, which defines them, excluded)."""
-        sites = []
+    def params(self, fid):
+        """Parameter names of a function (from its signature)."""
+        _, body, _ = self.function(fid)
+        text = ''.join(code + '\n' for _, code, _ in body)
+        a = text.find('(')
+        depth, k = 1, a + 1
+        while a >= 0 and k < len(text) and depth:
+            depth += {'(': 1, ')': -1}.get(text[k], 0)
+            k += 1
+        names, level, piece = set(), 0, ''
+        for ch in text[a + 1:k - 1] + ',':
+            level += {'(': 1, ')': -1, '<': 1, '>': -1}.get(ch, 0)
+            if ch == ',' and level == 0:
+                m = re.search(r'(\w+)\s*(?:\[[^\]]*\])?\s*(?:=.*)?$', piece.strip(), re.S)
+                if m:
+                    names.add(m.group(1))
+                piece = ''
+            else:
+                piece += ch
+        return names
+
+    def resolver_calls(self, fids):
+        """[(file:line, callee, semantics argument text, function id)] of the
+        resolve_compatibility and loose_only calls in the given functions (validation.h, which
+        defines them, excluded; the argument text is empty for loose_only). A call that is the
+        argument of reports_fp_status only decides FP-status reporting, not the arithmetic path
+        (div_fixup.cpp:246, :712), and is skipped."""
+        calls = []
         for fid in sorted(fids):
             if self.functions[fid]['defined_file'].endswith('common/validation.h'):
                 continue
@@ -1306,24 +1466,67 @@ class SourceIndex:
                 starts.append((len(text), line))
                 text += code + '\n'
             for m in RESOLVER_CALL.finditer(text):
+                if STATUS_ONLY.search(text, max(0, m.start() - 80), m.start()):
+                    continue
                 depth, k = 1, m.end()
                 while k < len(text) and depth:
                     depth += {'(': 1, ')': -1}.get(text[k], 0)
                     k += 1
-                args = text[m.end():k - 1]
-                if m.group(1) == 'loose_only':
-                    modes = {'LOOSE'}
-                else:
-                    level, cut = 0, None
+                args, arg = text[m.end():k - 1], ''
+                if m.group(1) == 'resolve_compatibility':
+                    level = 0
                     for q, ch in enumerate(args):
                         level += {'(': 1, ')': -1}.get(ch, 0)
                         if ch == ',' and level == 0:
-                            cut = q
+                            arg = args[q + 1:]
                             break
-                    modes = set(SEM_LITERAL.findall(args[cut + 1:] if cut is not None else '')) or {'?'}
                 line = max(ln for off, ln in starts if off <= m.start())
-                sites.append((f'{at}:{line}', m.group(1), frozenset(modes)))
-        return sorted(set(sites))
+                calls.append((f'{at}:{line}', m.group(1), arg, fid))
+        return calls
+
+    def resolver_sites(self, fids):
+        """[(file:line, callee, frozenset of semantics literals or {'?'})] of resolver_calls."""
+        return sorted({(at, name, frozenset({'LOOSE'} if name == 'loose_only' else
+                                            set(SEM_LITERAL.findall(arg)) or {'?'}))
+                       for at, name, arg, _ in self.resolver_calls(fids)})
+
+    def constant_bit(self, name):
+        """Bit number of a single-bit RJ_ARITH_* constant of the public headers, or None."""
+        if not hasattr(self, 'bits'):
+            self.bits = {}
+            inc = os.path.join(self.rj, 'lib', 'arith', 'include')
+            for root, _, names in os.walk(inc):
+                for n in sorted(names):
+                    for line in read_lines(os.path.join(root, n)):
+                        m = CONST_BIT.match(line)
+                        if m:
+                            self.bits[m.group(1)] = int(m.group(2))
+        return self.bits.get(name)
+
+    def runtime_loose_sites(self, fids):
+        """[(site {at, quote}, parameter is flags, bits)] of the resolve_compatibility calls
+        whose semantics argument chooses between LOOSE and another semantics by a condition on a
+        parameter of the calling function, e.g. gfx942 V_CVT_F16_F32 resolves LOOSE only under
+        SDWA (conversion16.cpp:721). bits: the bit numbers of the single-bit RJ_ARITH_*
+        constants the condition names (None when it names none, e.g. `instruction_flags ?`).
+        Conditions on template parameters (fixed per entry) or on locals are not followed."""
+        out = []
+        for at, name, arg, fid in self.resolver_calls(fids):
+            level, cond = 0, None
+            for q, ch in enumerate(arg):
+                level += {'(': 1, ')': -1}.get(ch, 0)
+                if ch == '?' and level == 0:
+                    cond, rest = arg[:q], arg[q + 1:]
+                    break
+            if cond is None:
+                continue
+            lits = set(SEM_LITERAL.findall(rest))
+            words = set(re.findall(r'\w+', cond))
+            on = words & self.params(fid)
+            if 'LOOSE' in lits and lits - {'LOOSE'} and on:
+                bits = {self.constant_bit(w) for w in words if w.startswith('RJ_ARITH_')} - {None}
+                out.append(({'at': at, 'quote': name}, on == {'flags'}, frozenset(bits) or None))
+        return sorted(out, key=lambda x: x[0]['at'])
 
     def fallback_sites(self, fids):
         """[{at, quote}] of the best-effort fallbacks in the given functions (validation.h
@@ -1364,6 +1567,32 @@ class SourceIndex:
         found = {(x['at'], x['quote']): x for x in sites}
         return [found[k] for k in sorted(found)]
 
+    def resolves_loose_first(self, name):
+        """The definition of public entry `name` starts with `flags = resolve_compatibility(flags,
+        RJ_ARITH_SEMANTICS_LOOSE);` or `if (int error = loose_only(flags, ...))`: nothing, not
+        even a saved copy of the flags (fp64.cpp:2106), sees the unresolved Compatibility."""
+        fids = self.by_name.get(name, [])
+        if len(fids) != 1:
+            return False
+        _, body, _ = self.function(fids[0])
+        code = '\n'.join(c for _, c, _ in body)
+        lo = code.find('{')
+        return lo >= 0 and bool(LOOSE_FIRST.match(code, lo + 1))
+
+    def name_sites(self, fids, name):
+        """[{at, quote: name}] of the body lines of the given functions whose code names `name`
+        (a whole identifier; validation.h excluded)."""
+        word = re.compile(r'(?<![A-Za-z0-9_])' + re.escape(name) + r'(?![A-Za-z0-9_])')
+        out = []
+        for fid in sorted(fids):
+            if self.functions[fid]['defined_file'].endswith('common/validation.h'):
+                continue
+            at, body, _ = self.function(fid)
+            out += [{'at': f'{at}:{line}', 'quote': name} for line, code, _ in body
+                    if word.search(code)]
+        found = {x['at']: x for x in out}
+        return [found[k] for k in sorted(found)]
+
     def comment_passages(self, fids):
         """Passages of the comment blocks above and inside the given functions."""
         out = []
@@ -1392,9 +1621,8 @@ def arch_names(text):
 
 def nan_promises(passages, archs=None):
     """[{at, quote}] of sentences in which one piece (split at ';', '. ' and ', and/whereas/
-    while') names Compatibility together with a NaN term (NaN, sNaN, qNaN, quiet...). With archs
-    (source comments, shared across architectures), a piece that names architectures must name
-    one of archs."""
+    while') names Compatibility together with a NaN term (NaN, sNaN, qNaN, quiet...). With archs,
+    a piece that names architectures must name one of archs."""
     out = []
     for p in passages:
         for at, sentence in p.sentences():
@@ -1407,32 +1635,47 @@ def nan_promises(passages, archs=None):
     return out
 
 
-def entry_promises(db, text, src, e, archs):
+def entry_promises(db, text, src, e, archs_of):
     """Compatibility NaN promises for entry e: its governing header comment block and those of the
     public entries it reaches (M4 public_callees, transitively), and the comments above and inside
-    the functions its mode-7 M5b closure executes (pieces naming other architectures than archs
-    skipped)."""
-    seen, todo, passages = set(), [e], []
+    the functions its mode-7 M5b closure executes. A header block that names architectures, none
+    of them archs_of(x) of its entry x, is another declaration group's contract and is skipped
+    (rj_arith_fp.h:136, the gfx950 legacy multiply, is the last block above the gfx1250
+    V_MUL_DX9_ZERO_F32); source comment pieces (shared templates) naming only architectures other
+    than archs_of(e) are skipped. When e's
+    definition starts by resolving Compatibility to LOOSE (SourceIndex.resolves_loose_first), no
+    other function sees Compatibility, so only e's own header block and the comments of e's own
+    definition count (gfx1250 V_RCP_F64, fp64.cpp:1493, against the fp64 template comment at
+    fp64.cpp:79)."""
+    own = src.resolves_loose_first(e)
+    seen, todo, found = set(), [e], []
     while todo:
         x = todo.pop()
         if x in seen:
             continue
         seen.add(x)
         blk = governing_block(text, db.ep[x])
-        if blk:
-            passages.append(blk[2])
-        todo += [y for y in db.impl[x]['public_callees'] if y in db.ep]
-    found = nan_promises(passages) + nan_promises(src.comment_passages(db.dyn[(e, 7)]['functions']),
-                                                  archs)
+        named = arch_names(blk[1]) if blk else set()
+        if blk and (not named or named & archs_of(x)):
+            found += nan_promises([blk[2]])
+        if not own:
+            todo += [y for y in db.impl[x]['public_callees'] if y in db.ep]
+    fids = [f for f in db.dyn[(e, 7)]['functions'] if not own or db.functions[f]['name'] == e]
+    found += nan_promises(src.comment_passages(fids), archs_of(e))
     found = {(x['at'], x['quote']): x for x in found}
     return [found[k] for k in sorted(found)]
 
 
-def nan_freedom_mode7(db, text, src, e, mode1, archs):
+def nan_freedom_mode7(db, text, src, e, mode1, archs_of):
     """(freedom, rule, evidence) of mode 7 given mode 1's freedom. Decision table (first row that
     applies; S = M4 compat_resolution of the entry body or its public forwards, H = the semantics
     arguments of the resolve_compatibility/loose_only sites in the functions of the mode-7 closure,
-    P = entry_probe.mode7_matches, C7 = C0: the mode-7 and mode-0 M5b closures are equal):
+    P = entry_probe.mode7_matches, C7 = C0: the mode-7 and mode-0 M5b closures are equal, R = the
+    sites of H whose semantics argument picks LOOSE or another semantics by a condition on a
+    parameter of the calling function (SourceIndex.runtime_loose_sites) and whose condition can
+    hold: one of the bits it names, or any bit when it names none, is accepted alone in mode 0;
+    e.g. gfx942 V_CVT_F16_F32 resolves LOOSE only under SDWA, conversion16.cpp:721, so the
+    default-control probe sees only its exact path):
       mode 7 never succeeds                                    none
       S strict or strict+status                                none
       S unresolved, H only strict or strict+status literals    none     helper-strict (sites)
@@ -1442,9 +1685,11 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs):
         mode 1 none (strict accepts every call)                none
         mode 1 loose, 0 in P and C7 = C0                       loose    static-best-effort
         otherwise                                              unknown  static-best-effort-differs
-      S unresolved, P has 2 or 3 and (0 not in P, or C7 equals a successful mode-2/3 closure)
-                                                               none
+      S unresolved, P has 2 or 3 and (0 not in P, or C7 equals a successful mode-2/3 closure):
+        R nonempty                                             unknown  compat-conditional (R)
+        otherwise                                              none
       S unresolved, 0 in P, neither 2 nor 3, C7 = C0:
+        R nonempty                                             unknown  compat-conditional (R)
         H has an unconditional strict, strict+status or best-effort site and another site that
         may resolve to LOOSE or is not a literal              unknown  helper-mixed (sites)
         otherwise                                              loose    probe-loose
@@ -1454,7 +1699,12 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs):
     Then a loose or unknown value becomes none (upstream-nan-priority, the sentences as evidence)
     when an upstream header or source comment attached to the entry promises Compatibility NaN
     behaviour (entry_promises: Compatibility with NaN priority, selection, policy, payload,
-    quieting or canonical NaNs)."""
+    quieting or canonical NaNs). Finally (nan_freedoms, reaches_loose) a successful none without
+    an M4 static value or a promise becomes unknown (reaches-loose, the closure lines naming the
+    callee as evidence) when a public entry it reaches (M4 public_callees, transitively) is loose
+    in mode 7: the helper-level or probed exact resolution covers default controls, while other
+    controls may hand the unresolved Compatibility to that entry (gfx950 FP16 DIV_FIXUP passes an
+    active-OMOD call without DPP to the gfx942 entry, div_fixup.cpp:641-663, :741)."""
     if not success(db, e, 7):
         return 'none', None, None
     p = set(db.probe[e]['mode7_matches'])
@@ -1464,8 +1714,14 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs):
     exact = p & {2, 3}
     if static in (2, 3):
         return 'none', None, None
-    sites, cite, prefix = [], None, 'static'
+    sites, cite, prefix, runtime = [], None, 'static', []
     if static is None:
+        acc = (db.probe[e]['accepted_controls'] or {}).get('0') or {}
+        for site, on_flags, bits in src.runtime_loose_sites(db.dyn[(e, 7)]['functions']):
+            accepted = set((acc.get('flags' if on_flags else 'instruction_flags') or {})
+                           .get('accepted', []))
+            if accepted & bits if bits else accepted:
+                runtime.append(site)
         sites = src.resolver_sites(db.dyn[(e, 7)]['functions'])
         cite = [{'at': at, 'quote': name} for at, name, _ in sites] or None
         union = set().union(*(m for _, _, m in sites))
@@ -1483,10 +1739,14 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs):
                 else ('unknown', f'{prefix}-best-effort-differs')))
     elif exact and (0 not in p or any(m in p and success(db, e, m)
                                       and f7 == dyn_functions(db, e, m) for m in (2, 3))):
-        return 'none', None, None
+        if not runtime:
+            return 'none', None, None
+        out, evidence = ('unknown', 'compat-conditional'), runtime
     elif as_loose and not exact:
         fixed = [x for x in sites if x[2] <= EXACT_SEM | {'BIT_EXACT_BEST_EFFORT'}]
-        if fixed and len(fixed) < len(sites):
+        if runtime:
+            out, evidence = ('unknown', 'compat-conditional'), runtime
+        elif fixed and len(fixed) < len(sites):
             out, evidence = ('unknown', 'helper-mixed'), cite
         else:
             out = ('loose', 'probe-loose')
@@ -1496,23 +1756,55 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs):
         out = ('unknown', 'best-effort-only')
     else:
         out = ('unknown', 'closure-differs' if not exact else 'probe-ambiguous')
-    promises = entry_promises(db, text, src, e, archs)
+    promises = entry_promises(db, text, src, e, archs_of)
     if promises:
         return 'none', 'upstream-nan-priority', promises
     return out[0], out[1], evidence
 
 
+def public_reach(db, e):
+    """The public entries e reaches through M4 public_callees, transitively."""
+    seen, todo = set(), list(db.impl[e]['public_callees'])
+    while todo:
+        x = todo.pop()
+        if x in seen or x not in db.impl:
+            continue
+        seen.add(x)
+        todo += db.impl[x]['public_callees']
+    return seen
+
+
+def reaches_loose(db, src, e, f7s):
+    """(unknown, reaches-loose, evidence) when mode 7 of e is none without an M4 static value
+    or a promise and a public entry e reaches is loose in mode 7; else None. Evidence: the lines
+    of the mode-7 closure's functions that name such an entry."""
+    f, rule, _ = f7s[e]
+    if f != 'none' or rule == 'upstream-nan-priority' or db.impl[e]['compat_resolution'] or \
+            not success(db, e, 7):
+        return None
+    loose = sorted(x for x in public_reach(db, e) if f7s.get(x, ('none',))[0] == 'loose')
+    if not loose:
+        return None
+    fids = db.dyn[(e, 7)]['functions']
+    cite = [x for name in loose for x in src.name_sites(fids, name)]
+    return 'unknown', 'reaches-loose', cite or None
+
+
 def nan_freedoms(db, text, src):
     """{(entry, mode): (freedom, rule, controls, evidence)} for every arithmetic entry and mode
     0..7."""
-    out = {}
+    out, f1s, f7s = {}, {}, {}
     reach = {x for g in db.gfx for x in g['rj_wave32_reachable']}
-    for e in db.order:
-        if db.ep[e]['category'] != 'arithmetic':
-            continue
-        f1 = nan_freedom_mode1(db, src, e)
-        archs = {db.ep[e]['arch_suffix']} | ({'gfx1250'} if e in reach else set())
-        f7 = nan_freedom_mode7(db, text, src, e, f1[0], archs)
+    arith = [e for e in db.order if db.ep[e]['category'] == 'arithmetic']
+
+    def archs_of(x):
+        return {db.ep[x]['arch_suffix']} | ({'gfx1250'} if x in reach else set())
+    for e in arith:
+        f1s[e] = nan_freedom_mode1(db, src, e)
+        f7s[e] = nan_freedom_mode7(db, text, src, e, f1s[e][0], archs_of)
+    f7s.update({e: x for e in arith for x in [reaches_loose(db, src, e, f7s)] if x})
+    for e in arith:
+        f1, f7 = f1s[e], f7s[e]
         for m in MODES:
             if m == 1:
                 out[(e, m)] = f1
@@ -1600,9 +1892,11 @@ def nan_layout(text, rec, ctype, name, role):
     if t in ('fp8', 'bf8'):
         if t == 'fp8' and sfx in (None, 'gfx1250'):
             blk = governing_block(text, rec)
-            if blk and 'E5M3' in blk[1] and 'CLAMP' in blk[1]:
-                return {'format': 'unknown', 'width': 8,
-                        'why': f'CLAMP selects unsigned E5M3 per call ({blk[0]})'}
+            said = [(at, x) for at, x in blk[2].sentences() if 'E5M3' in x and 'CLAMP' in x] \
+                if blk else []
+            if said:
+                return {'format': 'fp8_e4m3', 'width': 8, 'clamp': 'fp8_e5m3',
+                        'at': said[0][0], 'quote': said[0][1]}
         if sfx == 'gfx942' or (sfx is None and VECTOR_MATRIX.match(mn)):
             return {'format': t.replace('fp8', 'fp8_e4m3').replace('bf8', 'bf8_e5m2') + '_fnuz',
                     'width': 8}
@@ -1689,14 +1983,23 @@ def build_gaps(db, nan, nan_line, spec_path, freedom):
         for name, calls in (r['libm_called'] or {}).items():
             pairs[name].append((e, m, calls))
     for name in sorted(n for n in pairs if n in NONCR_GAP):
-        for e, m, calls in sorted(pairs[name], key=lambda x: (rank[x[0]], x[1])):
-            generated.append({
+        seen = {(e, m) for e, m, _ in pairs[name]}
+        # Per-call mode 1: the calls strict rejects run mode 0's loose model, which the
+        # default-control mode-1 closure does not show.
+        fallback = [(e, 1, calls, 0) for e, m, calls in pairs[name]
+                    if m == 0 and (e, 1) not in seen and freedom[(e, 1)][0] == 'per-call']
+        rows = [(e, m, calls, m) for e, m, calls in pairs[name]] + fallback
+        for e, m, calls, at in sorted(rows, key=lambda x: (rank[x[0]], x[1])):
+            row = {
                 'id': f'{NONCR_GAP[name]}:{e}:{m}:{name}', 'gap': NONCR_GAP[name],
                 'kind': 'libm-noncr', 'entry': e, 'mode': m, 'function': name,
                 'max_calls_per_entry_call': calls,
                 'resolution': ('notTranslated (SPEC 11 decision 3)'
                                if NONCR_GAP[name] in ('G1', 'G3') else 'open (SPEC 10 G2)'),
-                'evidence': f'inventory/db/dynamic_closure.jsonl:{db.dyn_line[(e, m)]}'})
+                'evidence': f'inventory/db/dynamic_closure.jsonl:{db.dyn_line[(e, at)]}'}
+            if at != m:
+                row['evidence_mode'] = at
+            generated.append(row)
     for (e, m), (sets, line) in sorted(nan.items(), key=lambda kv: (rank[kv[0][0]], kv[0][1])):
         generated.append({
             'id': f'G4:observed:{e}:{m}', 'gap': 'G4', 'kind': 'nan-observed', 'entry': e, 'mode': m,
@@ -1756,24 +2059,42 @@ def build_gaps(db, nan, nan_line, spec_path, freedom):
     return out + generated + notes
 
 
-# ---------------------------------------------------------------- lean naming
-def lean_existing():
-    """entry -> declared name of its mirror in RjArith/Api/*.lean."""
-    out, api = {}, path('RjArith', 'Api')
-    if not os.path.isdir(api):
-        return out
-    for name in sorted(os.listdir(api)):
+# ---------------------------------------------------------------- lean mirrors
+LEAN_SCOPE = re.compile(r'(namespace|section|end)\b[ \t]*(\S*)')
+LEAN_MIRROR_DEF = re.compile(r'(?:(?:private|protected|noncomputable|partial)\s+)*def\s+(rj_arith_\w+)\b')
+LEAN_REGISTRY = re.compile(r'mirrors%\s*\[([^\]]*)\]')
+
+
+def lean_mirrors():
+    """entry -> (declared name, module) of the mirror listed by a `mirrors%` registry in
+    RjArith/Api/*.lean; the module is the file declaring the def (else the registry's)."""
+    api = path('RjArith', 'Api')
+    declared, listed = {}, {}
+    for name in sorted(os.listdir(api)) if os.path.isdir(api) else ():
         if not name.endswith('.lean'):
             continue
-        text = read_text(os.path.join(api, name))
-        ns = re.search(r'^namespace\s+(\S+)', text, re.M)
-        for d in re.finditer(r'^def\s+(rj_arith_\w+)', text, re.M):
-            out[d.group(1)] = (ns.group(1) + '.' if ns else '') + d.group(1)
-    return out
+        module, text, scopes = f'RjArith.Api.{name[:-5]}', read_text(os.path.join(api, name)), []
+        for line in text.splitlines():
+            m = LEAN_SCOPE.match(line)
+            if m:
+                if m.group(1) == 'end':
+                    if scopes:
+                        scopes.pop()
+                else:
+                    scopes.append(m.group(2) if m.group(1) == 'namespace' else '')
+                continue
+            d = LEAN_MIRROR_DEF.match(line)
+            if d:
+                full = '.'.join([x for x in scopes if x] + [d.group(1)])
+                declared.setdefault(d.group(1), (full, module))
+        for reg in LEAN_REGISTRY.finditer(text):
+            for ident in re.findall(r'[\w.]+', reg.group(1)):
+                listed.setdefault(ident.rsplit('.', 1)[-1], module)
+    return {e: declared.get(e, (f'RjArith.Api.{e}', mod)) for e, mod in listed.items()}
 
 
 def kernel_source(db, e):
-    """(final entry after public forwards, kernel identifier, defining file, namespace)."""
+    """The final entry after public forwards."""
     seen, cur = set(), e
     while db.impl[cur]['forwards_to']['kind'] == 'public' and cur not in seen:
         seen.add(cur)
@@ -1781,52 +2102,27 @@ def kernel_source(db, e):
         if target not in db.impl:
             break
         cur = target
-    fwd = db.impl[cur]['forwards_to']
-    if fwd['kind'] in ('explicit-template', 'internal') and fwd['name']:
-        ident = fwd['name'].split('::')[-1]
+    return cur
+
+
+def lean_record(db, e, mirrors):
+    """The lean record of entry e; see the module docstring."""
+    own = db.impl[e]['forwards_to']
+    if own['kind'] == 'public':
+        strategy = f'public-forward {own["name"]}'
+    elif own['kind'] in ('explicit-template', 'internal'):
+        strategy = f'{own["kind"]} {own["name"]}'
     else:
-        ident = re.sub(r'_w(?:32|64)(?=_|$)', '', cur[len('rj_arith_'):])
-    rel = db.impl[cur]['defined_at'].rsplit(':', 1)[0].replace(f'{ARITH_REL}/', '', 1)
-    return cur, ident, rel
-
-
-def lean_plan(db, prim_of_file, existing):
-    """entry -> lean record; see the module docstring for the naming rule."""
-    raw = {}
-    for e in db.order:
-        cur, ident, rel = kernel_source(db, e)
-        fam = family_camel(db.ep[cur]['family'])
-        ns = {'integer-ops': 'RjArith.Int', 'lane-permutation-exec': 'RjArith.Lane'}.get(
-            prim_of_file(rel), f'RjArith.Amdgpu.{fam}')
-        raw[e] = (cur, ident, rel, ns)
-    files = collections.defaultdict(set)
-    for cur, ident, rel, ns in raw.values():
-        files[(ns, ident)].add(rel)
-    out = {}
-    for e, (cur, ident, rel, ns) in raw.items():
-        if len(files[(ns, ident)]) > 1:
-            stem = camel(os.path.splitext(os.path.basename(rel))[0], True)
-            module, kernel = f'{ns}.{stem}', f'{ns}.{stem}.{camel(ident, False)}'
-        else:
-            module, kernel = f'{ns}.{camel(ident, True)}', f'{ns}.{camel(ident, False)}'
-        own = db.impl[e]['forwards_to']
-        if own['kind'] == 'public':
-            strategy = f'public-forward {own["name"]}'
-        elif own['kind'] in ('explicit-template', 'internal'):
-                strategy = f'{own["kind"]} {own["name"]}'
-        else:
-            strategy = 'inline'
-        rec = {'module': module, 'kernel': kernel, 'mirror': f'RjArith.Api.{e}',
-               'mirror_module': f'RjArith.Api.{family_camel(db.ep[e]["family"])}',
-               'strategy': strategy, 'status': 'not-started'}
-        if cur != e:
-            rec['kernel_source'] = cur
-        if e in db.lean_status:
-            rec['status'] = db.lean_status[e]['status']
-        if e in existing and existing[e] != rec['mirror']:
-            rec['mirror_existing'] = existing[e]
-        out[e] = rec
-    return out
+        strategy = 'inline'
+    rec = {'mirror': f'RjArith.Api.{e}', 'strategy': strategy, 'status': 'not-started'}
+    cur = kernel_source(db, e)
+    if cur != e:
+        rec['kernel_source'] = cur
+    if e in db.lean_status:
+        rec['status'] = db.lean_status[e]['status']
+        if db.lean_status[e]['registered'] and e in mirrors:
+            rec['mirror'], rec['mirror_module'] = mirrors[e]
+    return rec
 
 
 # ---------------------------------------------------------------- exhaustive candidates
@@ -1961,17 +2257,6 @@ def controls(db, e):
 
 def build(db, text, gaps_rows, prim_ids, freedom):
     fn_prim = prim_ids
-    file_prim = {}
-
-    def prim_of_file(rel):
-        if rel not in file_prim:
-            file_prim[rel] = None
-            for p, _, _, pats in PRIMITIVES:
-                if any(fnmatch.fnmatchcase(rel, pat) for pat in pats):
-                    file_prim[rel] = p
-                    break
-        return file_prim[rel]
-
     reach = collections.defaultdict(list)
     for g in db.gfx:
         for e in g['rj_wave32_reachable']:
@@ -1981,7 +2266,7 @@ def build(db, text, gaps_rows, prim_ids, freedom):
         if g.get('entry') is not None:
             gap_by_pair[(g['entry'], g['mode'])].append((g['gap'], g['kind']))
     encodings = {g['instruction']: g['xml_encodings'] for g in db.gfx}
-    lean = lean_plan(db, prim_of_file, lean_existing())
+    mirrors = lean_mirrors()
     man = db.manifest or {}
     counts = man.get('records_by_entry') or (man.get('entries') or {}).get('records_by_entry')
     not_exercised = set((man.get('entries') or {}).get('not_exercised', []))
@@ -2069,7 +2354,7 @@ def build(db, text, gaps_rows, prim_ids, freedom):
                     if rule:
                         mm['nan_freedom_rule'] = rule
                     if ctrl:
-                        mm['nan_freedom_controls'] = ctrl
+                        mm.update(ctrl)
                     if evidence:
                         mm['nan_freedom_evidence'] = evidence
                 modes[str(m)] = mm
@@ -2084,7 +2369,7 @@ def build(db, text, gaps_rows, prim_ids, freedom):
             r['closure']['dynamic_size'] = dyn_sizes
             r['operands'] = operands(db, text, e, ok)
         r['gaps'] = sorted({gid for m in MODES for gid, _ in gap_by_pair.get((e, m), [])})
-        r['lean'] = lean[e]
+        r['lean'] = lean_record(db, e, mirrors)
         if counts is not None:
             vectors = counts.get(e, 0)
         elif e in not_exercised:
@@ -2240,8 +2525,8 @@ def views(db, mapping, coverage, views_dir):
               + [f'support_{m}' for m in SEM_MODES] + [f'tier_{m}' for m in SEM_MODES]
               + [f'nan_freedom_{m}' for m in SEM_MODES]
               + ['compat_probe', 'compat_static', 'compat_consistent', 'static_closure',
-                 'host_fp', 'libm_shipped', 'primitives', 'gaps', 'lean_kernel', 'lean_module',
-                 'lean_mirror', 'lean_status', 'exhaustive_candidate', 'exhaustive_bits',
+                 'host_fp', 'libm_shipped', 'primitives', 'gaps', 'lean_mirror',
+                 'lean_mirror_module', 'lean_status', 'exhaustive_candidate', 'exhaustive_bits',
                  'upstream_vectors'])
     rows = []
     for r in mapping:
@@ -2257,7 +2542,7 @@ def views(db, mapping, coverage, views_dir):
                        compat.get('consistent', ''), r['closure']['static_size'],
                        r['closure']['host_fp'], ' '.join(r['closure']['libm_shipped']),
                        ' '.join(r['primitives']['static']), ' '.join(r['gaps']),
-                       r['lean']['kernel'], r['lean']['module'], r['lean']['mirror'],
+                       r['lean']['mirror'], r['lean'].get('mirror_module', ''),
                        r['lean']['status'], r['verification']['exhaustive_candidate'],
                        r['verification']['exhaustive_bits'], r['verification']['upstream_vectors']])
     write_csv(os.path.join(views_dir, 'semantic_mapping.csv'), header, rows)

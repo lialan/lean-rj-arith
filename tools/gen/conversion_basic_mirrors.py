@@ -13,7 +13,9 @@ entry's target, operation and wave size, so their mirrors and registry are gener
   inventory/db/semantic_mapping.jsonl (`operands`, `nan_layout`, `write_extent`,
   `modes[m].nan_freedom`, see NAN_FREEDOM: exactly the modes 0, 1, 2, 3 and 7, with mode 0
   `loose`; mode 1 `loose`, `per-call`, `none` or absent; modes 2 and 3 `none` or absent; mode 7
-  `loose`, `none` or absent; any other value or mode set is an input error);
+  `loose`, `none`, `unknown` or absent, `unknown` being exact (Compatibility resolves LOOSE only
+  for some controls, e.g. under SDWA, conversion16.cpp:721; the conservative reading); any other
+  value or mode set is an input error);
 - each `Upstream:` citation is the line range of the entry's definition in the pinned upstream
   source (RJ_DIR/lib/arith/src/conversion/<file>), found by name; a forwarding entry also cites
   the definition it forwards to;
@@ -205,7 +207,7 @@ end ConversionBasic
 
 # The `nan_freedom` values each mode may have (None: absent).
 NAN_FREEDOM = {'0': ('loose',), '1': ('loose', 'per-call', 'none', None), '2': ('none', None),
-               '3': ('none', None), '7': ('loose', 'none', None)}
+               '3': ('none', None), '7': ('loose', 'none', 'unknown', None)}
 
 
 def fail(msg):

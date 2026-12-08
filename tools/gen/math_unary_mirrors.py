@@ -17,9 +17,7 @@ half_unary.cpp):
 - the status operand is the entry's last parameter (the inventory's and upstream's must agree);
 - the NaN rule comes from the inventory's `nan_freedom` of modes 1 and 7 (MODE1, MODE7), mode 0
   must be `loose` and modes 2 and 3 bit-exact, and the row must have exactly the modes 0, 1, 2, 3
-  and 7; any other value or a missing or extra mode is an error, except the mode-1 `unknown` rows
-  of MODE1_EXACT (an explicit, cited override; an override whose row is no longer `unknown` is an
-  error too);
+  and 7; any other value or a missing or extra mode is an error;
 - the `Upstream:` citation is the definition's line range through its closing brace.
 The module header (helpers, module doc) is HEADER below; the pinned short commit comes from
 inventory/upstream.lock.json.
@@ -60,14 +58,6 @@ TRANS = ('rcp', 'rsq', 'sqrt', 'exp', 'log')
 # Inventory `nan_freedom` -> `ModeFreedom` (absent: bit-exact).
 MODE1 = {None: '.exact', 'none': '.exact', 'loose': '.loose', 'per-call': '.perCall'}
 MODE7 = {None: '.exact', 'none': '.exact', 'loose': '.loose'}
-# Mode-1 overrides of the inventory's `unknown`: the gfx908 FP16 RCP/RSQ/SQRT/EXP/LOG forms are
-# bit-exact in mode 1. prepare_older_half_trans_flags rejects both strict modes
-# (half_unary.cpp:407-412) and resolves only mode 7, so mode 1 reaches `run` as BEST_EFFORT, where
-# is_exact holds (common/validation.h:58-62) and the call takes unary_exact
-# (half_unary.cpp:345), despite the comment "modes 0/1 retain Loose SIMD" (half_unary.cpp:413).
-# Mode 1 runs the mode-7 closure (freedom `none`); a probe of all 65,536 inputs under 8 control
-# sets per entry found modes 1 and 7 equal bit for bit. The module doc repeats this.
-MODE1_EXACT = sorted(f'rj_arith_v_{op}_f16_w{w}_gfx908' for op in TRANS for w in (32, 64))
 
 HEADER = """-- SPDX-License-Identifier: MIT
 import RjArith.Core.Frame
@@ -89,9 +79,9 @@ loose for every entry; mode 1 and mode 7 are NaN-free where the inventory says s
 per call (when the same call in strict semantics is rejected); every other mode is bit-exact
 (`UnaryFreedom.nanFreeCall`). For 16-bit formats only the written half is free.
 
-The gfx908 FP16 RCP, RSQ, SQRT, EXP and LOG entries (Wave32 and Wave64) are bit-exact in mode 1,
-overriding the inventory's `unknown` (`MODE1_EXACT` in `tools/gen/math_unary_mirrors.py`):
-`prepare_older_half_trans_flags` rejects both strict modes before any output access
+The gfx908 FP16 RCP, RSQ, SQRT, EXP and LOG entries (Wave32 and Wave64) are bit-exact in mode 1
+(the inventory's `exact-closure` rule): `prepare_older_half_trans_flags` rejects both strict modes
+before any output access
 (half_unary.cpp:407-412) and resolves only mode 7 (to strict), so mode 1 reaches `run` as
 BEST_EFFORT, where `is_exact` holds (common/validation.h:58-62) and the call takes `unary_exact`
 (half_unary.cpp:345) rather than the loose SIMD path the comment at half_unary.cpp:413 mentions.
@@ -328,11 +318,7 @@ def freedom(name, row):
     for m in ('2', '3'):
         if nf[m] not in (None, 'none'):
             fail(f'{name}: mode {m} nan_freedom {nf[m]!r}, expected bit-exact')
-    if name in MODE1_EXACT:
-        if nf['1'] != 'unknown':
-            fail(f'{name}: MODE1_EXACT overrides mode 1 nan_freedom {nf["1"]!r}, not unknown')
-        m1 = '.exact'
-    elif nf['1'] in MODE1:
+    if nf['1'] in MODE1:
         m1 = MODE1[nf['1']]
     else:
         fail(f'{name}: unknown mode 1 nan_freedom {nf["1"]!r}')
@@ -387,7 +373,8 @@ def entries(rj, repo):
                         kind=kind, status=status.group(1), m1=m1, m7=m7,
                         g3='G3' in gaps(row, '0'),
                         g2=any('G2' in gaps(row, md) for md in ('1', '2', '7')),
-                        override=name in MODE1_EXACT))
+                        exact_closure=row['modes'].get('1', {}).get('nan_freedom_rule') ==
+                        'exact-closure'))
     return out
 
 
@@ -406,9 +393,8 @@ def mirror(e, sha):
     ent, arch = KINDS[e['kind']]
     lean_op = OPS[e['op']][1]
     notes = []
-    if e['override']:
-        notes.append('mode 1 is bit-exact (override of the inventory\'s `unknown`, see the module '
-                     'doc)')
+    if e['exact_closure']:
+        notes.append('mode 1 is bit-exact (the inventory\'s `exact-closure`, see the module doc)')
     elif e['m1'] == '.perCall':
         notes.append('mode 1 is NaN-free when strict rejects the call')
     elif e['m1'] == '.loose':

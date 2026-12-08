@@ -16,8 +16,10 @@ definition's lines are its `Upstream:` citation; the declaration lines in rj_ari
 NaN freedom comes from inventory/db/semantic_mapping.jsonl (docs/SPEC.md §3): mode 0 frees the
 written floating-point elements; mode 1 frees them for `loose` entries, for `per-call` entries
 when strict semantics would reject the call (`strict-controls`: an instruction-control bit of the
-recorded mask and flags mask; `strict-data`: a NaN source half of the gfx1250 packed
-MINIMUM3/MAXIMUM3); mode 7 frees them for `loose` entries. `unknown` (mode 1 or 7) and an absent
+recorded mask and flags mask, which must have no `nan_freedom_control_exceptions`; `strict-data`:
+a NaN source half of the gfx1250 packed MINIMUM3/MAXIMUM3); mode 7 frees them for `loose` entries.
+`per-call` by `strict-combinations` (strict rejects only some control combinations, e.g. gfx950
+MINIMUM3/MAXIMUM3 under an active OMOD, minmax.cpp:786), `unknown` (mode 1 or 7) and an absent
 value are exact; modes 2 and 3 must be `none` or absent; any other value, and a missing or extra
 mode, is an error (see `mode_rules`). The pinned short commit comes from
 inventory/upstream.lock.json.
@@ -440,11 +442,12 @@ def mode_rules(rec, extra):
     call's flags (`f.flags` in a mirror, `flags` in its `_eq` theorem).
 
     Accepted `nan_freedom` values: mode 0 `loose`; mode 1 `loose`, `per-call` (rules
-    `strict-controls`, `strict-data`), `none`, `unknown` or absent; modes 2 and 3 `none` or
-    absent (bit-exact modes are never NaN-free); mode 7 `loose`, `none`, `unknown` or absent.
-    `unknown` (the inventory could not decide) and absent are exact, the conservative choice: the
-    mirror then accepts only the representative NaN. Any other value is an error, and so is a
-    mode set other than 0, 1, 2, 3 and 7."""
+    `strict-controls` without control exceptions, `strict-data`, `strict-combinations`), `none`,
+    `unknown` or absent; modes 2 and 3 `none` or absent (bit-exact modes are never NaN-free);
+    mode 7 `loose`, `none`, `unknown` or absent. `unknown` (the inventory could not decide),
+    `strict-combinations` (no mask states which calls strict rejects) and absent are exact, the
+    conservative choice: the mirror then accepts only the representative NaN. Any other value is
+    an error, and so is a mode set other than 0, 1, 2, 3 and 7."""
     modes = rec['modes']
     entry = rec['entry']
     if not isinstance(modes, dict) or sorted(modes) != MODES or not all(
@@ -463,6 +466,8 @@ def mode_rules(rec, extra):
     elif m1.get('nan_freedom') == 'per-call':
         rule = m1.get('nan_freedom_rule')
         if rule == 'strict-controls':
+            if m1.get('nan_freedom_control_exceptions'):
+                fail(f'{entry}: the strict-controls mask has control exceptions')
             inst_mask, flags_mask = (int(x, 16) for x in m1['nan_freedom_controls'])
             parts = []
             if inst_mask:
@@ -475,6 +480,8 @@ def mode_rules(rec, extra):
             mode1 = ' || '.join(parts)
         elif rule == 'strict-data' and extra == 'packedNaN':
             mode1 = 'exec != 0 && Fp.packedHasNaN exec inst a b c'
+        elif rule == 'strict-combinations':
+            mode1 = 'false'
         else:
             fail(f'{entry}: unsupported per-call rule {rule}')
     elif m1.get('nan_freedom') in (None, 'none', 'unknown'):

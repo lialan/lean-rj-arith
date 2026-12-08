@@ -209,8 +209,7 @@ def plan(x):
         call = f"Mfma.{'f64Gfx950' if gfx950 else 'f64'} ⟨{m}, 4, {batch}⟩"
         desc = 'FP64, NEG/ABS controls, gfx950 exact per-step model' if gfx950 else \
             'FP64, NEG controls'
-        return (call, ops + [('c', c)], None, 'per-call' if gfx950 else 'loose',
-                'f64' if gfx950 else 'loose', desc)
+        return (call, ops + [('c', c)], None, 'per-call' if gfx950 else 'loose', 'loose', desc)
     m, k = t['M'], t['K']
     batch = t.get('Batch', 1)
     expect(x, 'c', c, m * m * batch // 64)
@@ -229,7 +228,7 @@ def plan(x):
         if fn == 'evaluate_gfx950':
             expect(x, 'a', ops[0][1], lanes)
             expect(x, 'b', ops[1][1], lanes)
-            return (f"Mfma.f32Gfx950 ⟨{m}, {k}, {batch}⟩", ops, None, 'per-call', 'f32',
+            return (f"Mfma.f32Gfx950 ⟨{m}, {k}, {batch}⟩", ops, None, 'per-call', 'loose',
                     'FP32 inputs, gfx950 exact per-step model')
         expect(x, 'a', ops[0][1], lanes)
         expect(x, 'b', ops[1][1], lanes)
@@ -266,9 +265,6 @@ MODE1 = {
 # Kernel mode-7 kind -> (inventory `nan_freedom`, `Amdgpu.Math.ModeFreedom`, description).
 MODE7 = {
     'loose': ('loose', '.loose', 'mode 7 loose (NaN-free)'),
-    'f32': ('unknown', '.exact',
-            'mode 7 bit-exact (binary-observed `Mfma.gfx950F32FmaOrder`)'),
-    'f64': ('unknown', '.exact', 'mode 7 bit-exact (binary-observed `Mfma.mfmaF64FmaOrder`)'),
     'none': ('none', '.exact', 'mode 7 bit-exact (`matrixNanFma`)'),
 }
 
@@ -326,10 +322,9 @@ as an `Amdgpu.Math.UnaryFreedom` rule: mode 0 is NaN-free; mode 1 is NaN-free (`
 effort never runs an exact model, NaN-free when strict semantics rejects the call (`per-call`:
 gfx942 exact modes, gfx950 FP32 and FP64, block-scaled mixed-format) where it runs one for some
 calls, and bit-exact (absent) where it always runs one (unscaled mixed-format, gfx942 SMFMAC);
-mode 7 is NaN-free where the entry's Compatibility is loose (`loose`), and bit-exact for the
-gfx950 FP32 and FP64 forms (`unknown`, hardware-captured evidence; the binary-observed NaN orders
-`Mfma.gfx950F32FmaOrder` and `Mfma.mfmaF64FmaOrder`) and for every SMFMAC (`none`; the inherited
-`matrixNanFma` priority); modes 2 and 3 are bit-exact. Operands are read with their inventory
+mode 7 is NaN-free where the entry's Compatibility is loose (`loose`: every dense MFMA, whose
+`evaluate` resolves Compatibility to loose first, so mode 7 runs the mode-0 path) and bit-exact
+for every SMFMAC (`none`; the inherited `matrixNanFma` priority); modes 2 and 3 are bit-exact. Operands are read with their inventory
 extents (checked against the kernel shapes by the generator). Each mirror has an `_eq` theorem: on
 a complete frame it is its kernel.
 -/

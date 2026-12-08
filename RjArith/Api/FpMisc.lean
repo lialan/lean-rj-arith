@@ -1985,8 +1985,8 @@ def rj_arith_v_mul_dx9_zero_f32_w32_gfx1250 : Mirror := fun f => do
   let a ← f.vgpr "a" 32
   let b ← f.vgpr "b" 32
   let r ← Fp.legacyMulRun false f.flags exec inst d a b
-  return FpMisc.out1 .f32 (FpMisc.nanFree f.flags true false) FpMisc.allElems "excp_flag_user"
-    status r
+  return FpMisc.out1 .f32 (FpMisc.nanFree f.flags true true) FpMisc.allElems "excp_flag_user" status
+    r
 
 /-- `V_MUL_DX9_ZERO_F32`, gfx1250, Wave64: `Fp.legacyMulWave64 false`; `excp_flag_user` is never
 written.
@@ -1999,8 +1999,8 @@ def rj_arith_v_mul_dx9_zero_f32_w64_gfx1250 : Mirror := fun f => do
   let a ← f.vgpr "a" 64
   let b ← f.vgpr "b" 64
   let r ← Fp.legacyMulWave64 false f.flags exec inst d a b
-  return FpMisc.out1 .f32 (FpMisc.nanFree f.flags true false) FpMisc.allElems "excp_flag_user"
-    status r
+  return FpMisc.out1 .f32 (FpMisc.nanFree f.flags true true) FpMisc.allElems "excp_flag_user" status
+    r
 
 /-- `V_ADD_F32`, gfx1150, Wave32: `Fp.compatRun .gfx1150 .add`; `trapsts` ORed with the
 Compatibility causes.
@@ -3454,7 +3454,7 @@ theorem rj_arith_v_mul_dx9_zero_f32_w32_gfx1250_eq (flags inst : BitVec 64) (exe
     (d : Vgpr 32) (a : Vgpr 32) (b : Vgpr 32) (status : BitVec 32) :
     rj_arith_v_mul_dx9_zero_f32_w32_gfx1250 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("excp_flag_user", .ofWord status)]) =
-      FpMisc.out1 .f32 (FpMisc.nanFree flags true false) FpMisc.allElems "excp_flag_user" status <$>
+      FpMisc.out1 .f32 (FpMisc.nanFree flags true true) FpMisc.allElems "excp_flag_user" status <$>
         Fp.legacyMulRun false flags exec inst d a b := by
   frame_simp [rj_arith_v_mul_dx9_zero_f32_w32_gfx1250]
 
@@ -3462,7 +3462,7 @@ theorem rj_arith_v_mul_dx9_zero_f32_w64_gfx1250_eq (flags inst : BitVec 64) (exe
     (d : Vgpr 64) (a : Vgpr 64) (b : Vgpr 64) (status : BitVec 32) :
     rj_arith_v_mul_dx9_zero_f32_w64_gfx1250 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("excp_flag_user", .ofWord status)]) =
-      FpMisc.out1 .f32 (FpMisc.nanFree flags true false) FpMisc.allElems "excp_flag_user" status <$>
+      FpMisc.out1 .f32 (FpMisc.nanFree flags true true) FpMisc.allElems "excp_flag_user" status <$>
         Fp.legacyMulWave64 false flags exec inst d a b := by
   frame_simp [rj_arith_v_mul_dx9_zero_f32_w64_gfx1250]
 

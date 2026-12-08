@@ -18,9 +18,9 @@ loose for every entry; mode 1 and mode 7 are NaN-free where the inventory says s
 per call (when the same call in strict semantics is rejected); every other mode is bit-exact
 (`UnaryFreedom.nanFreeCall`). For 16-bit formats only the written half is free.
 
-The gfx908 FP16 RCP, RSQ, SQRT, EXP and LOG entries (Wave32 and Wave64) are bit-exact in mode 1,
-overriding the inventory's `unknown` (`MODE1_EXACT` in `tools/gen/math_unary_mirrors.py`):
-`prepare_older_half_trans_flags` rejects both strict modes before any output access
+The gfx908 FP16 RCP, RSQ, SQRT, EXP and LOG entries (Wave32 and Wave64) are bit-exact in mode 1
+(the inventory's `exact-closure` rule): `prepare_older_half_trans_flags` rejects both strict modes
+before any output access
 (half_unary.cpp:407-412) and resolves only mode 7 (to strict), so mode 1 reaches `run` as
 BEST_EFFORT, where `is_exact` holds (common/validation.h:58-62) and the call takes `unary_exact`
 (half_unary.cpp:345) rather than the loose SIMD path the comment at half_unary.cpp:413 mentions.
@@ -1030,73 +1030,71 @@ def rj_arith_v_frexp_mant_f16_w64_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.loose, .loose⟩ fun flags inst exec d a =>
     Math.halfUnaryEntryWave64 .gfx908 .frexpMant flags inst exec d a
 
-/-- `V_RCP_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .rcp`; mode 1 is bit-exact (override
-of the inventory's `unknown`, see the module doc).
+/-- `V_RCP_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .rcp`; mode 1 is bit-exact (the
+inventory's `exact-closure`, see the module doc).
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1394-1403 @ e74d2436 -/
 def rj_arith_v_rcp_f16_w32_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
     Math.halfUnaryEntry .gfx908Trans .rcp flags inst exec d a
 
-/-- `V_RCP_F16`, gfx908, Wave64: `halfUnaryEntryWave64 .gfx908Trans .rcp`; mode 1 is bit-exact
-(override of the inventory's `unknown`, see the module doc).
+/-- `V_RCP_F16`, gfx908, Wave64: `halfUnaryEntryWave64 .gfx908Trans .rcp`; mode 1 is bit-exact (the
+inventory's `exact-closure`, see the module doc).
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1406-1416 @ e74d2436 -/
 def rj_arith_v_rcp_f16_w64_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
     Math.halfUnaryEntryWave64 .gfx908Trans .rcp flags inst exec d a
 
-/-- `V_RSQ_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .rsq`; mode 1 is bit-exact (override
-of the inventory's `unknown`, see the module doc).
+/-- `V_RSQ_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .rsq`; mode 1 is bit-exact (the
+inventory's `exact-closure`, see the module doc).
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1419-1428 @ e74d2436 -/
 def rj_arith_v_rsq_f16_w32_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
     Math.halfUnaryEntry .gfx908Trans .rsq flags inst exec d a
 
-/-- `V_RSQ_F16`, gfx908, Wave64: `halfUnaryEntryWave64 .gfx908Trans .rsq`; mode 1 is bit-exact
-(override of the inventory's `unknown`, see the module doc).
+/-- `V_RSQ_F16`, gfx908, Wave64: `halfUnaryEntryWave64 .gfx908Trans .rsq`; mode 1 is bit-exact (the
+inventory's `exact-closure`, see the module doc).
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1431-1441 @ e74d2436 -/
 def rj_arith_v_rsq_f16_w64_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
     Math.halfUnaryEntryWave64 .gfx908Trans .rsq flags inst exec d a
 
-/-- `V_SQRT_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .sqrt`; mode 1 is bit-exact (override
-of the inventory's `unknown`, see the module doc).
+/-- `V_SQRT_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .sqrt`; mode 1 is bit-exact (the
+inventory's `exact-closure`, see the module doc).
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1444-1454 @ e74d2436 -/
 def rj_arith_v_sqrt_f16_w32_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
     Math.halfUnaryEntry .gfx908Trans .sqrt flags inst exec d a
 
 /-- `V_SQRT_F16`, gfx908, Wave64: `halfUnaryEntryWave64 .gfx908Trans .sqrt`; mode 1 is bit-exact
-(override of the inventory's `unknown`, see the module doc).
+(the inventory's `exact-closure`, see the module doc).
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1457-1468 @ e74d2436 -/
 def rj_arith_v_sqrt_f16_w64_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
     Math.halfUnaryEntryWave64 .gfx908Trans .sqrt flags inst exec d a
 
-/-- `V_EXP_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .exp`; mode 1 is bit-exact (override
-of the inventory's `unknown`, see the module doc), loose EXP is gap G3, exact modes use G2.
+/-- `V_EXP_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .exp`; mode 1 is bit-exact (the
+inventory's `exact-closure`, see the module doc), loose EXP is gap G3, exact modes use G2.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1471-1480 @ e74d2436 -/
 def rj_arith_v_exp_f16_w32_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
     Math.halfUnaryEntry .gfx908Trans .exp flags inst exec d a
 
-/-- `V_EXP_F16`, gfx908, Wave64: `halfUnaryEntryWave64 .gfx908Trans .exp`; mode 1 is bit-exact
-(override of the inventory's `unknown`, see the module doc), loose EXP is gap G3, exact modes use
-G2.
+/-- `V_EXP_F16`, gfx908, Wave64: `halfUnaryEntryWave64 .gfx908Trans .exp`; mode 1 is bit-exact (the
+inventory's `exact-closure`, see the module doc), loose EXP is gap G3, exact modes use G2.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1483-1493 @ e74d2436 -/
 def rj_arith_v_exp_f16_w64_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
     Math.halfUnaryEntryWave64 .gfx908Trans .exp flags inst exec d a
 
-/-- `V_LOG_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .log`; mode 1 is bit-exact (override
-of the inventory's `unknown`, see the module doc), loose LOG is gap G3, exact modes use G2.
+/-- `V_LOG_F16`, gfx908, Wave32: `halfUnaryEntry .gfx908Trans .log`; mode 1 is bit-exact (the
+inventory's `exact-closure`, see the module doc), loose LOG is gap G3, exact modes use G2.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1496-1505 @ e74d2436 -/
 def rj_arith_v_log_f16_w32_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>
     Math.halfUnaryEntry .gfx908Trans .log flags inst exec d a
 
-/-- `V_LOG_F16`, gfx908, Wave64: `halfUnaryEntryWave64 .gfx908Trans .log`; mode 1 is bit-exact
-(override of the inventory's `unknown`, see the module doc), loose LOG is gap G3, exact modes use
-G2.
+/-- `V_LOG_F16`, gfx908, Wave64: `halfUnaryEntryWave64 .gfx908Trans .log`; mode 1 is bit-exact (the
+inventory's `exact-closure`, see the module doc), loose LOG is gap G3, exact modes use G2.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1508-1518 @ e74d2436 -/
 def rj_arith_v_log_f16_w64_gfx908 : Mirror :=
   unaryMirror .f16 "trapsts" ⟨.exact, .exact⟩ fun flags inst exec d a =>

@@ -3,8 +3,8 @@
 generator's output (`--check`), generation into an empty tree reproduces it byte for byte,
 `--check` reports a changed or missing file with exit status 1, and an upstream body or inventory
 row the generator cannot map (wrong operation, shape or template argument, a statement added
-inside a definition, unknown `nan_freedom`, a missing or extra mode, a stale mode-1 override, a
-malformed row) is an error (exit 2, also under `python3 -O`), not a silent mirror.
+inside a definition, unknown `nan_freedom`, a missing or extra mode, a malformed row) is an error
+(exit 2, also under `python3 -O`), not a silent mirror.
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_math_unary_mirrors.py   (from anywhere)
@@ -94,8 +94,6 @@ for edit, why in [(row_edit('rj_arith_v_trunc_f32_w32_gfx950', '1', 'sometimes')
                    'unknown mode 7 nan_freedom'),
                   (row_edit('rj_arith_v_floor_f16_w32_gfx942', '1', 'unknown'),
                    'unknown mode 1 nan_freedom'),
-                  (row_edit('rj_arith_v_rcp_f16_w32_gfx908', '1', None),
-                   'MODE1_EXACT overrides'),
                   (row_edit('rj_arith_v_trunc_f16_w32', '2', 'loose'), 'expected bit-exact'),
                   (lambda rows: rows.remove(next(r for r in rows
                                                  if r['entry'] == 'rj_arith_v_log_f32_w32')),

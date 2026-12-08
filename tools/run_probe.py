@@ -9,6 +9,9 @@ folds them into
   inventory/db/entry_probe.jsonl         one record per entry
   inventory/db/discrepancies/M8.jsonl    rows explained by M8.explanations.json, keyed
                                          "M8:<subject>", so regeneration keeps them
+With --combinations it runs only the control-combination pass (raw JSONL in
+build/oracle/combinations_raw/) and folds it into
+  inventory/db/control_combinations.jsonl  one record per entry (below)
 
 Units: write_extent maps a VGPR output to [VGPRs written, lanes written] and a pointer
 output to pointee elements written. read_extent (VGPR inputs, in VGPRs) and
@@ -31,7 +34,20 @@ otherwise each control bit set alone is listed as accepted (rc 0), rejected (rc 
 unsupported (rc 1 or 3). A negative rc is a caught fault (-signal). Output hashes (40-bit
 FNV-1a over every output buffer) are null where an error left every output at its canary.
 
-Usage: run_probe.py [--jobs N] [--chunk N] [--fold-only]
+control_combinations: on input set rand1, every combination of two or three control bits
+(instruction-flag-like parameter bits 0..63, flags bits 19..29) that are accepted alone in mode 0
+is run in mode 0; combinations_probed counts those mode 0 accepts, and exceptions lists the ones
+whose strict (mode 2) rc disagrees with the single-bit rule "strict rejects a combination exactly
+when it rejects one of its bits alone" (accepted_controls) and that contain no listed pair, as
+{controls: [control-word mask, flags mask] (hex, the form of semantic_mapping
+nan_freedom_controls), rc: {"1": mode-1 rc, "2": mode-2 rc}}. E.g. gfx950 V_MFMA_F32 strict
+accepts FLUSH_INPUT with FLUSH_OUTPUT (flush_in == flush_out) and rejects CBSZ 5 and 6
+(mfma_f32.cpp:412); gfx950 V_CVT_F16_F32 keeps SDWA, which strict rejects, only with an output
+modifier in effect (SDWA, OMOD and FLUSH_OUTPUT, conversion16.cpp:806). combinations_probed and
+exceptions are null when the default-control rc of mode 0 or 2 is not 0; crash marks an entry
+whose run died. Larger combinations are not probed.
+
+Usage: run_probe.py [--jobs N] [--chunk N] [--fold-only] [--combinations]
 Environment: RJ (emulation/rocjitsu of the pinned checkout), BUILD (pinned build directory).
 """
 import argparse
@@ -67,25 +83,25 @@ def build():
     return out
 
 
-def run(binary, jobs, chunk):
+def run(binary, jobs, chunk, combinations=False):
     count = int(subprocess.run([binary, '--count'], capture_output=True, text=True,
                                check=True).stdout)
-    raw = path('build', 'oracle', 'probe_raw')
+    raw = path('build', 'oracle', 'combinations_raw' if combinations else 'probe_raw')
     os.makedirs(raw, exist_ok=True)
     for name in os.listdir(raw):
         os.remove(os.path.join(raw, name))
 
     def one(start):
         with open(os.path.join(raw, f'{start:05d}.jsonl'), 'w') as f:
-            subprocess.run([binary, str(start), str(min(start + chunk, count))], stdout=f,
-                           check=True)
+            subprocess.run([binary] + (['--combinations'] if combinations else [])
+                           + [str(start), str(min(start + chunk, count))], stdout=f, check=True)
 
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         list(pool.map(one, range(0, count, chunk)))
 
 
-def load_raw():
-    raw = path('build', 'oracle', 'probe_raw')
+def load_raw(name='probe_raw'):
+    raw = path('build', 'oracle', name)
     rows = {}
     for name in sorted(os.listdir(raw)):
         for line in open(os.path.join(raw, name)):
@@ -268,6 +284,34 @@ def fold():
     summary(rows, all_modes, probes, disc, stale)
 
 
+def control_masks(bits):
+    """[control-word mask, flags mask] (hex) of probe bit numbers (flags bit n as 100 + n)."""
+    return [hex(sum(1 << b for b in bits if b < 100)),
+            hex(sum(1 << (b - 100) for b in bits if b >= 100))]
+
+
+def fold_combinations():
+    commit = json.load(open(path('inventory', 'upstream.lock.json')))['rocm_systems']['commit']
+    names = [json.loads(l)['entry'] for l in open(path('inventory', 'db', 'entry_points.jsonl'))
+             if json.loads(l)['category'] == 'arithmetic']
+    rows = load_raw('combinations_raw')
+    assert [r['entry'] for r in rows] == names, 'combination table out of step with entry_points'
+    out = []
+    for r in rows:
+        k = r.get('k')
+        out.append({'entry': r['entry'], 'upstream_commit': commit, 'crash': 'crash' in r,
+                    'combinations_probed': k['n'] if k else None,
+                    'exceptions': [{'controls': control_masks(bits), 'rc': {'1': rc1, '2': rc2}}
+                                   for bits, rc1, rc2 in k['x']] if k else None})
+    with open(path('inventory', 'db', 'control_combinations.jsonl'), 'w') as f:
+        f.writelines(json.dumps(rec, separators=(',', ':')) + '\n' for rec in out)
+    probed = [x for x in out if x['exceptions'] is not None]
+    print(f'control combinations: {len(out)} entries, {len(probed)} probed '
+          f'({sum(x["combinations_probed"] for x in probed)} combinations), '
+          f'{sum(bool(x["exceptions"]) for x in probed)} with exceptions '
+          f'({sum(len(x["exceptions"]) for x in probed)}), {sum(x["crash"] for x in out)} crashed')
+
+
 def summary(rows, all_modes, probes, disc, stale):
     print(f'entries probed: {len(rows)}; mode records: {len(all_modes)}')
     crashed = {m['entry'] for m in all_modes if m['crash']}
@@ -342,12 +386,16 @@ def main():
     ap.add_argument('--jobs', type=int, default=os.cpu_count())
     ap.add_argument('--chunk', type=int, default=8)
     ap.add_argument('--fold-only', action='store_true')
+    ap.add_argument('--combinations', action='store_true')
     args = ap.parse_args()
     t0 = time.time()
     if not args.fold_only:
-        run(build(), args.jobs, args.chunk)
+        run(build(), args.jobs, args.chunk, args.combinations)
         print(f'probe run: {time.time() - t0:.0f} s')
-    fold()
+    if args.combinations:
+        fold_combinations()
+    else:
+        fold()
 
 
 if __name__ == '__main__':

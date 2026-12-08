@@ -26,15 +26,16 @@ def strip_comments_keep_lines(text):
 
 def contract_comment(lines, decl_line):
     """The comment block governing a declaration: walk up past blank lines, sibling
-    declarations (grouped w32/w64 forms) and constants to the nearest // block."""
-    i, skipped = decl_line - 2, 0
-    while i >= 0 and skipped < 60:
+    declarations (grouped w32/w64 forms, however many) and constants to the nearest // block.
+    A preprocessor line, a closing brace, namespace or extern ends the walk (no contract)."""
+    i = decl_line - 2
+    while i >= 0:
         s = lines[i].strip()
         if s.startswith('//'):
             break
         if s.startswith(('#', '}', 'namespace', 'extern')):
             return ''
-        i, skipped = i - 1, skipped + 1
+        i -= 1
     out = []
     while i >= 0 and lines[i].strip().startswith('//'):
         out.append(lines[i].strip()[2:].strip())
