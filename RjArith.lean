@@ -19,6 +19,8 @@ import RjArith.Amdgpu.Policy
 import RjArith.Amdgpu.Modifiers
 import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.Binary
+import RjArith.Amdgpu.Fp.Select
+import RjArith.Amdgpu.Fp.Exponent
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
