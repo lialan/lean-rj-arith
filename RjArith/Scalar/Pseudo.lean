@@ -20,7 +20,8 @@ at `.f64`). The gfx1250 forms resolve Compatibility to Loose, reject strict mode
 inputs directly, and run the exact models only for Compatibility requests.
 
 Gaps: Loose EXP/LOG call FP32 libm (`__builtin_exp2f`/`__builtin_log2f`, gap G3) and return
-`notTranslated`; the exact FP16 EXP/LOG narrow a host FP64 `exp2`/`log2`
+`notTranslated`, except for the operands whose results C Annex F fixes (`exactLibmValue`); the
+exact FP16 EXP/LOG narrow a host FP64 `exp2`/`log2`
 (`RjArith.Scalar.HalfExpLog`, gap G2) and propagate its result.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:20-451 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:23-97 @ e74d2436
@@ -75,12 +76,34 @@ def omodScaleF64 (omod : Nat) : BitVec 64 :=
   if omod = 1 then 0x4000000000000000 else if omod = 2 then 0x4010000000000000
   else 0x3fe0000000000000
 
+/-- The FP32 libm results of EXP and LOG that C Annex F fixes (C11 F.10.3.2: `exp2(±0) = 1`,
+`exp2(-∞) = +0`, `exp2(+∞) = +∞`; F.10.3.10: `log2(1) = +0`, `log2(+∞) = +∞`), as the `double`
+that `evaluate_loose` widens the `float` result to; `none` for every other operand (gap G3).
+`x` is the operand after ABS/NEG and input flushing, so a flushed subnormal is a zero; EXP's clamp
+to `±32` (FP16) or `±256` (FP32) keeps zeros and skips infinities. LOG never reaches libm with a
+zero or negative operand (`log2(±0) = -∞` and `log2(x < 0)` are returned before the call, the
+latter as `inf | quiet`, `0x7fc00000` where glibc 2.35's `log2f(-1.0f)` gives `0xffc00000`).
+glibc 2.35 returns these values on the oracle host.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:97-104 @ e74d2436 -/
+def exactLibmValue (op : Op) (half : Bool) (x : BitVec 32) : Option (BitVec 64) :=
+  let inf := fpInf half
+  match op with
+  | .exp =>
+    if x &&& fpMag half == 0 then some 0x3ff0000000000000
+    else if x == inf then some 0x7ff0000000000000
+    else if x == fpSign half ||| inf then some 0
+    else none
+  | .log =>
+    if x == fpOne half then some 0 else if x == inf then some 0x7ff0000000000000 else none
+  | _ => none
+
 /-- `evaluate_loose<Op, Half>(flags, mode, d, raw)`. NaNs of FP16 and of EXP/LOG take
 `nan_result`; the word is masked (FP16), ABS/NEG applied, and inputs with a zero exponent field
 flushed to their sign (FP32 always, FP16 under FLUSH_IN). Except for EXP, zeros give `±0` (SQRT;
 `+0` under CLAMP, or OMOD for FP32) or the pole's infinity, and negative inputs other than RCP's
 the quiet NaN (`+0` under CLAMP). The FP64 operand `x` (exact widening) gives `1 / x`,
-`1 / sqrt(x)` or `sqrt(x)` in host `double`; EXP/LOG call FP32 libm (gap G3). FP16 scales and
+`1 / sqrt(x)` or `sqrt(x)` in host `double`; EXP/LOG call FP32 libm (gap G3: `notTranslated`
+unless `exactLibmValue` gives the result). FP16 scales and
 clamps the `double`, narrows once through `float`, saturates an overflow of a finite input under
 `FP16_OVFL`, and flushes tiny results under OMOD or FLUSH_OUT; FP32 rounds to `float`, flushes,
 scales in `float` (a zero product becomes `+0`), clamps and flushes again, which is
@@ -110,8 +133,8 @@ def evaluateLoose (op : Op) (half : Bool) (g : GuestFp) (mode : BitVec 64) (raw 
   let x : BitVec 64 := Host.convert .f32 .f64 (if half then wordF16ToF32 raw else raw)
   let one : BitVec 64 := 0x3ff0000000000000
   let value : BitVec 64 ← match op with
-    | .exp => throw (.notTranslated "G3 exp2f")
-    | .log => throw (.notTranslated "G3 log2f")
+    | .exp => (exactLibmValue op half raw).elim (throw (.notTranslated "G3 exp2f")) pure
+    | .log => (exactLibmValue op half raw).elim (throw (.notTranslated "G3 log2f")) pure
     | .rcp => pure (Host.div .f64 one x)
     | .rsq => pure (Host.div .f64 one (Host.sqrt .f64 x))
     | .sqrt => pure (Host.sqrt .f64 x)
