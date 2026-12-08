@@ -23,11 +23,11 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     well formed; text-tier modes have entry-level evidence
   nan-freedom       (SPEC 3) per arithmetic (entry, mode) nan_freedom is absent (none) or loose,
                     per-call or unknown, with a rule for modes 1 and 7, or none with a rule
-                    (helper-strict, upstream-nan-priority) and evidence; mode 0 is loose, modes 2
-                    and 3 are none, per-call only in mode 1; utility entries have none; every
-                    output operand has a nan_layout {format, width} of a known format (why when
-                    format or width is unknown); evidence and layout at/quote are cited upstream
-                    lines (checked with the citations)
+                    (exact-closure, helper-strict, upstream-nan-priority) and evidence; mode 0 is
+                    loose, modes 2 and 3 are none, per-call only in mode 1; utility entries have
+                    none; every output operand has a nan_layout {format, width} of a known format
+                    (why when format or width is unknown); evidence and layout at/quote are cited
+                    upstream lines (checked with the citations)
   gaps              G1-G6 present; generated rows reference existing (entry, mode) pairs; the G4
                     triples reproduce the M5b m8_outputs:nan_only counts; every G4 row carries its
                     (entry, mode)'s nan_freedom and covered_by_nan_freedom, covered only for loose
@@ -76,7 +76,7 @@ CLASSES = {'rj-arith/exact', 'rj-arith/compat-only', 'rj-arith/host-dependent', 
 STAT = re.compile(r'(\d[\d,]*) / (\d[\d,]*) \((\d+\.\d)%\)')
 MAX_BYTES = 16_000_000
 FREEDOM = {'loose', 'per-call', 'unknown'}   # "none" is written by omission or with a rule
-NONE_RULES = {'helper-strict', 'upstream-nan-priority'}
+NONE_RULES = {'exact-closure', 'helper-strict', 'upstream-nan-priority'}
 LAYOUTS = {'f16', 'bf16', 'f32', 'f64', 'fp8_e4m3', 'bf8_e5m2', 'fp8_e4m3_fnuz', 'bf8_e5m2_fnuz',
            'fp6', 'fp4', 'int', 'unknown'}
 

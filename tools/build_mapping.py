@@ -207,11 +207,11 @@ free (a NaN may be any NaN of the element's format), everything else stays exact
              CPU level 0 for the call's inputs and controls);
   unknown    the data cannot decide; treated as not NaN-free;
   none       bit-exact; the field is omitted (absence means "none") unless a rule decided it
-             (helper-strict, upstream-nan-priority). Utility entries: n/a.
+             (exact-closure, helper-strict, upstream-nan-priority). Utility entries: n/a.
 nan_freedom_rule names the rule behind a written value; nan_freedom_controls is the [control-word
 mask, flags mask] of control bits M8 accepts alone in mode 0 and not in mode 2;
-nan_freedom_evidence lists {at, quote} upstream citations (helper resolver sites, NaN promises,
-best-effort fallbacks).
+nan_freedom_evidence lists {at, quote} upstream citations (helper or exact resolver sites, NaN
+promises, best-effort fallbacks).
 Conservative reading of SPEC 3 (fewer calls free; closures are the M5b dynamic closures over the
 eight M8 input sets with default controls, P = entry_probe.mode7_matches, S = M4
 compat_resolution):
@@ -220,9 +220,15 @@ compat_resolution):
   mode 1     (SPEC 3: "mode 1 when strict semantics would reject that call (best-effort
              fallback)".) Mode 1 never succeeds: none. Mode 2 succeeds on no input set: loose
              (strict-rejects) when the mode-1 closure equals the mode-0 closure, i.e. the fallback
-             executes the loose model's code; else unknown (closure-differs: best-effort runs code
-             that mode 0 does not, e.g. the integer model of gfx1250 V_ADD_F32, so a strict
-             rejection alone does not show that the loose model runs). Mode 2 data-dependent:
+             executes the loose model's code; else none (exact-closure, the exact resolver sites
+             as evidence) when mode 7 is exact by code (M4 static strict or strict+status, or
+             helper-strict: only exact literals at the resolver sites of the mode-7 closure), the
+             mode-1 closure equals the mode-7 closure, holds no best-effort fallback, and mode 1
+             gives mode 7's rc and outputs on every input set (best effort runs the exact path
+             that strict refuses to promise, e.g. the integer model of gfx1250 V_ADD_F32 or
+             gfx908 FP16 RCP, half_unary.cpp:409-414); else unknown (closure-differs: best-effort
+             runs code that mode 0 does not, so a strict rejection alone does not show that the
+             loose model runs). Mode 2 data-dependent:
              per-call (strict-data) when on every input set mode 1 equals mode 0 where mode 2
              rejects and mode 2 where it accepts (rc and output hashes) and the mode-1 closure lies
              in the union of the mode-0 and mode-2 closures; else unknown (data-split). Mode 2
@@ -241,7 +247,7 @@ compat_resolution):
              (strict wins over the probe, e.g. gfx942 V_CEIL_F32 runs its exact path in mode 7);
              helper-level resolution, which M4 leaves unresolved: the resolve_compatibility and
              loose_only call sites in the functions the mode-7 M5b closure executes (only exact
-             literals: none, helper-strict, e.g. V_PK_MINIMUM3_F16 at half_minmax.cpp:152; an
+             literals: none, helper-strict, e.g. gfx908 V_SIN_F16 at half_trig.cpp:184; an
              unconditional exact or best-effort site next to one that may be LOOSE keeps a
              probe-loose entry unknown, helper-mixed); the probe match set P; equal M5b closures
              of modes 7 and 0. Interpretations: "contains mode 0" is the compat probe label loose
@@ -1192,13 +1198,31 @@ def strict_only_controls(db, e):
     return masks if masks != ['0x0', '0x0'] else None
 
 
+def exact_mode7_sites(db, src, e):
+    """[{at, quote}] of the exact resolver sites of the mode-7 closure when mode 7 is exact by
+    code: M4 static strict or strict+status, or unresolved with only exact literals at the sites
+    (helper-strict); else None."""
+    sites = src.resolver_sites(db.dyn[(e, 7)]['functions'])
+    exact = [{'at': at, 'quote': name} for at, name, m in sites if m <= EXACT_SEM]
+    static = M4_MODE.get(db.impl[e]['compat_resolution'])
+    if static in (2, 3) or (static is None and sites and len(exact) == len(sites)):
+        return exact or None
+    return None
+
+
 def nan_freedom_mode1(db, src, e):
     """(freedom, rule, controls, evidence) of mode 1; see the module docstring."""
     if not success(db, e, 1):
         return 'none', None, None, None
     if not success(db, e, 2):
-        if dyn_functions(db, e, 1) == dyn_functions(db, e, 0):
+        c1 = dyn_functions(db, e, 1)
+        if c1 == dyn_functions(db, e, 0):
             return 'loose', 'strict-rejects', None, None
+        if success(db, e, 7) and c1 == dyn_functions(db, e, 7) and same_outputs(db, e, 1, 7) \
+                and not src.fallback_sites(c1):
+            sites = exact_mode7_sites(db, src, e)
+            if sites:
+                return 'none', 'exact-closure', None, sites
         return 'unknown', 'closure-differs', None, None
     r0, r1, r2 = (db.modes[(e, m)] for m in (0, 1, 2))
     ctrl = strict_only_controls(db, e)

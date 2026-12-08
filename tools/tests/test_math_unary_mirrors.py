@@ -93,8 +93,6 @@ for edit, why in [(row_edit('rj_arith_v_trunc_f32_w32_gfx950', '1', 'sometimes')
                    'unknown mode 7 nan_freedom'),
                   (row_edit('rj_arith_v_floor_f16_w32_gfx942', '1', 'unknown'),
                    'unknown mode 1 nan_freedom'),
-                  (row_edit('rj_arith_v_rcp_f16_w32_gfx908', '1', None),
-                   'MODE1_EXACT overrides'),
                   (row_edit('rj_arith_v_trunc_f16_w32', '2', 'loose'), 'expected bit-exact'),
                   (lambda rows: rows.remove(next(r for r in rows
                                                  if r['entry'] == 'rj_arith_v_log_f32_w32')),

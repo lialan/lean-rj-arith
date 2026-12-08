@@ -202,13 +202,30 @@ assert layout('rj_arith_v_bitop3_b32_w32', 'd') == {'format': 'int', 'width': 32
 assert [free('rj_arith_v_bitop3_b32_w32', m) for m in (0, 1, 2, 3, 7)] == ['loose'] + ['none'] * 4
 # gfx1250 FP32 ADD: f32 result, int status; mode 2 rejected (none). Best-effort runs the integer
 # model (binary_exact/fma_exact in the M5b closure; SPEC section 0 item 2), not mode 0's host-float
-# path, so the strict rejection alone does not make it NaN-free. Compatibility resolves to strict
-# inside the helper (fp/binary.cpp:338 resolve_compatibility(flags, BIT_EXACT_STRICT)).
+# path: the mode-1 closure and outputs are mode 7's, and Compatibility resolves to strict inside
+# the helper (fp/binary.cpp:338 resolve_compatibility(flags, BIT_EXACT_STRICT)), so mode 1 is
+# bit-exact (exact-closure).
 a = 'rj_arith_v_add_f32_w32_gfx1250'
 assert layout(a, 'd') == {'format': 'f32', 'width': 32}
 assert layout(a, 'excp_flag_user') == {'format': 'int', 'width': 32}
 assert free(a, 0) == 'loose' and free(a, 2) == 'none' and free(a, 3) == 'none'
-assert free(a, 1) == 'unknown' and mapping[a]['modes']['1']['nan_freedom_rule'] == 'closure-differs'
+m1 = mapping[a]['modes']['1']
+assert free(a, 1) == 'none' and m1['nan_freedom_rule'] == 'exact-closure'
+assert [x['at'].split('arith/')[1] for x in m1['nan_freedom_evidence']] == \
+    ['src/fp/binary.cpp:338', 'src/fp/fma.cpp:316']
+# gfx1250 FP32 MUL: best effort gives mode 0's outputs through other functions than mode 0 and
+# differs from mode 7, so it stays undecided; its dual-issue slot inherits that.
+for e in ('rj_arith_v_mul_f32_w32_gfx1250', 'rj_arith_v_dual_mul_f32_w32_gfx1250'):
+    assert free(e, 1) == 'unknown' and mapping[e]['modes']['1']['nan_freedom_rule'] == \
+        'closure-differs', e
+# half_unary.cpp:409-414: gfx908 FP16 TRANS rejects strict and resolves Compatibility to strict;
+# best effort runs the same exact model (P31). The gfx1150 DX9 MUL slot runs the gfx12 exact path.
+for e, site in (('rj_arith_v_rcp_f16_w32_gfx908', 'src/math/half_unary.cpp:414'),
+                ('rj_arith_v_log_f16_w64_gfx908', 'src/math/half_unary.cpp:414'),
+                ('rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150', 'src/dual/dual.cpp:311')):
+    m1 = mapping[e]['modes']['1']
+    assert (free(e, 1), m1['nan_freedom_rule']) == ('none', 'exact-closure'), e
+    assert m1['nan_freedom_evidence'][0]['at'].split('arith/')[1] == site, e
 m7 = mapping[a]['modes']['7']
 assert free(a, 7) == 'none' and m7['nan_freedom_rule'] == 'helper-strict'
 assert any(x['at'].endswith('src/fp/binary.cpp:338') for x in m7['nan_freedom_evidence'])

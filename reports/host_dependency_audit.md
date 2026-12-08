@@ -98,7 +98,7 @@ A call is NaN-free when it executes the loose model; its written floating-point 
 | Mode | loose | per-call | none | unknown |
 |---|---|---|---|---|
 | 0 | 4,064 / 4,064 (100.0%) | - | - | - |
-| 1 | 675 / 4,064 (16.6%) | 151 / 4,064 (3.7%) | 3,151 / 4,064 (77.5%) | 87 / 4,064 (2.1%) |
+| 1 | 675 / 4,064 (16.6%) | 151 / 4,064 (3.7%) | 3,207 / 4,064 (78.9%) | 31 / 4,064 (0.8%) |
 | 2 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 3 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 7 | 506 / 4,064 (12.5%) | - | 3,457 / 4,064 (85.1%) | 101 / 4,064 (2.5%) |
@@ -108,10 +108,11 @@ Rules behind the written mode-1 and mode-7 values (none is written only with a r
 | Mode | nan_freedom | Rule | Entries |
 |---|---|---|---|
 | 1 | loose | `strict-rejects` | 675 / 4,064 (16.6%) |
+| 1 | none | `exact-closure` | 56 / 4,064 (1.4%) |
 | 1 | per-call | `strict-controls` | 103 / 4,064 (2.5%) |
 | 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
 | 1 | per-call | `strict-fallback` | 40 / 4,064 (1.0%) |
-| 1 | unknown | `closure-differs` | 87 / 4,064 (2.1%) |
+| 1 | unknown | `closure-differs` | 31 / 4,064 (0.8%) |
 | 7 | loose | `probe-loose` | 61 / 4,064 (1.5%) |
 | 7 | loose | `static-best-effort` | 22 / 4,064 (0.5%) |
 | 7 | loose | `static-loose` | 423 / 4,064 (10.4%) |

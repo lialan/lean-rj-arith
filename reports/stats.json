@@ -3328,13 +3328,13 @@
   {
    "name": "host_dependency_audit:free.m1.none",
    "report": "host_dependency_audit",
-   "numerator": 3151,
+   "numerator": 3207,
    "denominator": 4064
   },
   {
    "name": "host_dependency_audit:free.m1.unknown",
    "report": "host_dependency_audit",
-   "numerator": 87,
+   "numerator": 31,
    "denominator": 4064
   },
   {
@@ -3374,6 +3374,12 @@
    "denominator": 4064
   },
   {
+   "name": "host_dependency_audit:free.rule.m1.none.exact-closure",
+   "report": "host_dependency_audit",
+   "numerator": 56,
+   "denominator": 4064
+  },
+  {
    "name": "host_dependency_audit:free.rule.m1.per-call.strict-controls",
    "report": "host_dependency_audit",
    "numerator": 103,
@@ -3394,7 +3400,7 @@
   {
    "name": "host_dependency_audit:free.rule.m1.unknown.closure-differs",
    "report": "host_dependency_audit",
-   "numerator": 87,
+   "numerator": 31,
    "denominator": 4064
   },
   {
