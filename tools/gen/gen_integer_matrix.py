@@ -12,22 +12,30 @@ the shape formulas of the upstream headers), and the definition's line range fro
 upstream source (from `defined_at` to the closing brace), and emits one mirror, its `_eq` theorem
 and the family registry.
 
-Usage: gen_integer_matrix.py [--check] [--rj RJ]
-  --check  regenerate in memory and exit 1 if RjArith/Api/IntegerMatrix.lean differs
-  --rj     emulation/rocjitsu of the pinned rocm-systems checkout (default: $RJ)
+Usage: gen_integer_matrix.py RJ_DIR [--check] [--root REPO]
+  RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
+  --check  regenerate and compare with REPO/RjArith/Api/IntegerMatrix.lean instead of writing it;
+           print a unified diff and exit 1 when they differ (or the file is missing)
+  --root   repository root of the output file (default: this repository; the inventory is
+           always read from this repository)
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
 """
-import argparse
+import difflib
 import json
 import os
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, 'RjArith', 'Api', 'IntegerMatrix.lean')
+OUT = os.path.join('RjArith', 'Api', 'IntegerMatrix.lean')
 SHA = 'e74d2436'
 PREFIX = 'emulation/rocjitsu/'
 FILES = ['src/dot/integer_dot.cpp', 'src/mfma/matrix_i8.cpp', 'src/mfma/sparse_matrix_i8.cpp',
          'src/wmma/swmmac_integer.cpp']
+
+
+class GenError(Exception):
+    """An upstream definition the generator does not recognise."""
 
 
 def lean_bool(s):
@@ -41,7 +49,11 @@ def def_range(rj, defined_at):
     for i in range(start - 1, len(src)):
         if src[i] == '}':
             return path, start, i + 1, src[start - 1:i + 1]
-    raise SystemExit(f'gen_integer_matrix: no closing brace after {defined_at}')
+    raise GenError(f'no closing brace after {defined_at}')
+
+
+def vg(n):
+    return '1 VGPR' if n == 1 else f'{n} VGPRs'
 
 
 def mnemonic(entry):
@@ -109,7 +121,7 @@ def plan(rec, rj):
         p.update(kind='mfma', cfg='{ ' + ', '.join(fields) + ' }', lanes=lanes,
                  counts={'a': nab, 'b': nab, 'c': ncd})
         if wmma == 'true':
-            p['doc'] = (f'{where}: 16×16×{k} IU8 WMMA; A/B/C/D {nab} VGPRs; SIGNED_A/B select '
+            p['doc'] = (f'{where}: 16×16×{k} IU8 WMMA; A, B, C and D {vg(nab)} each; SIGNED_A/B select '
                         'signed bytes, CLAMP saturates once after dot + C.')
         else:
             blocks = f'{batch} blocks of {m}×{m}' if batch > 1 else f'{m}×{m}'
@@ -120,7 +132,7 @@ def plan(rec, rj):
             else:
                 ctl = f'CBSZ/ABID ({bcast}) and BLGP, ' + (
                     'FP16_OVFL saturates the final sum' if allow == 'true' else 'wrapping (FP16_OVFL ignored)')
-            p['doc'] = (f'{where}: signed bytes, {blocks}, K = {k}; A/B {nab} VGPRs, C/D {ncd}; '
+            p['doc'] = (f'{where}: signed bytes, {blocks}, K = {k}; A and B {vg(nab)} each, C and D {vg(ncd)}; '
                         f'{ctl}.')
         return p
     if path.endswith('sparse_matrix_i8.cpp'):
@@ -143,13 +155,13 @@ def plan(rec, rj):
         p.update(kind='smfmac', cfg='{ ' + ', '.join(fields) + ' }', lanes=lanes,
                  counts={'d': nd, 'a': na, 'b': nb, 'index': ni})
         if wmma == 'true':
-            p['doc'] = (f'{where}: sparse 16×16×{k} IU8; A/B/D {na}/{nb}/{nd} VGPRs, index {ni}; '
+            p['doc'] = (f'{where}: sparse 16×16×{k} IU8; A {vg(na)}, B {vg(nb)}, D {vg(nd)}, index {vg(ni)}; '
                         'SIGNED_A/B, CLAMP once, INDEX_KEY_1 selects the high metadata halfwords.')
         else:
             sat = ('FP16_OVFL saturates per 32-element K pass' if gfx950 == 'true' and k > 32
                    else 'FP16_OVFL saturates the final sum')
-            p['doc'] = (f'{where}: sparse signed bytes, {m}×{m}×{k}; A/B/D {na}/{nb}/{nd} VGPRs, '
-                        f'index 1; CBSZ/ABID select metadata, {sat}.')
+            p['doc'] = (f'{where}: sparse signed bytes, {m}×{m}×{k}; A {vg(na)}, B {vg(nb)}, D {vg(nd)}, '
+                        f'index 1 VGPR; CBSZ/ABID select metadata, {sat}.')
         return p
     if path.endswith('swmmac_integer.cpp'):
         call = [l for l in body if 'swmmac<' in l]
@@ -164,10 +176,10 @@ def plan(rec, rj):
         assert set(ins) == {'a', 'b', 'index'} and ins['index'] == 1, (e, ins)
         p.update(kind='swmmac', cfg=f'⟨{bits}, {k}, {ws}⟩', lanes=ws,
                  counts={'d': nd, 'a': ins['a'], 'b': ins['b'], 'index': 1})
-        p['doc'] = (f'{where}: gfx12 sparse IU{bits}, K = {k}; A/B/D {ins["a"]}/{ins["b"]}/{nd} '
-                    'VGPRs, index 1; SIGNED_A/B, CLAMP after each of the two stages.')
+        p['doc'] = (f'{where}: gfx12 sparse IU{bits}, K = {k}; A {vg(ins["a"])}, B {vg(ins["b"])}, D {vg(nd)}, '
+                    'index 1 VGPR; SIGNED_A/B, CLAMP after each of the two stages.')
         return p
-    raise SystemExit(f'gen_integer_matrix: unexpected definition site {path}')
+    raise GenError(f'unexpected definition site {path}')
 
 
 def emit_mirror(p):
@@ -322,26 +334,55 @@ def generate(rj):
     return ''.join(parts), len(plans)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--check', action='store_true')
-    ap.add_argument('--rj', default=os.environ.get('RJ'))
-    args = ap.parse_args()
-    if not args.rj:
-        sys.exit('gen_integer_matrix: set RJ or pass --rj')
-    text, count = generate(args.rj)
-    if args.check:
-        old = open(OUT).read() if os.path.exists(OUT) else ''
-        if old != text:
-            print(f'gen_integer_matrix: {os.path.relpath(OUT, ROOT)} is stale; rerun without --check',
-                  file=sys.stderr)
+def usage(msg):
+    print(f'gen_integer_matrix: {msg}', file=sys.stderr)
+    print(__doc__.split('Usage: ', 1)[1].split('Exit status')[0], file=sys.stderr)
+    sys.exit(2)
+
+
+def main(argv):
+    check, root, pos = False, ROOT, []
+    i = 0
+    while i < len(argv):
+        if argv[i] == '--check':
+            check = True
+        elif argv[i] == '--root':
+            if i + 1 >= len(argv):
+                usage('--root needs a directory')
+            root = argv[i + 1]
+            i += 1
+        elif argv[i].startswith('-'):
+            usage(f'unknown option {argv[i]}')
+        else:
+            pos.append(argv[i])
+        i += 1
+    if len(pos) != 1:
+        usage('expected RJ_DIR')
+    rj = pos[0]
+    if not os.path.isdir(os.path.join(rj, 'lib', 'arith')):
+        usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
+    try:
+        text, count = generate(rj)
+    except (OSError, AssertionError, GenError) as e:
+        print(f'gen_integer_matrix: {e!r}', file=sys.stderr)
+        sys.exit(2)
+    target = os.path.join(root, OUT)
+    if check:
+        if not os.path.exists(target):
+            print(f'gen_integer_matrix: {OUT} is missing', file=sys.stderr)
             sys.exit(1)
-        print(f'gen_integer_matrix: ok ({count} mirrors)')
+        old = open(target).read()
+        if old != text:
+            sys.stdout.writelines(difflib.unified_diff(
+                old.splitlines(True), text.splitlines(True), f'a/{OUT}', f'b/{OUT}'))
+            print(f'gen_integer_matrix: {OUT} differs from the generator output', file=sys.stderr)
+            sys.exit(1)
+        print(f'gen_integer_matrix: {OUT} is up to date ({count} mirrors)')
         return
-    with open(OUT, 'w') as f:
+    with open(target, 'w') as f:
         f.write(text)
-    print(f'gen_integer_matrix: wrote {count} mirrors to {os.path.relpath(OUT, ROOT)}')
+    print(f'gen_integer_matrix: wrote {count} mirrors to {OUT}')
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

@@ -94,12 +94,12 @@ structure Word where
 /-- Word `w` of an operand of `r` VGPRs of `n` lanes, zero outside it (upstream `v[reg][lane]`).
 Total, so layouts need no bounds proofs; `Bijection.loc_lt` and the shape lemmas show the words a
 kernel reads are inside its operands.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:88-89 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:37-38 @ e74d2436 -/
 def word {n r : Nat} (v : Vector (Vgpr n) r) (w : Word) : BitVec 32 :=
   if h : w.reg < r then v[w.reg].lane w.lane else 0
 
 /-- A packed field: the bits of word (`reg`, `lane`) from bit `shift` up (`SparseField`).
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:84-90 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:33-39 @ e74d2436 -/
 structure Field where
   reg : Nat
   lane : Nat
@@ -107,17 +107,17 @@ structure Field where
   deriving DecidableEq, Repr
 
 /-- The word holding a field.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:87 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:36 @ e74d2436 -/
 def Field.word (f : Field) : Word := ⟨f.reg, f.lane⟩
 
 /-- `SparseField::read`: the field and every bit above it (`v[reg][lane] >> shift`); callers
 narrow it.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:88-89 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:37-38 @ e74d2436 -/
 def Field.read {n r : Nat} (f : Field) (v : Vector (Vgpr n) r) : BitVec 32 :=
   Matrix.word v f.word >>> f.shift
 
 /-- The `width`-bit element at a field (`read(v) & ((1 << width) - 1)`, `uint8_t(read(v))`).
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:130-134 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:79-83 @ e74d2436 -/
 def Field.bits {n r : Nat} (f : Field) (v : Vector (Vgpr n) r) (width : Nat) : BitVec width :=
   (f.read v).setWidth width
 
@@ -591,19 +591,19 @@ def wmmaGfx12IntegerStageK (stage elem : Nat) : Nat := 16 * (elem / 8) + 8 * sta
 /-- `SwmmacIndex<Bits, K, WaveSize>::bank_bits`: metadata bits per index set (two bits per
 compressed A element of a lane): 8 for Wave64 8/16-bit forms (four sets), 32 for Wave32 K = 64
 (the whole word), else 16.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:65-72 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:14-21 @ e74d2436 -/
 def SwmmacIndex.bankBits (bits k waveSize : Nat) : Nat :=
   if waveSize = 64 ∧ bits ≠ 4 then 8 else if waveSize = 32 ∧ k = 64 then 32 else 16
 
 /-- `SwmmacIndex::mask`: the accepted INDEX_KEY bits (none when one set fills the word, KEY_2
 only with four sets).
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:73-74 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:22-23 @ e74d2436 -/
 def SwmmacIndex.mask (bits k waveSize : Nat) : BitVec 64 :=
   let bankBits := SwmmacIndex.bankBits bits k waveSize
   (if bankBits < 32 then swmmacIndexKey1 else 0) ||| (if bankBits = 8 then swmmacIndexKey2 else 0)
 
 /-- `SwmmacIndex::shift`: the bit offset of the index set that INDEX_KEY selects.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:76-81 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:25-30 @ e74d2436 -/
 def SwmmacIndex.shift (bits k waveSize : Nat) (inst : BitVec 64) : Nat :=
   let selector := (if inst &&& swmmacIndexKey1 != 0 then 1 else 0) +
     (if inst &&& swmmacIndexKey2 != 0 then 2 else 0)
@@ -611,7 +611,7 @@ def SwmmacIndex.shift (bits k waveSize : Nat) (inst : BitVec 64) : Nat :=
 
 /-- `swmmac_a_field<Bits, WaveSize>(row, ck)`: compressed A element `ck` in [0, 16) of row `row`
 (8- or 16-bit elements).
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:92-102 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:41-51 @ e74d2436 -/
 def swmmacAField (bits waveSize row ck : Nat) : Field :=
   if bits = 16 then
     ⟨if waveSize = 64 then ck % 4 / 2 else 2 * (ck / 8) + ck / 2 % 2,
@@ -622,14 +622,14 @@ def swmmacAField (bits waveSize row ck : Nat) : Field :=
 
 /-- `swmmac_index_slot<Bits, WaveSize>(ck)`: the two-bit selector slot of compressed element `ck`
 in its metadata bank.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:104-107 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:53-56 @ e74d2436 -/
 def swmmacIndexSlot (bits waveSize ck : Nat) : Nat :=
   if waveSize = 64 then ck % 4 else if bits = 16 then ck % 4 + 4 * (ck / 8) else ck % 8
 
 /-- `swmmac_selected_k<Bits, WaveSize>(index, row, ck, key)`: the dense B coordinate that
 compressed element `ck` of row `row` selects: `4 * (ck / 2)` plus its two-bit selector, read from
 the index word of the element's lane at bit `key + 2 * slot`.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:109-116 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:58-65 @ e74d2436 -/
 def swmmacSelectedK {n r : Nat} (bits waveSize : Nat) (index : Vector (Vgpr n) r)
     (row ck key : Nat) : Nat :=
   let field := swmmacAField bits waveSize row ck
@@ -637,7 +637,7 @@ def swmmacSelectedK {n r : Nat} (bits waveSize : Nat) (index : Vector (Vgpr n) r
   4 * (ck / 2) + (word index ⟨0, field.lane⟩ >>> (key + 2 * slot)).toNat % 4
 
 /-- `swmmac_b_field<Bits, WaveSize>(col, k)`: dense B element (`k` in [0, 32), `col`), 8- or 16-bit.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:118-128 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:67-77 @ e74d2436 -/
 def swmmacBField (bits waveSize col k : Nat) : Field :=
   if bits = 16 then
     let lane := col + 16 * (if waveSize = 64 then k / 8 else k / 8 % 2)
@@ -649,17 +649,17 @@ def swmmacBField (bits waveSize col k : Nat) : Field :=
 
 /-- `swmmac4_position<K, WaveSize>(ck)`: Wave64 K = 64 orders the two compressed halves by
 accumulation stage; otherwise the identity.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:136-139 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:85-88 @ e74d2436 -/
 def swmmac4Position (k waveSize ck : Nat) : Nat :=
   if waveSize = 64 ∧ k = 64 then 16 * (ck / 8 % 2) + 8 * (ck / 16) + ck % 8 else ck
 
 /-- `swmmac4_index_slot<K, WaveSize>(ck)`: the selector slot of a 4-bit compressed element.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:141-143 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:90-92 @ e74d2436 -/
 def swmmac4IndexSlot (k waveSize ck : Nat) : Nat :=
   if waveSize = 64 then swmmac4Position k waveSize ck % 8 else 8 * (ck / 16) + ck % 8
 
 /-- `swmmac4_a_field<K, WaveSize>(row, ck)`: compressed 4-bit A element `ck` of row `row`.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:145-153 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:94-102 @ e74d2436 -/
 def swmmac4AField (k waveSize row ck : Nat) : Field :=
   let block := swmmac4Position k waveSize ck / 8
   let lane := row + 16 * (if waveSize = 32 then ck / 8 % 2
@@ -668,7 +668,7 @@ def swmmac4AField (k waveSize row ck : Nat) : Field :=
   ⟨elem / 8, lane, 4 * (elem % 8)⟩
 
 /-- `swmmac4_b_field<K, WaveSize>(col, k)`: dense 4-bit B element (`k`, `col`).
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:155-160 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/wmma/sparse_layout.h:104-109 @ e74d2436 -/
 def swmmac4BField (kSize waveSize col k : Nat) : Field :=
   let block := k / (kSize / 4)
   let lane := col + (if waveSize = 32 then 16 * (k / 16 % 2) else 32 * (block % 2) + 16 * (block / 2))

@@ -58,7 +58,7 @@ def dotHalfSelection : BitVec 64 := dotLoAHigh ||| dotLoBHigh ||| dotHiALow ||| 
 /-! ## Kernel -/
 
 /-- `rocjitsu::arith::clamp(value, low, high)`: `value < low ? low : high < value ? high : value`.
-Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:37-40 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:36-39 @ e74d2436 -/
 def clampInt (value low high : Int) : Int :=
   if value < low then low else if high < value then high else value
 
