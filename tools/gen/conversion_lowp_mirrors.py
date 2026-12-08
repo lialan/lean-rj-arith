@@ -17,6 +17,13 @@ parameter name from inventory/db/entry_points.jsonl (`mode` value parameters are
 writes one mirror per entry (a builder of the generated module at those arguments), the per-entry
 `_eq` theorems and the registry. The pinned short commit comes from inventory/upstream.lock.json.
 
+Every inventory row needs `modes`, `operands`, `defined_at` (the definition found upstream) and
+`declared_at` (inside the registry's declaration ranges), every entry-point row `params` and
+`wave`, every `_gfx9` row `public_callees`. The modes must be exactly 0, 1, 2, 3 and 7, each
+`nan_freedom` (absent means "none") in the set ALLOWED_FREEDOM allows for the entry's
+Compatibility resolution: strict entries are free in mode 0 only, Loose ones (`loose_only`, the
+gfx1250 wide forms, the `_gfx9` wrappers) in modes 0, 1 and 7; modes 2 and 3 are never free.
+
 The `_gfx9` entry points of older_cdna.cpp are policy wrappers: `loose_only`, for entries with a
 `trapsts` operand the mode-3 call of the target with EXEC 0 and null operands, then the call of the
 target with the wrapper's own arguments. The target is the `_gfx942` entry point of the same
@@ -30,7 +37,8 @@ Usage: conversion_lowp_mirrors.py RJ_DIR [--check] [--root REPO]
   --check  regenerate and compare with REPO/RjArith/Api/ConversionLowp.lean instead of writing
            it; print a unified diff and exit 1 when they differ (or the file is missing)
   --root   repository root (default: this repository); its inventory/ is read
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
+errors (any unexpected exception included).
 """
 import difflib
 import json
@@ -48,6 +56,9 @@ BASIC = os.path.join('RjArith', 'Api', 'ConversionBasic.lean')
 ENTRIES = 277
 # `_gfx9` wrappers per target: the `_gfx942` entry point or the unsuffixed (RDNA) one.
 GFX9_TARGETS = {'gfx942': 30, 'unsuffixed': 24}
+# Declaration lines (inventory `declared_at`) in HEADER_SRC: the FP8 and scaled entries, then the
+# `_gfx9` wrappers; the registry cites both.
+DECLARED = {'lowp': (119, 2803), 'gfx9': (2805, 3022)}
 WIDTH = 100  # line width of the generated file (citation lines excepted)
 
 
@@ -632,26 +643,66 @@ def inventory(repo):
     return sem, eps
 
 
-# The per-mode NaN freedom the mirrors implement (`freeIn`), over every semantics mode of the
-# inventory (absence means "none", tools/build_mapping.py): entries resolving Compatibility to Loose
-# are free in modes 0, 1 and 7, the others in mode 0 only. Anything else is an error.
-STRICT_FREEDOM = {'0': 'loose', '1': 'none', '2': 'none', '3': 'none', '7': 'none'}
-LOOSE_FREEDOM = {**STRICT_FREEDOM, '1': 'loose', '7': 'loose'}
+# The NaN freedom the mirrors implement (`freeIn`, `OlderCdna.wrap`): the allowed `nan_freedom`
+# values per semantics mode (absent means "none", tools/build_mapping.py) of entries resolving
+# Compatibility to strict and to Loose. A mode set other than MODES, or any other value, is an
+# error.
+MODES = ['0', '1', '2', '3', '7']
+ALLOWED_FREEDOM = {
+    'strict': {'0': {'loose'}, '1': {'none'}, '2': {'none'}, '3': {'none'}, '7': {'none'}},
+    'loose': {'0': {'loose'}, '1': {'loose'}, '2': {'none'}, '3': {'none'}, '7': {'loose'}},
+}
 
 
-def nan_freedoms(r):
-    """Mode -> nan_freedom of an inventory record (absent: "none"; malformed modes: None)."""
+def check_freedom(name, r, loose):
     modes = r.get('modes')
-    if not isinstance(modes, dict):
-        return None
-    return {m: v.get('nan_freedom', 'none') if isinstance(v, dict) else None
-            for m, v in modes.items()}
+    if (not isinstance(modes, dict) or sorted(modes) != MODES
+            or not all(isinstance(v, dict) for v in modes.values())):
+        got = sorted(modes) if isinstance(modes, dict) else modes
+        fail(f'{name}: inventory modes {got}, expected {", ".join(MODES)}')
+    allowed = ALLOWED_FREEDOM['loose' if loose else 'strict']
+    for m in MODES:
+        value = modes[m].get('nan_freedom', 'none')
+        if value not in allowed[m]:
+            fail(f'{name}: inventory NaN freedom {value!r} in mode {m}, allowed '
+                 f'{", ".join(sorted(allowed[m]))}')
 
 
-def show(freedoms):
-    if freedoms is None:
-        return 'no modes'
-    return '{' + ', '.join(f'{m}: {v}' for m, v in sorted(freedoms.items())) + '}'
+def need(name, r, key, kind):
+    """Field `key` of inventory row `r` of `name`, which must be a `kind`."""
+    value = r.get(key)
+    if not isinstance(value, kind):
+        fail(f'{name}: inventory field {key} missing or not a {kind.__name__}')
+    return value
+
+
+def check_record(name, fname, first, sem, eps, gfx9):
+    """The inventory rows of a definition at `fname:first`: present, with the fields the
+    generator reads, defined there and declared inside the registry's declaration range."""
+    if name not in sem or name not in eps:
+        fail(f'{name}: not in the inventory')
+    r = sem[name]
+    defined = f'{SRC_DIR}/{fname}:{first}'
+    if need(name, r, 'defined_at', str) != defined:
+        fail(f'{name}: inventory defined_at {r["defined_at"]}, expected {defined}')
+    lo, hi = DECLARED['gfx9' if gfx9 else 'lowp']
+    m = re.fullmatch(re.escape(HEADER_SRC) + r':(\d+)', need(name, r, 'declared_at', str))
+    if not m or not lo <= int(m[1]) <= hi:
+        fail(f'{name}: inventory declared_at {r["declared_at"]}, expected {HEADER_SRC}:{lo}-{hi}')
+    ops = need(name, r, 'operands', dict)
+    for key in ('inputs', 'outputs'):
+        group = ops.get(key)
+        if not isinstance(group, list) or not all(
+                isinstance(o, dict) and isinstance(o.get('name'), str)
+                and isinstance(o.get('role'), str) for o in group):
+            fail(f'{name}: inventory operands.{key} missing or malformed')
+    params = need(name, eps[name], 'params', list)
+    if len(params) < 3 or not all(
+            isinstance(p, list) and len(p) == 3 and all(isinstance(x, str) for x in p)
+            for p in params):
+        fail(f'{name}: entry-point params malformed')
+    need(name, eps[name], 'wave', int)
+    return r
 
 
 def basic_mirrors(repo):
@@ -671,16 +722,13 @@ def unattributed(params):
 def check_gfx9(name, e, sem, eps, basic):
     """Cross-check a `_gfx9` wrapper with the inventory and its target's mirror."""
     t = e['target']
-    for x in (name, t):
-        if x not in sem or x not in eps:
-            fail(f'{x}: not in the inventory')
+    if t not in sem or t not in eps:
+        fail(f'{name}: target {t} not in the inventory')
     r = sem[name]
-    if r.get('public_callees') != [t]:
-        fail(f'{name}: inventory callees {r.get("public_callees")}, forwards to {t}')
-    got = nan_freedoms(r)
-    if got != LOOSE_FREEDOM:
-        fail(f'{name}: inventory NaN freedom {show(got)}, expected {show(LOOSE_FREEDOM)}')
-    if r.get('operands') != sem[t].get('operands'):
+    if need(name, r, 'public_callees', list) != [t]:
+        fail(f'{name}: inventory callees {r["public_callees"]}, forwards to {t}')
+    check_freedom(name, r, True)
+    if r['operands'] != sem[t].get('operands'):
         fail(f'{name}: inventory operands differ from {t}')
     if (unattributed(eps[name]['params']) != unattributed(eps[t]['params'])
             or eps[name].get('wave') != e['wave'] or eps[t].get('wave') != e['wave']):
@@ -690,9 +738,8 @@ def check_gfx9(name, e, sem, eps, basic):
 
 
 def check_inventory(name, e, sem, eps):
-    """Cross-check the template reading with the inventory; returns the register counts."""
-    if name not in sem or name not in eps:
-        fail(f'{name}: not in the inventory')
+    """Cross-check the template reading with the inventory (after `check_record`); returns the
+    register counts."""
     r = sem[name]
     params = [p[1] for p in eps[name]['params']]
     if (params[:3] != ['flags', 'exec_mask', params[2]]
@@ -706,14 +753,17 @@ def check_inventory(name, e, sem, eps):
     outs = r['operands']['outputs']
     if [o['name'] for o in outs] != ['d']:
         fail(f'{name}: unexpected outputs {[o["name"] for o in outs]}')
-    if eps[name].get('wave') != e['wave'] or outs[0]['write_extent'][1] != e['wave']:
+    extent = outs[0].get('write_extent')
+    if not (isinstance(extent, list) and len(extent) == 2
+            and all(isinstance(x, int) for x in extent)):
+        fail(f'{name}: inventory write_extent of d missing or malformed')
+    if eps[name]['wave'] != e['wave'] or extent[1] != e['wave']:
         fail(f'{name}: wave size disagrees with the inventory')
-    regs = outs[0]['write_extent'][0]
+    regs = extent[0]
     layout = outs[0].get('nan_layout') or {}
-    got = nan_freedoms(r)
-    want = dict(LOOSE_FREEDOM if e['loose'] else STRICT_FREEDOM)
-    if got != want:
-        fail(f'{name}: inventory NaN freedom {show(got)}, expected {show(want)}')
+    if not isinstance(layout, dict):
+        fail(f'{name}: inventory nan_layout of d malformed')
+    check_freedom(name, r, e['loose'])
     e['regs'] = regs
     e['ins'] = ins
     e['layout'] = layout.get('format')
@@ -827,6 +877,7 @@ def parse(rj, repo):
                 e = scaled(name, body, fname)
             if e is None:
                 fail(f'{name}: unexpected definition at {SRC_DIR}/{fname}:{s}')
+            check_record(name, fname, s, sem, eps, e['kind'] == 'gfx9')
             if e['kind'] == 'gfx9':
                 check_gfx9(name, e, sem, eps, basic)
                 targets[e['to']] += 1
@@ -876,8 +927,8 @@ def generate(entries, sha):
     w(f'/-- The low-precision conversion registry: the {ENTRIES} entry points of')
     w('`fp8_conversion.cpp`, `fp8_narrow.cpp`, `scaled_narrow.cpp`, `scaled_widen.cpp`,')
     w('`wide_scaled_narrow.cpp`, `wide_scaled_widen.cpp` and `older_cdna.cpp`.')
-    w(f'Upstream: {HEADER_SRC}:119-2803 @ {sha}')
-    w(f'Upstream: {HEADER_SRC}:2805-3022 @ {sha} -/')
+    for k, (lo, hi) in enumerate(DECLARED.values()):
+        w(f'Upstream: {HEADER_SRC}:{lo}-{hi} @ {sha}' + (' -/' if k == len(DECLARED) - 1 else ''))
     w('def registry : List (String × Mirror) :=')
     rows, row = [], []
     for n in names:
@@ -935,4 +986,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        fail(f'{type(e).__name__}: {e}')

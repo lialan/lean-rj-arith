@@ -2,8 +2,9 @@
 """Test of tools/gen/conversion_lowp_mirrors.py: the committed RjArith/Api/ConversionLowp.lean is
 the generator's output (`--check`), generation into an empty tree reproduces it byte for byte,
 `--check` reports a changed or missing file with exit status 1, and an unexpected upstream
-definition, an inventory disagreement or a `_gfx9` target without a basic-conversion mirror is an
-error (exit status 2).
+definition, an inventory disagreement, a malformed or incomplete inventory and a `_gfx9` target
+without a basic-conversion mirror are errors (exit status 2, also under `python3 -O`; the common
+cases through tools/tests/gen_cli.py).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_conversion_lowp_mirrors.py   (from anywhere)
@@ -99,7 +100,7 @@ with tempfile.TemporaryDirectory() as tmp:
                                (loose, '1', 'bogus')):
         inventory_error(entry, set_freedom(mode, value), 'inventory NaN freedom')
     for entry in (strict, loose):
-        inventory_error(entry, lambda r: r['modes'].pop('1'), 'inventory NaN freedom')
+        inventory_error(entry, lambda r: r['modes'].pop('1'), 'inventory modes')
     inventory_error(loose, lambda r: r['modes']['1'].pop('nan_freedom'), 'inventory NaN freedom')
     inventory_error(strict, lambda r: r['operands']['outputs'][0]['nan_layout'].update(
         format='unknown'), 'inventory NaN layout unknown')
@@ -201,12 +202,33 @@ for fname, entry, edit in (
     rc, out = upstream_edit(fname, entry, edit)
     assert rc == 2 and f'{entry}: unexpected definition' in out, (entry, out)
 
-# Reformatting a definition (line breaks, indentation) keeps its shape: only the `Upstream:` line
-# ranges from it on change.
-rc, out = upstream_edit('fp8_narrow.cpp', 'rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250',
-                        lambda d: d.replace(', ', ',\n      ').replace('(', '(\n    '))
+# Reformatting a definition (line breaks, indentation) keeps its shape: reformatting the last
+# definition of a file changes only its `Upstream:` line range; reformatting an earlier one moves
+# the definitions after it away from the inventory's `defined_at`, an error.
+def reformat(d):
+    return d.replace(', ', ',\n      ').replace('(', '(\n    ')
+
+
+rc, out = upstream_edit('fp8_narrow.cpp', 'rj_arith_v_cvt_sr_bf8_f16_w64', reformat)
 changed = [x for x in out.split('\n') if x[:1] in ('-', '+') and x[:2] not in ('--', '++')]
-assert rc == 1 and changed and all(x[1:].startswith('Upstream: ') for x in changed), out
+assert rc == 1 and len(changed) == 2 and all(x[1:].startswith('Upstream: ') for x in changed), out
+rc, out = upstream_edit('fp8_narrow.cpp', 'rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250', reformat)
+assert rc == 2 and ': inventory defined_at ' in out, out
+
+# Fail closed on a doctored or malformed inventory (unknown, wrong-case or misplaced NaN freedom,
+# a missing or extra mode, rows without the fields the generator reads, malformed, truncated or
+# missing mappings) for a strict, a Loose and a `_gfx9` entry, and on a statement added to a body.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+gen = gen_cli.Generator(TOOL, OUT, rj, needs=(os.path.join('inventory', 'db', 'entry_points.jsonl'),
+                                              BASIC))
+RET = '  return convert<false, false>(flags, exec_mask, instruction_flags, d, a);'
+gen.fail_closed(strict, drops=('modes', 'operands', 'defined_at', 'declared_at'),
+                body=('lib/arith/src/conversion/fp8_conversion.cpp', RET,
+                      '  flags |= RJ_ARITH_FP16_OVFL;\n' + RET),
+                body_needle=f'{strict}: unexpected definition')
+gen.fail_closed(loose)
+gen.fail_closed(gfx9, drops=('modes', 'public_callees'))
 
 # Usage errors.
 p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)
