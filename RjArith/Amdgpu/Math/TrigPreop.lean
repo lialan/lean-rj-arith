@@ -47,7 +47,7 @@ def twoOverPiBits : Nat := twoOverPiChunks.foldl (fun acc c => acc * 2 ^ 24 + c)
 /-- Bounds `(lo, hi)` with `lo ≤ 2^p · atan(1/n) ≤ hi`, from `terms` terms of the alternating
 series `Σ (-1)^k / ((2k+1) n^(2k+1))`: each term rounded down and up, and the first omitted
 term's magnitude (rounded up) bounding the remainder on both sides. -/
-def atanInvBounds (n p terms : Nat) : Int × Int :=
+def machinAtanInvBounds (n p terms : Nat) : Int × Int :=
   let rec go : Nat → Nat → Int → Int → Int × Int
     | 0, _, lo, hi => (lo, hi)
     | fuel + 1, k, lo, hi =>
@@ -62,15 +62,15 @@ def atanInvBounds (n p terms : Nat) : Int × Int :=
   (lo - tail, hi + tail)
 
 /-- Bounds on `2^p · π` from Machin's formula `π = 16·atan(1/5) - 4·atan(1/239)`. -/
-def piBounds (p : Nat) : Int × Int :=
-  let (lo5, hi5) := atanInvBounds 5 p (p / 4 + 2)
-  let (lo239, hi239) := atanInvBounds 239 p (p / 15 + 2)
+def machinPiBounds (p : Nat) : Int × Int :=
+  let (lo5, hi5) := machinAtanInvBounds 5 p (p / 4 + 2)
+  let (lo239, hi239) := machinAtanInvBounds 239 p (p / 15 + 2)
   (16 * lo5 - 4 * hi239, 16 * hi5 - 4 * lo239)
 
-/-- Bounds on `⌊2/π · 2^bits⌋` from `piBounds p`: `⌊2^(bits+1+p) / hi⌋ ≤ ⌊2/π · 2^bits⌋ ≤
+/-- Bounds on `⌊2/π · 2^bits⌋` from `machinPiBounds p`: `⌊2^(bits+1+p) / hi⌋ ≤ ⌊2/π · 2^bits⌋ ≤
 ⌊2^(bits+1+p) / lo⌋`. Equal bounds determine the floor. -/
 def twoOverPiFloorBounds (bits p : Nat) : Nat × Nat :=
-  let (lo, hi) := piBounds p
+  let (lo, hi) := machinPiBounds p
   (2 ^ (bits + 1 + p) / hi.toNat, 2 ^ (bits + 1 + p) / lo.toNat)
 
 /-- `⌊2/π · 2^1224⌋`, computed with 1300 guard bits. -/

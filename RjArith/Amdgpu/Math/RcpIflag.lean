@@ -63,8 +63,8 @@ def rcpIflagLanes (cfg : RcpIflagCfg) (flags : BitVec 64) (exec : BitVec 32) (mo
           (List.finRange 32).any (fun i => exec[i.val] && a[i] &&& zeroMask == 0) then
         exceptionIntDiv0
       else 0
-    ⟨Vgpr.mapExec exec d fun i =>
-      unaryExactValue .rcp flags mode a[i] (cfg.rdna3 && (!cfg.cdna || cfg.gfx950)), exec, generated⟩
+    let rdna3Nan := cfg.rdna3 && (!cfg.cdna || cfg.gfx950)
+    ⟨Vgpr.mapExec exec d fun i => unaryExactValue .rcp flags mode a[i] rdna3Nan, exec, generated⟩
   else ⟨Vgpr.mapExec exec d fun i => rcpIflagLooseLane flags mode a[i], exec, 0⟩
 
 /-- `rcp_iflag<Rdna3, Cdna, Gfx950>` on one Wave32: DPP bits without a valid DPP form are

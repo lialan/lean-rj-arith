@@ -42,8 +42,8 @@ def sdwaMath {n : Nat} (output : SdwaOutput)
     (call : BitVec 64 → BitVec 64 → Except RjError (MathResult n)) (flags inst : BitVec 64)
     (exec : BitVec n) : Except RjError (MathResult n) :=
   let core := sdwaFixedRoundFlags flags inst
-  withSdwaOutput output (.ofFlags flags) exec inst (fun coreMode => inheritedMath call core coreMode)
-    MathResult.mapD
+  withSdwaOutput output (.ofFlags flags) exec inst
+    (fun coreMode => inheritedMath call core coreMode) MathResult.mapD
 
 /-- The template parameters of `gfx950_math<RegisterOmodCaptured, SdwaOmodCaptured,
 DenormGatesOmod, RejectExplicitStatus>`. -/
@@ -114,7 +114,8 @@ def CdnaOp.gfx950Cfg : CdnaOp → Gfx950MathCfg
   | .sin => { denormGatesOmod := true }
   | .cos => {}
 
-/-- The `UnaryOp` of a non-trigonometric operation. -/
+/-- The `UnaryOp` of a non-trigonometric operation; SIN and COS map to an unused `.rcp` (their
+callees are the trig entries). -/
 def CdnaOp.unaryOp : CdnaOp → UnaryOp
   | .rcp => .rcp
   | .rsq => .rsq
@@ -180,8 +181,8 @@ def inheritedHalfMath {n : Nat} (allowSdwa : Bool)
 flushing outside IEEE mode) is rejected in strict semantics after a check call with EXEC 0 and
 evaluated loose in best effort.
 Upstream: emulation/rocjitsu/lib/arith/src/math/cdna_half.cpp:39-63 @ e74d2436 -/
-def gfx950HalfMath {n : Nat} (call : BitVec 64 → BitVec n → BitVec 64 → Except RjError (MathResult n))
-    (flags inst : BitVec 64) (exec : BitVec n) : Except RjError (MathResult n) :=
+def gfx950HalfMath {n : Nat}
+    (call : BitVec 64 → BitVec n → BitVec 64 → Except RjError (MathResult n)) (flags inst : BitVec 64) (exec : BitVec n) : Except RjError (MathResult n) :=
   let semantics := flags &&& semanticsMask
   let activeOmod := inst &&& aluOmodMask != 0 && flags &&& fpFlushOutputDenormals != 0 &&
     flags &&& fpIeeeMode == 0

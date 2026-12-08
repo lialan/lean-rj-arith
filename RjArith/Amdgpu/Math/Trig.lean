@@ -67,7 +67,7 @@ def trigRoundEven (value : BitVec 64) (shift : Nat) : BitVec 64 :=
 /-- `fixed_to_float(value, fractional)`: a positive fixed-point value with `fractional` fraction
 bits to FP32, truncating to 24 significant bits (32-bit wrap-around as upstream).
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:35-44 @ e74d2436 -/
-def fixedToFloat (value : BitVec 64) (fractional : Nat) : BitVec 32 :=
+def trigFixedToFloat (value : BitVec 64) (fractional : Nat) : BitVec 32 :=
   if value == 0 then 0
   else
     let zeros := 64 - bitLen value.toNat
@@ -78,7 +78,7 @@ def fixedToFloat (value : BitVec 64) (fractional : Nat) : BitVec 32 :=
 /-- `linear_fraction(fraction, shift, reflected)`: round the linear coordinate to `shift` fewer
 bits, saturating within its 2^20 block, then scale back.
 Upstream: emulation/rocjitsu/lib/arith/src/math/trig_model.h:46-54 @ e74d2436 -/
-def linearFraction (fraction : BitVec 32) (shift : Nat) (reflected : Bool) : BitVec 32 :=
+def trigLinearFraction (fraction : BitVec 32) (shift : Nat) (reflected : Bool) : BitVec 32 :=
   let value := fraction - if reflected then 1 else 0
   let block := value >>> (20 + shift)
   let rounded := (value + ((1 : BitVec 32) <<< (shift - 1))) >>> shift
@@ -186,10 +186,11 @@ def trigEvaluate (bits : BitVec 32) (cosine : Bool) (denorm : Nat := 3) (quietSn
         let normalization := if index ≠ 0 then 0 else trigNormalization width
         let offsetShift := if index ≠ 0 then 0 else 4 * (if width < 25 then (25 - width) / 4 else 0)
         let linearInput : BitVec 64 :=
-          if index ≠ 0 then (linearFraction fraction 2 reflected).setWidth 64
+          if index ≠ 0 then (trigLinearFraction fraction 2 reflected).setWidth 64
           else fraction.setWidth 64 <<< offsetShift
         let linearInput :=
-          if index = 0 && reflected && (fraction.setWidth 64 <<< normalization) &&& 0xfffff == 0 then
+          if index = 0 && reflected &&
+              (fraction.setWidth 64 <<< normalization) &&& 0xfffff == 0 then
             linearInput - 1
           else linearInput
         let linearPrecision := if index ≠ 0 then 30 else 32 + normalization
@@ -204,9 +205,9 @@ def trigEvaluate (bits : BitVec 32) (cosine : Bool) (denorm : Nat := 3) (quietSn
           (zeroOriginShift normalization)).toInt
         let sum : Int := constant * 2 ^ (quadraticPrecision - 26) +
           linear * 2 ^ (quadraticPrecision - linearPrecision) + quadratic
-        fixedToFloat (BitVec.ofInt 64 sum) quadraticPrecision
+        trigFixedToFloat (BitVec.ofInt 64 sum) quadraticPrecision
       else
-        let linearInput := linearFraction fraction 4 reflected
+        let linearInput := trigLinearFraction fraction 4 reflected
         let product : Int := linearC * linearInput.toNat
         let absolute := BitVec.ofNat 64 product.natAbs
         let precision := if absolute.toNat ≥ 2 ^ 45 then 28 else 29
@@ -218,12 +219,20 @@ def trigEvaluate (bits : BitVec 32) (cosine : Bool) (denorm : Nat := 3) (quietSn
         let quadratic : Int :=
           if quadraticProduct ≤ bias then 0
           else -((quadraticProduct - bias + (1 <<< 29) - 1) >>> 29).toInt
-        fixedToFloat (BitVec.ofInt 64 (constant * 8 + linear + quadratic * 2)) 29
+        trigFixedToFloat (BitVec.ofInt 64 (constant * 8 + linear + quadratic * 2)) 29
   if result == 0 then 0
   else
-    let negative := (quadrant >>> 1).toNat ^^^ ((if cosine then 1 else 0) &&& quadrant.toNat &&& 1) ^^^
-      (if !cosine && bits >>> 31 != 0 then 1 else 0)
+    let negative := (quadrant >>> 1).toNat ^^^
+      ((if cosine then 1 else 0) &&& quadrant.toNat &&& 1) ^^^ (if !cosine && bits >>> 31 != 0 then 1 else 0)
     result ||| BitVec.ofNat 32 (negative * 2 ^ 31)
+
+-- sin(1/4 turn) = 1, cos(0) = 1, sin(1/2 turn) = +0, sin(1/8 turn) = 0x3f3504f4 (one ulp above the
+-- correctly rounded value), sin(+inf) = the default NaN.
+example : trigEvaluate 0x3e800000 false = 0x3f800000 := by decide +kernel
+example : trigEvaluate 0x00000000 true = 0x3f800000 := by decide +kernel
+example : trigEvaluate 0x3f000000 false = 0x00000000 := by decide +kernel
+example : trigEvaluate 0x3e000000 false = 0x3f3504f4 := by decide +kernel
+example : trigEvaluate 0x7f800000 false = 0xffc00000 := by decide +kernel
 
 /-! ### Gap G6: `round_even` shifts -/
 
@@ -286,7 +295,7 @@ def trigExceptions (width : Nat) (input result : BitVec 32) (cosine : Bool) (mod
 /-! ## FP32 (`trig.cpp`) -/
 
 /-- Whether `validate_semantics` rejects the flags (reserved semantics). -/
-def semanticsInvalid (flags : BitVec 64) : Bool :=
+def trigSemanticsInvalid (flags : BitVec 64) : Bool :=
   match validateSemantics flags with
   | .ok _ => false
   | .error _ => true
@@ -344,7 +353,7 @@ def trigF32 (cosine rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode :
     (d a : Vgpr 32) : Except RjError (MathResult 32) := do
   let report := reportsFpStatus flags
   if report && (rdna3 || flags &&& (fpFlushInputDenormals ||| fpFlushOutputDenormals) != 0 ||
-      semanticsInvalid flags) then throw .unsupportedFpStatus
+      trigSemanticsInvalid flags) then throw .unsupportedFpStatus
   Dpp.dispatch exec mode a fun mode exec a => do
     validate flags (mode &&& ~~~(aluNegA ||| aluAbsA ||| aluOmodMask ||| aluClamp))
       (fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpIeeeMode |||
@@ -436,7 +445,7 @@ def trigF16 (cosine rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode :
     (d a : Vgpr 32) : Except RjError (MathResult 32) := do
   let report := reportsFpStatus flags
   if report && (rdna3 || flags &&& (fpFlushInputDenormals ||| fpFlushOutputDenormals) != 0 ||
-      semanticsInvalid flags) then throw .unsupportedFpStatus
+      trigSemanticsInvalid flags) then throw .unsupportedFpStatus
   Dpp.dispatch exec mode a fun mode exec a => do
     validate flags (mode &&& ~~~(aluNegA ||| aluAbsA ||| aluOmodMask ||| aluClamp ||| aluHighA |||
         aluHighD))
