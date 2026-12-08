@@ -216,7 +216,7 @@ format-specific payload).
 Upstream: emulation/rocjitsu/lib/arith/src/common/packed16.h:41-50 @ e74d2436 -/
 def packedSpecial (bf16 : Bool) (bits : Nat) : Nat :=
   if bits = factorNan then (if bf16 then 0xfffd else 0xfe3d)
-  else if bf16 then bits >>> 16 % 0x10000
+  else if bf16 then (bits >>> 16) % 0x10000
   else (bits >>> 16 &&& 0x8000) ||| 0x7c00 ||| (bits >>> 13 &&& 1023)
 
 /-- `packed16::pack_f16(units, grid, frame_negative, fp16_ovfl)`: signed grid units rounded once

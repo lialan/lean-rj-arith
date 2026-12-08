@@ -63,7 +63,7 @@ def packedCoord (waveSize : Nat) (w : Word) (h : Nat) : Nat × Nat :=
   (2 * s.1 + h + 8 * (s.2 / 16), s.2 % 16)
 
 /-- A packed D word from its low and high 16-bit elements. -/
-def packWord (lo hi : Nat) : BitVec 32 := BitVec.ofNat 32 (lo % 0x10000 ||| hi % 0x10000 <<< 16)
+def packWord (lo hi : Nat) : BitVec 32 := BitVec.ofNat 32 (lo % 0x10000 ||| (hi % 0x10000) <<< 16)
 
 /-- The gfx11 output word of element (`row`, `col`): VGPR `row / groups`, lane
 `16 * (row % groups) + col` (`groups = lanes / 16`).
@@ -336,6 +336,11 @@ theorem packedField_inverse_64 : ∀ r < 2, ∀ l < 64, ∀ h < 2,
     (packedCoord 64 ⟨r, l⟩ h).1 < 16 ∧ (packedCoord 64 ⟨r, l⟩ h).2 < 16 ∧
       packedField 64 (packedCoord 64 ⟨r, l⟩ h).1 (packedCoord 64 ⟨r, l⟩ h).2 = ⟨r, l, 16 * h⟩ := by
   decide +kernel
+
+/-- `packWord` puts the low element in bits 0..15 and the high element in bits 16..31. -/
+theorem packWord_halves :
+    packWord 0x1234 0xabcd = 0xabcd1234 ∧ packWord 0x1ffff 0x2fffe = 0xfffeffff := by
+  decide
 
 /-- The gfx12 Wave32 DOT4 blocks visit K 0..3, 8..11, 4..7, 12..15. -/
 theorem wmmaGfx12W32K_blocks :
