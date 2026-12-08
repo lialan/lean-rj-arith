@@ -317,12 +317,11 @@ decodes it (`extend8`, an FP decoder).
   `multirows`, `blocksPerReg`, `perLane`, `outRegs`; `mfmaOutput` and its inverse
   `mfmaOutputCoord`; `mfmaSourceLane`/`mfmaSourceLocal`/`mfmaInputIndex` (`mfma_input_index`) for
   A and B; lane controls `mfmaASourceLane` (`rj_arith_mfma_a_source_lane`: CBSZ, ABID and the
-  broadcast group width), `mfmaALane`, `mfmaBLane` (BLGP) and `mfmaPermuteInput`. Per target,
-  `MfmaArch.aBlockLanes` gives the A broadcast group width of the signed-byte bindings (gfx908 full
-  wave; gfx90a `M`-lane blocks on every shape; gfx942/gfx950 `M`-lane blocks on batched shapes,
-  full wave on single-batch ones) and `MfmaArch.laneControls` whether CBSZ/ABID/BLGP apply at all
-  (not on gfx950 single-batch forms). FP bindings pass their own `ABlockLanes` template argument;
-  the table documents the integer bindings and the header text, it does not decide FP behaviour.
+  broadcast group width), `mfmaALane`, `mfmaBLane` (BLGP) and `mfmaPermuteInput`. Which group
+  width and controls a target uses is a property of each binding, not of the layout: the
+  signed-byte table is `Int.MfmaI8.binding` (`RjArith/Int/MatrixI8.lean`, checked against every
+  entry by `mfmaI8_bindings`); FP bindings define their own (gfx950 FP32 uses a different A rule,
+  `a_lane_f32_gfx950`, and B rule, `b_lane_perm_gfx950`, which are not here).
 - **CDNA sparse SMFMAC (`src/mfma/sparse_layout.h`).** `SmfmacLayout` (CDNA3/CDNA4 × 16-bit/8-bit),
   `smfmacSparseLoc` (compressed A element and selector nibble), `smfmacDenseLoc` (dense B) and the
   ABID metadata-set selection `smfmacIndexShift setBits controls` (`set_bits = M * K / 64`); the
@@ -342,16 +341,26 @@ decodes it (`extend8`, an FP decoder).
 - **Controls.** `mfmaCbszMask`, `mfmaAbidShift`, `mfmaBlgpShift`, `wmmaSignedA`, `wmmaSignedB`,
   `wmmaClamp`, `swmmacIndexKey1`/`2` and `matrixIgnoredFpFlags` (`kMatrixIgnoredFpFlags`).
 
-Not here yet, because no integer entry reaches them: the gfx1250 mixed-format layouts
-(`src/wmma/gfx1250_mixed.h`), FP8 WMMA decoders, scale operands, and `mfma_clamp_overflow`; FP units
-add them beside the existing definitions.
+A layout fixes where an element is, never the order in which a kernel combines elements:
+accumulation order and grouping (the gfx942-exact even/odd grouping, `sparse_float_row`'s order,
+the two CLAMP stages of gfx12 integer SWMMAC) stay in the kernels.
+
+Not covered yet (FP units add them beside the existing definitions): the gfx950 FP32 MFMA lane
+rules (`a_lane_f32_gfx950`, `b_lane_perm_gfx950`), 64-bit elements spread over two VGPRs (MFMA
+F64, gfx1251 WMMA F64), the gfx1250 mixed-format layouts (`src/wmma/gfx1250_mixed.h`), FP8/FP6/FP4
+decoders, scale operands, and `mfma_clamp_overflow`.
 
 The integer kernels state each output element over logical matrices (`MatrixI8.aElem`/`bElem`):
 `matrixI8Kernel_wrap` (`D[i][j] = C[i][j] + Σ_k A[i][k] * B[k][j]` modulo 2^32 for any output
 bijection), `matrixI8Elem_sat` (saturated once) and `matrixI8Elem_perPass` (gfx950, per
-16-element K pass); for whole calls `mfmaI8_gfx908_32x32x8_wrap` and `mfmaI8_wmma_wrap`; sparse
-`sparseI8Kernel_word`/`sparseI8Elem_wrap` and gfx12 `swmmacKernel_word`/`swmmacElem_wrap`; DOT
-lanes `dotLane_wrap` and `dotLane_clamp_signed`.
+16-element K pass); for whole calls `mfmaI8_gfx908_32x32x8_wrap` and `mfmaI8_wmma_wrap` (operand
+placement `mfmaI8_gfx908_32x32x8_placement`); sparse `sparseI8Kernel_word`/`sparseI8Elem_wrap`
+and gfx12 `swmmacKernel_word`/`swmmacElem_wrap`, for whole calls `smfmacI8_16x16x64_wrap` and
+`swmmacI32_iu8_w32_wrap`; DOT lanes `dotLane_wrap`, `dotLane_clamp_signed` and
+`dotLane_clamp_unsigned`. The vector-tested integer paths are tied to the
+helpers FP units reuse: `MatrixI8.index_eq_permuteInput` (`mfmaInputIndex` then
+`mfmaPermuteInput`), `SparseI8.pair_selected_wmma` (`gfx1250SparseSelected`) and
+`smfmacIndexShift_integer` (`smfmacIndexShift`).
 
 ## Semantics modes
 

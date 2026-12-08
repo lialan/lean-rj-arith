@@ -27,13 +27,18 @@ matrices `A` and `B` (`MatrixI8.aElem`, `MatrixI8.bElem`):
 
 * `D[i][j] = C[i][j] + Σ_k A[i][k] * B[k][j]` modulo 2^32 without saturation
   (`matrixI8Elem_wrap`, `matrixI8Kernel_wrap`; for whole calls `mfmaI8_gfx908_32x32x8_wrap` and
-  `mfmaI8_wmma_wrap`);
+  `mfmaI8_wmma_wrap`, with the operand placement of `mfmaI8_gfx908_32x32x8_placement`);
 * `D[i][j] = sat32 (C[i][j] + Σ_k …)` when saturating once (`matrixI8Elem_sat`), and per 16-element
   K pass on gfx950 (`matrixI8Elem_perPass`);
 * sparse forms: `sparseI8Kernel_word` with `sparseI8Elem_wrap` (old D plus the selected pair
   products) and the layout bijections `SparseI8.bijection_16`/`_32`/`_wmma`; gfx12 SWMMAC:
   `swmmacKernel_word` with `swmmacElem_wrap` (old D plus every selected product of both stages,
-  modulo 2^32) on `swmmacDest_bijection_32`/`_64`.
+  modulo 2^32) on `swmmacDest_bijection_32`/`_64`; for whole calls `smfmacI8_16x16x64_wrap` and
+  `swmmacI32_iu8_w32_wrap` (`swmmacI32_ok`).
+
+The integer index paths are the shared layout helpers: `MatrixI8.index_eq_permuteInput`
+(`matrix_i8_index` is `mfmaInputIndex` then `mfmaPermuteInput`), `SparseI8.pair_selected_wmma`
+(the gfx1250 IU8 selectors are `gfx1250SparseSelected`) and `smfmacIndexShift_integer`.
 
 Accumulation wraps or saturates as upstream: dense MFMA saturates under FP16_OVFL (gfx908/gfx90a
 ignore it; gfx950 single-batch forms with K > 16 saturate after every 16-element pass); SMFMAC
@@ -189,6 +194,36 @@ structure MfmaI8 where
   allowSaturation : Bool := true
   gfx950 : Bool := false
   deriving DecidableEq, Repr
+
+/-- The CDNA targets of the signed-byte MFMA bindings (`matrix_i8.cpp`). Integer only: the FP MFMA
+bindings have lane rules of their own (gfx950 FP32 broadcasts A within `M`-lane blocks even on
+single-batch shapes, falls back to `lane % 16` when the group is wider than the blocks and honours
+CBSZ/ABID/BLGP, `mfma_f32.cpp:242-254,399-413`), so this table must not be used for them.
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:66-210 @ e74d2436 -/
+inductive MfmaI8Target where
+  | gfx908
+  | gfx90a
+  | gfx942
+  | gfx950
+  deriving DecidableEq, Repr
+
+/-- The `evaluate` template arguments of the signed-byte MFMA binding of a shape on a CDNA target:
+gfx908 keeps the inherited full-wave A broadcast on every shape and ignores FP16_OVFL; gfx90a
+broadcasts A within adjacent `M`-lane blocks on every shape and ignores FP16_OVFL; gfx942 (the
+shared unsuffixed entries) broadcasts within `M`-lane blocks on batched shapes and over the full
+wave on single-batch shapes, and saturates the final sum under FP16_OVFL; gfx950 runs batched
+shapes through those shared entries, while its single-batch entries (`_gfx950` and the gfx950-only
+16x16x64/32x32x32) ignore CBSZ/ABID/BLGP and saturate per 16-element K pass. The mirrors are
+generated from this table, and the generated `mfmaI8_bindings` checks it against the template
+arguments of every entry.
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/matrix_i8.cpp:66-127,136-210 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_mfma.h:88-92,330-336 @ e74d2436 -/
+def MfmaI8.binding : MfmaI8Target → MfmaShape → MfmaI8
+  | .gfx908, s => { shape := s, allowSaturation := false }
+  | .gfx90a, s => { shape := s, aBlockLanes := s.m, allowSaturation := false }
+  | .gfx942, s => { shape := s, aBlockLanes := if s.batch > 1 then s.m else 0 }
+  | .gfx950, s =>
+    if s.batch > 1 then { shape := s, aBlockLanes := s.m } else { shape := s, gfx950 := true }
 
 /-- The `controls` bits a dense entry accepts: CBSZ/ABID/BLGP (`0x3ff`), or SIGNED_A/B and CLAMP
 on gfx1250.
@@ -674,5 +709,161 @@ theorem swmmacElem_wrap {n r : Nat} (cfg : Swmmac) (aVals : Nat → Nat → Int)
   simp only [swmmacElem, Bool.false_eq_true, ite_false]
   rw [ofInt_foldl_stages, BitVec.ofInt_toInt]
   simp only [BitVec.ofInt_mul]
+
+/-! ### The integer paths through the shared layout helpers
+
+The vector-tested integer kernels transcribe `matrix_i8_index` and the gfx1250 SWMMAC selector
+reads; these lemmas show they are the shared helpers that FP units reuse. -/
+
+/-- On CDNA, `matrix_i8_index` is `mfma_input_index` followed by `mfma_permute_input` (with four
+bytes per word), for every element whose unpermuted source lane is in the wave. -/
+theorem MatrixI8.index_eq_permuteInput (cfg : MatrixI8) (hw : cfg.wmma = false)
+    (index k batch : Nat) (controls : BitVec 64) (a : Bool)
+    (hl : mfmaSourceLane cfg.shape index k batch < 64) :
+    cfg.index index k batch controls a =
+      mfmaPermuteInput 4 cfg.aBlockLanes (mfmaInputIndex cfg.shape 4 index k batch) controls a := by
+  simp only [MatrixI8.index, hw, Bool.false_eq_true, ite_false, mfmaPermuteInput, mfmaInputIndex]
+  generalize mfmaSourceLane cfg.shape index k batch = lane at hl ⊢
+  generalize mfmaSourceLocal cfg.shape k = e
+  have hlane : flatIndex 64 4 lane e / 4 % 64 = lane := by
+    unfold flatIndex
+    omega
+  rw [hlane]
+  generalize (if a = true then mfmaALane lane controls cfg.aBlockLanes else mfmaBLane lane controls) = m
+  unfold flatIndex
+  omega
+
+private theorem shift_two_mod (w : BitVec 32) (s : Nat) :
+    ((w >>> s).toNat % 16) / 4 = (w >>> (s + 2)).toNat % 4 := by
+  simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [Nat.pow_add, ← Nat.div_div_eq_div_mul]
+  generalize w.toNat / 2 ^ s = x
+  show x % 16 / 4 = x / 4 % 4
+  omega
+
+/-- The gfx1250 IU8 SWMMAC selectors: the two dense K of 4-group `group` are the selections of
+compressed positions `2 group` and `2 group + 1` (`gfx1250SparseSelected` with `K / 4 = 32` entries
+per lane group, as the FP SWMMAC reads them). -/
+theorem SparseI8.pair_selected_wmma {ar ir : Nat} (cfg : SparseI8) (hw : cfg.wmma = true)
+    (controls : BitVec 64) (a : Vector (Vgpr 32) ar) (index : Vector (Vgpr 32) ir) (row group : Nat) :
+    (cfg.pair controls a index row group).2.2.1 = gfx1250SparseSelected index 32 row (2 * group) ∧
+    (cfg.pair controls a index row group).2.2.2 = gfx1250SparseSelected index 32 row (2 * group + 1) := by
+  simp only [SparseI8.pair, hw, ite_true, gfx1250SparseSelected]
+  have e1 : 2 * group / 2 = group := by omega
+  have e2 : (2 * group + 1) / 2 = group := by omega
+  have e3 : 2 * group / 32 = group / 16 := by omega
+  have e4 : (2 * group + 1) / 32 = group / 16 := by omega
+  have e5 : 2 * group % 32 / 16 = group % 16 / 8 := by omega
+  have e6 : (2 * group + 1) % 32 / 16 = group % 16 / 8 := by omega
+  have e7 : 2 * (2 * group % 32 % 16) = 4 * (group % 8) := by omega
+  have e8 : 2 * ((2 * group + 1) % 32 % 16) = 4 * (group % 8) + 2 := by omega
+  rw [e1, e2, e3, e4, e5, e6, e7, e8, shift_two_mod]
+  refine ⟨?_, rfl⟩
+  rw [Nat.mod_mod_of_dvd _ (by decide : 4 ∣ 16)]
+
+/-! ### Input placement and whole-call statements -/
+
+/-- Where the logical A and B of `V_MFMA_I32_32X32X8_I8` (gfx908) come from with no lane controls
+(`controls = 0`): A[i][k] is the sign-extended byte `k % 4` of the A VGPR at lane
+`32 (k / 4) + i`, and B[k][j] the byte `k % 4` of the B VGPR at lane `32 (k / 4) + j`. -/
+theorem mfmaI8_gfx908_32x32x8_placement (a b : Vector (Vgpr 64) 1) (i k : Nat) (hi : i < 32)
+    (hk : k < 8) :
+    MatrixI8.aElem ⟨⟨32, 8, 1⟩, false, 0⟩ 0 a 0 i k =
+      ((word a ⟨0, 32 * (k / 4) + i⟩ >>> (8 * (k % 4))).setWidth 8).signExtend 32 ∧
+    MatrixI8.bElem ⟨⟨32, 8, 1⟩, false, 0⟩ 0 b 0 k i =
+      ((word b ⟨0, 32 * (k / 4) + i⟩ >>> (8 * (k % 4))).setWidth 8).signExtend 32 := by
+  have hlane : mfmaSourceLane ⟨32, 8, 1⟩ i k 0 = 32 * (k / 4) + i := by
+    simp only [mfmaSourceLane, MfmaShape.perLane]
+    omega
+  have hloc : mfmaSourceLocal ⟨32, 8, 1⟩ k = k % 4 := by
+    simp only [mfmaSourceLocal, MfmaShape.perLane]
+  have ha : mfmaALane (32 * (k / 4) + i) 0 0 = 32 * (k / 4) + i := by
+    simp [mfmaALane, mfmaASourceLane]
+  have hb : mfmaBLane (32 * (k / 4) + i) 0 = 32 * (k / 4) + i := by
+    simp [mfmaBLane]
+  have hf := Field.ofFlat_flatIndex 64 4 (32 * (k / 4) + i) (k % 4) (by omega) (by decide)
+  have h0 : k % 4 / 4 = 0 := by omega
+  have h1 : k % 4 % 4 = k % 4 := by omega
+  simp only [MatrixI8.aElem, MatrixI8.bElem, MatrixI8.index, MatrixI8.signedA, MatrixI8.signedB,
+    matrixI8Decode, extend8, Bool.false_eq_true, ite_false, ite_true, Bool.not_false,
+    Bool.true_or, hlane, hloc, ha, hb, hf, h0, h1, Field.bits, Field.read, Field.word]
+  constructor <;> first | trivial | rfl
+
+private theorem resolve_fp16Ovfl (flags : BitVec 64) :
+    resolveCompatibility flags semStrictWithFpStatus &&& fp16Ovfl = flags &&& fp16Ovfl := by
+  unfold resolveCompatibility semanticsMask semCompatibility semStrictWithFpStatus fp16Ovfl
+  split <;> bv_decide
+
+/-- `V_SMFMAC_I32_16X16X64_I8` (unsuffixed) without FP16_OVFL: every successful call gives
+`D[i][j] = D_old[i][j] + Σ_g (a0 * B[k0][j] + a1 * B[k1][j])` modulo 2^32 over the 16 compressed
+4-groups `g` of row `i` (`SparseI8.pair`: the two A bytes and the two dense K their 2:4 metadata
+selects). -/
+theorem smfmacI8_16x16x64_wrap (flags controls : BitVec 64) (d d' : Vector (Vgpr 64) 4)
+    (a : Vector (Vgpr 64) 2) (b : Vector (Vgpr 64) 4) (index : Vector (Vgpr 64) 1)
+    (ho : flags &&& fp16Ovfl = 0)
+    (h : smfmacI8 { m := 16, k := 64 } flags controls d a b index = .ok d')
+    (i j : Nat) (hi : i < 16) (hj : j < 16) :
+    word d' (SparseI8.output ⟨16, 64, false⟩ i j) =
+      word d (SparseI8.output ⟨16, 64, false⟩ i j) + (List.range 16).foldl (fun s g =>
+        let p := SparseI8.pair ⟨16, 64, false⟩ controls a index i g
+        s + (p.1 * SparseI8.bElem ⟨16, 64, false⟩ controls b p.2.2.1 j +
+          p.2.1 * SparseI8.bElem ⟨16, 64, false⟩ controls b p.2.2.2 j)) 0 := by
+  have hr := resolve_fp16Ovfl flags
+  rw [ho] at hr
+  simp only [smfmacI8] at h
+  cases hv : validate (resolveCompatibility flags semStrictWithFpStatus)
+      (controls &&& ~~~SmfmacI8.allowed { m := 16, k := 64 })
+      (matrixIgnoredFpFlags ||| fpDx10ClampOff) with
+  | error e => simp [hv, bind, Except.bind] at h
+  | ok u =>
+    simp [hv, hr, bind, Except.bind, pure, Except.pure] at h
+    subst h
+    rw [sparseI8Kernel_word ⟨16, 64, false⟩ (SparseI8.bijection_16 64) controls false false d a b
+      index i j ⟨hi, hj⟩, sparseI8Elem_wrap]
+    rfl
+
+/-- A successful gfx12 integer SWMMAC call is its kernel on the instruction flags. -/
+theorem swmmacI32_ok {n dr ar br ir : Nat} (cfg : Swmmac) (flags inst : BitVec 64)
+    (d d' : Vector (Vgpr n) dr) (a : Vector (Vgpr n) ar) (b : Vector (Vgpr n) br)
+    (index : Vector (Vgpr n) ir) (h : swmmacI32 cfg flags inst d a b index = .ok d') :
+    d' = swmmacKernel cfg inst d a b index := by
+  simp only [swmmacI32] at h
+  cases h1 : validateSemantics (resolveCompatibility flags semStrict) with
+  | error e => rw [h1] at h; cases h
+  | ok u =>
+    rw [h1] at h
+    by_cases h2 : (inst >>> 32 != 0) = true
+    · simp only [h2, ite_true, bind, Except.bind] at h
+      cases h
+    · simp only [h2, Bool.false_eq_true, ite_false, bind, Except.bind] at h
+      cases h3 : validate (resolveCompatibility flags semStrict)
+          (inst &&& ~~~(wmmaSignedA ||| wmmaSignedB ||| wmmaClamp |||
+            SwmmacIndex.mask cfg.bits cfg.k cfg.waveSize)) with
+      | error e => rw [h3] at h; cases h
+      | ok v =>
+        rw [h3] at h
+        cases h
+        rfl
+
+/-- `V_SWMMAC_I32_16X16X32_IU8` (gfx12, Wave32) without CLAMP: every successful call gives
+`D[i][j] = D_old[i][j] + Σ A[i][ck] * B[selected][j]` modulo 2^32 over the 16 compressed positions
+(in the two stage orders), with A and B extended per SIGNED_A and SIGNED_B and the dense K chosen by
+the metadata set that INDEX_KEY selects. -/
+theorem swmmacI32_iu8_w32_wrap (flags inst : BitVec 64) (d d' : Vector (Vgpr 32) 8)
+    (a : Vector (Vgpr 32) 2) (b : Vector (Vgpr 32) 4) (index : Vector (Vgpr 32) 1)
+    (hc : inst &&& wmmaClamp = 0)
+    (h : swmmacI32 ⟨8, 32, 32⟩ flags inst d a b index = .ok d') (i j : Nat) (hi : i < 16)
+    (hj : j < 16) :
+    word d' (swmmacDest 32 i j) =
+      (List.range 2).foldl (fun acc stage => (List.range 8).foldl (fun acc l =>
+        let ck := wmmaGfx12IntegerStageK stage l
+        acc + BitVec.ofInt 32 (Swmmac.aElem ⟨8, 32, 32⟩ inst a i ck) *
+          BitVec.ofInt 32 (Swmmac.bElem ⟨8, 32, 32⟩ inst b
+            (Swmmac.selected ⟨8, 32, 32⟩ (SwmmacIndex.shift 8 32 32 inst) index i ck) j)) acc)
+        (word d (swmmacDest 32 i j)) := by
+  rw [swmmacI32_ok _ _ _ _ _ _ _ _ h, swmmacKernel_word ⟨8, 32, 32⟩ swmmacDest_bijection_32 inst
+    d a b index i j ⟨hi, hj⟩]
+  simp only [hc, bne_self_eq_false]
+  exact swmmacElem_wrap _ _ _ _ _ _ _
 
 end RjArith.Int

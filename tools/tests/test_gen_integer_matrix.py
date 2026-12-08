@@ -47,12 +47,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert rc == 0, out
 
     # A hand edit is reported with a diff.
-    old = 'Int.mfmaI8 { shape := ⟨32, 8, 1⟩, allowSaturation := false }'
+    old = 'Int.mfmaI8 (.binding .gfx908 ⟨32, 8, 1⟩)'
     assert old in committed
     with open(target, 'w') as f:
-        f.write(committed.replace(old, 'Int.mfmaI8 { shape := ⟨32, 8, 1⟩ }', 1))
+        f.write(committed.replace(old, 'Int.mfmaI8 (.binding .gfx90a ⟨32, 8, 1⟩)', 1))
     rc, out = run('--check', '--root', tmp)
-    assert rc == 1 and '+  Int.mfmaI8 { shape := ⟨32, 8, 1⟩, allowSaturation := false }' in out \
+    assert rc == 1 and '+  Int.mfmaI8 (.binding .gfx908 ⟨32, 8, 1⟩)' in out \
         and 'differs' in out, out
 
 # Usage errors.
