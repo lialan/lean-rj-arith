@@ -46,7 +46,8 @@ inductive WidenPolicy where
   | e5m3
   deriving DecidableEq, Repr
 
-/-- The source format a policy decodes: E5M3, FNUZ on gfx942, OCP E4M3/E5M2 otherwise. -/
+/-- The source format a policy decodes: E5M3, FNUZ on gfx942, OCP E4M3/E5M2 otherwise.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_conversion.cpp:70-88 @ e74d2436 -/
 def WidenPolicy.format (p : WidenPolicy) (bf8 : Bool) : Format :=
   match p with
   | .e5m3 => Conversion.e5m3
@@ -139,7 +140,8 @@ def narrowKnown (stochastic half : Bool) : BitVec 64 :=
   aluAbsA ||| aluNegA ||| (if stochastic then cvtByte3 else aluAbsB ||| aluNegB ||| aluHighD) |||
     (if half then aluHighA else 0)
 
-/-- ABS then NEG on FP32 bits, as the narrowing loop applies them. -/
+/-- ABS then NEG on FP32 bits, as the narrowing loop applies them.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:85-91 @ e74d2436 -/
 def absNeg (abs neg : Bool) (x : BitVec 32) : BitVec 32 :=
   (if abs then x &&& 0x7fffffff else x) ^^^ (if neg then 0x80000000 else 0)
 
@@ -215,11 +217,13 @@ structure NarrowEntry where
   cdna : Bool := true
   deriving DecidableEq, Repr
 
-/-- The entry's policy for `mode` (E5M3 under CLAMP where the entry allows it). -/
+/-- The entry's policy for `mode` (E5M3 under CLAMP where the entry allows it).
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:465 @ e74d2436 -/
 def NarrowEntry.policy (e : NarrowEntry) (mode : BitVec 64) : Fp8Policy :=
   if e.clampE5m3 && mode &&& aluClamp != 0 then .e5m3 else e.base
 
-/-- The controls the entry hands to `convert` (`cdna_narrow_mode` where it applies). -/
+/-- The controls the entry hands to `convert` (`cdna_narrow_mode` where it applies).
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:466-471 @ e74d2436 -/
 def NarrowEntry.mode (e : NarrowEntry) (stochastic : Bool) (mode : BitVec 64) : BitVec 64 :=
   if e.cdna then cdnaNarrowMode stochastic mode (e.policy mode) else mode
 
@@ -249,6 +253,31 @@ theorem fp8_examples :
     narrowLane false false false false false .gfx12 aluNegA 0 0x12345678 0x3f800000 0x3f800000 =
       0x123438b8 ∧
     narrowLane false false true false false .ocp 0 16 0 0xc0003c00 0 = 0xc0380000 := by
+  decide +kernel
+
+/-! ## Lemmas -/
+
+/-- Widening is exact: every non-NaN OCP E4M3 and E5M2 code (infinities included) widened to FP32
+and narrowed back with the OCP policy (nearest even, no saturation) is the same code. -/
+theorem widenCode_narrow_ocp : ∀ c, c < 256 → let x : BitVec 32 := BitVec.ofNat 32 c
+    (x &&& 0x7f = 0x7f ∨
+      narrowFp8 false .nearestEven (widenCode .ocpSignedNan false x) false .ocp = x) ∧
+    (x &&& 0x7f > 0x7c ∨
+      narrowFp8 true .nearestEven (widenCode .ocpSignedNan true x) false .ocp = x) := by
+  decide +kernel
+
+/-- Every FNUZ FP8 and BF8 code but the NaN `0x80` round-trips through the gfx942 widening and
+the FNUZ narrowing. -/
+theorem widenCode_narrow_fnuz : ∀ c, c < 256 → let x : BitVec 32 := BitVec.ofNat 32 c
+    x = 0x80 ∨
+      (narrowFp8 false .nearestEven (widenCode .gfx942 false x) false .fnuz = x ∧
+       narrowFp8 true .nearestEven (widenCode .gfx942 true x) false .fnuz = x) := by
+  decide +kernel
+
+/-- Every unsigned E5M3 code but the NaN `0xff` round-trips through the E5M3 widening and
+narrowing. -/
+theorem widenCode_narrow_e5m3 : ∀ c, c < 255 → let x : BitVec 32 := BitVec.ofNat 32 c
+    narrowFp8 false .nearestEven (widenCode .e5m3 false x) false .e5m3 = x := by
   decide +kernel
 
 end RjArith.Amdgpu.Conversion.Fp8

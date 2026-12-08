@@ -34,6 +34,7 @@ import sys
 SRC_DIR = 'emulation/rocjitsu/lib/arith/src/conversion'
 FILES = ['fp8_conversion.cpp', 'fp8_narrow.cpp', 'scaled_narrow.cpp', 'scaled_widen.cpp',
          'wide_scaled_narrow.cpp', 'wide_scaled_widen.cpp']
+HEADER_SRC = 'emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h'
 OUT = os.path.join('RjArith', 'Api', 'ConversionLowp.lean')
 ENTRIES = 223
 
@@ -68,53 +69,68 @@ open RjArith RjArith.Float.Narrow RjArith.Amdgpu.Conversion
 namespace ConversionLowp
 
 /-- Whether outputs are NaN-free (docs/SPEC.md §3): mode 0, and for entries resolving
-Compatibility to Loose (`looseCompat`) also modes 1 and 7 (`nan_freedom` of the inventory). -/
+Compatibility to Loose (`looseCompat`) also modes 1 and 7 (`nan_freedom` of the inventory).
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:16-22 @ @SHA@
+Spec: docs/SPEC.md §3 "NaN freedom" -/
 def freeIn (looseCompat : Bool) (flags : BitVec 64) : Bool :=
   let s := flags &&& semanticsMask
   s == semLoose || (looseCompat && (s == semBestEffort || s == semCompatibility))
 
 /-- The result of a conversion: `d` as `fmt` elements; with `nanFree`, the `written` elements of the
-written lanes are NaN-free, everything else is exact. -/
+written lanes are NaN-free, everything else is exact.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:88-95 @ @SHA@
+Spec: docs/SPEC.md §3 "NaN freedom" -/
 def lowpOut {n r : Nat} (fmt : ElemFormat) (nanFree : Bool) (written : Nat → Bool)
     (res : Out n r) : MirrorOut :=
   let free : Freedom n := if nanFree then Freedom.written res.written written else Freedom.exact
   let d : OutOperand n := { name := "d", layout := ⟨fmt, r⟩, rep := res.d, free }
   .single (.vgprs d)
 
-/-- The instruction controls: the `mode` value parameter, or the frame's instruction flags. -/
+/-- The instruction controls: the `mode` value parameter (FP8 narrowing with an explicit policy),
+or the frame's instruction flags.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:119-121 @ @SHA@
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1696 @ @SHA@ -/
 def readMode (f : Frame) (modeWord : Bool) : Except RjError (BitVec 64) :=
   if modeWord then f.word "mode" 64 else f.instructionFlags
 
-/-- Register `k` of a multi-VGPR operand, zero past its last register. -/
+/-- Register `k` of a multi-VGPR operand, zero past its last register (A[1] exists only for
+stochastic FP32 FP4).
+Upstream: @SRC_DIR@/scaled_narrow.cpp:54-57 @ @SHA@ -/
 def vgprAt {n r : Nat} (v : Vector (Vgpr n) r) (k : Nat) : Vgpr n :=
   if h : k < r then v[k] else Vector.replicate n 0
 
-/-- All elements written. -/
+/-- All elements written (whole destination registers).
+Upstream: @SRC_DIR@/fp8_conversion.cpp:111-117 @ @SHA@ -/
 def allElems : Nat → Bool := fun _ => true
 
 /-- The written FP8/BF8 byte(s) of a narrowing: the CVT_BYTE byte (`single`), else the pair in
-the low or HIGH_D half. -/
+the low or HIGH_D half.
+Upstream: @SRC_DIR@/fp8_narrow.cpp:73-74 @ @SHA@ -/
 def byteElems (single : Bool) (mode : BitVec 64) : Nat → Bool :=
   let s := if single then cvtByte mode else if mode &&& aluHighD != 0 then 2 else 0
   if single then (· == s) else fun i => i == s || i == s + 1
 
-/-- The written FP16 half of a single FP16 result (HIGH_D). -/
+/-- The written FP16 half of a single FP16 result (HIGH_D).
+Upstream: @SRC_DIR@/fp8_conversion.cpp:100-101 @ @SHA@ -/
 def halfElem (mode : BitVec 64) : Nat → Bool :=
   (· == if mode &&& aluHighD != 0 then 1 else 0)
 
-/-- The NaN-freedom element format of an FP8/BF8 narrowing destination. -/
+/-- The NaN-freedom element format of an FP8/BF8 narrowing destination.
+Upstream: @SRC_DIR@/fp8_narrow.h:16 @ @SHA@ -/
 def narrowFormat (bf8 : Bool) (p : Fp8Policy) : ElemFormat :=
   if p == .fnuz then (if bf8 then .bf8E5M2Fnuz else .fp8E4M3Fnuz)
   else if bf8 then .bf8E5M2 else .fp8E4M3
 
-/-- The element format of a scaled narrowing destination. -/
+/-- The element format of a scaled narrowing destination.
+Upstream: @SRC_DIR@/scaled_narrow.h:11 @ @SHA@ -/
 def destFormat : Dest → ElemFormat
   | .fp8 => .fp8E4M3
   | .bf8 => .bf8E5M2
   | .fp4 => .fp4
   | .fp6 | .bf6 => .fp6
 
-/-- The element format of a widening destination. -/
+/-- The element format of a widening destination.
+Upstream: @SRC_DIR@/scaled_widen.h:11 @ @SHA@ -/
 def widenFormat : Scaled.WDest → ElemFormat
   | .f32 => .f32
   | .f16 => .f16
@@ -589,7 +605,8 @@ def generate(entries, sha):
     w('')
     w(f'/-- The low-precision conversion registry: the {ENTRIES} entry points of `fp8_conversion.cpp`,')
     w('`fp8_narrow.cpp`, `scaled_narrow.cpp`, `scaled_widen.cpp`, `wide_scaled_narrow.cpp` and')
-    w('`wide_scaled_widen.cpp`. -/')
+    w('`wide_scaled_widen.cpp`.')
+    w(f'Upstream: {HEADER_SRC}:119-2803 @ {sha} -/')
     w('def registry : List (String × Mirror) :=')
     w('  mirrors% [' + ',\n    '.join(', '.join(names[i:i + 2]) for i in range(0, len(names), 2))
       + ']')

@@ -32,7 +32,8 @@ open RjArith RjArith.Float RjArith.Float.Narrow
 
 /-! ## Scales -/
 
-/-- The scale exponent field, bits 23..30 of an FP32 scale operand. -/
+/-- The scale exponent field, bits 23..30 of an FP32 scale operand.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_narrow.cpp:86 @ e74d2436 -/
 def scaleExponent (scale : BitVec 32) : Nat := ((scale >>> 23) &&& 255).toNat
 
 /-- The exact reciprocal of the scale `2^(e - 127)` as FP32 bits: `2^(127 - e)`, the subnormal
@@ -74,7 +75,8 @@ def scaleElem (src : Source) (flushInput : Bool) (exponent : Nat) (raw : BitVec 
   if exponent == 255 then (decoded &&& 0x80000000) ||| 0x7fc00000
   else Host.mulF32 decoded (inverseScale exponent)
 
-/-- The rounding of an element: nearest even, or stochastic with `seed`. -/
+/-- The rounding of an element: nearest even, or stochastic with `seed`.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_narrow.cpp:99-101 @ e74d2436 -/
 def rounding (stochastic : Bool) (seed : BitVec 32) : Narrow.Rounding :=
   if stochastic then .stochastic seed else .nearestEven
 
@@ -129,7 +131,8 @@ def narrow {n : Nat} (src : Source) (dst : Dest) (stochastic : Bool) (flags : Bi
 
 /-! ## Widening -/
 
-/-- Source formats of scaled widening (`ScaledSource`). -/
+/-- Source formats of scaled widening (`ScaledSource`).
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen.h:10 @ e74d2436 -/
 inductive WSource where
   | fp4
   | fp8
@@ -138,7 +141,8 @@ inductive WSource where
   | bf6
   deriving DecidableEq, Repr
 
-/-- The OCP format of a scaled widening source. -/
+/-- The OCP format of a scaled widening source.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_widen.cpp:20-36 @ e74d2436 -/
 def WSource.format : WSource → Format
   | .fp4 => .fp4E2M1
   | .fp8 => .fp8E4M3
@@ -149,7 +153,8 @@ def WSource.format : WSource → Format
 /-- Element width in bits. -/
 def WSource.bits (s : WSource) : Nat := s.format.width
 
-/-- Destination formats of scaled widening (`ScaledDestination`). -/
+/-- Destination formats of scaled widening (`ScaledDestination`).
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen.h:11 @ e74d2436 -/
 inductive WDest where
   | f32
   | f16
@@ -250,6 +255,25 @@ theorem scaled_examples :
     widenLane 1 .fp4 .bf16 true false 0 0 0 0x77 0x7f000000 = #v[(0x7f807f80 : BitVec 32)] ∧
     encodeScaledWiden .bf16 0x7f7ff000 true false = 0x7f7f ∧
     widenLane 1 .fp8 .f16 false false 0 16 0x1234 0x38 0x7f800000 = #v[(0xfe001234 : BitVec 32)] := by
+  decide +kernel
+
+/-! ## Lemmas -/
+
+/-- Widening is exact: every FP4, FP6 and BF6 code widened to FP32 and narrowed back with the
+gfx950 rules (nearest even) is the same code. -/
+theorem toF32_narrow_finite : ∀ c, c < 64 → let x : BitVec 32 := BitVec.ofNat 32 c
+    scaledNarrowEncode .fp6 true .nearestEven (toF32 .fp6E2M3 x) false = x ∧
+    scaledNarrowEncode .bf6 true .nearestEven (toF32 .fp6E3M2 x) false = x ∧
+    (c ≥ 16 ∨ scaledNarrowEncode .fp4 true .nearestEven (toF32 .fp4E2M1 x) false = x) := by
+  decide +kernel
+
+/-- Every non-NaN FP8/BF8 code (BF8 infinities included) round-trips through the gfx950 scaled
+decoding and the gfx950 scaled narrowing at scale 1. -/
+theorem decodeGfx950_narrow : ∀ c, c < 256 → let x : BitVec 32 := BitVec.ofNat 32 c
+    (x &&& 0x7f = 0x7f ∨
+      scaledNarrowEncode .fp8 true .nearestEven (decodeGfx950 .fp8 x) false = x) ∧
+    (x &&& 0x7f > 0x7c ∨
+      scaledNarrowEncode .bf8 true .nearestEven (decodeGfx950 .bf8 x) false = x) := by
   decide +kernel
 
 end RjArith.Amdgpu.Conversion.Scaled

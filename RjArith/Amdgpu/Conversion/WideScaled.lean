@@ -27,13 +27,15 @@ Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_widen.cpp:1-11
 namespace RjArith.Amdgpu.Conversion.WideScaled
 open RjArith RjArith.Float RjArith.Float.Narrow RjArith.Amdgpu.Conversion.Scaled
 
-/-- Field width of a narrowing destination. -/
+/-- Field width of a narrowing destination.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_narrow.cpp:56-58 @ e74d2436 -/
 def destBits : Dest → Nat
   | .fp4 => 4
   | .fp6 | .bf6 => 6
   | .fp8 | .bf8 => 8
 
-/-- Elements per lane: 32 on gfx950, 16 FP6/BF6 or 8 others on gfx1250. -/
+/-- Elements per lane: 32 on gfx950, 16 FP6/BF6 or 8 others on gfx1250.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_narrow.cpp:59 @ e74d2436 -/
 def elements (bits : Nat) (gfx1250 : Bool) : Nat :=
   if gfx1250 then (if bits == 6 then 16 else 8) else 32
 
