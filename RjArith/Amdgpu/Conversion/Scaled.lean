@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Float.Narrow
+import RjArith.Amdgpu.Policy
 import RjArith.Amdgpu.Conversion.LowpEncoding
 
 /-!
@@ -123,8 +124,9 @@ def narrow {n : Nat} (src : Source) (dst : Dest) (stochastic : Bool) (flags : Bi
   let shift :=
     if stochastic || dst == .fp4 then 8 * cvtByte mode
     else if mode &&& aluHighD != 0 then 16 else 0
-  let saturate := flags &&& fp16Ovfl != 0
-  let flushInput := flags &&& fpFlushInputDenormals != 0
+  let g := GuestFp.ofFlags flags
+  let saturate := g.fp16Ovfl
+  let flushInput := g.flushIn
   return ⟨writeExec exec #v[d] fun lane =>
     #v[narrowLane src dst stochastic saturate flushInput shift d[lane] a0[lane] a1[lane] b[lane]
       scale[lane]], exec⟩
@@ -232,7 +234,8 @@ def widen {n : Nat} (r : Nat) (src : WSource) (dst : WDest) (packed : Bool) (fla
   let flags := resolveCompatibility flags semStrict
   validate flags (mode &&& ~~~(widenKnown src dst packed)) fpFlushOutputDenormals
   if exec == 0 then return .unchanged d
-  let flushOutput := flags &&& fpFlushOutputDenormals != 0
+  let g := GuestFp.ofFlags flags
+  let flushOutput := g.flushOut
   let shift :=
     if packed && src != .fp4 then (if mode &&& aluHighA != 0 then 16 else 0) else 8 * cvtByte mode
   let dShift := if mode &&& aluHighD != 0 then 16 else 0

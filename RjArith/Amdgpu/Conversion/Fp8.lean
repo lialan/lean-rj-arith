@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.Dpp
 import RjArith.Float.Narrow
+import RjArith.Amdgpu.Policy
 import RjArith.Amdgpu.Conversion.LowpEncoding
 
 /-!
@@ -104,7 +105,8 @@ def widenWave32 (r : Nat) (bf8 packed half : Bool) (policy : WidenPolicy) (flags
       else policy
     let shift := if packed then (if mode &&& aluHighA != 0 then 16 else 0) else 8 * cvtByte mode
     let dShift := if mode &&& aluHighD != 0 then 16 else 0
-    let ovfl := flags &&& fp16Ovfl != 0
+    let g := GuestFp.ofFlags flags
+    let ovfl := g.fp16Ovfl
     return ⟨writeExec exec d fun lane =>
       widenLane r bf8 packed half ovfl p shift dShift (regLane d 0 lane) a[lane], exec⟩
   if mode >>> 32 != 0 then
@@ -179,8 +181,9 @@ def narrowWave32 (bf8 stochastic half : Bool) (policy : Fp8Policy) (flags : BitV
     validate flags (mode &&& ~~~(narrowKnown stochastic half))
       (if policy == .gfx950 then fpFlushOutputDenormals else 0)
     if exec == 0 then return .unchanged #v[d]
-    let saturate := !half && flags &&& fp16Ovfl != 0
-    let flushOut := policy == .gfx950 && flags &&& fpFlushOutputDenormals != 0
+    let g := GuestFp.ofFlags flags
+    let saturate := !half && g.fp16Ovfl
+    let flushOut := policy == .gfx950 && g.flushOut
     let shift :=
       if stochastic then 8 * cvtByte mode else if mode &&& aluHighD != 0 then 16 else 0
     return ⟨writeExec exec #v[d] fun lane =>

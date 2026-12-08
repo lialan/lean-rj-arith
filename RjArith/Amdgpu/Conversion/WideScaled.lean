@@ -95,8 +95,9 @@ def narrow {n ra rb : Nat} (r : Nat) (src : Source) (dst : Dest) (stochastic gfx
   validate flags mode (if !gfx1250 || src == .f32 then fpFlushInputDenormals else 0)
   if gfx1250 && semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
   if exec == 0 then return .unchanged d
-  let saturate := flags &&& fp16Ovfl != 0
-  let flushInput := flags &&& fpFlushInputDenormals != 0
+  let g := GuestFp.ofFlags flags
+  let saturate := g.fp16Ovfl
+  let flushInput := g.flushIn
   return ⟨writeExec exec d fun lane =>
     let scale := if stochastic || (!gfx1250 && src == .f32) then c[lane] else regLane b 0 lane
     let seed := if stochastic then regLane b 0 lane else 0
@@ -137,8 +138,9 @@ def widen {n ra : Nat} (r : Nat) (src : WSource) (dst : WDest) (byteScale : Bool
   if byteScale && semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
   let scaleShift := if byteScale then 8 * cvtByte mode else 23
   if exec == 0 then return .unchanged d
-  let saturate := byteScale && flags &&& fp16Ovfl != 0
-  let flushOutput := !byteScale && flags &&& fpFlushOutputDenormals != 0
+  let g := GuestFp.ofFlags flags
+  let saturate := byteScale && g.fp16Ovfl
+  let flushOutput := !byteScale && g.flushOut
   return ⟨writeExec exec d fun lane =>
     widenLane r src dst byteScale saturate flushOutput scaleShift ra (regLane a · lane) b[lane],
     exec⟩
