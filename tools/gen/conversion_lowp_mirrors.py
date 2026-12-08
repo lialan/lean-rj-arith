@@ -17,9 +17,9 @@ parameter name from inventory/db/entry_points.jsonl (`mode` value parameters are
 writes one mirror per entry (a builder of the generated module at those arguments), the per-entry
 `_eq` theorems and the registry. The pinned short commit comes from inventory/upstream.lock.json.
 
-The `_gfx9` wrappers of older_cdna.cpp are not generated: they forward to `_gfx942` entry points
-of the basic conversions, which are not translated on this branch (see
-`RjArith.Amdgpu.Conversion.Lowp.OlderCdna.wrap`).
+The `_gfx9` wrappers of older_cdna.cpp are not generated: they forward to basic-conversion entry
+points (30 to `_gfx942` ones, 24 to unsuffixed RDNA ones), which are not translated on this branch
+(see `RjArith.Amdgpu.Conversion.Lowp.OlderCdna.wrap`).
 
 Usage: conversion_lowp_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
