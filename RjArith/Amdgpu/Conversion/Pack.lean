@@ -211,20 +211,26 @@ inductive PackedOp where
   | unsigned
   deriving DecidableEq, Repr
 
-/-- One packed element (`narrow<Op>`): ABS and NEG at operand A's positions of `mode`, then
-FP16 rounded toward zero (input flushing, output flushing as tiny-result flushing, `FP16_OVFL`
-saturation, no output modifiers), or the `float` truncated toward zero and saturated to a
-16-bit integer (NaN gives 0, unsigned clamps values not above 0 to 0).
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/packed_conversion.cpp:20-44 @ e74d2436
+/-- The FP16 policy of `narrow<HalfRtz>`: the guest controls with the rounding forced toward
+zero, through `float_policy` without instruction controls (input flushing, output flushing as
+tiny-result flushing, `FP16_OVFL` saturation, no output modifiers).
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/packed_conversion.cpp:29-32 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float_conversion.h:22-39 @ e74d2436 -/
-def packedNarrow (op : PackedOp) (flags : BitVec 64) (raw : BitVec 32) (mode : BitVec 64) :
+def halfRtzPolicy (flags : BitVec 64) : ToFloat :=
+  let g := GuestFp.ofFlags ((flags &&& ~~~fpRoundMask) ||| fpRoundZero)
+  floatPolicy g 0 g.fp16Ovfl
+
+/-- One packed element (`narrow<Op>`): ABS and NEG at operand A's positions of `mode`, then
+FP16 by `rtz` (the call's `halfRtzPolicy`, built once per call), or the `float` truncated toward
+zero and saturated to a 16-bit integer (NaN gives 0, unsigned clamps values not above 0 to 0).
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/packed_conversion.cpp:20-44 @ e74d2436 -/
+def packedNarrow (op : PackedOp) (rtz : ToFloat) (raw : BitVec 32) (mode : BitVec 64) :
     BitVec 32 :=
   let raw := if mode &&& aluAbsA != 0 then raw &&& 0x7fffffff else raw
   let raw := if mode &&& aluNegA != 0 then raw ^^^ 0x80000000 else raw
   match op with
   | .halfRtz =>
-    let g := GuestFp.ofFlags ((flags &&& ~~~fpRoundMask) ||| fpRoundZero)
-    let r : BitVec 16 := (floatPolicy g 0 g.fp16Ovfl).float .f32 .f16 raw
+    let r : BitVec 16 := rtz.float .f32 .f16 raw
     r.setWidth 32
   | .signed => f32ToInteger true 16 .towardZero .zero raw &&& 0xffff
   | .unsigned => f32ToInteger false 16 .towardZero .zero raw &&& 0xffff
@@ -256,8 +262,9 @@ def packedCore (op : PackedOp) (allowSdwa : Bool) (flags inst : BitVec 64) (exec
   let inst := if sdwa then rdna3OutputModifiers g inst else inst
   if exec == 0 then return Result.unchanged #v[d]
   let output := sdwaOutputPolicy g (inst &&& 0xffffffff)
+  let rtz := halfRtzPolicy flags
   return ⟨#v[Vgpr.mapExec exec d fun i =>
-    let r := packedNarrow op flags a[i] inst ||| (packedNarrow op flags b[i] (inst >>> 1) <<< 16)
+    let r := packedNarrow op rtz a[i] inst ||| (packedNarrow op rtz b[i] (inst >>> 1) <<< 16)
     if sdwa then sdwaFinalizeF16 output (r &&& 0xffff) ||| (sdwaFinalizeF16 output (r >>> 16) <<< 16)
     else r], exec⟩
 

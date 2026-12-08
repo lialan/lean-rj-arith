@@ -40,11 +40,11 @@ def narrowFloat16 (fmt : F16Format) (r : Narrow.Rounding) (raw : BitVec 32) (sat
   h.setWidth 32
 
 /-- gfx950 BF16-to-FP32 widening (`widen_bf16_gfx950`): the selected half, ABS and NEG, input
-flushing, NaN quieting, the RDNA3-gated OMOD and CLAMP on FP32, then output flushing.
+flushing, NaN quieting, the RDNA3-gated OMOD and CLAMP on FP32, then output flushing. `g` is the
+call's decoded guest controls and `effective` the low word of its instruction controls after the
+RDNA3 OMOD gate (`rdna3OutputModifiers g mode`), both decoded once per call by `f16Core`.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion_impl.h:92-117 @ e74d2436 -/
-def widenBf16Gfx950 (raw : BitVec 32) (flags mode : BitVec 64) : BitVec 32 :=
-  let g := GuestFp.ofFlags flags
-  let effective := rdna3OutputModifiers g mode &&& 0xffffffff
+def widenBf16Gfx950 (g : GuestFp) (effective : BitVec 64) (raw : BitVec 32) : BitVec 32 :=
   let x := (raw >>> (if effective &&& aluHighA != 0 then 16 else 0)) <<< 16
   let x := if effective &&& aluAbsA != 0 then x &&& 0x7fffffff else x
   let x := if effective &&& aluNegA != 0 then x ^^^ 0x80000000 else x
@@ -54,10 +54,10 @@ def widenBf16Gfx950 (raw : BitVec 32) (flags mode : BitVec 64) : BitVec 32 :=
   if g.flushOut then flushDenormF32 x else x
 
 /-- gfx950 packed FP32-to-FP16 narrowing (`narrow_f16_pk_gfx950`): the model `narrow` with the
-guest rounding, output flushing as tiny-result flushing and `FP16_OVFL` saturation.
+guest rounding, output flushing as tiny-result flushing and `FP16_OVFL` saturation, from the
+call's decoded guest controls `g`.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion_impl.h:148-158 @ e74d2436 -/
-def narrowF16PkGfx950 (raw : BitVec 32) (flags : BitVec 64) : BitVec 32 :=
-  let g := GuestFp.ofFlags flags
+def narrowF16PkGfx950 (g : GuestFp) (raw : BitVec 32) : BitVec 32 :=
   let r : BitVec 16 :=
     narrow .f32 .f16 { direction := g.rounding, flushTiny := g.flushOut, saturate := g.fp16Ovfl } raw
   r.setWidth 32
@@ -116,7 +116,7 @@ def f16Core (fmt : F16Format) (op : F16Op) (gfx950 : Bool) (flags inst : BitVec 
     match op with
     | .widen =>
       if legacy then sdwaScaleWord .f32Mode (selected a[i]) inst output
-      else if gfx950 then widenBf16Gfx950 a[i] flags inst
+      else if gfx950 then widenBf16Gfx950 g effective a[i]
       else selected a[i]
     | .stochastic =>
       let value :=
@@ -137,7 +137,7 @@ def f16Core (fmt : F16Format) (op : F16Op) (gfx950 : Bool) (flags inst : BitVec 
           let half (x : BitVec 32) : BitVec 32 :=
             (Narrow.narrowBf16Gfx950 .nearestEven x saturate flushIn).setWidth 32
           half (source a[i] 0) ||| (half (source b[i] 1) <<< 16)
-        else narrowF16PkGfx950 (source a[i] 0) flags ||| (narrowF16PkGfx950 (source b[i] 1) flags <<< 16)
+        else narrowF16PkGfx950 g (source a[i] 0) ||| (narrowF16PkGfx950 g (source b[i] 1) <<< 16)
       else
         let low := narrowFloat16 fmt .nearestEven (source a[i] 0) saturate
         let high := narrowFloat16 fmt .nearestEven (source b[i] 1) saturate
