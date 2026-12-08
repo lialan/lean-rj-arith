@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.Select
+import RjArith.Amdgpu.Fp.HalfFmaScalar
 
 /-!
 # Exponent scaling and extraction
@@ -39,6 +40,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:19-273 @ e74d243
 -/
 namespace RjArith.Amdgpu.Fp
 open RjArith.Float
+open RjArith.Float.Half (f16ToF32 floatToF16 halfOf writeHalf flushF16)
+open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrowExact halfFmaNarrowOpts halfFmaClamp)
 
 /-! ## Results -/
 
@@ -389,29 +392,13 @@ def frexpF64Wave64Entry (gfx12 : Bool) (flags inst exec : BitVec 64) (d : Vgpr 6
 
 /-! ## FP16 LDEXP and FREXP_EXP -/
 
-namespace Exponent
-
-/-- FP16 CLAMP of an LDEXP result (`half_fma_clamp`): negatives and NaNs become `+0`, values above
-1.0 become 1.0.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:74-77 @ e74d2436 -/
-def halfFmaClamp (v : BitVec 16) : BitVec 16 :=
-  if v &&& 0x8000 != 0 || v &&& 0x7fff > 0x7c00 then 0 else if v > 0x3c00 then 0x3c00 else v
-
-end Exponent
-
-/-- The rounding of `half_fma_narrow`: the guest rounding, gradual underflow, and overflow to
-infinity (nearest, or directed away from zero) or the largest finite value (toward zero, or
-FP16_OVFL saturation).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:32-57 @ e74d2436 -/
-def halfNarrowOpts (g : GuestFp) : RoundOpts :=
-  { mode := g.rounding, overflow := if g.fp16Ovfl then .saturate else .ieee }
-
-/-- `half_fma_narrow` of an exact FP64 value; `none` is an infinity of sign `neg`.
+/-- `half_fma_narrow` (`halfFmaNarrowExact`) of an exact FP64 value in the guest rounding and
+FP16_OVFL; `none` is an infinity of sign `neg`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:32-57 @ e74d2436 -/
 def halfNarrow (g : GuestFp) (x : Option Exact) (neg : Bool) : BitVec 16 :=
   match x with
-  | some x => (round .f16 (halfNarrowOpts g) x).bits
-  | none => Format.f16.overflowBits (halfNarrowOpts g) neg
+  | some x => halfFmaNarrowExact g.fp16Ovfl g.rounding x
+  | none => Format.f16.overflowBits (halfFmaNarrowOpts g.fp16Ovfl g.rounding) neg
 
 /-- One lane of the exact FP16 LDEXP (`ldexp_rounded`): ABS and NEG of the selected A half; NaN and
 infinity pass (signaling NaNs quieted when `quiet`) with CLAMP unless DX10_CLAMP_OFF keeps a NaN;
@@ -421,18 +408,18 @@ result (a tiny result becomes `+0`, results below 2^-14 after scaling signed zer
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:20-86 @ e74d2436 -/
 def ldexpRoundedF16 (g : GuestFp) (inst : BitVec 64) (quiet : Bool) (a b : BitVec 32) :
     BitVec 16 :=
-  let bits := Select.halfOf a (inst &&& aluHighA != 0)
+  let bits := halfOf a (inst &&& aluHighA != 0)
   let bits := if inst &&& aluAbsA != 0 then bits &&& 0x7fff else bits
   let bits := if inst &&& aluNegA != 0 then bits ^^^ 0x8000 else bits
   let mag := bits &&& 0x7fff
   if mag ≥ 0x7c00 then
     let encoded := bits ||| (if mag > 0x7c00 && quiet then 0x200 else 0)
     if inst &&& aluClamp != 0 && !(mag > 0x7c00 && g.dx10ClampOff) then
-      Exponent.halfFmaClamp encoded
+      halfFmaClamp encoded
     else encoded
   else
-    let bits := Select.flushF16 g.flushIn bits
-    let exponent := max (-64) (min 64 (Select.halfOf b (inst &&& aluHighB != 0)).toInt)
+    let bits := if g.flushIn then flushF16 bits else bits
+    let exponent := max (-64) (min 64 (halfOf b (inst &&& aluHighB != 0)).toInt)
     let value := (Format.f16.finiteValue bits).scale exponent
     let tiny := value.cmpAbs (.pow2 (-14)) == .lt
     let encoded := halfNarrow g (some value) false
@@ -448,7 +435,7 @@ def ldexpRoundedF16 (g : GuestFp) (inst : BitVec 64) (quiet : Bool) (a b : BitVe
           let narrowed := halfNarrow g (some scaled) false
           if scaled.cmpAbs (.pow2 (-14)) == .lt then narrowed &&& 0x8000 else narrowed
       else encoded
-    if inst &&& aluClamp != 0 then Exponent.halfFmaClamp encoded else encoded
+    if inst &&& aluClamp != 0 then halfFmaClamp encoded else encoded
 
 /-- One lane of the loose FP16 LDEXP (the scalar loop of `half_exponent<true, GuestDenormals>`):
 guest input flushing when `guest`; host `ldexpf` (`Host.ldexp`) of the widened, modified A by the
@@ -457,17 +444,17 @@ clamped signed B; with OMOD a value below 2^-14 becomes `+0`, else it is rounded
 FP16_OVFL); output flushing of values tiny before rounding when `guest`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:179-210 @ e74d2436 -/
 def ldexpLooseF16 (g : GuestFp) (guest : Bool) (inst : BitVec 64) (a b : BitVec 32) : BitVec 16 :=
-  let bits := Select.halfOf a (inst &&& aluHighA != 0)
-  let bits := if guest then Select.flushF16 g.flushIn bits else bits
-  let exponent := max (-64) (min 64 (Select.halfOf b (inst &&& aluHighB != 0)).toInt)
-  let value := Host.ldexp .f32 (aluInputBits (Select.f16ToF32 bits) inst) exponent
+  let bits := halfOf a (inst &&& aluHighA != 0)
+  let bits := if guest && g.flushIn then flushF16 bits else bits
+  let exponent := max (-64) (min 64 (halfOf b (inst &&& aluHighB != 0)).toInt)
+  let value := Host.ldexp .f32 (aluInputBits (f16ToF32 bits) inst) exponent
   let tinyBefore := value &&& 0x7fffffff < 0x38800000
   let value :=
     if inst &&& aluOmodHalf != 0 then
-      (if tinyBefore then 0 else Select.f16ToF32 (Select.floatToF16 value g.fp16Ovfl))
+      (if tinyBefore then 0 else f16ToF32 (floatToF16 value g.fp16Ovfl))
     else value
   let modifiers := if g.dx10ClampOff && isNaNF32 value then inst &&& ~~~aluClamp else inst
-  let result := Select.floatToF16 (aluOutputF16 false value modifiers) g.fp16Ovfl
+  let result := floatToF16 (aluOutputF16 false value modifiers) g.fp16Ovfl
   if guest && g.flushOut && tinyBefore then result &&& 0x8000 else result
 
 /-- The FP16 frexp exponent: `field - 14` for normals, `-24 + bitLength(fraction)` for preserved
@@ -508,9 +495,9 @@ def halfExponent (ldexp rdna3 forceQuiet : Bool) (flags : BitVec 64) (exec : Bit
           let guest := flags &&& (fpFlushInputDenormals ||| fpFlushOutputDenormals |||
             fpDx10ClampOff) != 0
           fun i => ldexpLooseF16 g guest inst a[i] b[i]
-      else fun i => frexpExpF16 (Select.halfOf a[i] (inst &&& aluHighA != 0)) g.flushIn
+      else fun i => frexpExpF16 (halfOf a[i] (inst &&& aluHighA != 0)) g.flushIn
     let high := inst &&& aluHighD != 0
-    return ⟨Vgpr.mapExec exec d fun i => Select.writeHalf d[i] high (lane i), exec, 0⟩
+    return ⟨Vgpr.mapExec exec d fun i => writeHalf d[i] high (lane i), exec, 0⟩
 
 /-- `half_exponent_wave64<Ldexp>` (`Dpp.wave64Halves`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:246-273 @ e74d2436 -/

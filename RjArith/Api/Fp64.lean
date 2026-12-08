@@ -665,10 +665,10 @@ def rj_arith_v_rcp_f64_w64_gfx942 : Mirror :=
     (Fp.F64.entry1Wave64 semLoose .rcp { rdna3 := true, nativeMath := true })
 
 /-- `V_RCP_F64` (gfx1250), Wave32: resolve Compatibility to loose, then `fp64<Rcp, NativeMath>`;
-`excp_flag_user` is never written; NaN-free in modes 0 and 1.
+`excp_flag_user` is never written; NaN-free in modes 0, 1 and 7.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:1490-1502 @ e74d2436 -/
 def rj_arith_v_rcp_f64_w32_gfx1250 : Mirror :=
-  Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort]
+  Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort, semCompatibility]
     (Fp.F64.entry1 semLoose .rcp { nativeMath := true })
 
 /-- `V_RSQ_F64` (gfx942), Wave32: resolve Compatibility to loose, then `fp64<Rsq, Rdna3,
@@ -686,10 +686,10 @@ def rj_arith_v_rsq_f64_w64_gfx942 : Mirror :=
     (Fp.F64.entry1Wave64 semLoose .rsq { rdna3 := true, nativeMath := true })
 
 /-- `V_RSQ_F64` (gfx1250), Wave32: resolve Compatibility to loose, then `fp64<Rsq, NativeMath>`;
-`excp_flag_user` is never written; NaN-free in modes 0 and 1.
+`excp_flag_user` is never written; NaN-free in modes 0, 1 and 7.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:1535-1547 @ e74d2436 -/
 def rj_arith_v_rsq_f64_w32_gfx1250 : Mirror :=
-  Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort]
+  Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort, semCompatibility]
     (Fp.F64.entry1 semLoose .rsq { nativeMath := true })
 
 /-- `V_SQRT_F64` (gfx942), Wave32: resolve Compatibility to loose, then `fp64<Sqrt, Rdna3,
@@ -707,10 +707,10 @@ def rj_arith_v_sqrt_f64_w64_gfx942 : Mirror :=
     (Fp.F64.entry1Wave64 semLoose .sqrt { rdna3 := true, nativeMath := true })
 
 /-- `V_SQRT_F64` (gfx1250), Wave32: resolve Compatibility to loose, then `fp64<Sqrt, NativeMath>`;
-`excp_flag_user` is never written; NaN-free in modes 0 and 1.
+`excp_flag_user` is never written; NaN-free in modes 0, 1 and 7.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:1580-1592 @ e74d2436 -/
 def rj_arith_v_sqrt_f64_w32_gfx1250 : Mirror :=
-  Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort]
+  Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort, semCompatibility]
     (Fp.F64.entry1 semLoose .sqrt { nativeMath := true })
 
 /-- `V_RCP_F64` (gfx950), Wave32: `gfx950_trans_f64` (an active OMOD is unsupported in strict and
@@ -1453,19 +1453,19 @@ theorem rj_arith_v_rcp_f64_w32_gfx942_eq :
 theorem rj_arith_v_rcp_f64_w64_gfx942_eq :
     rj_arith_v_rcp_f64_w64_gfx942 = Fp64.mirror1 "trapsts" [semLoose, semBestEffort, semCompatibility] (Fp.F64.entry1Wave64 semLoose .rcp { rdna3 := true, nativeMath := true }) := rfl
 theorem rj_arith_v_rcp_f64_w32_gfx1250_eq :
-    rj_arith_v_rcp_f64_w32_gfx1250 = Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort] (Fp.F64.entry1 semLoose .rcp { nativeMath := true }) := rfl
+    rj_arith_v_rcp_f64_w32_gfx1250 = Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort, semCompatibility] (Fp.F64.entry1 semLoose .rcp { nativeMath := true }) := rfl
 theorem rj_arith_v_rsq_f64_w32_gfx942_eq :
     rj_arith_v_rsq_f64_w32_gfx942 = Fp64.mirror1 "trapsts" [semLoose, semBestEffort, semCompatibility] (Fp.F64.entry1 semLoose .rsq { rdna3 := true, nativeMath := true }) := rfl
 theorem rj_arith_v_rsq_f64_w64_gfx942_eq :
     rj_arith_v_rsq_f64_w64_gfx942 = Fp64.mirror1 "trapsts" [semLoose, semBestEffort, semCompatibility] (Fp.F64.entry1Wave64 semLoose .rsq { rdna3 := true, nativeMath := true }) := rfl
 theorem rj_arith_v_rsq_f64_w32_gfx1250_eq :
-    rj_arith_v_rsq_f64_w32_gfx1250 = Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort] (Fp.F64.entry1 semLoose .rsq { nativeMath := true }) := rfl
+    rj_arith_v_rsq_f64_w32_gfx1250 = Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort, semCompatibility] (Fp.F64.entry1 semLoose .rsq { nativeMath := true }) := rfl
 theorem rj_arith_v_sqrt_f64_w32_gfx942_eq :
     rj_arith_v_sqrt_f64_w32_gfx942 = Fp64.mirror1 "trapsts" [semLoose, semBestEffort, semCompatibility] (Fp.F64.entry1 semLoose .sqrt { rdna3 := true, nativeMath := true }) := rfl
 theorem rj_arith_v_sqrt_f64_w64_gfx942_eq :
     rj_arith_v_sqrt_f64_w64_gfx942 = Fp64.mirror1 "trapsts" [semLoose, semBestEffort, semCompatibility] (Fp.F64.entry1Wave64 semLoose .sqrt { rdna3 := true, nativeMath := true }) := rfl
 theorem rj_arith_v_sqrt_f64_w32_gfx1250_eq :
-    rj_arith_v_sqrt_f64_w32_gfx1250 = Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort] (Fp.F64.entry1 semLoose .sqrt { nativeMath := true }) := rfl
+    rj_arith_v_sqrt_f64_w32_gfx1250 = Fp64.mirror1 "excp_flag_user" [semLoose, semBestEffort, semCompatibility] (Fp.F64.entry1 semLoose .sqrt { nativeMath := true }) := rfl
 theorem rj_arith_v_rcp_f64_w32_gfx950_eq :
     rj_arith_v_rcp_f64_w32_gfx950 = Fp64.mirror1 "trapsts" [semLoose] (Fp.F64.gfx950Trans .rcp) (perCall := true) := rfl
 theorem rj_arith_v_rcp_f64_w64_gfx950_eq :

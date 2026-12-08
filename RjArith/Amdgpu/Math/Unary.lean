@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.Fma
+import RjArith.Amdgpu.Fp.Binary
 import RjArith.Amdgpu.Math.Models
 
 /-!
@@ -85,9 +86,6 @@ def mapExecM {n : Nat} (exec : BitVec n) (old : Vgpr n) (f : Fin n → Except Rj
     Except RjError (Vgpr n) :=
   (Vector.ofFn fun i : Fin n => i).mapM fun i => if exec.getLsbD i.val then f i else pure old[i]
 
-/-- Whether FP32 bits are a NaN. -/
-def isNaN32 (x : BitVec 32) : Bool := x &&& 0x7fffffff > 0x7f800000
-
 end UnaryLane
 
 open UnaryLane
@@ -153,7 +151,7 @@ def unaryExactValue (op : UnaryOp) (rdna3 : Bool) (g : GuestFp) (mode : BitVec 6
     | .exp => expF32Bits input quietSnan
     | .log => logF32Bits input quietSnan
     | .fract => input
-  let value := if !quietSnan && isNaN32 input then input else value
+  let value := if !quietSnan && Fp.isNaNF32 input then input else value
   let g := if op.flushes then { g with rounding := .nearestEven } else g
   unaryExactOutput g mode value
 
@@ -198,7 +196,7 @@ baseline build expands them inline and passes NaNs through without an FP operati
 NaN input of loose gfx12 TRUNC, CEIL or FLOOR comes back as is, while RNDNE and FRACT quiet it).
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary_impl.h:58-69 @ e74d2436 -/
 def hostIntegralF32 (r : IntegralRound) (x : BitVec 32) : BitVec 32 :=
-  if isNaN32 x then x else roundIntegralBits r false x false
+  if Fp.isNaNF32 x then x else roundIntegralBits r false x false
 
 /-- Host `floorf` of FP32 bits at CPU level 0 (`hostIntegralF32 .floor`). -/
 def floorF32 (x : BitVec 32) : BitVec 32 := hostIntegralF32 .floor x
@@ -255,13 +253,13 @@ def looseLane (op : UnaryOp) (preserveClampNan : Bool) (g : GuestFp) (modifiers 
     else if op == .fract && g.flushOut &&
         (modifiers &&& aluOmodMask == 0 || modifiers &&& aluSdwa != 0) then flushDenormF32 value
     else value
-  let outputMode := if preserveClampNan && isNaN32 value then modifiers &&& ~~~aluClamp
+  let outputMode := if preserveClampNan && Fp.isNaNF32 value then modifiers &&& ~~~aluClamp
     else modifiers
   let result :=
     if modifiers &&& aluSdwa != 0 then sdwaScaleWord .f32Mode value modifiers sdwa
     else if op.rounds then unaryExactOutput g outputMode value
     else aluOutputF32 value outputMode
-  if (op == .fract || op == .frexpMant) && !g.ieee && isNaN32 raw &&
+  if (op == .fract || op == .frexpMant) && !g.ieee && Fp.isNaNF32 raw &&
       (modifiers &&& aluClamp == 0 || preserveClampNan) then return raw
   return result
 

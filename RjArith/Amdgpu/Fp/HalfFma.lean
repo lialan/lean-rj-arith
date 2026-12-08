@@ -30,9 +30,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:1-274 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Fp.HalfFma
 open RjArith.Float RjArith.Amdgpu.Fp.Half
-open RjArith.Amdgpu.Math (f16ToF32 f32ToF16 halfFmaNarrow)
-open RjArith.Amdgpu.Fp.Select (halfOf writeHalf)
-open RjArith.Amdgpu.Fp.Exponent (halfFmaClamp)
+open RjArith.Float.Half (f16ToF32 floatToF16 halfOf writeHalf flushF16)
+open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrow halfFmaClamp)
 
 /-! ## Shared helpers -/
 
@@ -102,7 +101,7 @@ def halfFmaValue (rdna3 : Bool) (a b c : BitVec 16) (inst : BitVec 64) (g : Gues
   let input (x : BitVec 16) (i : Nat) : BitVec 16 :=
     let x := if inst &&& (aluAbsA <<< i) != 0 then x &&& 0x7fff else x
     let x := if inst &&& (aluNegA <<< i) != 0 then x ^^^ 0x8000 else x
-    if g.flushIn && x &&& 0x7fff < 0x400 then x &&& 0x8000 else x
+    if g.flushIn then flushF16 x else x
   let a := input a 0
   let b := input b 1
   let c := input c 2
@@ -465,7 +464,7 @@ def madLane (g : GuestFp) (mode : BitVec 64) (a b c : BitVec 32) : BitVec 16 :=
   let y := f16ToF32 (madInputHalf b (mode >>> 1))
   let z := f16ToF32 (madInputHalf c (mode >>> 2))
   let value := Host.addF32 (Host.mulF32 x y) z
-  selectionOutput .f16 (f32ToF16 value g.fp16Ovfl) mode g
+  selectionOutput .f16 (floatToF16 value g.fp16Ovfl) mode g
 
 /-- `mad` at CPU level 0: active lanes get `madLane` in the half `ALU_HIGH_D` selects.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:46-77 @ e74d2436 -/

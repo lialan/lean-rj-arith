@@ -5,10 +5,10 @@
 1. Synthetic operand descriptors: whole-operand VGPR aliases (equal counts and register files)
    and their exclusions (inputs only, unequal counts, file against a fixed operand, never
    accessed), the two VGPRs of a multi-VGPR output with and without a documented ascending
-   order, two VGPR outputs, scalar outputs with the "d, exec, scc" sequence or without an order
-   and of unequal sizes, element arrays, struct inputs, status storage, and scalar-in-VGPR
-   overlaps only where write_order or the contract documents them; an unparsed write_order
-   quote is reported.
+   order, two VGPR outputs, scalar outputs with the "d, exec, scc" sequence, with "SCC ...
+   written after d" or without an order and of unequal sizes, element arrays, struct inputs,
+   status storage, and scalar-in-VGPR overlaps only where write_order or the contract documents
+   them; an unparsed write_order quote is reported.
 2. The inventory: every write_order quote parses; every pointer-operand pair of every entry is
    allowed or excluded exactly once (plus one configuration per multi-VGPR output); configuration
    operands have the kinds their class needs; spot checks of documented orders
@@ -127,6 +127,9 @@ def synthetic():
            op('scc', 'K_SOUT', 'S_SCALAR', 4)]
     c, _, _ = summary(SCC)
     check(c == {'d=scc': ('ss', '?')}, f'scc configs {c}')
+    c, _, u = summary(SCC, ['SCC outputs contain 0 or 1 and are written after d; if they alias, '
+                            'SCC wins.'])
+    check(c == {'d=scc': ('ss', 'y')} and u == [], f'scc after d configs {c} {u}')
 
     FILES = [op('d', 'K_VOUT', bound=2, e0=16), op('a', 'K_VIN', bound=3, e0=31),
              op('d_count', 'K_SIN', size=4), op('a_count', 'K_SIN', size=4)]
@@ -227,7 +230,7 @@ def inventory():
                                           'd[1]=b[0]': ('vu', '-'), 'carry@a': ('sx', '-'),
                                           'carry@b': ('sx', '-'), 'carry@c': ('sx', '-')},
         'rj_arith_v_swap_b32_w32': {'d=a': ('vo', '?')},
-        'rj_arith_s_add_u32': {'d=scc': ('ss', '?')},
+        'rj_arith_s_add_u32': {'d=scc': ('ss', 'y')},
         'rj_arith_v_perm_b32_uniform_w32': {'d=a': ('ea', '-'), 'd=b': ('ea', '-')},
     }
     for entry, want in spots.items():

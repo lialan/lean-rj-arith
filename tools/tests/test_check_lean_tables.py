@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory() as tmp:
 rj = os.environ.get('RJ')
 if rj:
     lean_file, lean_name, c_file, c_name = next(
-        x for x in tables.TABLES if x[1] == 'rcpC2')
+        x for x in tables.TABLES if x[1] == 'rcpCoefficients')
     with tempfile.TemporaryDirectory() as tmp:
         dest = os.path.join(tmp, lean_file)
         os.makedirs(os.path.dirname(dest))

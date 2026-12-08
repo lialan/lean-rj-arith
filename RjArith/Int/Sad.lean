@@ -102,12 +102,12 @@ def sadLane (op : SadOp) (clamp : Bool) (source : BitVec 64) (b : BitVec 32)
   if op.packed then
     let half (w shift : Nat) : BitVec 32 :=
       let value := windowSum w + ((c r >>> shift) &&& 0xffff)
-      let value := if clamp then Wide.umin value 0xffff else value &&& 0xffff
+      let value := if clamp then ArithBits.uminimum value 0xffff else value &&& 0xffff
       value <<< shift
     half (2 * r.val) 0 ||| half (2 * r.val + 1) 16
   else
     let value : BitVec 64 := (windowSum r.val).setWidth 64 + (c r).setWidth 64
-    (if clamp then Wide.umin value Wide.uint32Max else value).extractLsb' 0 32
+    (if clamp then ArithBits.uminimum value Wide.uint32Max else value).extractLsb' 0 32
 
 /-- `sad<Op>` on one Wave32. With bits 32..63 set the quad forms fail and the single forms run
 through `execute_dpp` (`Dpp.dispatch`, routing A); the low 32 bits are validated with CLAMP

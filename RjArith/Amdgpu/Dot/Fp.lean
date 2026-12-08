@@ -46,6 +46,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/common/packed16.h:13-86 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Dot
 open RjArith RjArith.Float RjArith.Amdgpu.Matrix
+open RjArith.Float.Half (bf16ToF32 f16ToF32 fp8ToF32 floatToF16 floatToBf16)
 
 /-! ## Controls -/
 
@@ -387,13 +388,6 @@ def gfx11Dot2Bits (bf16 packed : Bool) (a0 b0 a1 b1 acc : Nat) (ovfl : Bool := f
 
 /-! ## Conversions -/
 
-/-- `float_to_bf16`: nearest-even FP32 → BF16; a NaN keeps its high half and is quieted.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:80-86 @ e74d2436 -/
-def f32ToBf16 (x : BitVec 32) : BitVec 16 :=
-  let bits := x.toNat
-  if bits % 0x80000000 > 0x7f800000 then BitVec.ofNat 16 (bits >>> 16 ||| 0x40)
-  else BitVec.ofNat 16 ((bits + 0x7fff + (bits >>> 16 &&& 1)) >>> 16)
-
 /-- `packed16::widen<Bf16>`: a 16-bit FP16 or BF16 encoding widened exactly to FP32 (signaling
 NaNs kept), equal to `f16_to_float`/`bf16_to_float`.
 Upstream: emulation/rocjitsu/lib/arith/src/common/packed16.h:17-38 @ e74d2436 -/
@@ -564,9 +558,9 @@ def halfDotLane (bf16 gfx11 exact ovfl : Bool) (inst : BitVec 64) (a b c : BitVe
     let p1 := Host.mul .f32 (halfInput bf16 (half16 a 16) inst) (halfInput bf16 (half16 b 16) (inst >>> 1))
     let value := Host.add .f32 (Host.add .f32 p0 p1) (halfInput bf16 cHalf (inst >>> 2))
     if bf16 then
-      let r := f32ToBf16 value
+      let r := floatToBf16 value
       if r &&& 0x7f80 == 0 then r &&& 0x8000 else r
-    else f32ToF16 value ovfl
+    else floatToF16 value ovfl
 
 /-- `dot<Bf16, Gfx11>` of `half_dot.cpp` on one Wave32: DPP routes A; the six ABS/NEG bits and
 HIGH_C/HIGH_D are the accepted controls, input/output denormal flushing and IEEE mode the

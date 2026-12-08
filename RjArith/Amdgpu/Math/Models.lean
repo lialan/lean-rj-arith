@@ -13,8 +13,6 @@ bit-exact modes, translated over `Nat`/`Int` with the upstream integer widths ma
   correction tables and the LOG near-one constants are the verbatim copies of
   `RjArith.Amdgpu.Math.Tables`; the binary searches are the upstream lower bounds.
 - integral rounding (`common/round_integral.h`) and FREXP_MANT (`math/unary_impl.h`).
-- the FP16 encodings used by the FP16 paths: `f16_to_float`, `float_to_f16`
-  (`common/float_encoding.h`) and `half_fma_narrow` (`fp/half_fma_scalar.h`).
 
 `uint64_t` arithmetic that can wrap is reduced modulo 2^64 (`Fixed.wrap64`), and signed shifts
 are floor divisions, as on the x86-64 reference. The generic fixed-point helpers live in the
@@ -425,82 +423,7 @@ def frexpMantF32Bits (bits : BitVec 32) (flushInput : Bool) : BitVec 32 :=
     let shift := if exponent ≠ 0 then 0 else clz32 magnitude - 8
     (bits &&& 0x80000000) ||| 0x3f000000 ||| ((magnitude <<< shift) &&& 0x7fffff)
 
-/-! ## FP16 encodings -/
-
-/-- Widen FP16 bits to FP32 bits exactly (`f16_to_float`); NaN payloads move to the top of the
-FP32 fraction.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:22-41 @ e74d2436 -/
-def f16ToF32 (bits : BitVec 16) : BitVec 32 :=
-  let sign : BitVec 32 := (bits.setWidth 32 &&& 0x8000) <<< 16
-  let exponent := ((bits >>> 10) &&& 31).toNat
-  let fraction := (bits &&& 1023).toNat
-  if exponent = 31 then sign ||| 0x7f800000 ||| BitVec.ofNat 32 (fraction * 2 ^ 13)
-  else if exponent = 0 then
-    if fraction = 0 then sign
-    else
-      let shifts := 11 - bitLen fraction
-      sign ||| BitVec.ofNat 32 ((113 - shifts) * 2 ^ 23) |||
-        BitVec.ofNat 32 (fraction * 2 ^ shifts % 1024 * 2 ^ 13)
-  else sign ||| BitVec.ofNat 32 ((exponent + 112) * 2 ^ 23) ||| BitVec.ofNat 32 (fraction * 2 ^ 13)
-
-/-- Narrow FP32 bits to FP16, nearest even (`float_to_f16`): NaN payloads keep their top ten bits
-(a NaN whose kept payload is zero becomes payload 1); finite overflow gives infinity, or the
-largest finite value when `saturate`.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:45-77 @ e74d2436 -/
-def f32ToF16 (bits : BitVec 32) (saturate : Bool := false) : BitVec 16 :=
-  let sign := (bits >>> 16).toNat &&& 0x8000
-  let exponent := ((bits >>> 23) &&& 255).toNat
-  let fraction := (bits &&& 0x7fffff).toNat
-  let overflow := BitVec.ofNat 16 (sign ||| if saturate then 0x7bff else 0x7c00)
-  if exponent = 255 then
-    let payload := fraction / 2 ^ 13
-    BitVec.ofNat 16 (sign ||| 0x7c00 ||| if fraction ≠ 0 then (if payload ≠ 0 then payload else 1)
-      else 0)
-  else if exponent ≤ 112 then
-    if exponent + 10 < 112 then BitVec.ofNat 16 sign
-    else
-      let significand := fraction ||| 0x800000
-      let shift := 126 - exponent
-      let rounded := significand / 2 ^ shift
-      let tail := significand % 2 ^ shift
-      let half := 2 ^ (shift - 1)
-      let rounded := rounded + if tail > half || (tail == half && rounded % 2 == 1) then 1 else 0
-      BitVec.ofNat 16 (sign ||| rounded)
-  else if exponent - 112 ≥ 31 then overflow
-  else
-    let rounded := fraction / 2 ^ 13
-    let tail := fraction % 2 ^ 13
-    let rounded := rounded + if tail > 4096 || (tail == 4096 && rounded % 2 == 1) then 1 else 0
-    let (rounded, adjusted) := if rounded = 1024 then (0, exponent - 111) else (rounded, exponent - 112)
-    if adjusted ≥ 31 then overflow
-    else BitVec.ofNat 16 (sign ||| adjusted * 2 ^ 10 ||| rounded)
-
-/-- Round finite FP64 bits to FP16 (`half_fma_narrow`) in the guest rounding `rounding`:
-magnitudes below 2^-25 give the signed zero or, rounding away from zero, the smallest subnormal;
-overflow gives infinity, or the largest finite value when `saturate` or when the rounding does not
-overflow to infinity (`RoundingMode.overflowsToInf`).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:32-57 @ e74d2436 -/
-def halfFmaNarrow (bits : BitVec 64) (saturate : Bool) (rounding : RoundingMode := .nearestEven) :
-    BitVec 16 :=
-  let exponent := ((bits >>> 52) &&& 2047).toNat
-  let sign := ((bits >>> 48) &&& 0x8000).toNat
-  let away := rounding.awayFromZero (sign ≠ 0)
-  let overflow := sign ||| if saturate || !rounding.overflowsToInf (sign ≠ 0) then 0x7bff else 0x7c00
-  if exponent < 998 then
-    BitVec.ofNat 16 (sign ||| if away && bits &&& 0x7fffffffffffffff != 0 then 1 else 0)
-  else if exponent > 1038 then BitVec.ofNat 16 overflow
-  else
-    let shift := if exponent < 1009 then 1051 - exponent else 42
-    let significand := (bits &&& 0x000fffffffffffff).toNat + 2 ^ 52
-    let rounded := significand / 2 ^ shift + if exponent ≥ 1009 then (exponent - 1009) * 2 ^ 10 else 0
-    let remainder := significand % 2 ^ shift
-    let halfway := 2 ^ (shift - 1)
-    let up := match rounding with
-      | .nearestEven => remainder > halfway || (remainder == halfway && rounded % 2 == 1)
-      | .nearestUp => remainder ≥ halfway
-      | _ => away && remainder != 0
-    let rounded := rounded + if up then 1 else 0
-    if rounded ≥ 0x7c00 then BitVec.ofNat 16 overflow else BitVec.ofNat 16 (sign ||| rounded)
+/-! ## FP16 FRACT -/
 
 /-- The FP64 bits of the finite fractional part `x - floor(x)` of an FP16-representable value
 given as FP32 bits, exact in FP64 (every FP16 value is a multiple of 2^-24 below 2^16); integers
@@ -524,25 +447,6 @@ theorem roundIntegralBits_examples :
     roundIntegralBits .ceil true 0x0001 false = 0x3c00 ∧
     roundIntegralBits .ceil true 0x0001 true = 0x0000 ∧
     roundIntegralBits .nearest true 0x3e00 false = 0x4000 := by
-  decide +kernel
-
-/-- FP16 encodings: subnormal widening, NaN payloads, ties and saturation. -/
-theorem f16_examples :
-    f16ToF32 0x0001 = 0x33800000 ∧ f16ToF32 0x7e01 = 0x7fc02000 ∧ f16ToF32 0xbc00 = 0xbf800000 ∧
-    f32ToF16 0x33800000 = 0x0001 ∧ f32ToF16 0x33000000 = 0x0000 ∧
-    f32ToF16 0x7f800001 = 0x7c01 ∧ f32ToF16 0x477ff000 = 0x7c00 ∧
-    f32ToF16 0x477ff000 true = 0x7bff ∧ f32ToF16 0x3f801000 = 0x3c00 :=
-  by decide +kernel
-
-/-- `half_fma_narrow`: nearest even, directed rounding away, underflow and overflow. -/
-theorem halfFmaNarrow_examples :
-    halfFmaNarrow 0x3ff0000000000000 false = 0x3c00 ∧
-    halfFmaNarrow 0x3e60000000000000 false = 0x0000 ∧
-    halfFmaNarrow 0x3e60000000000001 false = 0x0001 ∧
-    halfFmaNarrow 0x3e50000000000000 false .towardPos = 0x0001 ∧
-    halfFmaNarrow 0x40f0000000000000 false = 0x7c00 ∧
-    halfFmaNarrow 0x40f0000000000000 true = 0x7bff ∧
-    halfFmaNarrow 0x40f0000000000000 false .towardZero = 0x7bff := by
   decide +kernel
 
 end RjArith.Amdgpu.Math

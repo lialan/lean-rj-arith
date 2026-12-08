@@ -28,6 +28,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac_float.cpp:16-32 @ e74d243
 -/
 namespace RjArith.Amdgpu.Matrix.Rdna
 open RjArith RjArith.Float RjArith.Matrix RjArith.Amdgpu.Dot
+open RjArith.Float.Half (fp8ToF32)
 
 /-- The D VGPRs of a gfx12 SWMMAC form: 8 (Wave32) or 4 (Wave64) FP32 VGPRs, half as many packed.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/swmmac16.cpp:107-113 @ e74d2436 -/

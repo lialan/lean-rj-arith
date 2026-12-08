@@ -23,7 +23,8 @@ of M8, maximized over modes) and each output of two or more VGPRs:
       every slot shared; rj_arith_common.h:97
   vo  two VGPR outputs of equal count: every slot shared; order documented or not
   vs  VGPRs 0 and 1 of one multi-VGPR output; documented ascending stores (write_order) or not
-  ss  two scalar outputs of one size; order from "Writes occur in order ..." or undocumented
+  ss  two scalar outputs of one size; order from "Writes occur in order ..." or "SCC ... written
+      after d", or undocumented
   ea  element-array output x element-array input or output of one element size and count
   sv  a scalar output or status word inside lane storage of VGPR 0 of a VGPR operand (a partial
       overlap of that VGPR), only where the inventory documents it: write_order puts the scalar
@@ -123,6 +124,7 @@ SCALAR_AFTER = re.compile(r'condition is written after VGPR outputs|carry output
 SCALAR_AFTER_ALL = re.compile(r'stored after all VGPR reads/writes')
 SEQUENCE = re.compile(r'Writes occur in order ((?:\w+, )+\w+); outputs may alias and later writes'
                       r' win')
+SCC_AFTER_D = re.compile(r'\bSCC\b[^.;]*\bwritten after d\b')
 # Overlap permissions of the entry contract text (entry_points.jsonl contract).
 SCALAR_OVER_INPUTS = re.compile(r'may alias any input word|Scalar destinations may overlap source '
                                 r'lane storage|\bD or TRAPSTS may overlap sources')
@@ -168,6 +170,9 @@ def write_facts(quotes, contract):
         m = SEQUENCE.search(q)
         if m:
             f['sequence'] = m.group(1).split(', ')
+            hit = True
+        elif SCC_AFTER_D.search(q):
+            f['sequence'] = f['sequence'] or ['d', 'scc']
             hit = True
         if not hit:
             unparsed.append(q)

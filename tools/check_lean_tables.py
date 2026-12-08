@@ -55,11 +55,6 @@ TABLES = [
     ('RjArith/Amdgpu/Math/TrigPreop.lean', 'twoOverPiChunks', MATH + 'trig_preop.cpp', 'chunks'),
     ('RjArith/Amdgpu/Math/TrigPreop.lean', 'twoOverPiChunks', MATH + 'cdna_trig_preop.cpp',
      'chunks'),
-] + [
-    ('RjArith/Amdgpu/Fp/Fp64Trans.lean', f'{op}C{k}', f'{MATH}{op}_model.h', f'{array}[{k}]')
-    for op, array in (('rcp', 'rcp_coefficients'), ('rsq', 'coefficients'),
-                      ('sqrt', 'coefficients'))
-    for k in range(3)
 ]
 
 # Binary operators: language token -> (operation, binding power); higher binds tighter.

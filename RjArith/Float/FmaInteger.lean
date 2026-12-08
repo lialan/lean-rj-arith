@@ -478,10 +478,10 @@ theorem fmaNormalize_spec (neg : Bool) {v : Nat} (e : Int) (hv : v < 2 ^ 61) :
     refine ⟨?_, ?_, ?_, Exact.Equiv.refl _⟩ <;> simp
   rw [fmaNormalize_eq h0]
   dsimp only
-  have hb := bitLen_le_iff'.2 hv
+  have hb := (bitLen_le_iff _ _).2 hv
   have hp := bitLen_pos h0
   have hlen := bitLen_mul_two_pow h0 (62 - bitLen v)
-  refine ⟨bitLen_le_iff'.1 (by omega), ?_, fun _ => lt_bitLen_iff.1 (by omega), ?_⟩
+  refine ⟨(bitLen_le_iff _ _).1 (by omega), ?_, fun _ => lt_bitLen_iff.1 (by omega), ?_⟩
   · rw [show 62 - bitLen v = (62 - bitLen v - 1) + 1 by omega, Nat.pow_succ, ← Nat.mul_assoc,
       Nat.mul_mod_left]
   · have : (⟨neg, v * 2 ^ (62 - bitLen v), e - ((62 - bitLen v : Nat) : Int)⟩ : Exact) =
@@ -756,7 +756,7 @@ theorem fmaPackRoundOdd_eq {sum : Nat} (neg : Bool) (exponent : Int) (h0 : sum �
   dsimp only
   rw [fmaNormalize_eq h1ne]
   dsimp only
-  have hb1 := bitLen_le_iff'.2 h1lt
+  have hb1 := (bitLen_le_iff _ _).2 h1lt
   have hp1 := bitLen_pos h1ne
   have hlen2 := bitLen_mul_two_pow h1ne (62 - bitLen s1)
   generalize hS2 : s1 * 2 ^ (62 - bitLen s1) = S2 at hlen2 ⊢
@@ -788,7 +788,7 @@ theorem fmaPackRoundOdd_eq {sum : Nat} (neg : Bool) (exponent : Int) (h0 : sum �
   generalize jam S2 9 = J at hJ ⊢
   have hJne : J ≠ 0 := fun h => by rw [h] at hJ; simp [bitLen] at hJ
   have hJlo : 2 ^ 52 ≤ J := lt_bitLen_iff.1 (by omega)
-  have hJhi : J < 2 ^ 53 := bitLen_le_iff'.1 (by omega)
+  have hJhi : J < 2 ^ 53 := (bitLen_le_iff _ _).1 (by omega)
   have hf := Format.isIeee_f64
   apply hf.eq_of_finiteValue_eq
   -- the encoding of the right-hand side
@@ -928,7 +928,7 @@ theorem finiteValue_convert_f16_f32 {h : BitVec 16} (hfin : Format.f16.isFinite 
   by_cases h0 : v.sig = 0
   · rw [Format.finiteValue_of_decode (Format.isIeee_f32.decode_round_zero {} h0)]
     exact Exact.equiv_of_zero rfl h0 rfl
-  · have hl : bitLen v.sig ≤ 11 := bitLen_le_iff'.2 hs
+  · have hl : bitLen v.sig ≤ 11 := (bitLen_le_iff _ _).2 hs
     rw [Format.finiteValue_of_decode (Format.isIeee_f32.decode_round_fits {} rfl h0
       (by show bitLen v.sig ≤ 24; omega)
       (by simp only [Format.emin, Format.f32, Bool.cond_true]; omega)

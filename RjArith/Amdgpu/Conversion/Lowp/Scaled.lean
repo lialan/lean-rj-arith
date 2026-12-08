@@ -30,6 +30,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen_impl.h:12-30 
 -/
 namespace RjArith.Amdgpu.Conversion.Lowp.Scaled
 open RjArith RjArith.Float RjArith.Float.Narrow
+open RjArith.Float.Half (f16ToF32 fp8ToF32)
 
 /-! ## Scales -/
 
@@ -60,7 +61,7 @@ def decodeSource (src : Source) (flushInput : Bool) (raw : BitVec 32) : BitVec 3
   match src with
   | .f16 =>
     let h : BitVec 16 := raw.setWidth 16
-    Convert.widen .f16 .f32 false (if flushInput then Format.f16.flushSubnormal h else h)
+    f16ToF32 (if flushInput then Format.f16.flushSubnormal h else h)
   | .bf16 =>
     let b := (raw.setWidth 16).setWidth 32 <<< 16
     if flushInput then flushDenormF32 b else b
@@ -156,6 +157,15 @@ def WSource.format : WSource → Format
 /-- Element width in bits. -/
 def WSource.bits (s : WSource) : Nat := s.format.width
 
+/-- A source element widened to FP32 exactly: OCP FP8/BF8 by `fp8_to_float` (`fp8ToF32`), FP4 and
+FP6/BF6 by `toF32`.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_widen.cpp:21-36 @ e74d2436 -/
+def WSource.decode (s : WSource) (code : BitVec 32) : BitVec 32 :=
+  match s with
+  | .fp8 => fp8ToF32 false (code.setWidth 8)
+  | .bf8 => fp8ToF32 true (code.setWidth 8)
+  | _ => toF32 s.format code
+
 /-- Destination formats of scaled widening (`ScaledDestination`).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen.h:11 @ e74d2436 -/
 inductive WDest where
@@ -168,9 +178,8 @@ inductive WDest where
 FP8/BF8 NaN canonicalized to `0xffc00000` (gfx950).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen.cpp:24-37 @ e74d2436 -/
 def decodeGfx950 (src : WSource) (code : BitVec 32) : BitVec 32 :=
-  match decodeAt src.format code with
-  | .nan _ _ _ => 0xffc00000
-  | _ => toF32 src.format code
+  let r := src.decode code
+  if r &&& 0x7fffffff > 0x7f800000 then 0xffc00000 else r
 
 /-- `encode_scaled_widen<Dst>(value, saturate, flush_output)`: FP32 kept, FP16 by `float_to_f16`
 (`Half.floatToF16`, saturating finite overflow under `saturate`), BF16 by `float_to_bf16` with a

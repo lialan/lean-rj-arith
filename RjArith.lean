@@ -32,6 +32,7 @@ import RjArith.Amdgpu.Graphics.Interp
 import RjArith.Amdgpu.Graphics.ImageLod
 import RjArith.Amdgpu.Graphics.Bvh
 import RjArith.Amdgpu.Fp.Select
+import RjArith.Amdgpu.Fp.HalfFmaScalar
 import RjArith.Amdgpu.Fp.Exponent
 import RjArith.Amdgpu.Fp.Legacy
 import RjArith.Amdgpu.Fp.FmaFamily

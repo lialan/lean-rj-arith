@@ -28,6 +28,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:11-80 @ e
 -/
 namespace RjArith.Amdgpu.Matrix
 open RjArith RjArith.Float RjArith.Matrix
+open RjArith.Float.Half (bf16ToF32 f16ToF32 fp8ToF32 floatToF16)
 
 /-! ## Controls -/
 
@@ -262,7 +263,7 @@ def halfElem (form : HalfForm) (compat : Bool) (x y : Nat → BitVec 32)
 finite overflow and infinities become the largest finite value of their sign.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_half.h:73-81 @ e74d2436 -/
 def narrowF16 (x : BitVec 32) (saturate : Bool) : BitVec 16 :=
-  let v := f32ToF16 x saturate
+  let v := floatToF16 x saturate
   if saturate && v &&& 0x7fff == 0x7c00 then v &&& 0x8000 ||| 0x7bff else v
 
 /-- The packed BF16 narrowing of `gfx1250_write_result<Bf16/Bf16F32>`: truncation (the high half),
@@ -569,15 +570,6 @@ def wmmaMixed {ar br cr sar sbr : Nat} (s : MixedShape) (flags controls : BitVec
         (fun blk => mixedScale scaleB (bLane p.2) blk sb) initial
 
 /-! ## FP64 (gfx1251) -/
-
-/-- `dense_f64_read`: the FP64 value of a register pair (low word at `w`, high word in the next
-VGPR), ABS then NEG applied to its encoding.
-Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:13-21 @ e74d2436 -/
-def f64Read {r : Nat} (v : Vector (Vgpr 32) r) (w : Word) (negate absolute : Bool) : BitVec 64 :=
-  let bits : BitVec 64 :=
-    BitVec.ofNat 64 ((word v ⟨w.reg + 1, w.lane⟩).toNat <<< 32 ||| (word v w).toNat)
-  let bits := if absolute then bits &&& 0x7fffffffffffffff else bits
-  if negate then bits ^^^ 0x8000000000000000 else bits
 
 /-- `rj_arith_v_wmma_f64_16x16x4_f64_w32` (`dense_f64_kernel<16, 1, 32>` at the baseline): the
 prologue accepts NEG_LO_A, NEG_LO_B (negate A, B), NEG_C and ABS_C; element (`row`, `col`) is C

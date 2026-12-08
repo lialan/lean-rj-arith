@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Scalar.Basic
+import RjArith.Int.Wide
 
 /-!
 # Scalar integer arithmetic (`scalar_integer.cpp`)
@@ -12,6 +13,7 @@ forward to the RDNA4 kernels after the same prologue.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_integer.cpp:1-526 @ e74d2436
 -/
 namespace RjArith.Scalar
+open RjArith.Int.Wide (extendInteger extendInteger_signExtend_32)
 
 /-- `S_ADD_CO_U32`: the 64-bit sum `uint64_t(a) + b`; `d` is its low word and SCC its high word
 (the carry out).
@@ -96,18 +98,12 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_integer.cpp:282-297 @ e
 def mulHiU32 (a b : BitVec 32) : BitVec 32 :=
   ((a.setWidth 64 * b.setWidth 64) >>> 32).setWidth 32
 
-/-- `extend_integer<32, true>`: `int64_t(value) - ((value & sign) ? 1 << 32 : 0)`, the signed
-value of a word as a 64-bit two's complement word.
-Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:50-64 @ e74d2436 -/
-def extendSigned32 (a : BitVec 32) : BitVec 64 :=
-  a.setWidth 64 - (if a &&& 0x80000000 != 0 then 0x100000000 else 0)
-
 /-- `S_MUL_HI_I32`: the high word of the signed 64-bit product of the sign-extended operands
 (`uint64_t(x * y) >> 32`; the product of two 32-bit signed values fits in 64 bits, so the
 two's complement product is exact).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_integer.cpp:301-318 @ e74d2436 -/
 def mulHiI32 (a b : BitVec 32) : BitVec 32 :=
-  ((extendSigned32 a * extendSigned32 b) >>> 32).setWidth 32
+  ((extendInteger 32 true a * extendInteger 32 true b) >>> 32).setWidth 32
 
 /-- `S_ADD_NC_U64`: the 64-bit sum, no SCC.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_integer.cpp:322-337 @ e74d2436 -/
@@ -203,18 +199,13 @@ theorem absdiff_zero (a : BitVec 32) : absdiffI32 a 0 = absI32 a := by
   simp only [absdiffI32, absI32, withScc, scc, Prod.mk.injEq]
   bv_decide
 
-/-- `extend_integer<32, true>` is sign extension. -/
-theorem extendSigned32_eq (a : BitVec 32) : extendSigned32 a = a.signExtend 64 := by
-  unfold extendSigned32
-  bv_decide
-
 /-- `S_MUL_HI_I32` is the high word of the product of the sign-extended operands, and
 `S_MUL_HI_U32` the high word of the product of the zero-extended operands; with `S_MUL_I32` they
 form the full unsigned 64-bit product. -/
 theorem mulHi_eq (a b : BitVec 32) :
     mulHiI32 a b = ((a.signExtend 64 * b.signExtend 64) >>> 32).setWidth 32 ∧
       mulHiU32 a b ++ mulI32 a b = a.setWidth 64 * b.setWidth 64 := by
-  refine ⟨by simp only [mulHiI32, extendSigned32_eq], ?_⟩
+  refine ⟨by simp only [mulHiI32, extendInteger_signExtend_32], ?_⟩
   simp only [mulHiU32, mulI32]
   bv_decide
 

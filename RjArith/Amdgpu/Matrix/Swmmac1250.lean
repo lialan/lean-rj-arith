@@ -17,6 +17,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_sparse_float.h:41-91 @ e
 -/
 namespace RjArith.Amdgpu.Matrix
 open RjArith RjArith.Float RjArith.Matrix
+open RjArith.Float.Half (bf16ToF32 f16ToF32 fp8ToF32 floatToF16)
 
 /-- Binary-observed: the loose gfx1250 SWMMAC baseline `__builtin_fmaf(values[t],
 right[selected[t]][col], acc)` calls `fmaf` with the A value first.
@@ -99,7 +100,7 @@ def swmmacNarrow (bf16 : Bool) (x : BitVec 32) (saturate : Bool) : BitVec 16 :=
         if bits &&& 0x7f800000 != 0x7f800000 then bits + 0x7fff + (bits >>> 16 &&& 1)
         else if bits &&& 0xffff != 0 then bits ||| 0x10000 else bits
       BitVec.ofNat 16 (bits >>> 16)
-    else f32ToF16 x saturate
+    else floatToF16 x saturate
   let infinity : BitVec 16 := if bf16 then 0x7f80 else 0x7c00
   if saturate && result &&& 0x7fff == infinity then result &&& 0x8000 ||| (infinity - 1) else result
 

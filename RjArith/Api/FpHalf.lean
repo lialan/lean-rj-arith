@@ -1374,16 +1374,16 @@ def rj_arith_v_pk_mul_bf16_w32 : Mirror :=
   halfMirror2 32 "excp_flag_user" true ⟨.loose, .exact⟩
     (Fp.Packed.packedBf16Binary .mul) (fmt := .bf16)
 
-/-- `V_PK_MIN_NUM_BF16`, gfx1250, Wave32: packed BF16 `run`; NaN-free: loose in modes 0, 1.
+/-- `V_PK_MIN_NUM_BF16`, gfx1250, Wave32: packed BF16 `run`; NaN-free: loose in modes 0, 1, 7.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:167-172 @ e74d2436 -/
 def rj_arith_v_pk_min_num_bf16_w32 : Mirror :=
-  halfMirror2 32 "excp_flag_user" true ⟨.loose, .exact⟩
+  halfMirror2 32 "excp_flag_user" true ⟨.loose, .loose⟩
     (Fp.Packed.packedBf16Binary .min) (fmt := .bf16)
 
-/-- `V_PK_MAX_NUM_BF16`, gfx1250, Wave32: packed BF16 `run`; NaN-free: loose in modes 0, 1.
+/-- `V_PK_MAX_NUM_BF16`, gfx1250, Wave32: packed BF16 `run`; NaN-free: loose in modes 0, 1, 7.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:175-180 @ e74d2436 -/
 def rj_arith_v_pk_max_num_bf16_w32 : Mirror :=
-  halfMirror2 32 "excp_flag_user" true ⟨.loose, .exact⟩
+  halfMirror2 32 "excp_flag_user" true ⟨.loose, .loose⟩
     (Fp.Packed.packedBf16Binary .max) (fmt := .bf16)
 
 /-- `V_PK_FMA_F32`, gfx942, Wave32: `packed_arithmetic`; NaN-free: loose in modes 0, 1.

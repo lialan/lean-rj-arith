@@ -79,7 +79,7 @@ Entries (modes): `rj_arith_v_mfma_f32_16x16x16_bf16_w64_gfx90a` (0,1,7), `rj_ari
 
 ## SPEC 10 G4 sites and their rows (lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0)
 
-Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:581`).
+Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:586`).
 
 | Site | Enclosing M5 function(s) | (entry, mode) pairs executing it | Mode-7 pairs | Mode-7 G4 observed | Mode-7 G4 candidate |
 |---|---|---|---|---|---|
@@ -98,31 +98,34 @@ A call is NaN-free when it executes the loose model; its written floating-point 
 | Mode | loose | per-call | none | unknown |
 |---|---|---|---|---|
 | 0 | 4,064 / 4,064 (100.0%) | - | - | - |
-| 1 | 675 / 4,064 (16.6%) | 151 / 4,064 (3.7%) | 3,151 / 4,064 (77.5%) | 87 / 4,064 (2.1%) |
+| 1 | 669 / 4,064 (16.5%) | 167 / 4,064 (4.1%) | 3,197 / 4,064 (78.7%) | 31 / 4,064 (0.8%) |
 | 2 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 3 | - | - | 4,064 / 4,064 (100.0%) | - |
-| 7 | 495 / 4,064 (12.2%) | - | 3,457 / 4,064 (85.1%) | 112 / 4,064 (2.8%) |
+| 7 | 512 / 4,064 (12.6%) | - | 3,423 / 4,064 (84.2%) | 129 / 4,064 (3.2%) |
 
 Rules behind the written mode-1 and mode-7 values (none is written only with a rule):
 
 | Mode | nan_freedom | Rule | Entries |
 |---|---|---|---|
-| 1 | loose | `strict-rejects` | 675 / 4,064 (16.6%) |
+| 1 | loose | `strict-rejects` | 669 / 4,064 (16.5%) |
+| 1 | none | `exact-closure` | 56 / 4,064 (1.4%) |
+| 1 | per-call | `strict-combinations` | 10 / 4,064 (0.2%) |
 | 1 | per-call | `strict-controls` | 103 / 4,064 (2.5%) |
 | 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
-| 1 | per-call | `strict-fallback` | 40 / 4,064 (1.0%) |
-| 1 | unknown | `closure-differs` | 87 / 4,064 (2.1%) |
-| 7 | loose | `probe-loose` | 266 / 4,064 (6.5%) |
+| 1 | per-call | `strict-fallback` | 46 / 4,064 (1.1%) |
+| 1 | unknown | `closure-differs` | 31 / 4,064 (0.8%) |
+| 7 | loose | `probe-loose` | 64 / 4,064 (1.6%) |
 | 7 | loose | `static-best-effort` | 22 / 4,064 (0.5%) |
-| 7 | loose | `static-loose` | 207 / 4,064 (5.1%) |
-| 7 | none | `helper-strict` | 693 / 4,064 (17.1%) |
-| 7 | none | `upstream-nan-priority` | 109 / 4,064 (2.7%) |
-| 7 | unknown | `best-effort-only` | 6 / 4,064 (0.1%) |
-| 7 | unknown | `closure-differs` | 30 / 4,064 (0.7%) |
-| 7 | unknown | `dedicated` | 53 / 4,064 (1.3%) |
-| 7 | unknown | `helper-mixed` | 4 / 4,064 (0.1%) |
-| 7 | unknown | `probe-ambiguous` | 7 / 4,064 (0.2%) |
-| 7 | unknown | `static-loose-differs` | 12 / 4,064 (0.3%) |
+| 7 | loose | `static-loose` | 426 / 4,064 (10.5%) |
+| 7 | none | `helper-strict` | 325 / 4,064 (8.0%) |
+| 7 | none | `upstream-nan-priority` | 103 / 4,064 (2.5%) |
+| 7 | unknown | `best-effort-only` | 4 / 4,064 (0.1%) |
+| 7 | unknown | `closure-differs` | 15 / 4,064 (0.4%) |
+| 7 | unknown | `compat-conditional` | 24 / 4,064 (0.6%) |
+| 7 | unknown | `dedicated` | 30 / 4,064 (0.7%) |
+| 7 | unknown | `reaches-loose` | 4 / 4,064 (0.1%) |
+| 7 | unknown | `static-best-effort-differs` | 6 / 4,064 (0.1%) |
+| 7 | unknown | `static-loose-differs` | 46 / 4,064 (1.1%) |
 
 ## Output element layouts (`nan_layout`)
 
@@ -137,9 +140,9 @@ Format of the elements an output operand's lane bits split into (SPEC 3 "Element
 | `bf16` | 54 / 6,734 (0.8%) |
 | `fp6` | 36 / 6,734 (0.5%) |
 | `bf8_e5m2` | 34 / 6,734 (0.5%) |
-| `fp8_e4m3` | 26 / 6,734 (0.4%) |
+| `fp8_e4m3` | 34 / 6,734 (0.5%) |
 | `fp4` | 18 / 6,734 (0.3%) |
-| `unknown` | 15 / 6,734 (0.2%) |
+| `unknown` | 7 / 6,734 (0.1%) |
 | `bf8_e5m2_fnuz` | 4 / 6,734 (0.1%) |
 | `fp8_e4m3_fnuz` | 4 / 6,734 (0.1%) |
 
@@ -147,7 +150,6 @@ Unknown layouts by family:
 
 | Family | Output operands |
 |---|---|
-| conversion | `rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_pk_fp8_f32_w64_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_sr_fp8_f32_w32_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_sr_fp8_f32_w64_gfx1250`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1607)); `rj_arith_v_cvt_pk_fp8_f16_w32`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)); `rj_arith_v_cvt_pk_fp8_f16_w64`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)); `rj_arith_v_cvt_sr_fp8_f16_w32`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)); `rj_arith_v_cvt_sr_fp8_f16_w64`.d (CLAMP selects unsigned E5M3 per call (emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1690)) |
 | graphics | `rj_arith_image_get_lod_w32`.d (no destination type in the mnemonic); `rj_arith_image_get_lod_w64`.d (no destination type in the mnemonic); `rj_arith_image_get_lod_w32_gfx10`.d (no destination type in the mnemonic); `rj_arith_image_get_lod_w64_gfx10`.d (no destination type in the mnemonic); `rj_arith_image_bvh_intersect_ray_w32`.d (no destination type in the mnemonic); `rj_arith_image_bvh_intersect_ray_w64`.d (no destination type in the mnemonic) |
 | image_footprint | `rj_arith_detail_image_footprint`.output (no destination type in the mnemonic) |
 
@@ -158,10 +160,10 @@ SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or
 | Mode | G4 observed covered | G4 observed open | G4 candidate covered | G4 candidate open |
 |---|---|---|---|---|
 | 0 | 107 / 107 (100.0%) | 0 / 107 (0.0%) | 1,321 / 1,321 (100.0%) | 0 / 1,321 (0.0%) |
-| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 425 / 1,143 (37.2%) | 718 / 1,143 (62.8%) |
+| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 419 / 1,143 (36.7%) | 724 / 1,143 (63.3%) |
 | 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) |
 | 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) |
-| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 292 / 1,180 (24.7%) | 888 / 1,180 (75.3%) |
+| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 307 / 1,180 (26.0%) | 873 / 1,180 (74.0%) |
 
 ## Correctly rounded libm (modelable notes)
 

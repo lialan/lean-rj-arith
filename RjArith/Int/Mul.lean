@@ -15,7 +15,7 @@ Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith
 -/
 namespace RjArith.Int
 
-open Wide in
+open Wide ArithBits in
 /-- One lane of `multiply<Bits, Signed, High>`: the 64-bit product of the low `bits` bits of
 `a` and `b` (sign-extended, or masked for unsigned forms); CLAMP (accepted only by the low 24-bit
 forms) saturates it to the signed or unsigned 32-bit range; the result is its low or high word.
@@ -28,7 +28,7 @@ def integerMulLane (bits : Nat) (signed high clamp : Bool) (a b : BitVec 32) : B
     else
       let inputMask : BitVec 32 := if bits == 24 then 0x00ffffff else 0xffffffff
       let p := (a &&& inputMask).setWidth 64 * (b &&& inputMask).setWidth 64
-      if clamp then umin p uint32Max else p
+      if clamp then uminimum p uint32Max else p
   if high then product.extractLsb' 32 32 else product.extractLsb' 0 32
 
 /-- `multiply<Bits, Signed, High>` on one Wave32. With bits 32..63 set the 32-bit forms fail and

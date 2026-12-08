@@ -3,8 +3,10 @@
 // JSONL output. Included once by the generated oracle/probe/probe.c, which defines ENTRIES
 // (one call adapter per arithmetic entry point, CPU level 0 = baseline).
 //
-// Usage: probe START END   probe ENTRIES[START, END), one JSON line per entry
-//        probe --count     print the number of entries
+// Usage: probe START END           probe ENTRIES[START, END), one JSON line per entry
+//        probe --combinations START END
+//                                  control-bit combinations only (probe_combinations)
+//        probe --count             print the number of entries
 //
 // Storage. Every VGPR operand is an array of NPTR pointers ending at a guard page: slots
 // 0..31 address separate 64-word buffers, slots 32..NPTR-1 address a PROT_NONE page, and
@@ -30,7 +32,9 @@
 //     the access extent) and a value extent (smallest k such that complementing the initial
 //     contents of slots/elements >= k changes nothing);
 //   - rc with each control bit set alone: instruction-flag-like parameter bits 0..63 and
-//     flags bits 19..29, in modes 0 and 2, checking that errors leave outputs unchanged.
+//     flags bits 19..29, in modes 0 and 2, checking that errors leave outputs unchanged;
+//   - with --combinations, instead of all of the above: rc of every combination of two or three
+//     control bits that are accepted alone in mode 0 (probe_combinations).
 // A fault inside a call is caught with sigsetjmp/siglongjmp and reported as rc = -signal.
 #ifndef PROBE_RUNTIME_H_
 #define PROBE_RUNTIME_H_
@@ -65,6 +69,7 @@ enum {
   NFLAG = 11,  // flags bits 19..29
   PCAP = 8192, // bytes per pointer-input buffer
   TIMEOUT_S = 60,
+  COMBINATIONS_TIMEOUT_S = 600,
 };
 
 static const uint32_t CANARY1 = 0xA5A5A5A5u, CANARY2 = 0x5A5A5A5Au, DISTINCT = 0;
@@ -675,6 +680,92 @@ static void probe_entry(int idx, FILE *f) {
   fprintf(f, "},\"sa\":%u}\n", STATUS_ACCESS);
 }
 
+// rc of one call on input set rand1 with the given control bits set (numbered 0..63 for the
+// control parameter, 64 + k for flags bit 19 + k) and outputs at CANARY1.
+static int control_call(const entry *e, unsigned mode, const int *bits, int n) {
+  uint64_t flags = (uint64_t)mode << 16, ctrl = 0;
+  for (int k = 0; k < n; ++k) {
+    if (bits[k] < 64) {
+      ctrl |= 1ull << bits[k];
+    } else {
+      flags |= 1ull << (19 + bits[k] - 64);
+    }
+  }
+  fill_inputs(e, 0);
+  init_outputs(e, CANARY1);
+  return invoke(e, flags, ctrl);
+}
+
+// Run one combination of the bits bit[ix[0..size)] (strict_only: rejected alone in mode 2):
+// count it in *n when mode 0 accepts it, and list it as [[bits], mode-1 rc, mode-2 rc] when its
+// mode-2 rc disagrees with the single-bit rule. Returns whether it was listed.
+static int note_combination(const entry *e, FILE *f, const int *bit, const int *strict_only,
+                            const int *ix, int size, int *n, int *first) {
+  int bits[3], rule = 0;
+  for (int k = 0; k < size; ++k) {
+    bits[k] = bit[ix[k]];
+    rule |= strict_only[ix[k]];
+  }
+  if (control_call(e, 0, bits, size) != 0) return 0;
+  ++*n;
+  const int rc2 = control_call(e, 2, bits, size);
+  if ((rc2 != 0) == rule) return 0;
+  const int rc1 = control_call(e, 1, bits, size);
+  fprintf(f, "%s[[", *first ? "" : ",");
+  for (int k = 0; k < size; ++k) {
+    fprintf(f, "%s%d", k ? "," : "", bits[k] < 64 ? bits[k] : 100 + 19 + bits[k] - 64);
+  }
+  fprintf(f, "],%d,%d]", rc1, rc2);
+  *first = 0;
+  return 1;
+}
+
+// Combinations of two and three control bits on input set rand1. With the bits accepted alone
+// in mode 0 (instruction bit n as n, flags bit n as 100 + n, as in "ce"), every combination of
+// two or three of them is run; "n" counts those mode 0 accepts, and "x" lists the ones whose
+// mode-2 rc disagrees with the single-bit rule (strict rejects a combination exactly when it
+// rejects one of its bits alone) and that contain no listed pair. "k" is null when the
+// default-control rc of mode 0 or mode 2 is not 0.
+static void probe_combinations(int idx, FILE *f) {
+  const entry *e = &ENTRIES[idx];
+  for (int i = 0; i < e->nop; ++i) {
+    if (e->op[i].kind == K_SOUT || e->op[i].kind == K_STATUS) SP[e->op[i].slot] = out_base(&e->op[i]);
+  }
+  fprintf(f, "{\"i\":%d,\"entry\":\"%s\",\"k\":", idx, e->name);
+  if (control_call(e, 0, NULL, 0) != 0 || control_call(e, 2, NULL, 0) != 0) {
+    fputs("null}\n", f);
+    return;
+  }
+  int bit[64 + NFLAG], strict_only[64 + NFLAG], nb = 0;
+  for (int b = 0; b < 64 + NFLAG; ++b) {
+    if (b < 64 && !e->ctrl) continue;
+    if (control_call(e, 0, &b, 1) != 0) continue;
+    bit[nb] = b;
+    strict_only[nb++] = control_call(e, 2, &b, 1) != 0;
+  }
+  static unsigned char listed[64 + NFLAG][64 + NFLAG];
+  memset(listed, 0, sizeof listed);
+  int n = 0, first = 1;
+  fputs("{\"x\":[", f);
+  for (int i = 0; i < nb; ++i) {
+    for (int j = i + 1; j < nb; ++j) {
+      const int ix[2] = {i, j};
+      listed[i][j] = (unsigned char)note_combination(e, f, bit, strict_only, ix, 2, &n, &first);
+    }
+  }
+  for (int i = 0; i < nb; ++i) {
+    for (int j = i + 1; j < nb; ++j) {
+      if (listed[i][j]) continue;
+      for (int k = j + 1; k < nb; ++k) {
+        if (listed[i][k] || listed[j][k]) continue;
+        const int ix[3] = {i, j, k};
+        note_combination(e, f, bit, strict_only, ix, 3, &n, &first);
+      }
+    }
+  }
+  fprintf(f, "],\"n\":%d}}\n", n);
+}
+
 // ---- process structure ------------------------------------------------------------------
 
 // Map RW pages for `bytes` followed by one PROT_NONE page; return the guard page address.
@@ -724,7 +815,7 @@ static void write_all(int fd, const char *buf, size_t len) {
 }
 
 // Probe one entry in a child; its line reaches stdout only if the child exits normally.
-static void run_entry(int idx) {
+static void run_entry(int idx, void (*probe)(int, FILE *), unsigned timeout) {
   int fds[2];
   if (pipe(fds) != 0) {
     perror("pipe");
@@ -737,11 +828,11 @@ static void run_entry(int idx) {
   }
   if (pid == 0) {
     close(fds[0]);
-    alarm(TIMEOUT_S);
+    alarm(timeout);
     char *buf = NULL;
     size_t len = 0;
     FILE *f = open_memstream(&buf, &len);
-    probe_entry(idx, f);
+    probe(idx, f);
     fclose(f);
     write_all(fds[1], buf, len);
     _exit(0);
@@ -786,14 +877,18 @@ int main(int argc, char **argv) {
     printf("%d\n", NENTRY);
     return 0;
   }
-  if (argc != 3) {
-    fprintf(stderr, "usage: %s START END | --count\n", argv[0]);
+  const int combinations = argc == 4 && strcmp(argv[1], "--combinations") == 0;
+  if (argc != 3 && !combinations) {
+    fprintf(stderr, "usage: %s [--combinations] START END | --count\n", argv[0]);
     return 2;
   }
-  int start = atoi(argv[1]), end = atoi(argv[2]);
+  int start = atoi(argv[argc - 2]), end = atoi(argv[argc - 1]);
   if (end > NENTRY) end = NENTRY;
   setup_storage();
-  for (int idx = start; idx < end; ++idx) run_entry(idx);
+  for (int idx = start; idx < end; ++idx) {
+    run_entry(idx, combinations ? probe_combinations : probe_entry,
+              combinations ? COMBINATIONS_TIMEOUT_S : TIMEOUT_S);
+  }
   return 0;
 }
 

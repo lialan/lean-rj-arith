@@ -1,5 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.FmaFamily
+import RjArith.Amdgpu.Fp.Fp64
+import RjArith.Amdgpu.Fp.Exponent
 
 /-!
 # Division helpers: DIV_SCALE, DIV_FMAS and DIV_FIXUP
@@ -15,10 +17,9 @@ Operands of one (FP16, FP32) or two (FP64) VGPRs are `Vector (Vgpr n) r`: `divLa
 results of the lanes of EXEC. Wave64 entries run the Wave32 kernels on each half.
 
 The Loose DIV_FMAS path without guest rounding (`native_scaled`) calls other entry points: the
-FP32 FMA entries (`fmaEntry`, this unit) and the FP64 FMA and FP32/FP64 LDEXP entries, whose
-kernels belong to the FP64 and exponent units. `divNativeFma64` and `divNativeLdexp` model what
-that path calls (`fp64<Fma, Rdna3, false, true>` and `ldexp<Fp64, Rdna3>` behind their entry
-prologues, scalar path) and are to be replaced by those units' kernels.
+FP32 FMA entries (`fmaEntry`), the FP64 FMA entries (`F64.entry`, `fp64<Fma, Rdna3, false, true>`)
+and the FP32/FP64 LDEXP entries (`ldexpF32Entry`, `ldexpF64Entry`); `divNativeF32` and
+`divNativeF64` call those kernels.
 
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale_impl.h:1-118 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas_impl.h:1-244 @ e74d2436
@@ -567,175 +568,7 @@ theorem divScalar_tabulate {r : Nat} (exec : BitVec 32) (d : Vector (Vgpr 32) r)
     gradualBeforeOmod) (fun v => if flushOutput then ieeeFlush f v else v) _
     (fun i h => by simp [h])
 
-/-! ### The Loose path: FP64 FMA and LDEXP entries -/
-
-/-- `fp64_nan_priority<true>`: the first NaN of X and Y (quieted when `quietSnan`), the default
-NaN for `0 × ∞`, then a NaN Z, then the default NaN for any other NaN result.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_impl.h:50-79 @ e74d2436 -/
-def divFma64NaN (value x y z : Nat) (quietSnan : Bool) : Nat :=
-  let f := Format.f64
-  let inf := ieeeInf f
-  let q := if quietSnan then f.quietMask else 0
-  let xm := ieeeMag f x
-  let ym := ieeeMag f y
-  if xm > inf then x ||| q
-  else if ym > inf then y ||| q
-  else if (xm == 0 && ym == inf) || (xm == inf && ym == 0) then f.signMask + inf + f.quietMask
-  else if ieeeMag f z > inf then z ||| q
-  else if ieeeMag f value > inf then f.signMask + inf + f.quietMask
-  else value
-
-/-- The FP64 FMA entry's host call (`fp64<Fma>` loose and round-to-nearest paths): binary-observed
-(G4), pinned e74d2436. The source writes `__builtin_fma(x, y, z)`; the binary calls `fma(B, A, C)`
-(`oracle/fma_argorder` re-checks it on a re-pin).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:214-216 @ e74d2436 -/
-def divFma64HostFma (x y z : Nat) : Nat :=
-  let f := Format.f64
-  (Host.fma f (BitVec.ofNat f.width y) (BitVec.ofNat f.width x) (BitVec.ofNat f.width z)).toNat
-
-/-- `fma_flush_tiny_f64`: a rounded `X * Y + Z` equal to the smallest normal becomes the zero of
-its sign when the exact sum is zero or, rounded to 53 bits with an unbounded exponent, below the
-smallest normal (`fma_tiny_f64`).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_round.h:155-178 @ e74d2436 -/
-def divFma64FlushTiny (result x y z : Nat) (rounding : RoundingMode) : Nat :=
-  let f := Format.f64
-  if ieeeMag f result == f.hidden then
-    let sum := Exact.fma rounding (f.finiteValue (BitVec.ofNat f.width x))
-      (f.finiteValue (BitVec.ofNat f.width y)) (f.finiteValue (BitVec.ofNat f.width z))
-    if sum.sig == 0 || (Exact.roundPrec rounding 53 sum).1.cmpAbs f.minNormal == .lt then
-      ieeeSign f (ieeeNeg f result)
-    else result
-  else result
-
-/-- One lane of `fp64<Fma, Rdna3, false, true>` (scalar path): ABS/NEG sources, guest input
-flushing, host `fma` (`divFma64HostFma`; a directed guest rounding of finite sources rounds the
-exact sum once, `fma_finite_f64`), `fp64_nan_priority<true>`, `fma_flush_tiny_f64` under output
-flushing or OMOD,
-DX10_CLAMP_OFF, `fp64_output` (exponent-step OMOD with guest overflow, then CLAMP; equal to
-`float_output`), output flushing. `inst` already carries gfx11's OMOD gate.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:189-224 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:323-357 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_impl.h:42-48 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_impl.h:104-114 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_impl.h:133-169 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_round.h:150-153 @ e74d2436 -/
-def divFma64Lane (rdna3 : Bool) (g : GuestFp) (inst : BitVec 64) (a b c : Nat) : Nat :=
-  let f := Format.f64
-  let quietSnan := !rdna3 || g.ieee
-  let flush (v : Nat) : Nat := if ieeeMag f v < f.hidden then ieeeSign f (ieeeNeg f v) else v
-  let x := divSource f inst 0 a
-  let y := divSource f inst 1 b
-  let z := divSource f inst 2 c
-  let x := if g.flushIn then flush x else x
-  let y := if g.flushIn then flush y else y
-  let z := if g.flushIn then flush z else z
-  let finite (v : Nat) : Bool := ieeeExp f v != f.expAllOnes
-  let opts : RoundOpts := { mode := g.rounding }
-  let value : Nat :=
-    if g.rounding != .nearestEven && finite x && finite y && finite z then
-      (round f opts (Exact.fma g.rounding (f.finiteValue (BitVec.ofNat f.width x))
-        (f.finiteValue (BitVec.ofNat f.width y)) (f.finiteValue (BitVec.ofNat f.width z)))).bits.toNat
-    else
-      divFma64HostFma x y z
-  let value := divFma64NaN value x y z quietSnan
-  let value :=
-    if g.flushOut || omodField inst != 0 then divFma64FlushTiny value x y z g.rounding else value
-  let mode := if g.dx10ClampOff && ieeeMag f value > ieeeInf f then inst &&& ~~~aluClamp else inst
-  let value := floatOutputNat f value mode (divisionOverflow f (ieeeNeg f value) g.rounding)
-  if g.flushOut then flush value else value
-
-/-- `rj_arith_v_fma_f64_w32` (`rdna3`) and `rj_arith_v_fma_f64_w32_gfx12` as the Loose
-DIV_FMAS path calls them: resolve Compatibility to strict, reject reserved semantics and DPP,
-validate the FMA controls, reject status reporting, apply gfx11's OMOD gate, keep D for an empty
-EXEC, then `divFma64Lane` on the lanes of EXEC.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:80-122 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:487-516 @ e74d2436 -/
-def divNativeFma64 (rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
-    (d a b c : Vector (Vgpr 32) 2) : Except RjError (Vector (Vgpr 32) 2) := do
-  let flags ← resolveAndValidate flags semStrict
-  if inst >>> 32 != 0 then throw .invalidFlags
-  validate flags (inst &&& ~~~kFma32InstructionFlags)
-    (fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpIeeeMode ||| fpRoundMask |||
-      (if rdna3 then fpDx10ClampOff else 0))
-  if reportsFpStatus flags then throw .unsupportedFpStatus
-  let g := GuestFp.ofFlags flags
-  let inst := if rdna3 then rdna3OutputModifiers g inst else inst
-  if exec == 0 then return d
-  return divWrite exec d fun i =>
-    divFma64Lane rdna3 g inst (divLane a i) (divLane b i) (divLane c i)
-
-/-- `ldexp_bits<Width>`: scale by `2^adjustment` (clamped to ±4096) with guest rounding; NaNs
-quieted when `quietSnan`, infinities kept; zeros and (input-flushed) subnormals become signed
-zeros; overflow to infinity or the largest finite value; a subnormal result is rounded, then
-zero under output flushing.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:20-70 @ e74d2436 -/
-def ldexpBits (f : Format) (bits : Nat) (adjustment : Int) (g : GuestFp) (quietSnan : Bool) :
-    Nat :=
-  let inf := ieeeInf f
-  let mag := ieeeMag f bits
-  let neg := ieeeNeg f bits
-  let sign := ieeeSign f neg
-  if mag ≥ inf then bits ||| (if mag > inf && quietSnan then f.quietMask else 0) else
-  let field := mag / f.hidden
-  let fraction := mag % f.hidden
-  if mag == 0 || (field == 0 && g.flushIn) then sign else
-  let (sig, exponent) : Nat × Int :=
-    if field != 0 then (fraction + f.hidden, field)
-    else
-      let k := f.manBits + 1 - bitLen fraction
-      (fraction * 2 ^ k, 1 - (k : Int))
-  let away := g.rounding.awayFromZero neg
-  let overflow := sign + (if g.rounding == .nearestEven || away then inf else inf - 1)
-  let adjustment := max (-4096) (min 4096 adjustment)
-  let exponent := exponent + adjustment
-  if exponent ≥ 2 * (f.bias : Int) + 1 then overflow
-  else if exponent > 0 then sign + exponent.toNat * f.hidden + sig % f.hidden
-  else
-    let shift := (1 - exponent).toNat
-    let kept := if shift ≥ f.width then 0 else sig / 2 ^ shift
-    let guard := shift ≤ f.width && (sig / 2 ^ (shift - 1)) % 2 == 1
-    let sticky := if shift > f.width then sig != 0 else shift > 1 && sig % 2 ^ (shift - 1) != 0
-    let kept :=
-      if (g.rounding == .nearestEven && guard && (sticky || kept % 2 == 1)) ||
-          (away && (guard || sticky)) then kept + 1
-      else kept
-    sign + (if g.flushOut then 0 else kept)
-
-/-- `ldexp_value<Width>`: ABS/NEG of A, `ldexpBits` (OMOD also flushes the subnormal result),
-then `ldexp_output` (DX10_CLAMP_OFF keeps a NaN through CLAMP; `float_output` with the guest
-overflow).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:72-107 @ e74d2436 -/
-def ldexpValue (f : Format) (input : Nat) (adjustment : Int) (g : GuestFp) (inst : BitVec 64)
-    (quietSnan : Bool) : Nat :=
-  let input := divSource f inst 0 input
-  let value := ldexpBits f input adjustment
-    (if inst &&& aluOmodMask != 0 then { g with flushOut := true } else g) quietSnan
-  let inst := if g.dx10ClampOff && ieeeMag f value > ieeeInf f then inst &&& ~~~aluClamp else inst
-  floatOutputNat f value inst (divisionOverflow f (ieeeNeg f value) g.rounding)
-
-/-- `rj_arith_v_ldexp_f{32,64}_w32` (`rdna3`) and their gfx12 forms as the Loose DIV_FMAS path
-calls them (no DPP): resolve Compatibility to strict, reject reserved semantics, status
-reporting and DPP, validate (NEG/ABS A, OMOD, CLAMP; DX10_CLAMP_OFF on gfx11), gfx11's OMOD gate,
-keep D for an empty EXEC, then `ldexpValue` with the signed exponents on the lanes of EXEC
-(signaling NaNs quieted except on gfx11 with IEEE clear in an exact mode).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:108-137 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:197-258 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:318-359 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:387-443 @ e74d2436 -/
-def divNativeLdexp {r : Nat} (f : Format) (rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32)
-    (inst : BitVec 64) (d a : Vector (Vgpr 32) r) (exponent : Vgpr 32) :
-    Except RjError (Vector (Vgpr 32) r) := do
-  let flags ← resolveAndValidate flags semStrict
-  if reportsFpStatus flags then throw .unsupportedFpStatus
-  if inst >>> 32 != 0 then throw .invalidFlags
-  validate flags (inst &&& ~~~(aluNegA ||| aluAbsA ||| aluOmodHalf ||| aluClamp))
-    (fpIeeeMode ||| fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpRoundMask |||
-      (if rdna3 then fpDx10ClampOff else 0))
-  let g := GuestFp.ofFlags flags
-  let inst := if rdna3 then rdna3OutputModifiers g inst else inst
-  if exec == 0 then return d
-  let quietSnan := !rdna3 || g.ieee || !isExact flags
-  return divWrite exec d fun i => ldexpValue f (divLane a i) exponent[i].toInt g inst quietSnan
+/-! ### The Loose path: FMA and LDEXP entries -/
 
 /-- The FMA and LDEXP entries of the Loose DIV_FMAS path for one format and architecture. -/
 structure DivNative (r : Nat) where
@@ -744,18 +577,23 @@ structure DivNative (r : Nat) where
   ldexp : BitVec 64 → BitVec 32 → BitVec 64 → Vector (Vgpr 32) r → Vector (Vgpr 32) r →
     Vgpr 32 → Except RjError (Vector (Vgpr 32) r)
 
-/-- FP32: `rj_arith_v_fma_f32_w32{,_gfx12}` (`fmaEntry`) and `rj_arith_v_ldexp_f32_w32{,_gfx12}`.
+/-- FP32: `rj_arith_v_fma_f32_w32{,_gfx12}` (`fmaEntry`) and `rj_arith_v_ldexp_f32_w32{,_gfx12}`
+(`ldexpF32Entry`; the path passes only OMOD and CLAMP, so no DPP).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:61-66 @ e74d2436 -/
 def divNativeF32 (rdna3 : Bool) : DivNative 1 where
   fma flags exec inst d a b c := do
     return #v[← fmaEntry (if rdna3 then .gfx11 else .gfx12) flags exec inst d[0] a[0] b[0] c[0]]
-  ldexp := divNativeLdexp .f32 rdna3
+  ldexp flags exec inst d a e := do
+    return #v[(← ldexpF32Entry (if rdna3 then .rdna3 else .gfx12) flags inst exec d[0] a[0] e).d]
 
-/-- FP64: `rj_arith_v_fma_f64_w32{,_gfx12}` and `rj_arith_v_ldexp_f64_w32{,_gfx12}`.
+/-- FP64: `rj_arith_v_fma_f64_w32{,_gfx12}` (`F64.entry`: strict target, `fp64<Fma, Rdna3, false,
+true>`) and `rj_arith_v_ldexp_f64_w32{,_gfx12}` (`ldexpF64Entry`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:61-66 @ e74d2436 -/
 def divNativeF64 (rdna3 : Bool) : DivNative 2 where
-  fma := divNativeFma64 rdna3
-  ldexp := divNativeLdexp .f64 rdna3
+  fma flags exec inst d a b c :=
+    F64.entry semStrict .fma { rdna3, acceptExact := true } flags inst exec d a b c
+  ldexp flags exec inst d a e := do
+    return (← ldexpF64Entry (if rdna3 then .rdna3 else .gfx12) flags inst exec d a e).d
 
 /-- `native_scaled<Width, Rdna3>`: the FMA on all lanes without output flushing, OMOD and CLAMP,
 then LDEXP on the lanes of EXEC with OMOD and CLAMP, by ±64/±128 (sign from raw C's exponent
@@ -865,55 +703,10 @@ sources): NaN C, then NaN B (quieted unless gfx11 with IEEE clear), the default 
 `∞/∞`, signed infinity for `x/0` and `∞/x`, signed zero for `0/x` and `x/∞`, the extreme-underflow
 recovery (wide formats), else P's magnitude with an overflowing P recovered to the guest overflow
 (FP16_OVFL saturating, not on CDNA); CDNA FP16 scales OMOD by `division_scale_bits` first; then
-DX10_CLAMP_OFF and `float_output` with the guest (or saturated) overflow.
+DX10_CLAMP_OFF and `float_output` with the guest (or saturated) overflow. The exponent fields
+are divided out in `Nat` before the `Int` difference (an `Int` above `2^31` is a big integer).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup_impl.h:21-101 @ e74d2436 -/
 def fixupValue (f : Format) (rdna3 : Bool) (p b c : Nat) (mode : BitVec 64) (saturate : Bool)
-    (rounding : RoundingMode) (flushOutput dx10ClampOff ieee cdna : Bool) : Nat :=
-  let p := divSource f mode 0 p
-  let b := divSource f mode 1 b
-  let c := divSource f mode 2 c
-  let inf := ieeeInf f
-  let bm := ieeeMag f b
-  let cm := ieeeMag f c
-  let pm := ieeeMag f p
-  let neg := ieeeNeg f b != ieeeNeg f c
-  let sign := ieeeSign f neg
-  let half := f.width == 16
-  let overflow := if half && saturate then inf - 1 else divisionOverflow f neg rounding
-  let q := if !rdna3 || ieee then f.quietMask else 0
-  let result :=
-    if cm > inf then c ||| q
-    else if bm > inf then b ||| q
-    else if (bm == 0 && cm == 0) || (bm == inf && cm == inf) then f.signMask + inf + f.quietMask
-    else if bm == 0 || cm == inf then sign + inf
-    else if cm == 0 || bm == inf then sign
-    else if !half && (cm / f.hidden : Int) - (bm / f.hidden : Int) <
-        -((f.bias + f.manBits : Nat) : Int) then
-      sign + (if !flushOutput && rounding.awayFromZero neg then 1 else 0)
-    else
-      let recovery := if half && saturate && !cdna then inf - 1 else divisionOverflow f neg rounding
-      sign + (if pm ≥ inf then recovery else pm)
-  let (result, mode) : Nat × BitVec 64 :=
-    if half && cdna then
-      let omod := omodField mode
-      let result :=
-        if omod != 0 then
-          let finite := ieeeMag f result < inf
-          let r := (divisionScaleBits f (BitVec.ofNat f.width result)
-            (if omod == 3 then -1 else (omod : Int))).toNat
-          let r := if saturate && finite && ieeeMag f r == inf then
-              ieeeSign f (ieeeNeg f r) + (inf - 1)
-            else r
-          if ieeeExp f r == 0 then 0 else r
-        else result
-      (result, mode &&& aluClamp)
-    else (result, mode)
-  let mode := if dx10ClampOff && ieeeMag f result > inf then mode &&& ~~~aluClamp else mode
-  floatOutputNat f result mode overflow
-
-/-- `fixupValue` dividing the magnitudes by `hidden` in `Nat` before the `Int` cast (an `Int` above
-`2^31` is a big integer); compiled code uses it (`fixupValue_csimp`). -/
-def fixupValueNatExp (f : Format) (rdna3 : Bool) (p b c : Nat) (mode : BitVec 64) (saturate : Bool)
     (rounding : RoundingMode) (flushOutput dx10ClampOff ieee cdna : Bool) : Nat :=
   let p := divSource f mode 0 p
   let b := divSource f mode 1 b
@@ -956,10 +749,6 @@ def fixupValueNatExp (f : Format) (rdna3 : Bool) (p b c : Nat) (mode : BitVec 64
     else (result, mode)
   let mode := if dx10ClampOff && ieeeMag f result > inf then mode &&& ~~~aluClamp else mode
   floatOutputNat f result mode overflow
-
-@[csimp] theorem fixupValue_csimp : @fixupValue = @fixupValueNatExp := by
-  funext f rdna3 p b c mode saturate rounding flushOutput dx10ClampOff ieee cdna
-  simp only [fixupValue, fixupValueNatExp, Int.natCast_ediv]
 
 /-- `fixup_legacy_exceptions<Width>` (before CLAMP, on modified sources): input denormal,
 invalid (signaling NaN, `0/0`, `∞/∞`) or division by zero, the extreme-underflow or overflow

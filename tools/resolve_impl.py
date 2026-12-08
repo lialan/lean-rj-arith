@@ -34,9 +34,23 @@ masked, and writes one JSON object per record of ENTRY_POINTS_JSONL, in order.
                      calls: a callee that cannot be found, or that resolves to
                      anything but the chain's value, makes the resolution null.
                      A conditional mode argument, differing sites or differing
-                     public callees also give null. Provisional until the binary
-                     is probed. Non-arithmetic entries (no semantics field) get
-                     no resolution discrepancies.
+                     public callees also give null. A body with neither that
+                     forwards to a non-public function (explicit-template or
+                     internal) takes the forward target's leading resolution
+                     (compat_source "forward-target", compat_via_helper true):
+                     every visible definition of the target (same lookup as
+                     target_is_function_template) runs `flags =
+                     resolve_compatibility(flags, LITERAL);` or `if (int error =
+                     loose_only(...)) { return error; }` as a top-level statement
+                     before any control statement (if, for, while, switch,
+                     return, ...; declarations and `validate*` preamble checks
+                     may precede it), so the resolution holds on every path, and
+                     all definitions agree; a target that is itself such a
+                     forwarder is followed. E.g. every MFMA/SMFMAC `evaluate`
+                     starts with resolve_compatibility(flags, LOOSE)
+                     (mfma_f32.cpp:42). Provisional until the binary is probed.
+                     Non-arithmetic entries (no semantics field) get no
+                     resolution discrepancies.
 
 Discrepancies go to discrepancies/M4.jsonl next to OUT_JSONL. Each row carries
 explanation_key "M4:<cause>:<subject>", where the subject names the specific
@@ -74,6 +88,9 @@ NOT_CALLS = {'if', 'for', 'while', 'switch', 'return', 'sizeof', 'alignof', 'ali
              'noexcept', 'constexpr', 'typeid', 'catch', 'throw', 'void', 'bool', 'char', 'short',
              'int', 'long', 'float', 'double', 'unsigned', 'signed', 'auto'}
 BEFORE_CALL = {'return', 'else', 'case', 'throw', 'new', 'delete', 'co_return'}
+# Statements that end the search for a leading (unconditional) resolution.
+LEADING_STOP = {'if', 'for', 'while', 'do', 'switch', 'return', 'goto', 'case', 'default', 'else',
+                'try', 'throw', 'break', 'continue', 'co_return', '{'}
 
 # Survey statistics (tools/prototypes/entry_scan.py at the pin) that M4 re-derives.
 SURVEY = {
@@ -290,6 +307,45 @@ class Body:
                 out.append(t)
         return out
 
+    def leading_resolution(self):
+        """The mode literal of a resolve_compatibility/loose_only call that runs on every path:
+        `flags = resolve_compatibility(flags, LITERAL);` or `if (int error = loose_only(...)) {
+        return error; }` as a top-level statement before any control statement. Declarations,
+        expression statements without a resolver and `if (int error = validate*(...)) { return
+        error; }` checks may precede it. None otherwise (also for a non-literal mode)."""
+        i, n = 0, len(self.toks)
+        while i < n:
+            if self.toks[i:i + 2] == ['flags', '=']:
+                k = self.name_end(i + 2)
+                c = k is not None and self.toks[k] == 'resolve_compatibility' and self.call(k)
+                if c and self.tok(c[2] + 1) == ';':
+                    args = self.split(c[1] + 1, c[2], False)
+                    mode = args[1] if len(args) > 1 else ''
+                    return mode if SEMANTICS.match(mode) else None
+            if self.toks[i:i + 5] == ['if', '(', 'int', 'error', '=']:
+                k = self.name_end(i + 5)
+                c = k is not None and self.call(k)
+                if c and self.toks[c[2] + 1:c[2] + 7] == [')', '{', 'return', 'error', ';', '}']:
+                    if self.toks[k] == 'loose_only':
+                        return LOOSE
+                    if self.toks[k].startswith('validate'):
+                        i = c[2] + 7
+                        continue
+                return None
+            if self.toks[i] in LEADING_STOP:
+                return None
+            j = i
+            while j < n and self.toks[j] != ';':
+                if self.toks[j] in RESOLVERS:
+                    return None
+                if self.toks[j] in ('(', '[', '{'):
+                    j = self.close(j)
+                    if j is None:
+                        return None
+                j += 1
+            i = j + 1
+        return None
+
     def compat_sites(self):
         """[(source, mode)] for resolve_compatibility / loose_only calls in the body."""
         sites = []
@@ -421,6 +477,24 @@ def main():
         found = index.lookup(name, rel)
         return f'{found[0].rel}:{name}' if found else f'?:{name}'
 
+    def target_resolution(name, rel, seen):
+        """The leading resolution (Body.leading_resolution) shared by every visible definition
+        of a non-public forward target, following targets that only forward; else None."""
+        found = index.lookup(name, rel)
+        if not found or any(f.body is None or f.body.error for f in found):
+            return None
+        modes = set()
+        for f in found:
+            if id(f) in seen:
+                return None
+            mode = f.body.leading_resolution()
+            if mode is None:
+                fw = f.body.forwarding(public)
+                if fw and fw[0] in ('explicit-template', 'internal') and not f.body.error:
+                    mode = target_resolution(fw[1], f.rel, seen | {id(f)})
+            modes.add(mode)
+        return modes.pop() if len(modes) == 1 else None
+
     info = {}
     for name, sites in defs.items():
         fn = sites[0]
@@ -499,18 +573,23 @@ def main():
                     f'{p} ({g.value or "null"})' for p, g in zip(subs, got)))
             res = Result(value, 'forwarded', chain, via, problem, ends)
         else:
-            unseen = any(m is None for m in helpers.values())
-            seen_modes = set().union(*[m for m in helpers.values() if m])
-            resolves = summary(seen_modes, unseen)
             fw = r['forwards_to']
-            if fw['name']:
-                subject = f'helper={where(fw["name"], r["fn"].rel)};resolves={resolves}'
-                how = f'forwards to {fw["kind"]} `{fw["name"]}`'
+            lead = (target_resolution(fw['name'], r['fn'].rel, frozenset())
+                    if fw['kind'] in ('explicit-template', 'internal') else None)
+            if lead:
+                res = Result(lead, 'forward-target', [], True, None, None)
             else:
-                subject, how = f'inline={r["fn"].rel};resolves={resolves}', 'is inline'
-            res = Result(None, 'none', [], False, ('no-resolution-in-body', subject,
-                         f'no resolve_compatibility or loose_only in the body and no public entry '
-                         f'referenced; body {how}; its callees resolve {resolves}'), None)
+                unseen = any(m is None for m in helpers.values())
+                seen_modes = set().union(*[m for m in helpers.values() if m])
+                resolves = summary(seen_modes, unseen)
+                if fw['name']:
+                    subject = f'helper={where(fw["name"], r["fn"].rel)};resolves={resolves}'
+                    how = f'forwards to {fw["kind"]} `{fw["name"]}`'
+                else:
+                    subject, how = f'inline={r["fn"].rel};resolves={resolves}', 'is inline'
+                res = Result(None, 'none', [], False, ('no-resolution-in-body', subject,
+                             f'no resolve_compatibility or loose_only in the body and no public '
+                             f'entry referenced; body {how}; its callees resolve {resolves}'), None)
         memo[name] = res
         return res
 
