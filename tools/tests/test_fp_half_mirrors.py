@@ -2,8 +2,9 @@
 """Test of tools/gen/fp_half_mirrors.py: the committed RjArith/Api/FpHalf.lean is the generator's
 output (`--check`), generation into an empty tree reproduces it byte for byte, `--check` reports
 a changed or missing file with exit status 1, and an inventory row whose NaN freedom the mirrors
-do not model (a value outside a mode's allowed set, an unknown mode, per-call packed FP32) is an
-error (exit 2), while the accepted spellings of bit-exact modes leave the output unchanged.
+do not model (a value outside a mode's allowed set, a missing or unknown mode, per-call packed
+FP32) or a malformed inventory is an error (exit 2, also under `python3 -O`), while the accepted
+spellings of bit-exact modes leave the output unchanged.
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_fp_half_mirrors.py   (from anywhere)
@@ -117,6 +118,11 @@ rejected = [
     (set_mode(ADD, '3', 'per-call'), 'mode 3'),
     (set_mode(ADD, '7', 'per-call'), 'mode 7'),
     (set_mode(ADD, '5', 'none'), "mode '5'"),
+    (set_mode(ADD, '1', '-'), 'lack mode 1'),
+    (set_mode(ADD, '2', '-'), 'lack mode 2'),
+    (set_mode(ADD, '3', '-'), 'lack mode 3'),
+    (set_mode(ADD, '7', '-'), 'lack mode 7'),
+    (set_mode(ADD, '1', 'Loose'), 'mode 1'),
     (lambda rows: row(rows, ADD)['modes'].update({'1': 'loose'}), 'mode 1'),
     (set_mode(PK_F32, '1', 'per-call'), 'per-call'),
 ]
@@ -127,8 +133,7 @@ for edit, what in rejected:
 
 # The bit-exact spellings are accepted and give the committed output.
 for edit in [set_mode(ADD, '1', 'none'), set_mode(ADD, '1', 'unknown'), set_mode(ADD, '2', 'none'),
-             set_mode(ADD, '3', 'none'), set_mode(ADD, '7', 'none'), set_mode(ADD, '7', 'unknown'),
-             set_mode(ADD, '2', '-'), set_mode(ADD, '7', '-')]:
+             set_mode(ADD, '3', 'none'), set_mode(ADD, '7', 'none'), set_mode(ADD, '7', 'unknown')]:
     rc, out = doctored(edit)
     assert rc == 0, out
 
@@ -141,5 +146,10 @@ p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)
 assert p.returncode == 2, p.stdout + p.stderr
 p = subprocess.run([sys.executable, '-I', TOOL, rj, '--bogus'], capture_output=True, text=True)
 assert p.returncode == 2, p.stdout + p.stderr
+
+# Fail closed on a doctored or malformed inventory (the entry bodies are not parsed).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+gen_cli.Generator(TOOL, OUT, rj).fail_closed(ADD, drops=('modes', 'defined_at', 'signature'))
 
 print('test_fp_half_mirrors: ok')

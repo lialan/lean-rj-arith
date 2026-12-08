@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: MIT
 """Test of tools/gen/scalar_fp_mirrors.py: the committed RjArith/Api/ScalarFp.lean is exactly
 what the generator produces (--check), --check reports a difference as a unified diff, a write
-restores the file byte for byte, and an inventory that disagrees with upstream is an input error.
+restores the file byte for byte, and an inventory that disagrees with upstream, has a NaN freedom
+outside a mode's allowed set or a missing or extra mode, or is malformed, and an upstream body
+with a statement or argument its shape does not have, are input errors (exit 2, also under
+`python3 -O`).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout).
 Usage: test_scalar_fp_mirrors.py   (from anywhere)
@@ -63,5 +66,22 @@ with tempfile.TemporaryDirectory() as tmp:
         f.write(bad)
     rc, out = run('--check', '--root', tmp)
     assert rc == 2 and 'rj_arith_s_cmp_eq_i32' in out, out
+
+# Fail closed on a doctored or malformed inventory and on an upstream body off its shape.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+cli = gen_cli.Generator(TOOL, OUT, RJ, needs=(os.path.join('inventory', 'db', 'entry_points.jsonl'),
+                                              os.path.join('RjArith', 'Scalar')))
+cli.fail_closed('rj_arith_s_add_f32', drops=('modes', 'defined_at', 'category', 'operands'))
+ADD = 'return run_policy<rocjitsu::arith::Binary::Add, false>('
+cli.check('a statement before the dispatch', upstream=(
+    'lib/arith/src/scalar/scalar_fp.cpp', ADD, 'flags |= RJ_ARITH_FP16_OVFL;\n  ' + ADD),
+    needle='rj_arith_s_add_f32: unexpected body')
+cli.check('another S_CMPK immediate', upstream=(
+    'lib/arith/src/scalar/scalar_compare.cpp', '(immediate & 0x8000U) ? 0xffff0000U : 0',
+    '(immediate & 0x8000U) ? 0xfff00000U : 0'), needle='unexpected body')
+cli.check('mode 1 per-call', lambda name, row: (
+    row['modes']['1'].update(nan_freedom='per-call') if name == 'rj_arith_s_add_f32'
+    else None) or row, needle="rj_arith_s_add_f32: mode 1 nan_freedom 'per-call'")
 
 print('test_scalar_fp_mirrors: ok')

@@ -2,8 +2,9 @@
 """Test of tools/gen/math_unary_mirrors.py: the committed RjArith/Api/MathUnary.lean is the
 generator's output (`--check`), generation into an empty tree reproduces it byte for byte,
 `--check` reports a changed or missing file with exit status 1, and an upstream body or inventory
-row the generator cannot map (wrong operation or shape, unknown `nan_freedom`, a stale mode-1
-override) is an error (exit 2), not a silent mirror.
+row the generator cannot map (wrong operation, shape or template argument, a statement added
+inside a definition, unknown `nan_freedom`, a missing or extra mode, a stale mode-1 override, a
+malformed row) is an error (exit 2, also under `python3 -O`), not a silent mirror.
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_math_unary_mirrors.py   (from anywhere)
@@ -109,11 +110,15 @@ SRC = os.path.join('lib', 'arith', 'src', 'math')
 EDITS = [('half_unary.cpp',
           'return run<rocjitsu::arith::Unary::Rcp, true>(flags, exec_mask, core_mode',
           'return run<rocjitsu::arith::Unary::Rsq, true>(flags, exec_mask, core_mode',
-          'name disagrees'),
+          'unexpected definition'),
          ('half_unary.cpp', 'return gfx950_half_unary<rocjitsu::arith::Unary::Trunc>(',
           'return run<rocjitsu::arith::Unary::Trunc>(', 'unexpected definition'),
          ('unary.cpp', 'return unary<rocjitsu::arith::Unary::Trunc, true>(',
-          'return unary<rocjitsu::arith::Unary::Trunc>(', 'unexpected definition')]
+          'return unary<rocjitsu::arith::Unary::Trunc>(', 'unexpected definition'),
+         # A changed template argument after the operation.
+         ('unary.cpp', 'return unary<rocjitsu::arith::Unary::Fract, true, false, true>(',
+          'return unary<rocjitsu::arith::Unary::Fract, true, true, true>(',
+          'rj_arith_v_fract_f32_w32: unexpected definition')]
 for name, old, new, why in EDITS:
     with tempfile.TemporaryDirectory() as fake:
         d = os.path.join(fake, SRC)
@@ -133,4 +138,14 @@ p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)
 assert p.returncode == 2, p.stdout + p.stderr
 rc, out = run('--root')
 assert rc == 2, out
+
+# Fail closed on a doctored inventory or upstream body.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+RET = '  return unary<rocjitsu::arith::Unary::Trunc, true>('
+gen_cli.Generator(TOOL, OUT, rj).fail_closed(
+    'rj_arith_v_trunc_f32_w32', drops=('modes', 'defined_at'),
+    body=('lib/arith/src/math/unary.cpp', RET,
+          '  instruction_flags &= ~RJ_ARITH_ALU_CLAMP;\n' + RET),
+    body_needle='rj_arith_v_trunc_f32_w32: unexpected definition')
 print('test_math_unary_mirrors: ok')

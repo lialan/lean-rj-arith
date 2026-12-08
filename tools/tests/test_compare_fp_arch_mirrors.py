@@ -3,7 +3,8 @@
 the generator's output (`--check`), generation into an empty tree reproduces it byte for byte,
 `--check` reports a changed or missing file with exit status 1, and upstream bodies outside the
 four adapter shapes, or whose arguments disagree with the entry name, and inventory outputs that
-are not integer words are errors (exit status 2).
+are not integer words, NaN freedom outside the allowed set and a malformed inventory are errors
+(exit status 2, also under `python3 -O`).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_compare_fp_arch_mirrors.py   (from anywhere)
@@ -143,4 +144,15 @@ p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)
 assert p.returncode == 2, p.stdout + p.stderr
 rc, out = run('--root')
 assert rc == 2, out
+
+# Fail closed on a doctored inventory or upstream body.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+RET = ('  return compare_gfx1150<16, 32, rj_arith_v_cmp_u_f16_w32, rj_arith_v_cmp_class_f16_w32>(\n'
+       '      flags, exec_mask, instruction_flags, d, a, b, trapsts, rj_arith_v_cmp_lt_f16_w32);')
+gen_cli.Generator(TOOL, OUT, rj).fail_closed(
+    'rj_arith_v_cmp_lt_f16_w32_gfx1150',
+    body=('lib/arith/src/compare/float_compare_gfx1150.cpp', RET,
+          '  flags |= RJ_ARITH_FP16_OVFL;\n' + RET),
+    body_needle='rj_arith_v_cmp_lt_f16_w32_gfx1150: unexpected definition')
 print('test_compare_fp_arch_mirrors: ok')

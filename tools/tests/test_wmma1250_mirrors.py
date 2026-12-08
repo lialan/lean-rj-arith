@@ -2,8 +2,10 @@
 """Test of tools/gen/wmma1250_mirrors.py: the committed RjArith/Api/Wmma1250.lean is the
 generator's output (`--check`), generation into an empty tree reproduces it byte for byte,
 `--check` reports a changed or missing file with exit status 1, and an unsupported or
-inconsistent `nan_freedom` in the inventory, or an `evaluate<...>` argument that disagrees with
-the entry name upstream, fails closed with exit status 2, also under `python3 -O`.
+inconsistent `nan_freedom` or a malformed row in the inventory (read from `--root`), or an
+upstream forwarding body that is not exactly the `evaluate<...>` call of the entry's parameters
+or whose arguments disagree with the entry name, fails closed with exit status 2, also under
+`python3 -O`.
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_wmma1250_mirrors.py   (from anywhere)
@@ -20,6 +22,8 @@ TOOL = os.path.join(ROOT, 'tools', 'gen', 'wmma1250_mirrors.py')
 OUT = os.path.join('RjArith', 'Api', 'Wmma1250.lean')
 WMMA = os.path.join('lib', 'arith', 'src', 'wmma')
 HEADER = os.path.join('lib', 'arith', 'include', 'rj_arith', 'detail', 'rj_arith_wmma.h')
+MAPPING = os.path.join('inventory', 'db', 'semantic_mapping.jsonl')
+LOCK = os.path.join('inventory', 'upstream.lock.json')
 SOURCES = ['wmma_gfx1250_f32.cpp', 'wmma_gfx1251_f64.cpp', 'wmma_gfx1250_half.cpp',
            'wmma_gfx1250_fp8.cpp', 'wmma_gfx1250_mixed.cpp', 'swmmac_gfx1250_float.cpp']
 
@@ -33,10 +37,19 @@ def expect(cond, msg):
         sys.exit(f'test_wmma1250_mirrors: FAIL: {msg}')
 
 
-def run(*args, tool=TOOL, rj_dir=None):
-    p = subprocess.run([sys.executable, '-I', '-O', tool, rj_dir or rj, *args],
+def run(*args, rj_dir=None):
+    p = subprocess.run([sys.executable, '-I', '-O', TOOL, rj_dir or rj, *args],
                        capture_output=True, text=True)
     return p.returncode, p.stdout + p.stderr
+
+
+def tree(tmp):
+    """A repository root under `tmp` with the inventory files the generator reads."""
+    for rel in (MAPPING, LOCK):
+        os.makedirs(os.path.dirname(os.path.join(tmp, rel)), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, rel), os.path.join(tmp, rel))
+    os.makedirs(os.path.join(tmp, 'RjArith', 'Api'))
+    return tmp
 
 
 # The committed file is up to date.
@@ -46,7 +59,7 @@ expect(rc == 0 and 'is up to date (42 mirrors)' in out, out)
 with open(os.path.join(ROOT, OUT)) as f:
     committed = f.read()
 with tempfile.TemporaryDirectory() as tmp:
-    os.makedirs(os.path.join(tmp, 'RjArith', 'Api'))
+    tree(tmp)
 
     # A missing file fails the check.
     rc, out = run('--check', '--root', tmp)
@@ -71,16 +84,12 @@ with tempfile.TemporaryDirectory() as tmp:
 
 
 def run_edited(entry, mode, value):
-    """Run a copy of the tool in a tree whose inventory sets `nan_freedom` of `mode` of `entry`
-    to `value` (None: unedited); the tool reads the inventory of its own tree."""
+    """Run the tool on a root whose inventory sets `nan_freedom` of `mode` of `entry` to `value`
+    (None: unedited)."""
     with tempfile.TemporaryDirectory() as tmp:
-        for d in (('tools', 'gen'), ('inventory', 'db'), ('RjArith', 'Api')):
-            os.makedirs(os.path.join(tmp, *d))
-        tool = os.path.join(tmp, 'tools', 'gen', os.path.basename(TOOL))
-        shutil.copy(TOOL, tool)
-        db = os.path.join('inventory', 'db', 'semantic_mapping.jsonl')
+        tree(tmp)
         found = False
-        with open(os.path.join(ROOT, db)) as f, open(os.path.join(tmp, db), 'w') as g:
+        with open(os.path.join(ROOT, MAPPING)) as f, open(os.path.join(tmp, MAPPING), 'w') as g:
             for line in f:
                 r = json.loads(line)
                 if r['entry'] == entry and value is not None:
@@ -89,7 +98,7 @@ def run_edited(entry, mode, value):
                     found = True
                 g.write(line)
         expect(found or value is None, entry)
-        return run('--root', tmp, tool=tool)
+        return run('--root', tmp)
 
 
 FP8 = 'rj_arith_v_wmma_f32_16x16x64_fp8_fp8_w32'
@@ -97,16 +106,14 @@ HALF = 'rj_arith_v_wmma_f32_16x16x32_f16_w32'
 SPARSE = 'rj_arith_v_swmmac_f32_16x16x64_f16_w32'
 rc, out = run_edited(FP8, '7', None)
 expect(rc == 0 and 'wrote 42 mirrors' in out, out)
-# Values the templates cannot express.
+# Values the templates cannot express, values that disagree with the template's mode-7 model,
+# and a NaN-free rejected mode.
 for entry, mode, value in ((FP8, '7', 'per-call'), (FP8, '0', 'unknown'), (HALF, '1', 'bogus'),
-                           (SPARSE, '7', 'per-call')):
+                           (SPARSE, '7', 'per-call'), (FP8, '7', 'none'), (HALF, '7', 'loose'),
+                           (SPARSE, '7', 'loose'), (FP8, '2', 'loose'), (HALF, '0', 'none')):
     rc, out = run_edited(entry, mode, value)
-    expect(rc == 2 and 'nan_freedom' in out and repr(value) in out, (entry, mode, value, out))
-# Handled values that disagree with the template's mode-7 model, or free a rejected mode.
-for entry, mode, value in ((FP8, '7', 'none'), (HALF, '7', 'loose'), (SPARSE, '7', 'loose'),
-                           (FP8, '2', 'loose'), (HALF, '0', 'none')):
-    rc, out = run_edited(entry, mode, value)
-    expect(rc == 2 and 'NaN-free modes' in out, (entry, mode, value, out))
+    expect(rc == 2 and f'{entry} mode {mode}: unsupported nan_freedom {value!r}' in out,
+           (entry, mode, value, out))
 
 # An upstream forwarding argument that disagrees with the entry name, an unknown form and a
 # second forwarding call fail closed.
@@ -114,7 +121,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for rel in [os.path.join(WMMA, s) for s in SOURCES] + [HEADER]:
         os.makedirs(os.path.dirname(os.path.join(tmp, rel)), exist_ok=True)
         shutil.copy(os.path.join(rj, rel), os.path.join(tmp, rel))
-    os.makedirs(os.path.join(tmp, 'RjArith', 'Api'))
+    tree(tmp)
     rc, out = run('--root', tmp, rj_dir=tmp)
     expect(rc == 0 and 'wrote 42 mirrors' in out, out)
     for name, old, new in (
@@ -137,6 +144,20 @@ with tempfile.TemporaryDirectory() as tmp:
         expect(rc == 2 and 'wmma1250_mirrors:' in out, (name, new, out))
         with open(path, 'w') as f:
             f.write(text)
+
+# Fail closed on a doctored or malformed inventory, and on a forwarding body with another
+# statement or other arguments.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+cli = gen_cli.Generator(TOOL, OUT, rj)
+cli.fail_closed(FP8, drops=('modes', 'defined_at', 'signature', 'operands'))
+FWD = 'return evaluate<64, false, false, false>(flags, controls, d, a, b, c);'
+cli.check('a statement before the forwarding call', upstream=(
+    os.path.join(WMMA, 'wmma_gfx1250_fp8.cpp'), FWD, 'flags |= RJ_ARITH_FP16_OVFL;\n  ' + FWD),
+    needle='unexpected forwarding body')
+cli.check('swapped forwarding arguments', upstream=(
+    os.path.join(WMMA, 'wmma_gfx1250_fp8.cpp'), FWD, FWD.replace('a, b', 'b, a')),
+    needle='evaluate gets (flags, controls, d, b, a, c)')
 
 # Usage errors.
 p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)
