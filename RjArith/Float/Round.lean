@@ -31,6 +31,9 @@ overflow flags. `RoundOpts` makes every choice explicit:
   smallest normal (or for flushing and for a zero). Both default to the format's NaN with
   invalid, so no value is chosen silently; conversions that define such a value pass it
   (`smallest`, or `magnitude` for negatives). Signed formats with subnormals never consult them.
+  A format without a NaN (`Format.hasNaN` false) cannot honour the NaN rule: `round` then returns
+  the distinct `Rounded.missingNaN` outcome (invalid with an encoding that is not a NaN) instead
+  of a silent value. No predefined format reaches it (`round_missingNaN_predefined`).
 
 Overflow is judged on the value rounded with an unbounded exponent: it is raised when that value
 exceeds the largest finite value (with inexact). Inexact compares the delivered result with the
@@ -101,6 +104,21 @@ structure Rounded (f : Format) where
   bits : BitVec f.width
   status : Status
 
+/-- The result of the NaN rules (`NegativeRule.nan`, `TinyRule.nan`): `Format.nanBits` of sign
+`neg` with invalid. On a format without a NaN that is the `missingNaN` outcome. -/
+def Rounded.nan (f : Format) (neg : Bool) : Rounded f :=
+  ⟨f.nanBits neg, { invalid := true }⟩
+
+/-- The one result of `round` that is not a rounding: invalid with an encoding that is not a
+NaN. `round` raises invalid only through its NaN rules (`unsignedNegative` or `noSubnormalTiny`
+is `.nan`, both defaults), which deliver `Format.nanBits` (`round_invalid`); a format without a
+NaN (`Format.hasNaN` false: `specials := .none`, an IEEE format without fraction bits, an unsigned
+FNUZ format) gets its largest finite value of that sign there, flagged by this test
+(`round_missingNaN_hasNaN_false`). Its `bits` are not a result: a caller that can reach it must
+pass a rule that defines a value. No predefined format reaches it (`round_missingNaN_false`,
+`round_missingNaN_predefined`). -/
+def Rounded.missingNaN {f : Format} (r : Rounded f) : Bool := r.status.invalid && !f.isNaN r.bits
+
 /-- Whether rounding a magnitude with discarded part `rest` (half weight `half`) increments the
 kept part (`round_increment::rounds_up`, plus `nearestUp`).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/round_increment.h:18-34 @ e74d2436 -/
@@ -167,7 +185,7 @@ it) and underflow when `tiny`. Callers pass `tiny` from the tininess rule applie
 delivered value: it is not tiny under `deliveredResult` (`tinyUnderflow`). -/
 def roundTiny (f : Format) (o : RoundOpts) (neg : Bool) (tiny : Bool) : Rounded f :=
   match o.noSubnormalTiny with
-  | .nan => ⟨f.nanBits neg, { invalid := true }⟩
+  | .nan => .nan f neg
   | .smallest => ⟨f.encode neg 0, { inexact := true, underflow := tiny }⟩
 
 /-- Whether delivering the smallest normal in place of a value below it (`roundTiny`) raises
@@ -218,13 +236,13 @@ def roundSigned (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
 /-- Round an exact value to format `f` (see the module docstring). An unsigned format applies
 `unsignedNegative` to a negative nonzero value (a negative zero is `+0`); a format without
 subnormals applies `noSubnormalTiny` to a zero and to values whose rounding falls below its
-smallest normal.
+smallest normal. A NaN rule on a format without a NaN gives the `missingNaN` result.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_scalar.h:18-59 @ e74d2436 -/
 def round (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
   if f.signed || !x.neg then roundSigned f o x
   else if x.sig = 0 then roundSigned f o x.abs
   else match o.unsignedNegative with
-    | .nan => ⟨f.nanBits false, { invalid := true }⟩
+    | .nan => .nan f false
     | .magnitude => roundSigned f o x.abs
     | .smallest =>
       ⟨if f.subnormals then f.zeroBits false else f.encode false 0, { inexact := true }⟩
@@ -337,6 +355,99 @@ theorem round_e8m0 :
     (round .e8m0 {} (.zero true)).status = { invalid := true } ∧
     (round .e8m0 {} (.pow2 127)).bits = 0xfe ∧ (round .e8m0 {} (.pow2 128)).bits = 0xff ∧
     (round .e8m0 {} (.pow2 128)).status = { overflow := true, inexact := true } := by
+  decide +kernel
+
+/-- A result that raises no invalid or is a NaN rule's result (`Rounded.nan`). -/
+def NoInvalidOrNaN (f : Format) (r : Rounded f) : Prop :=
+  r.status.invalid = false ∨ ∃ neg, r = Rounded.nan f neg
+
+/-- `roundTiny` gives the NaN rule's result or raises no invalid. -/
+theorem noInvalidOrNaN_roundTiny (f : Format) (o : RoundOpts) (neg tiny : Bool) :
+    NoInvalidOrNaN f (roundTiny f o neg tiny) := by
+  unfold roundTiny
+  split
+  · exact Or.inr ⟨_, rfl⟩
+  · exact Or.inl rfl
+
+/-- A literal result without invalid. -/
+theorem noInvalidOrNaN_mk (f : Format) (b : BitVec f.width) (s : Status) (h : s.invalid = false) :
+    NoInvalidOrNaN f ⟨b, s⟩ := Or.inl h
+
+/-- The NaN rule's result. -/
+theorem noInvalidOrNaN_nan (f : Format) (neg : Bool) : NoInvalidOrNaN f (Rounded.nan f neg) :=
+  Or.inr ⟨neg, rfl⟩
+
+/-- `roundSigned` raises invalid only through `roundTiny`'s NaN rule. -/
+theorem noInvalidOrNaN_roundSigned (f : Format) (o : RoundOpts) (x : Exact) :
+    NoInvalidOrNaN f (roundSigned f o x) := by
+  unfold roundSigned
+  dsimp only
+  repeat' (first | exact noInvalidOrNaN_roundTiny .. | (apply noInvalidOrNaN_mk; rfl) | split)
+
+/-- `round` raises invalid only through its NaN rules (`Rounded.nan`). -/
+theorem round_invalid_or_nan (f : Format) (o : RoundOpts) (x : Exact) :
+    (round f o x).status.invalid = false ∨ ∃ neg, round f o x = Rounded.nan f neg := by
+  show NoInvalidOrNaN f (round f o x)
+  unfold round
+  repeat' (first | exact noInvalidOrNaN_roundSigned .. | exact noInvalidOrNaN_nan .. | split)
+  all_goals exact noInvalidOrNaN_mk _ _ _ rfl
+
+/-- `round` raises invalid only through its NaN rules, whose encoding is `Format.nanBits`. -/
+theorem round_invalid (f : Format) (o : RoundOpts) (x : Exact)
+    (h : (round f o x).status.invalid = true) : ∃ neg, (round f o x).bits = f.nanBits neg := by
+  rcases round_invalid_or_nan f o x with h' | ⟨neg, he⟩
+  · simp [h'] at h
+  · exact ⟨neg, by rw [he]; rfl⟩
+
+/-- A signed format with subnormals never consults the NaN rules: `round` never raises invalid. -/
+theorem round_invalid_signed (f : Format) (o : RoundOpts) (x : Exact) (hs : f.signed = true)
+    (hsub : f.subnormals = true) : (round f o x).status.invalid = false := by
+  unfold round roundSigned
+  simp only [hs, Bool.true_or, ite_true, hsub, Bool.not_true, Bool.false_and]
+  repeat' (first | rfl | contradiction | split)
+
+/-- On a format without a NaN, the `missingNaN` outcome is exactly an invalid result. -/
+theorem round_missingNaN_hasNaN_false (f : Format) (o : RoundOpts) (x : Exact)
+    (hn : f.hasNaN = false) : (round f o x).missingNaN = (round f o x).status.invalid := by
+  simp [Rounded.missingNaN, Format.isNaN_of_hasNaN_false f hn]
+
+/-- On a format whose `nanBits` of both signs are NaNs, or a signed format with subnormals, `round`
+never gives the `missingNaN` outcome. -/
+theorem round_missingNaN_false (f : Format) (o : RoundOpts) (x : Exact)
+    (h : (f.signed && f.subnormals) || (f.isNaN (f.nanBits false) && f.isNaN (f.nanBits true))) :
+    (round f o x).missingNaN = false := by
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at h
+  rcases h with ⟨hs, hsub⟩ | ⟨h0, h1⟩
+  · simp [Rounded.missingNaN, round_invalid_signed f o x hs hsub]
+  · cases hi : (round f o x).status.invalid
+    · simp [Rounded.missingNaN, hi]
+    · obtain ⟨neg, he⟩ := round_invalid f o x hi
+      cases neg <;> simp [Rounded.missingNaN, he, h0, h1]
+
+/-- No predefined format reaches the `missingNaN` outcome (`round_missingNaN_false`): FP6 and FP4
+are signed with subnormals, every other one has NaN `nanBits` of both signs. -/
+theorem round_missingNaN_predefined :
+    [Format.f16, .bf16, .f32, .f64, .tf32, .fp8E4M3, .bf8E5M2, .fp8E4M3Fnuz, .bf8E5M2Fnuz,
+      .fp6E2M3, .fp6E3M2, .fp4E2M1, .e8m0].all (fun f => (f.signed && f.subnormals) ||
+        (f.isNaN (f.nanBits false) && f.isNaN (f.nanBits true))) = true := by
+  decide +kernel
+
+/-- The NaN rules on formats without a NaN: an unsigned FNUZ format for a negative value, a
+signed E2M1 without subnormals below its smallest normal and for a zero, give the `missingNaN`
+outcome (invalid, largest finite value); E8M0 gives its NaN `0xff`, not that outcome. -/
+theorem round_missingNaN_examples :
+    let uFnuz : Format := { signed := false, expBits := 4, manBits := 3, bias := 8, specials := .fnuz }
+    let nsE2M1 : Format :=
+      { expBits := 2, manBits := 1, bias := 1, specials := .none, subnormals := false }
+    (round uFnuz {} ⟨true, 1, 0⟩).missingNaN = true ∧
+    (round uFnuz {} ⟨true, 1, 0⟩).status = { invalid := true } ∧
+    (round uFnuz {} ⟨true, 1, 0⟩).bits = 0x7f ∧
+    (round uFnuz { unsignedNegative := .magnitude } ⟨true, 1, 0⟩).missingNaN = false ∧
+    (round nsE2M1 {} ⟨false, 1, -10⟩).missingNaN = true ∧
+    (round nsE2M1 {} (.zero false)).missingNaN = true ∧
+    (round nsE2M1 { noSubnormalTiny := .smallest } ⟨false, 1, -10⟩).missingNaN = false ∧
+    (round .e8m0 {} (.pow2 (-129))).missingNaN = false ∧
+    (round .e8m0 {} (.pow2 (-129))).bits = 0xff := by
   decide +kernel
 
 /-- Ties: nearest even, and `nearestUp` (ties toward +∞). -/
