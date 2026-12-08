@@ -18,4 +18,11 @@ import RjArith.Api.Integer
 import RjArith.Api.IntegerBits
 import RjArith.Int.Compare
 import RjArith.Api.CompareInt
+import RjArith.Int.ArithBits
+import RjArith.Int.Add
+import RjArith.Int.Int16
+import RjArith.Int.Int16Ternary
+import RjArith.Int.Ternary
+import RjArith.Int.MinMax
+import RjArith.Api.IntegerArith
 import RjArith.Api.Registry
