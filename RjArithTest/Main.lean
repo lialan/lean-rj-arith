@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MIT
+import RjArithTest.NameResolution
 import RjArithTest.NanFreedom
 
 /-!

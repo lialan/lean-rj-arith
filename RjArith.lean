@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.BitVecRuntime
 import RjArith.Core.Basic
+import RjArith.Core.Except
 import RjArith.Core.Flags
 import RjArith.Core.Validation
 import RjArith.Core.Wave
@@ -33,6 +34,12 @@ import RjArith.Api.FpBinary
 import RjArith.Api.IntegerBits
 import RjArith.Int.Compare
 import RjArith.Api.CompareInt
+import RjArith.Amdgpu.Compare.Float
+import RjArith.Amdgpu.Compare.Class
+import RjArith.Amdgpu.Compare.Constant
+import RjArith.Amdgpu.Compare.Arch
+import RjArith.Api.CompareFp
+import RjArith.Api.CompareFpArch
 import RjArith.Int.ArithBits
 import RjArith.Int.Add
 import RjArith.Int.Int16

@@ -30,6 +30,8 @@ python3 -I tools/tests/test_rjtest_nan.py
 python3 -I tools/tests/test_rjtest_outputs.py
 python3 -I tools/tests/test_registry.py
 python3 -I tools/tests/test_compare_int_mirrors.py
+python3 -I tools/tests/test_compare_fp_mirrors.py
+python3 -I tools/tests/test_compare_fp_arch_mirrors.py
 python3 -I tools/tests/test_scalar_int_mirrors.py
 python3 -I tools/tests/test_rjtest_scalar_int.py
 python3 -I tools/tests/test_gen_integer_matrix.py
@@ -59,6 +61,12 @@ done
 build/oracle/gen_register_sweeps swap_b16_alias > vectors/register_swap_b16_alias.jsonl
 lake env lean --run tools/tests/check_swap_alias.lean vectors/register_swap_b16_alias.jsonl
 python3 -I tools/check_lean_tables.py "$RJ"
+# host IEEE reference (RjArith.Float.Host) against the oracle host libm: a fixed, deterministic
+# case set incl. NaN operands in every position (the generator refuses a non-fma3 libm path).
+mkdir -p build/oracle
+cc -O2 oracle/host_ieee/gen.c -o build/oracle/host_ieee -lm
+build/oracle/host_ieee 200000 > build/oracle/host_ieee.txt
+lake env lean --run oracle/host_ieee/check.lean build/oracle/host_ieee.txt
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).
