@@ -29,6 +29,7 @@ python3 -I tools/tests/test_rjtest_malformed.py
 python3 -I tools/tests/test_rjtest_nan.py
 python3 -I tools/tests/test_rjtest_outputs.py
 python3 -I tools/tests/test_registry.py
+python3 -I tools/tests/test_compare_int_mirrors.py
 python3 -I tools/tests/test_check_lean_citations.py
 python3 -I tools/check_lean_citations.py "$RJ"
 python3 -I tools/tests/test_run_vectors.py
@@ -42,6 +43,19 @@ build/oracle/gen_bitop3 20000 > vectors/bitop3.jsonl
 lake exe rjtest vectors/bitop3.jsonl
 build/oracle/gen_bitop3 20000 dpp > vectors/bitop3_dpp.jsonl
 lake exe rjtest vectors/bitop3_dpp.jsonl
+
+# Register sweeps (exhaustive mov_b16, every DS_SWIZZLE offset, relative-move edges), the
+# V_SWAP_B16 aliasing check (outside format v1), and the verbatim-table check.
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/gen_register_sweeps.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" -lm \
+  -o build/oracle/gen_register_sweeps
+for mode in mov_b16 swizzle relative; do
+  build/oracle/gen_register_sweeps "$mode" > "vectors/register_$mode.jsonl"
+  lake exe rjtest "vectors/register_$mode.jsonl"
+done
+build/oracle/gen_register_sweeps swap_b16_alias > vectors/register_swap_b16_alias.jsonl
+lake env lean --run tools/tests/check_swap_alias.lean vectors/register_swap_b16_alias.jsonl
+python3 -I tools/check_lean_tables.py "$RJ"
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).

@@ -187,5 +187,5 @@ Distinct kernels (rule in `tools/build_mapping.py`): 912 / 4,067 (22.4%) of the 
 
 | Lean status | Entries |
 |---|---|
-| not-started | 3,997 / 4,067 (98.3%) |
-| passing | 70 / 4,067 (1.7%) |
+| not-started | 3,543 / 4,067 (87.1%) |
+| passing | 524 / 4,067 (12.9%) |
