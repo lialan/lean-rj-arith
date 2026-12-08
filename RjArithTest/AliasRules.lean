@@ -119,7 +119,8 @@ def main (args : List String) : IO UInt32 := do
   IO.FS.writeFile out (String.intercalate "\n" lines.toList ++ (if lines.isEmpty then "" else "\n"))
   let total := tallies.foldl (· + ·.2.records) 0
   let good := tallies.foldl (· + ·.2.good) 0
-  IO.println s!"check_alias_rules: {tallies.size} configurations, {total} records, {total - good} mismatches"
+  IO.println
+    s!"check_alias_rules: {tallies.size} configurations, {total} records, {total - good} mismatches"
   return if good == total then 0 else 1
 
 end RjArithTest.AliasRules
