@@ -48,6 +48,47 @@ def defaultNaN (f : Format) : BitVec f.width := f.nanBits true
 /-- Round to nearest even with gradual underflow and overflow to infinity. -/
 def roundRne (f : Format) (x : Exact) : BitVec f.width := (round f {} x).bits
 
+/-! ### FP32 on the encoding bits
+
+The compiled `add`, `mul` and `fma` (`add_csimp`, `mul_csimp`, `fma_csimp`) evaluate FP32 on the
+encoding bits: an operand's class is one mask and compare, its value `finiteValueF32`. -/
+
+theorem quiet_f32 (w : BitVec Format.f32.width) :
+    Format.f32.quiet w = if Format.f32.isNaN w then w ||| 0x400000 else w := by
+  simp only [Format.quiet, Format.f32]; rfl
+
+theorem neg_f32 (w : BitVec Format.f32.width) :
+    Format.f32.neg w = decide (2 ^ 31 ≤ w.toNat) := by
+  simp only [Format.neg, Format.f32, Nat.reduceAdd, Bool.true_and, ge_iff_le]
+
+theorem toExact?_f32 (w : BitVec Format.f32.width) (hn : Format.f32.isNaN w = false)
+    (hi : Format.f32.isInf w = false) :
+    Format.f32.toExact? w = some (Format.finiteValueF32 w.toNat) := by
+  simp only [Format.toExact?, Format.isFinite, hn, hi, Bool.not_false, Bool.and_self, ↓reduceIte,
+    Format.finiteValue_f32]
+
+theorem decode_f32 (w : BitVec Format.f32.width) (hn : ¬w.toNat &&& (2 ^ 31 - 1) > 0x7f800000) :
+    Format.f32.decode w = if w.toNat &&& (2 ^ 31 - 1) = 0x7f800000
+      then .inf (decide (2 ^ 31 ≤ w.toNat)) else .finite (Format.finiteValueF32 w.toNat) := by
+  simp only [Format.decode, Format.isNaN_f32, Format.isInf_f32, hn, decide_false,
+    Bool.false_eq_true, ↓reduceIte, beq_iff_eq, decide_eq_true_eq, neg_f32,
+    Format.finiteValue_f32]
+
+theorem finiteValueF32_sig_eq_zero (n : Nat) :
+    (Format.finiteValueF32 n).sig = 0 ↔ n &&& (2 ^ 31 - 1) = 0 := by
+  unfold Format.finiteValueF32
+  rw [Nat.and_two_pow_sub_one_eq_mod, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]
+  simp only [Nat.reducePow]
+  split <;> simp only [] <;> omega
+
+theorem finiteValueF32_neg (n : Nat) : (Format.finiteValueF32 n).neg = decide (2 ^ 31 ≤ n) := by
+  unfold Format.finiteValueF32; dsimp only; split <;> rfl
+
+theorem width_eq_f32 {f : Format} (h : f.isIeee 8 23 127 = true) :
+    f.width = Format.f32.width := by
+  rw [Format.eq_of_isIeee h]; rfl
+
 /-- `x + y`. -/
 def add (f : Format) (x y : BitVec f.width) : BitVec f.width :=
   match (sse f).select [x, y] with
@@ -60,8 +101,39 @@ def add (f : Format) (x y : BitVec f.width) : BitVec f.width :=
     | .finite a, .finite b => roundRne f (a.add .nearestEven b)
     | _, _ => defaultNaN f
 
-/-- `add` as compiled (`add_csimp`): the sum through `Exact.addR`. -/
+/-- `add .f32` on the encodings' bits (`add_f32_eq`). -/
+def addBitsF32 (x y : BitVec Format.f32.width) : BitVec Format.f32.width :=
+  let xm := x.toNat &&& (2 ^ 31 - 1)
+  let ym := y.toNat &&& (2 ^ 31 - 1)
+  if xm > 0x7f800000 then x ||| 0x400000
+  else if ym > 0x7f800000 then y ||| 0x400000
+  else if xm == 0x7f800000 then
+    (if ym == 0x7f800000 && decide (2 ^ 31 ≤ x.toNat) != decide (2 ^ 31 ≤ y.toNat) then 0xffc00000
+     else x)
+  else if ym == 0x7f800000 then y
+  else
+    roundRne .f32 (Exact.addR (Format.f32.manBits + 1) .nearestEven
+      (Format.finiteValueF32 x.toNat) (Format.finiteValueF32 y.toNat))
+
+theorem add_f32_eq (x y : BitVec Format.f32.width) : add .f32 x y = addBitsF32 x y := by
+  have hd : defaultNaN .f32 = 0xffc00000 := rfl
+  unfold add addBitsF32
+  simp only [sse, NaNRule.select, List.find?, quiet_f32, Format.isNaN_f32,
+    roundRne, round_add_addR]
+  by_cases hx : x.toNat &&& (2 ^ 31 - 1) > 0x7f800000
+  · simp [hx]
+  by_cases hy : y.toNat &&& (2 ^ 31 - 1) > 0x7f800000
+  · simp [hx, hy]
+  simp only [hx, hy, decide_false, ↓reduceIte, decode_f32 x hx, decode_f32 y hy]
+  by_cases hx' : x.toNat &&& (2 ^ 31 - 1) = 0x7f800000 <;>
+  by_cases hy' : y.toNat &&& (2 ^ 31 - 1) = 0x7f800000 <;>
+  simp [hx', hy', hd]
+
+/-- `add` as compiled (`add_csimp`): `addBitsF32` for FP32, else the sum through `Exact.addR`. -/
 def addImpl (f : Format) (x y : BitVec f.width) : BitVec f.width :=
+  if h : f.isIeee 8 23 127 then
+    (width_eq_f32 h).symm ▸ addBitsF32 (width_eq_f32 h ▸ x) (width_eq_f32 h ▸ y)
+  else
   match (sse f).select [x, y] with
   | some r => r
   | none =>
@@ -74,7 +146,12 @@ def addImpl (f : Format) (x y : BitVec f.width) : BitVec f.width :=
 
 @[csimp] theorem add_csimp : @add = @addImpl := by
   funext f x y
-  simp only [add, addImpl, roundRne, round_add_addR]
+  unfold addImpl
+  split
+  · next h =>
+    cases Format.eq_of_isIeee h
+    exact add_f32_eq x y
+  · simp only [add, roundRne, round_add_addR]
 
 /-- `x - y` (a NaN `y` is returned quieted, not negated). -/
 def sub (f : Format) (x y : BitVec f.width) : BitVec f.width :=
@@ -93,6 +170,47 @@ def mul (f : Format) (x y : BitVec f.width) : BitVec f.width :=
     | .finite a, .inf t => if a.sig = 0 then defaultNaN f else f.infBits (a.neg != t)
     | .finite a, .finite b => roundRne f (a.mul b)
     | _, _ => defaultNaN f
+
+/-- `mul .f32` on the encodings' bits (`mul_f32_eq`). -/
+def mulBitsF32 (x y : BitVec Format.f32.width) : BitVec Format.f32.width :=
+  let xm := x.toNat &&& (2 ^ 31 - 1)
+  let ym := y.toNat &&& (2 ^ 31 - 1)
+  if xm > 0x7f800000 then x ||| 0x400000
+  else if ym > 0x7f800000 then y ||| 0x400000
+  else if (xm == 0x7f800000 && ym == 0) || (xm == 0 && ym == 0x7f800000) then 0xffc00000
+  else if xm == 0x7f800000 || ym == 0x7f800000 then
+    (if decide (2 ^ 31 ≤ x.toNat) != decide (2 ^ 31 ≤ y.toNat) then 0xff800000 else 0x7f800000)
+  else roundRne .f32 ((Format.finiteValueF32 x.toNat).mul (Format.finiteValueF32 y.toNat))
+
+theorem mul_f32_eq (x y : BitVec Format.f32.width) : mul .f32 x y = mulBitsF32 x y := by
+  have hd : defaultNaN .f32 = 0xffc00000 := rfl
+  have hinf : ∀ b, Format.f32.infBits b = if b then 0xff800000 else 0x7f800000 := by
+    intro b; cases b <;> rfl
+  unfold mul mulBitsF32
+  simp only [sse, NaNRule.select, List.find?, quiet_f32, Format.isNaN_f32]
+  by_cases hx : x.toNat &&& (2 ^ 31 - 1) > 0x7f800000
+  · simp [hx]
+  by_cases hy : y.toNat &&& (2 ^ 31 - 1) > 0x7f800000
+  · simp [hx, hy]
+  simp only [hx, hy, decide_false, ↓reduceIte, decode_f32 x hx, decode_f32 y hy]
+  by_cases hx' : x.toNat &&& (2 ^ 31 - 1) = 0x7f800000 <;>
+  by_cases hy' : y.toNat &&& (2 ^ 31 - 1) = 0x7f800000 <;>
+  simp [hx', hy', hd, hinf, finiteValueF32_sig_eq_zero, finiteValueF32_neg]
+
+/-- `mul` as compiled (`mul_csimp`): `mulBitsF32` for FP32. -/
+def mulImpl (f : Format) (x y : BitVec f.width) : BitVec f.width :=
+  if h : f.isIeee 8 23 127 then
+    (width_eq_f32 h).symm ▸ mulBitsF32 (width_eq_f32 h ▸ x) (width_eq_f32 h ▸ y)
+  else mul f x y
+
+@[csimp] theorem mul_csimp : @mul = @mulImpl := by
+  funext f x y
+  unfold mulImpl
+  split
+  · next h =>
+    cases Format.eq_of_isIeee h
+    exact mul_f32_eq x y
+  · rfl
 
 /-- `x / y`. -/
 def div (f : Format) (x y : BitVec f.width) : BitVec f.width :=
@@ -152,9 +270,8 @@ def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
         | some a, some b, some c => roundRne f (Exact.fma .nearestEven a b c)
         | _, _, _ => defaultNaN f
 
-/-- `fma .f32` on the encodings' bits (`fma_f32_eq`): each operand's class is one mask and
-compare, its value `Format.finiteValueF32`. -/
-def fmaF32 (x y z : BitVec Format.f32.width) : BitVec Format.f32.width :=
+/-- `fma .f32` on the encodings' bits (`fma_f32_eq`). -/
+def fmaBitsF32 (x y z : BitVec Format.f32.width) : BitVec Format.f32.width :=
   let xm := x.toNat &&& (2 ^ 31 - 1)
   let ym := y.toNat &&& (2 ^ 31 - 1)
   let zm := z.toNat &&& (2 ^ 31 - 1)
@@ -173,25 +290,11 @@ def fmaF32 (x y z : BitVec Format.f32.width) : BitVec Format.f32.width :=
         ((Format.finiteValueF32 x.toNat).mul (Format.finiteValueF32 y.toNat))
         (Format.finiteValueF32 z.toNat))
 
-theorem quiet_f32 (w : BitVec Format.f32.width) :
-    Format.f32.quiet w = if Format.f32.isNaN w then w ||| 0x400000 else w := by
-  simp only [Format.quiet, Format.f32]; rfl
-
-theorem neg_f32 (w : BitVec Format.f32.width) :
-    Format.f32.neg w = decide (2 ^ 31 ≤ w.toNat) := by
-  simp only [Format.neg, Format.f32, Nat.reduceAdd, Bool.true_and, ge_iff_le]
-
-theorem toExact?_f32 (w : BitVec Format.f32.width) (hn : Format.f32.isNaN w = false)
-    (hi : Format.f32.isInf w = false) :
-    Format.f32.toExact? w = some (Format.finiteValueF32 w.toNat) := by
-  simp only [Format.toExact?, Format.isFinite, hn, hi, Bool.not_false, Bool.and_self, ↓reduceIte,
-    Format.finiteValue_f32]
-
-theorem fma_f32_eq (x y z : BitVec Format.f32.width) : fma .f32 x y z = fmaF32 x y z := by
+theorem fma_f32_eq (x y z : BitVec Format.f32.width) : fma .f32 x y z = fmaBitsF32 x y z := by
   have hd : defaultNaN .f32 = 0xffc00000 := rfl
   have hinf : ∀ b, Format.f32.infBits b = if b then 0xff800000 else 0x7f800000 := by
     intro b; cases b <;> rfl
-  unfold fma fmaF32
+  unfold fma fmaBitsF32
   simp only [sse, NaNRule.select, List.find?, quiet_f32, neg_f32, hd, hinf, roundRne,
     round_fma_addR, Format.isNaN_f32, Format.isInf_f32, Format.isZero_f32, Bool.decide_eq_true]
   by_cases hy : y.toNat &&& (2 ^ 31 - 1) > 0x7f800000
@@ -217,14 +320,11 @@ theorem fma_f32_eq (x y z : BitVec Format.f32.width) : fma .f32 x y z = fmaF32 x
     toExact?_f32 y (hnan y hy) (by rw [Format.isInf_f32]; simpa using h2.2),
     toExact?_f32 z (hnan z hz) (by rw [Format.isInf_f32]; simpa using h3)]
 
-theorem width_eq_f32 {f : Format} (h : f.isIeee 8 23 127 = true) :
-    f.width = Format.f32.width := by
-  rw [Format.eq_of_isIeee h]; rfl
-
-/-- `fma` as compiled (`fma_csimp`): `fmaF32` for FP32, else the sum through `Exact.addR`. -/
+/-- `fma` as compiled (`fma_csimp`): `fmaBitsF32` for FP32, else the sum through `Exact.addR`. -/
 def fmaImpl (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
   if h : f.isIeee 8 23 127 then
-    (width_eq_f32 h).symm ▸ fmaF32 (width_eq_f32 h ▸ x) (width_eq_f32 h ▸ y) (width_eq_f32 h ▸ z)
+    (width_eq_f32 h).symm ▸
+      fmaBitsF32 (width_eq_f32 h ▸ x) (width_eq_f32 h ▸ y) (width_eq_f32 h ▸ z)
   else
   match (sse f).select [y, x, z] with
   | some r => r
