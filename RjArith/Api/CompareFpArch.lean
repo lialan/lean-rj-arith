@@ -172,13 +172,13 @@ end CompareFpArch
 
 /-- `V_CMP_F_F16`, gfx1150, Wave32: the condition mask for false; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:116-121 @ e74d2436 -/
 def rj_arith_v_cmp_f_f16_w32_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave32 .b16 .alwaysFalse
 
 /-- `V_CMP_F_F16`, gfx1150, Wave64: the condition mask for false; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:124-129 @ e74d2436 -/
 def rj_arith_v_cmp_f_f16_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave64 .b16 .alwaysFalse
 
@@ -364,26 +364,26 @@ def rj_arith_v_cmp_nlt_f16_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWa
 
 /-- `V_CMP_T_F16`, gfx1150, Wave32: the condition mask for true; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP16 filters EXEC, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:380-385 @ e74d2436 -/
 def rj_arith_v_cmp_t_f16_w32_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave32 .b16 .alwaysTrue
 
 /-- `V_CMP_T_F16`, gfx1150, Wave64: the condition mask for true; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP16 filters EXEC, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:388-393 @ e74d2436 -/
 def rj_arith_v_cmp_t_f16_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave64 .b16 .alwaysTrue
 
 /-- `V_CMPX_F_F16`, gfx1150, Wave32: the replacement EXEC for false; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:396-402 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f16_w32_gfx1150 : Mirror :=
   CompareFpArch.gfx1150MirrorWave32 .b16 .alwaysFalse
 
 /-- `V_CMPX_F_F16`, gfx1150, Wave64: the replacement EXEC for false; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:405-411 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f16_w64_gfx1150 : Mirror :=
   CompareFpArch.gfx1150MirrorWave64 .b16 .alwaysFalse
@@ -570,25 +570,25 @@ def rj_arith_v_cmpx_nlt_f16_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorW
 
 /-- `V_CMPX_T_F16`, gfx1150, Wave32: the replacement EXEC for true; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP16 filters EXEC, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:666-672 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f16_w32_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave32 .b16 .alwaysTrue
 
 /-- `V_CMPX_T_F16`, gfx1150, Wave64: the replacement EXEC for true; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP16 filters EXEC, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:675-681 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f16_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave64 .b16 .alwaysTrue
 
 /-- `V_CMP_F_F32`, gfx1150, Wave32: the condition mask for false; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:684-689 @ e74d2436 -/
 def rj_arith_v_cmp_f_f32_w32_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave32 .b32 .alwaysFalse
 
 /-- `V_CMP_F_F32`, gfx1150, Wave64: the condition mask for false; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:692-697 @ e74d2436 -/
 def rj_arith_v_cmp_f_f32_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave64 .b32 .alwaysFalse
 
@@ -774,26 +774,26 @@ def rj_arith_v_cmp_nlt_f32_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWa
 
 /-- `V_CMP_T_F32`, gfx1150, Wave32: the condition mask for true; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP16 filters EXEC, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:948-953 @ e74d2436 -/
 def rj_arith_v_cmp_t_f32_w32_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave32 .b32 .alwaysTrue
 
 /-- `V_CMP_T_F32`, gfx1150, Wave64: the condition mask for true; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP16 filters EXEC, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:956-961 @ e74d2436 -/
 def rj_arith_v_cmp_t_f32_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave64 .b32 .alwaysTrue
 
 /-- `V_CMPX_F_F32`, gfx1150, Wave32: the replacement EXEC for false; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:964-970 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f32_w32_gfx1150 : Mirror :=
   CompareFpArch.gfx1150MirrorWave32 .b32 .alwaysFalse
 
 /-- `V_CMPX_F_F32`, gfx1150, Wave64: the replacement EXEC for false; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:973-979 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f32_w64_gfx1150 : Mirror :=
   CompareFpArch.gfx1150MirrorWave64 .b32 .alwaysFalse
@@ -980,13 +980,13 @@ def rj_arith_v_cmpx_nlt_f32_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorW
 
 /-- `V_CMPX_T_F32`, gfx1150, Wave32: the replacement EXEC for true; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP16 filters EXEC, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:1234-1240 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f32_w32_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave32 .b32 .alwaysTrue
 
 /-- `V_CMPX_T_F32`, gfx1150, Wave64: the replacement EXEC for true; INVALID into `trapsts` in
 Compatibility with `DX10_CLAMP_OFF` (any NaN with CLAMP, else signaling NaNs), strict-with-status
-rejected, DPP16 filters EXEC.
+rejected, DPP16 filters EXEC, DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:1243-1249 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f32_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave64 .b32 .alwaysTrue
 
@@ -1401,12 +1401,14 @@ Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx1150.cpp:181
 def rj_arith_v_cmpx_t_f64_w64_gfx1150 : Mirror := CompareFpArch.gfx1150MirrorWave64 .b64 .alwaysTrue
 
 /-- `V_CMP_F_F16`, gfx950, Wave32: the condition mask for false; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP8/DPP16 route A
+for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:126-131 @ e74d2436 -/
 def rj_arith_v_cmp_f_f16_w32_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave32 false .b16
 
 /-- `V_CMP_F_F16`, gfx950, Wave64: the condition mask for false; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP8/DPP16 route A
+for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:134-139 @ e74d2436 -/
 def rj_arith_v_cmp_f_f16_w64_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave64 false .b16
 
@@ -1577,22 +1579,26 @@ Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:369-
 def rj_arith_v_cmp_nlt_f16_w64_gfx950 : Mirror := CompareFpArch.gfx950MirrorWave64 .b16 .notLess
 
 /-- `V_CMP_T_F16`, gfx950, Wave32: the condition mask for true; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:378-383 @ e74d2436 -/
 def rj_arith_v_cmp_t_f16_w32_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave32 true .b16
 
 /-- `V_CMP_T_F16`, gfx950, Wave64: the condition mask for true; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:386-391 @ e74d2436 -/
 def rj_arith_v_cmp_t_f16_w64_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave64 true .b16
 
 /-- `V_CMPX_F_F16`, gfx950, Wave32: the replacement EXEC for false; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP8/DPP16 route A
+for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:394-399 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f16_w32_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave32 false .b16
 
 /-- `V_CMPX_F_F16`, gfx950, Wave64: the replacement EXEC for false; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP8/DPP16 route A
+for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:402-407 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f16_w64_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave64 false .b16
 
@@ -1765,22 +1771,26 @@ Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:649-
 def rj_arith_v_cmpx_nlt_f16_w64_gfx950 : Mirror := CompareFpArch.gfx950MirrorWave64 .b16 .notLess
 
 /-- `V_CMPX_T_F16`, gfx950, Wave32: the replacement EXEC for true; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:658-663 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f16_w32_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave32 true .b16
 
 /-- `V_CMPX_T_F16`, gfx950, Wave64: the replacement EXEC for true; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:666-671 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f16_w64_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave64 true .b16
 
 /-- `V_CMP_F_F32`, gfx950, Wave32: the condition mask for false; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP8/DPP16 route A
+for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:674-679 @ e74d2436 -/
 def rj_arith_v_cmp_f_f32_w32_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave32 false .b32
 
 /-- `V_CMP_F_F32`, gfx950, Wave64: the condition mask for false; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP8/DPP16 route A
+for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:682-687 @ e74d2436 -/
 def rj_arith_v_cmp_f_f32_w64_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave64 false .b32
 
@@ -1951,22 +1961,26 @@ Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:917-
 def rj_arith_v_cmp_nlt_f32_w64_gfx950 : Mirror := CompareFpArch.gfx950MirrorWave64 .b32 .notLess
 
 /-- `V_CMP_T_F32`, gfx950, Wave32: the condition mask for true; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:926-931 @ e74d2436 -/
 def rj_arith_v_cmp_t_f32_w32_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave32 true .b32
 
 /-- `V_CMP_T_F32`, gfx950, Wave64: the condition mask for true; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:934-939 @ e74d2436 -/
 def rj_arith_v_cmp_t_f32_w64_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave64 true .b32
 
 /-- `V_CMPX_F_F32`, gfx950, Wave32: the replacement EXEC for false; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP8/DPP16 route A
+for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:942-947 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f32_w32_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave32 false .b32
 
 /-- `V_CMPX_F_F32`, gfx950, Wave64: the replacement EXEC for false; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP8/DPP16 route A
+for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:950-955 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f32_w64_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave64 false .b32
 
@@ -2139,12 +2153,14 @@ Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:1197
 def rj_arith_v_cmpx_nlt_f32_w64_gfx950 : Mirror := CompareFpArch.gfx950MirrorWave64 .b32 .notLess
 
 /-- `V_CMPX_T_F32`, gfx950, Wave32: the replacement EXEC for true; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:1206-1211 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f32_w32_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave32 true .b32
 
 /-- `V_CMPX_T_F32`, gfx950, Wave64: the replacement EXEC for true; strict-with-status causes into
-`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC.
+`trapsts` with `DX10_CLAMP_OFF`, Compatibility resolved to strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN and denormal check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:1214-1219 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f32_w64_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave64 true .b32
 
@@ -2515,13 +2531,15 @@ Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:1762
 def rj_arith_v_cmpx_t_f64_w64_gfx950 : Mirror := CompareFpArch.gfx950ConstantMirrorWave64 true .b64
 
 /-- `V_CMP_F_F32`, gfx10, Wave32: the condition mask for false; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP8/DPP16 route A for the
+NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx10.cpp:13-19 @ e74d2436 -/
 def rj_arith_v_cmp_f_f32_w32_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave32 true .b32 .alwaysFalse
 
 /-- `V_CMP_F_F32`, gfx10, Wave64: the condition mask for false; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP8/DPP16 route A for the
+NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx10.cpp:22-28 @ e74d2436 -/
 def rj_arith_v_cmp_f_f32_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 true .b32 .alwaysFalse
@@ -2703,25 +2721,29 @@ def rj_arith_v_cmp_nlt_f32_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b32 .notLess
 
 /-- `V_CMP_T_F32`, gfx10, Wave32: the condition mask for true; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx10.cpp:283-289 @ e74d2436 -/
 def rj_arith_v_cmp_t_f32_w32_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave32 true .b32 .alwaysTrue
 
 /-- `V_CMP_T_F32`, gfx10, Wave64: the condition mask for true; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx10.cpp:292-298 @ e74d2436 -/
 def rj_arith_v_cmp_t_f32_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 true .b32 .alwaysTrue
 
 /-- `V_CMPX_F_F32`, gfx10, Wave32: the replacement EXEC for false; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP8/DPP16 route A for the
+NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx10.cpp:301-307 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f32_w32_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave32 true .b32 .alwaysFalse
 
 /-- `V_CMPX_F_F32`, gfx10, Wave64: the replacement EXEC for false; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP8/DPP16 route A for the
+NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx10.cpp:310-316 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f32_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 true .b32 .alwaysFalse
@@ -2913,13 +2935,15 @@ def rj_arith_v_cmpx_nlt_f32_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b32 .notLess
 
 /-- `V_CMPX_T_F32`, gfx10, Wave32: the replacement EXEC for true; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx10.cpp:583-589 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f32_w32_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave32 true .b32 .alwaysTrue
 
 /-- `V_CMPX_T_F32`, gfx10, Wave64: the replacement EXEC for true; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx10.cpp:592-598 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f32_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 true .b32 .alwaysTrue
@@ -3323,7 +3347,8 @@ def rj_arith_v_cmpx_t_f64_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 true .b64 .alwaysTrue
 
 /-- `V_CMP_F_F16`, gfx908, Wave64: the condition mask for false; INVALID into `trapsts` for a
-participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC.
+participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP8/DPP16 route A for
+the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx908.cpp:13-19 @ e74d2436 -/
 def rj_arith_v_cmp_f_f16_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b16 .alwaysFalse
@@ -3418,13 +3443,15 @@ def rj_arith_v_cmp_nlt_f16_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b16 .notLess
 
 /-- `V_CMP_T_F16`, gfx908, Wave64: the condition mask for true; INVALID into `trapsts` for a
-participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC.
+participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx908.cpp:154-160 @ e74d2436 -/
 def rj_arith_v_cmp_t_f16_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b16 .alwaysTrue
 
 /-- `V_CMPX_F_F16`, gfx908, Wave64: the replacement EXEC for false; INVALID into `trapsts` for a
-participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC.
+participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP8/DPP16 route A for
+the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx908.cpp:163-169 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f16_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b16 .alwaysFalse
@@ -3523,13 +3550,15 @@ def rj_arith_v_cmpx_nlt_f16_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b16 .notLess
 
 /-- `V_CMPX_T_F16`, gfx908, Wave64: the replacement EXEC for true; INVALID into `trapsts` for a
-participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC.
+participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx908.cpp:310-316 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f16_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b16 .alwaysTrue
 
 /-- `V_CMP_F_F32`, gfx908, Wave64: the condition mask for false; INVALID into `trapsts` for a
-participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC.
+participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP8/DPP16 route A for
+the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx908.cpp:319-325 @ e74d2436 -/
 def rj_arith_v_cmp_f_f32_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b32 .alwaysFalse
@@ -3624,13 +3653,15 @@ def rj_arith_v_cmp_nlt_f32_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b32 .notLess
 
 /-- `V_CMP_T_F32`, gfx908, Wave64: the condition mask for true; INVALID into `trapsts` for a
-participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC.
+participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx908.cpp:460-466 @ e74d2436 -/
 def rj_arith_v_cmp_t_f32_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b32 .alwaysTrue
 
 /-- `V_CMPX_F_F32`, gfx908, Wave64: the replacement EXEC for false; INVALID into `trapsts` for a
-participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC.
+participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP8/DPP16 route A for
+the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx908.cpp:469-475 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f32_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b32 .alwaysFalse
@@ -3729,7 +3760,8 @@ def rj_arith_v_cmpx_nlt_f32_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b32 .notLess
 
 /-- `V_CMPX_T_F32`, gfx908, Wave64: the replacement EXEC for true; INVALID into `trapsts` for a
-participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC.
+participating NaN in Compatibility with CLAMP, strict-with-status rejected, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx908.cpp:616-622 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f32_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b32 .alwaysTrue
@@ -3936,13 +3968,15 @@ def rj_arith_v_cmpx_t_f64_w64_gfx908 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b64 .alwaysTrue
 
 /-- `V_CMP_F_F16`, gfx10, Wave32: the condition mask for false; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP8/DPP16 route A for the
+NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_half_gfx10.cpp:13-19 @ e74d2436 -/
 def rj_arith_v_cmp_f_f16_w32_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave32 true .b16 .alwaysFalse
 
 /-- `V_CMP_F_F16`, gfx10, Wave64: the condition mask for false; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP8/DPP16 route A for the
+NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_half_gfx10.cpp:22-28 @ e74d2436 -/
 def rj_arith_v_cmp_f_f16_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 true .b16 .alwaysFalse
@@ -4124,25 +4158,29 @@ def rj_arith_v_cmp_nlt_f16_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b16 .notLess
 
 /-- `V_CMP_T_F16`, gfx10, Wave32: the condition mask for true; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_half_gfx10.cpp:283-289 @ e74d2436 -/
 def rj_arith_v_cmp_t_f16_w32_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave32 true .b16 .alwaysTrue
 
 /-- `V_CMP_T_F16`, gfx10, Wave64: the condition mask for true; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_half_gfx10.cpp:292-298 @ e74d2436 -/
 def rj_arith_v_cmp_t_f16_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 true .b16 .alwaysTrue
 
 /-- `V_CMPX_F_F16`, gfx10, Wave32: the replacement EXEC for false; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP8/DPP16 route A for the
+NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_half_gfx10.cpp:301-307 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f16_w32_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave32 true .b16 .alwaysFalse
 
 /-- `V_CMPX_F_F16`, gfx10, Wave64: the replacement EXEC for false; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP8/DPP16 route A for the
+NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_half_gfx10.cpp:310-316 @ e74d2436 -/
 def rj_arith_v_cmpx_f_f16_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 true .b16 .alwaysFalse
@@ -4334,13 +4372,15 @@ def rj_arith_v_cmpx_nlt_f16_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 false .b16 .notLess
 
 /-- `V_CMPX_T_F16`, gfx10, Wave32: the replacement EXEC for true; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_half_gfx10.cpp:583-589 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f16_w32_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave32 true .b16 .alwaysTrue
 
 /-- `V_CMPX_T_F16`, gfx10, Wave64: the replacement EXEC for true; INVALID into `trapsts` for a
-participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC.
+participating NaN with CLAMP in Compatibility and in strict-with-status, DPP16 filters EXEC,
+DPP8/DPP16 route A for the NaN check of the status path.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_half_gfx10.cpp:592-598 @ e74d2436 -/
 def rj_arith_v_cmpx_t_f16_w64_gfx10 : Mirror :=
   CompareFpArch.signalingMirrorWave64 true .b16 .alwaysTrue

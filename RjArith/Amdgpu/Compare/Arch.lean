@@ -22,8 +22,9 @@ policy, here a parameter of one kernel per upstream template:
   INVALID when CLAMP and the unordered compare has a lane, or without CLAMP when a participating
   operand is a signaling NaN (`signalingNanLanesWave32`: the unsuffixed CLASS tests of A after DPP
   and of B with class mask 1). Otherwise the unsuffixed comparator, `DX10_CLAMP_OFF` cleared.
-- gfx950, `resolve_gfx950_flags` (`gfx950Flags`): Compatibility resolves to strict with FP status,
-  and FP status survives only with `DX10_CLAMP_OFF`; relational predicates run the gfx12
+- gfx950, `resolve_gfx950_flags` (`gfx950Flags`): `DX10_CLAMP_OFF` is cleared in every mode,
+  Compatibility resolves to strict with FP status, and FP status survives only with
+  `DX10_CLAMP_OFF`; relational predicates run the gfx12
   comparator (`compareGfx950Wave32`), F and T the unsuffixed constant compare, whose status mode
   ORs `float_compare_exceptions` over the participating lanes (`constantCausesWave32`).
 
@@ -191,9 +192,9 @@ def compareGfx1150Wave64 (w : Width) (p : ComparePredicate) (flags mode exec : B
 
 /-! ## gfx950 -/
 
-/-- `resolve_gfx950_flags`: Compatibility resolves to strict with FP status (`DX10_CLAMP_OFF`
-cleared); FP status survives only when `DX10_CLAMP_OFF` was set (guest `MODE.DX10_CLAMP == 0`),
-else strict with FP status becomes strict (`withoutFpStatus`).
+/-- `resolve_gfx950_flags`: `DX10_CLAMP_OFF` is cleared in every mode, and Compatibility resolves
+to strict with FP status; FP status survives only when `DX10_CLAMP_OFF` was set (guest
+`MODE.DX10_CLAMP == 0`), else strict with FP status becomes strict (`withoutFpStatus`).
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:22-28 @ e74d2436 -/
 def gfx950Flags (flags : BitVec 64) : BitVec 64 :=
   let resolved := resolveCompatibility (flags &&& ~~~fpDx10ClampOff) semStrictWithFpStatus
@@ -406,7 +407,7 @@ theorem withoutFpStatus_ne_compat (x : BitVec 64) (h : x &&& semanticsMask ≠ s
     bv_decide
   · exact h
 
-/-- `resolve_gfx950_flags` never leaves Compatibility. -/
+/-- `resolve_gfx950_flags` never returns Compatibility. -/
 theorem gfx950Flags_ne_compat (flags : BitVec 64) :
     gfx950Flags flags &&& semanticsMask ≠ semCompatibility := by
   have h := resolveCompatibility_ne_compat (flags &&& ~~~fpDx10ClampOff) semStrictWithFpStatus
@@ -431,6 +432,16 @@ theorem compareGfx950Wave32_quiet (w : Width) (p : ComparePredicate) (flags mode
     (hq : reportsFpStatus (gfx950Flags flags) = false)
     (h : compareGfx950Wave32 w p flags mode exec a b = .ok r) : r.2 = 0 := by
   refine compareWave32_causes_zero w p (gfx950Flags flags) mode exec a b r ?_
+    (gfx950Flags_ne_compat flags) h
+  simpa [reportsFpStatus] using hq
+
+/-- gfx950 Wave64 relational compares in modes 0..2, or without `DX10_CLAMP_OFF`, report
+nothing. -/
+theorem compareGfx950Wave64_quiet (w : Width) (p : ComparePredicate) (flags mode exec : BitVec 64)
+    (a b : Vector (Vgpr 64) w.words) (r : BitVec 64 × BitVec 32)
+    (hq : reportsFpStatus (gfx950Flags flags) = false)
+    (h : compareGfx950Wave64 w p flags mode exec a b = .ok r) : r.2 = 0 := by
+  refine compareWave64_causes_zero w p (gfx950Flags flags) mode exec a b r ?_
     (gfx950Flags_ne_compat flags) h
   simpa [reportsFpStatus] using hq
 

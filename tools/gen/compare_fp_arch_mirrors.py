@@ -18,7 +18,9 @@ whitespace normalisation) before taking its template arguments:
 NUMERIC must be the entry's own unsuffixed comparator (`_gfx12` for gfx950 relational forms),
 UNORDERED and CLASSIFY the unsuffixed `v_cmp_u` and `v_cmp_class` of the same width and wave;
 `<true>` (`Constant`) and the gfx950 constant template must hold exactly for F and T (gfx908 never
-uses `<true>`). Entry names must agree with the arguments (wave, width, predicate, file). The
+uses `<true>`). Entry names must agree with the arguments (wave, width, predicate, file), and the
+inventory (REPO/inventory/db/semantic_mapping.jsonl) must give every entry the outputs `d` and
+`trapsts` with `nan_layout.format` "int" (the mirrors write exact integer words). The
 generator writes one mirror per entry (a `CompareFpArch` builder at the template arguments, cited
 with the entry's definition lines), the per-entry `_eq` theorems and the registry, in source order
 (gfx1150, gfx950, gfx10, gfx908, half_gfx10). The pinned short commit comes from
@@ -371,6 +373,33 @@ def ranges(rj, names):
     return ','.join(f'{s}-{e}' for s, e in out)
 
 
+def check_inventory(repo, names):
+    """The inventory (inventory/db/semantic_mapping.jsonl) must give every entry exactly the
+    outputs `d` and `trapsts`, both with `nan_layout.format` "int": the mirrors return them as
+    exact integer words (no NaN freedom)."""
+    path = os.path.join(repo, 'inventory', 'db', 'semantic_mapping.jsonl')
+    wanted, rows = set(names), {}
+    try:
+        with open(path) as f:
+            for line in f:
+                r = json.loads(line)
+                if r.get('entry') in wanted:
+                    rows[r['entry']] = r
+    except (OSError, ValueError) as e:
+        fail(f'cannot read {path}: {e}')
+    for name in names:
+        if name not in rows:
+            fail(f'{name}: missing from {path}')
+        outs = {o.get('name'): o for o in rows[name].get('operands', {}).get('outputs', [])}
+        if set(outs) != {'d', 'trapsts'}:
+            fail(f'{name}: inventory outputs {sorted(outs)} are not d and trapsts')
+        for o in ('d', 'trapsts'):
+            fmt = (outs[o].get('nan_layout') or {}).get('format')
+            if fmt != 'int':
+                fail(f'{name}: inventory nan_layout of {o} is {fmt!r}, not "int" '
+                     '(the mirrors write exact integer words)')
+
+
 def pinned(repo):
     lock = os.path.join(repo, 'inventory', 'upstream.lock.json')
     try:
@@ -414,7 +443,11 @@ def doc(name, kind, args):
     if bits == '64':
         tail += ', DPP rejected'
     elif pred in ('f', 't'):
-        tail += ', DPP16 filters EXEC'
+        # The F/T mask is 0 or EXEC after DPP16 filtering; the status checks (the unordered
+        # compare, the signaling-NaN CLASS tests, the gfx950 cause loop) read A after DPP routing.
+        check = 'NaN and denormal' if kind == 'gfx950-const' else 'NaN'
+        tail += (', DPP16 filters EXEC' if pred == 't' else '') + \
+            f', DPP8/DPP16 route A for the {check} check of the status path'
     else:
         tail += ', DPP8/DPP16 route A'
     return textwrap.fill(f'/-- {head}; {tail}.', 100, break_on_hyphens=False)
@@ -483,7 +516,9 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         return 2
     rj = args[0]
-    text = generate(rj, parse(rj), pinned(repo))
+    entries = parse(rj)
+    check_inventory(repo, [e[0] for e in entries])
+    text = generate(rj, entries, pinned(repo))
     out = os.path.join(repo, OUT)
     if not check:
         with open(out, 'w') as f:
