@@ -317,9 +317,8 @@ def finalizeSdwaHalfWave {n : Nat} (g : GuestFp) (exec : BitVec n) (mode : BitVe
   else
     let p := sdwaOutputPolicy g mode
     Vgpr.mapExec exec d fun i =>
-      let half : BitVec 16 := (d[i] >>> if mode &&& aluHighD != 0 then 16 else 0).setWidth 16
-      let half : BitVec 16 := if p.omod ≠ 0 && half &&& 0x7c00 == 0 then 0 else half
-      writeHalf mode d[i] (p.clampBits .f16 half)
+      writeHalf mode d[i]
+        (sdwaFinalizeF16 (RjArith.Float.Half.halfOf d[i] (mode &&& aluHighD != 0)) p)
 
 /-- `with_sdwa_half_finalization`: without `ALU_SDWA` run `evaluate mode`; with it, DPP bits are
 invalid, the core runs without SDWA (keeping OMOD and CLAMP), and a successful result with a

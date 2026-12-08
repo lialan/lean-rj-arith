@@ -235,14 +235,6 @@ def packedNarrow (op : PackedOp) (rtz : ToFloat) (raw : BitVec 32) (mode : BitVe
   | .signed => f32ToInteger true 16 .towardZero .zero raw &&& 0xffff
   | .unsigned => f32ToInteger false 16 .towardZero .zero raw &&& 0xffff
 
-/-- SDWA finalization of one FP16 field (`sdwa_finalize_f16`): with OMOD a result without
-exponent becomes `+0`, then CLAMP.
-Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_output.h:96-104 @ e74d2436 -/
-def sdwaFinalizeF16 (p : OutputPolicy) (bits : BitVec 32) : BitVec 32 :=
-  let h : BitVec 16 := bits.setWidth 16
-  let h := if p.omod != 0 && h &&& 0x7c00 == 0 then 0 else h
-  (p.clampBits .f16 h).setWidth 32
-
 /-- `convert<Op, true, AllowSdwa>` below DPP routing: validation (ABS/NEG of both sources,
 CLAMP, OMOD for FP16, SDWA when allowed; DX10 clamp only with SDWA), SDWA under exact semantics
 unsupported, FP status unsupported, the RDNA3 OMOD gate for SDWA, then the EXEC-masked loop
@@ -265,8 +257,7 @@ def packedCore (op : PackedOp) (allowSdwa : Bool) (flags inst : BitVec 64) (exec
   let rtz := halfRtzPolicy flags
   return ⟨#v[Vgpr.mapExec exec d fun i =>
     let r := packedNarrow op rtz a[i] inst ||| (packedNarrow op rtz b[i] (inst >>> 1) <<< 16)
-    if sdwa then sdwaFinalizeF16 output (r &&& 0xffff) ||| (sdwaFinalizeF16 output (r >>> 16) <<< 16)
-    else r], exec⟩
+    if sdwa then sdwaFinalizePackedF16 r output else r], exec⟩
 
 /-- `convert<Op, true, AllowSdwa>` on one Wave32: DPP with SDWA is invalid; DPP routes source A.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/packed_conversion.cpp:48-60 @ e74d2436 -/

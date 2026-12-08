@@ -19,9 +19,9 @@ MIN3_NUM/MAX3_NUM of gfx1250 and gfx950, at CPU level 0.
   (`Float.Half.floatToF16`, exact for every selected value), reading and writing the halves that
   `ALU_HIGH_*` name.
 - `packedSelection` is `packed_selection<Lanes, Maximum, Propagate, Gfx950>`: per result half the
-  packed selectors and negations (`packedHalfFlags`) drive the FP16 `minmax3`, then the inherited
-  gfx1250 form canonicalizes NaNs to `0x7e00` and honours Compatibility output flushing; strict
-  semantics reject an active selected NaN operand (`packedHasNaN`, the data-dependent strict
+  packed selectors and negations (`packedHalfInstructionFlags`) drive the FP16 `minmax3`, then the
+  inherited gfx1250 form canonicalizes NaNs to `0x7e00` and honours Compatibility output flushing;
+  strict semantics reject an active selected NaN operand (`packedHasNaN`, the data-dependent strict
   rejection of `rj_arith_fp.h`).
 
 The FP16 register-half helpers (`halfOf`, `writeHalf`, `flushF16`) are `RjArith.Float.Half`'s.
@@ -266,24 +266,10 @@ def minmax3EntryF16Wave64 (op : Minmax3) (flags inst exec : BitVec 64) (d a b c 
 
 /-! ## Packed FP16 selection -/
 
-/-- The FP16 `minmax3` controls of one packed result half (`packed_half_instruction_flags`): the
-three operand-half selectors (`OP_SEL` for the low result, inverted `OP_SEL_HI` for the high) at
-`ALU_HIGH_A..C`, the half's NEG bits at `ALU_NEG_A..C`, and `ALU_CLAMP` for `PK_CLAMP`.
-Upstream: emulation/rocjitsu/lib/arith/src/common/packed_alu.h:17-23 @ e74d2436 -/
-def packedHalfFlags (mode : BitVec 64) (high : Bool) : BitVec 64 :=
-  let selected := if high then ~~~(mode >>> 10) &&& 7 else (mode >>> 7) &&& 7
-  let negation := (mode >>> (if high then 3 else 0)) &&& 7
-  negation ||| (selected <<< 9) ||| (if mode &&& pkClamp != 0 then aluClamp else 0)
-
-/-- Whether an active lane has a selected NaN source half (`packed_f16_has_nan`).
-Upstream: emulation/rocjitsu/lib/arith/src/common/packed_alu.h:25-44 @ e74d2436 -/
+/-- Whether an active lane has a selected NaN source half among A, B and C
+(`packed_f16_has_nan`, `RjArith.Amdgpu.packedF16HasNaN`). -/
 def packedHasNaN {n : Nat} (exec : BitVec n) (mode : BitVec 64) (a b c : Vgpr n) : Bool :=
-  (List.finRange n).any fun i =>
-    exec.getLsbD i.val && [false, true].any fun high =>
-      let selected := packedHalfFlags mode high >>> 9
-      let nanAt (w : BitVec 32) (k : Nat) : Bool :=
-        halfOf w (selected.getLsbD k) &&& 0x7fff > 0x7c00
-      nanAt a[i] 0 || nanAt b[i] 1 || nanAt c[i] 2
+  packedF16HasNaN exec mode [a, b, c]
 
 /-- The FP16 selection of a packed form: MINIMUM3/MAXIMUM3 when propagating, else
 MIN3_NUM/MAX3_NUM.
@@ -317,7 +303,7 @@ def packedBlock (op : Minmax3) (propagate gfx950 compatibility : Bool) (flags : 
   let g := GuestFp.ofFlags flags
   let arithmetic := flags &&& ~~~(fpDx10ClampOff ||| fp16Ovfl)
   let half (high : Bool) : Except RjError (Vgpr 32) := do
-    let selection := packedHalfFlags mode high &&& ~~~aluClamp
+    let selection := packedHalfInstructionFlags mode high &&& ~~~aluClamp
     let r ← minmax3F16 op arithmetic exec selection (Vector.replicate 32 0) a b c
     return Vector.ofFn fun i =>
       packedFinish propagate gfx950 compatibility g mode (r.d[i] &&& 0xffff)
@@ -383,13 +369,6 @@ theorem select3_examples :
     Minmax3.medianLegacy.select false 0x80000000 0x00000000 0x3f800000 = 0x00000000 ∧
     Minmax3.min3Legacy.select false 0x7fc00001 0x7fc00002 0x7fc00003 = 0x7fc00001 ∧
     Minmax3.min3Cdna.select false 0x7fc00001 0x7fc00002 0x7fc00003 = 0x7fc00003 := by
-  decide +kernel
-
-/-- Packed controls: the default selectors take the low halves for the low result and the high
-halves for the high result; PK_CLAMP becomes CLAMP. -/
-theorem packedHalfFlags_examples :
-    packedHalfFlags 0 false = 0 ∧ packedHalfFlags 0 true = 0xe00 ∧
-    packedHalfFlags (pkClamp ||| pkNegHiB) true = 0xf02 := by
   decide +kernel
 
 end RjArith.Amdgpu.Fp

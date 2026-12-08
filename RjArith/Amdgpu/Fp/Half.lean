@@ -8,7 +8,7 @@ import RjArith.Amdgpu.Math.Models
 The kernels of `src/fp/half_binary.cpp`: FP16 ADD, SUB, SUBREV and MUL, the FP16 selections
 (MIN_NUM/MAX_NUM, MINIMUM/MAXIMUM, legacy MIN/MAX), ordinary and packed, for gfx10 (gfx1010,
 gfx1030), gfx11 (`rdna3`), gfx12, CDNA (gfx908, gfx942, gfx950) and gfx1250, Wave32 and Wave64,
-at CPU level 0, with the FP16 helpers they share (`common/packed_alu.h`, `fp/half_fma_scalar.h`)
+at CPU level 0, with the FP16 helpers they share (`fp/half_fma_scalar.h`)
 and the inherited Compatibility FP-status classifiers (`fp/gfx942_half_status.h`,
 `fp/gfx10_half_status.h`). The FP16 encodings and register halves (`f16ToF32`, `floatToF16`,
 `halfOf`, `flushF16`) are `RjArith.Float.Half`'s; the narrowing and CLAMP (`halfFmaNarrow`,
@@ -74,25 +74,6 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:68-72 @ e74d2436
 def halfFmaTiny (value : BitVec 64) (rounded : BitVec 16) (rm : RoundingMode) : Bool :=
   let magnitude := rounded &&& 0x7fff
   magnitude < 0x400 || (magnitude == 0x400 && halfRoundsBelow value (-14) rm)
-
-/-- The ALU modes of one packed result half (`packed_half_instruction_flags`): the NEG bits of
-the half, the source-half selectors as `ALU_HIGH_A/B/C` (the high half inverts the default
-high-half choice), and `PK_CLAMP` as `ALU_CLAMP`.
-Upstream: emulation/rocjitsu/lib/arith/src/common/packed_alu.h:15-23 @ e74d2436 -/
-def packedHalfInstructionFlags (mode : BitVec 64) (high : Bool) : BitVec 64 :=
-  let selected := if high then ~~~(mode >>> 10) &&& 7 else (mode >>> 7) &&& 7
-  let negation := (mode >>> (if high then 3 else 0)) &&& 7
-  negation ||| (selected <<< 9) ||| (if mode &&& pkClamp != 0 then aluClamp else 0)
-
-/-- Whether a selected FP16 source half of an active lane is a NaN (`packed_f16_has_nan`).
-Upstream: emulation/rocjitsu/lib/arith/src/common/packed_alu.h:25-44 @ e74d2436 -/
-def packedF16HasNaN {n : Nat} (exec : BitVec n) (mode : BitVec 64) (inputs : List (Vgpr n)) :
-    Bool :=
-  (List.finRange n).any fun i => exec[i.val] && [false, true].any fun high =>
-    let selected := packedHalfInstructionFlags mode high >>> 9
-    (inputs.zip (List.range inputs.length)).any fun (v, k) =>
-      let shift := if selected.getLsbD k then 16 else 0
-      (v[i] >>> shift) &&& 0x7fff > 0x7c00
 
 /-- `-0.0` as FP64 bits. -/
 def f64NegZero : BitVec 64 := 0x8000000000000000
@@ -811,14 +792,6 @@ theorem halfFmaNarrow_examples :
     halfFmaNarrow 0x40f0000000000000 false .towardZero = 0x7bff ∧
     halfFmaNarrow 0x40effe0000000000 false = 0x7c00 ∧
     halfFmaNarrow 0x40effe0000000000 false .towardZero = 0x7bff := by
-  decide +kernel
-
-/-- Packed selectors: the default low half reads low halves, the default high half high halves. -/
-theorem packedHalfInstructionFlags_examples :
-    packedHalfInstructionFlags 0 false = 0 ∧
-    packedHalfInstructionFlags 0 true = aluHighA ||| aluHighB ||| aluHighC ∧
-    packedHalfInstructionFlags (pkNegHiA ||| pkClamp ||| pkHiBLow) true =
-      aluNegA ||| aluHighA ||| aluHighC ||| aluClamp := by
   decide +kernel
 
 end RjArith.Amdgpu.Fp.Half

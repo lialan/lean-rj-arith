@@ -8,8 +8,9 @@ import RjArith.Amdgpu.Policy
 The ALU modifier helpers of `common/alu.h` (source ABS/NEG and input flushing, OMOD scaling in
 its bitwise and host-float forms, CLAMP, the RDNA3 OMOD gate), the format-generic output
 processing of `fp/float_output.h` (`floatOutput`, `selectionOutput`, `divisionScaleBits`), the
-output-modifier model of `conversion/model/output_modifier.h`, and SDWA output processing
-(`with_sdwa_output`, `scale_sdwa_wave`, `sdwa_scale_f32`, `sdwa_finalize_f16`).
+output-modifier model of `conversion/model/output_modifier.h`, SDWA output processing
+(`with_sdwa_output`, `scale_sdwa_wave`, `sdwa_scale_f32`, `sdwa_finalize_f16`), and the packed FP16
+controls of `common/packed_alu.h` (`packedHalfInstructionFlags`, `packedF16HasNaN`).
 
 Order of modifiers: sources apply ABS, then NEG, then guest input flushing (keeping the sign);
 results apply OMOD, then CLAMP. Modifier words follow upstream's convention: the modifiers of
@@ -368,6 +369,28 @@ def withSdwaOutput {α : Type} {n : Nat} (output : SdwaOutput) (g : GuestFp) (ex
     if exec != 0 then return mapD (fun d => scaleSdwaWave g exec mode d output) r
     else return r
 
+/-! ## `common/packed_alu.h` -/
+
+/-- The ALU modes of one packed result half (`packed_half_instruction_flags`): the NEG bits of
+the half, the source-half selectors as `ALU_HIGH_A/B/C` (`OP_SEL` for the low half, inverted
+`OP_SEL_HI` for the high half), and `PK_CLAMP` as `ALU_CLAMP`.
+Upstream: emulation/rocjitsu/lib/arith/src/common/packed_alu.h:15-23 @ e74d2436 -/
+def packedHalfInstructionFlags (mode : BitVec 64) (high : Bool) : BitVec 64 :=
+  let selected := if high then ~~~(mode >>> 10) &&& 7 else (mode >>> 7) &&& 7
+  let negation := (mode >>> (if high then 3 else 0)) &&& 7
+  negation ||| (selected <<< 9) ||| (if mode &&& pkClamp != 0 then aluClamp else 0)
+
+/-- Whether a selected FP16 source half of an active lane is a NaN (`packed_f16_has_nan`); the
+`k`-th input is operand `k` (A, B, C).
+Upstream: emulation/rocjitsu/lib/arith/src/common/packed_alu.h:25-44 @ e74d2436 -/
+def packedF16HasNaN {n : Nat} (exec : BitVec n) (mode : BitVec 64) (inputs : List (Vgpr n)) :
+    Bool :=
+  (List.finRange n).any fun i => exec[i.val] && [false, true].any fun high =>
+    let selected := packedHalfInstructionFlags mode high >>> 9
+    (inputs.zip (List.range inputs.length)).any fun (v, k) =>
+      let shift := if selected.getLsbD k then 16 else 0
+      (v[i] >>> shift) &&& 0x7fff > 0x7c00
+
 /-! ## Examples -/
 
 theorem modifier_examples :
@@ -407,6 +430,16 @@ theorem sdwa_examples :
     sdwaScaleF32 0x7f800001 { omod := 2 } = 0x7fc00001 ∧
     sdwaScaleF32 0x7f000000 { omod := 2, roundMode := .towardZero } = 0x7f7fffff ∧
     sdwaScaleF32 0x40000000 { omod := 3 } = 0x3f800000 := by
+  decide +kernel
+
+/-- Packed selectors: the default low half reads low halves, the default high half high halves;
+PK_CLAMP becomes CLAMP. -/
+theorem packedHalfInstructionFlags_examples :
+    packedHalfInstructionFlags 0 false = 0 ∧
+    packedHalfInstructionFlags 0 true = aluHighA ||| aluHighB ||| aluHighC ∧
+    packedHalfInstructionFlags (pkClamp ||| pkNegHiB) true = 0xf02 ∧
+    packedHalfInstructionFlags (pkNegHiA ||| pkClamp ||| pkHiBLow) true =
+      aluNegA ||| aluHighA ||| aluHighC ||| aluClamp := by
   decide +kernel
 
 end RjArith.Amdgpu
