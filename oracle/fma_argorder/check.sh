@@ -4,9 +4,9 @@
 # binary-observed definitions (`RjArith.Amdgpu.Fp.FmaFamily.fmamkHostFma`, `fmaakHostFma`,
 # `madHostProduct`, `madHostSum`, `RjArith.Amdgpu.Fp.Mixed.mixedFmaHostFma`, `mixedMadHostFma`,
 # `mixedBf16HostFma`, `RjArith.Amdgpu.Fp.Div.divFma64HostFma`): build argorder.c against the pinned
-# library and fmashim.c as an LD_PRELOAD shim, run it at CPU level 0, name the logged arguments
-# (A, B, C, K) and surviving NaNs, and compare with expected.txt (each distinct call once: the
-# scalar paths evaluate every lane). A difference means the pinned
+# library and oracle/fma_shim/fmashim.c as an LD_PRELOAD shim, run it at CPU level 0, name the
+# logged arguments (A, B, C, K) and surviving NaNs, and compare with expected.txt (each distinct
+# call once: the scalar paths evaluate every lane). A difference means the pinned
 # binary passes host operands in another order: update the named definitions and expected.txt.
 # Needs RJ (emulation/rocjitsu of the pinned checkout) and BUILD (its build directory).
 # Usage: oracle/fma_argorder/check.sh [--print]   (--print: write the observed orders to stdout)
@@ -17,7 +17,7 @@ cd "$(dirname "$0")/../.."
 here=oracle/fma_argorder
 out=build/oracle/fma_argorder
 mkdir -p "$out"
-gcc-13 -std=c2x -O2 -Wall -Werror -fPIC -shared "$here/fmashim.c" -o "$out/fmashim.so" -ldl
+gcc-13 -std=c2x -O2 -Wall -Werror -fPIC -shared oracle/fma_shim/fmashim.c -o "$out/fmashim.so" -ldl
 gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
   "$here/argorder.c" "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" -lm \
   -o "$out/argorder"
