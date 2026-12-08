@@ -12,7 +12,7 @@ packing and FP16 half selection (`V_SAT_PK_U8_I16`, `V_PACK_B32_F16`), nibble pa
 16-bit integers (`V_CVT_PK_RTZ_F16_F32`, `V_CVT_PK_{I16,U16}_F32`).
 -/
 namespace RjArith.Amdgpu.Conversion
-open RjArith RjArith.Float
+open RjArith RjArith.Float RjArith.Float.Convert
 
 /-! ## `integer_conversion.cpp` -/
 

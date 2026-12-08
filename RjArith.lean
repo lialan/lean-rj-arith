@@ -16,6 +16,8 @@ import RjArith.Float.Unpacked
 import RjArith.Float.Round
 import RjArith.Float.Host
 import RjArith.Float.Narrow
+import RjArith.Float.Convert
+import RjArith.Float.Half
 import RjArith.Amdgpu.Policy
 import RjArith.Amdgpu.Modifiers
 import RjArith.Amdgpu.Fp.Fma

@@ -1,5 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Conversion.Basic
+import RjArith.Float.Narrow
+import RjArith.Float.Half
 
 /-!
 # FP16 and BF16 conversions
@@ -9,88 +11,15 @@ The kernels of `src/conversion/float16_conversion.cpp` at CPU level 0, Wave32 an
 `V_CVT_SR_{BF16,F16}_F32` (seeded stochastic narrowing into one half),
 `V_CVT_SR_PK_{BF16,F16}_F32` (stochastic packing) and the gfx950 variants.
 
-The narrowing rules are the bit-level models of `float16_conversion_impl.h` inherited from
-rocjitsu (`narrowBf16`, `narrowF16Sr`, `floatToF16`, and the gfx950 `widenBf16Gfx950`,
-`narrowBf16Gfx950`, `narrowF16SrGfx950`); they are transcribed as 32-bit word arithmetic, not
-expressed through `RjArith.Float.round`, because they are not correctly rounded (stochastic
-rounding adds a seed, BF16 rounding keeps FP32 subnormals, NaN encodings differ). Only the gfx950
-packed FP16 narrowing (`narrow` with the guest rounding) and the nearest-even FP16 narrowing of
-finite values (`floatToF16`) use the Float layer.
+The format-level rules of `float16_conversion_impl.h` are in the Float layer: the bit-level
+BF16/FP16 narrowings in `RjArith.Float.Narrow` (`narrowBf16`, `narrowF16Sr`, `narrowBf16Gfx950`,
+`narrowF16SrGfx950`; not correctly rounded: stochastic rounding adds a seed, BF16 rounding keeps
+FP32 subnormals, NaN encodings differ) and nearest-even FP16 narrowing in `RjArith.Float.Half`
+(`floatToF16`). The rules that read guest controls stay here: `widenBf16Gfx950` and
+`narrowF16PkGfx950` (`RjArith.Float.Convert.narrow` with the guest rounding).
 -/
 namespace RjArith.Amdgpu.Conversion
-open RjArith RjArith.Float
-
-/-- An FP32 subnormal replaced by the zero of its sign (`denormal::flush<F32>`).
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/denormal.h:29-32 @ e74d2436 -/
-def flushF32 (x : BitVec 32) : BitVec 32 :=
-  if x &&& 0x7f800000 == 0 then x &&& 0x80000000 else x
-
-/-- An FP16 subnormal (held in a word) replaced by the zero of its sign (`denormal::flush<F16>`).
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/denormal.h:29-32 @ e74d2436 -/
-def flushF16 (x : BitVec 32) : BitVec 32 :=
-  if x &&& 0x7c00 == 0 then x &&& 0x8000 else x
-
-/-- Nearest-even FP32 to FP16 (`float_to_f16`): NaNs keep the sign and the top 10 payload bits
-(at least 1) without quieting, infinities stay, finite values round to nearest even without
-flushing, overflowing to infinity or, when `saturate`, the largest finite value.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:43-77 @ e74d2436 -/
-def floatToF16 (raw : BitVec 32) (saturate : Bool) : BitVec 32 :=
-  match Format.f32.decode raw with
-  | .nan .. =>
-    let payload := (raw &&& 0x7fffff) >>> 13
-    ((raw >>> 16) &&& 0x8000) ||| 0x7c00 ||| (if payload == 0 then 1 else payload)
-  | _ =>
-    let r : BitVec 16 := narrow .f32 .f16 { saturate } raw
-    r.setWidth 32
-
-/-- The inherited BF16 narrowing (`narrow_bf16`). Stochastic: a NaN gets all payload bits set,
-zeros and infinities truncate, otherwise the seed's high half is added below the kept bits
-(FP32 subnormals keep their exponent). Nearest even: NaNs and infinities truncate, a NaN whose
-payload is only in the low half keeping bit 0. With `saturate` a finite result rounding to
-infinity becomes the largest finite value.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion_impl.h:17-40 @ e74d2436 -/
-def narrowBf16 (raw seed : BitVec 32) (stochastic saturate : Bool) : BitVec 32 :=
-  let mag := raw &&& 0x7fffffff
-  let finish (result : BitVec 32) : BitVec 32 :=
-    if saturate && mag < 0x7f800000 && result &&& 0x7fff == 0x7f80 then
-      (result &&& 0x8000) ||| 0x7f7f
-    else result
-  if stochastic then
-    if mag > 0x7f800000 then (raw >>> 16) ||| 0x7fff
-    else if mag == 0 || mag == 0x7f800000 then raw >>> 16
-    else finish ((raw + (seed >>> 16)) >>> 16)
-  else if mag ≥ 0x7f800000 then
-    finish ((raw >>> 16) ||| (if raw &&& 0xffff != 0 then 1 else 0))
-  else finish ((raw + 0x7fff + ((raw >>> 16) &&& 1)) >>> 16)
-
-/-- The inherited seeded FP16 narrowing (`narrow_f16_sr`): NaNs become `0x7fff` and infinities
-infinity (keeping the sign); finite values above the FP16 range overflow (to the largest finite
-value when `saturate`); subnormal results align the significand (hidden bit included, also for
-FP32 subnormals) before the seed's top 13 bits are added; a carry increments the exponent.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion_impl.h:42-69 @ e74d2436 -/
-def narrowF16Sr (raw seed : BitVec 32) (saturate : Bool) : BitVec 32 :=
-  let mag := raw &&& 0x7fffffff
-  let sign := (raw >>> 16) &&& 0x8000
-  let overflow := sign ||| (if saturate then 0x7bff else 0x7c00)
-  if mag ≥ 0x7f800000 then sign ||| (if mag > 0x7f800000 then 0x7fff else 0x7c00)
-  else if mag == 0 then sign
-  else
-    let exponent : Int := ((mag >>> 23).toNat : Int) - 127
-    if exponent > 15 then overflow
-    else
-      let subnormal := decide (exponent < -14)
-      let mantissa : Nat := (raw &&& 0x7fffff).toNat
-      let (mantissa, exponent) : Nat × Int :=
-        if subnormal then
-          let shift := (-14 - exponent).toNat
-          (if shift ≥ 32 then 0 else (mantissa ||| 0x800000) >>> shift, 0)
-        else (mantissa, exponent)
-      let mantissa := mantissa + (seed >>> 19).toNat
-      let exponent := exponent + (if mantissa ≥ 0x800000 then 1 else 0)
-      if exponent > 15 then overflow
-      else
-        let field := (if subnormal then exponent else exponent + 15).toNat
-        sign ||| BitVec.ofNat 32 (field <<< 10) ||| BitVec.ofNat 32 ((mantissa >>> 13) % 1024)
+open RjArith RjArith.Float RjArith.Float.Convert
 
 /-- The FP16/BF16 destination formats (`Float16Format`).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion.h:13 @ e74d2436 -/
@@ -99,12 +28,16 @@ inductive F16Format where
   | bf16
   deriving DecidableEq, Repr
 
-/-- The inherited narrowing of a format (`narrow_float16<Format>`).
+/-- The inherited narrowing of a format (`narrow_float16<Format>`), in the low half of a word:
+BF16 by `narrowBf16`; FP16 by `narrowF16Sr` when stochastic, else by `floatToF16`.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion_impl.h:71-79 @ e74d2436 -/
-def narrowFloat16 (fmt : F16Format) (raw seed : BitVec 32) (sr saturate : Bool) : BitVec 32 :=
-  match fmt with
-  | .bf16 => narrowBf16 raw seed sr saturate
-  | .f16 => if sr then narrowF16Sr raw seed saturate else floatToF16 raw saturate
+def narrowFloat16 (fmt : F16Format) (r : Narrow.Rounding) (raw : BitVec 32) (saturate : Bool) :
+    BitVec 32 :=
+  let h : BitVec 16 := match fmt, r with
+    | .bf16, r => Narrow.narrowBf16 r raw saturate
+    | .f16, .stochastic seed => Narrow.narrowF16Sr seed raw saturate
+    | .f16, .nearestEven => Half.floatToF16 raw saturate
+  h.setWidth 32
 
 /-- gfx950 BF16-to-FP32 widening (`widen_bf16_gfx950`): the selected half, ABS and NEG, input
 flushing, NaN quieting, the RDNA3-gated OMOD and CLAMP on FP32, then output flushing.
@@ -115,27 +48,10 @@ def widenBf16Gfx950 (raw : BitVec 32) (flags mode : BitVec 64) : BitVec 32 :=
   let x := (raw >>> (if effective &&& aluHighA != 0 then 16 else 0)) <<< 16
   let x := if effective &&& aluAbsA != 0 then x &&& 0x7fffffff else x
   let x := if effective &&& aluNegA != 0 then x ^^^ 0x80000000 else x
-  let x := if g.flushIn then flushF32 x else x
+  let x := if g.flushIn then flushDenormF32 x else x
   let x := if x &&& 0x7fffffff > 0x7f800000 then x ||| 0x400000 else x
   let x := ({ sdwaOutputPolicy g effective with fp16Ovfl := false } : OutputPolicy).apply .f32 x
-  if g.flushOut then flushF32 x else x
-
-/-- gfx950 FP32-to-BF16 narrowing (`narrow_bf16_gfx950`): optional input flushing; stochastic
-(seed high half added, zero stays zero) or nearest even on the magnitude; with `saturate`
-results at or above infinity become the largest finite value; infinities stay (saturating under
-stochastic rounding with `saturate`); NaNs are quieted keeping sign and top payload bits.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion_impl.h:119-146 @ e74d2436 -/
-def narrowBf16Gfx950 (raw seed : BitVec 32) (sr saturate flushIn : Bool) : BitVec 32 :=
-  let raw := if flushIn then flushF32 raw else raw
-  let sign := (raw >>> 16) &&& 0x8000
-  let mag := raw &&& 0x7fffffff
-  let res : BitVec 32 := if sr then (if mag == 0 then 0 else (mag + (seed >>> 16)) >>> 16)
-    else (mag + 0x7fff + ((mag >>> 16) &&& 1)) >>> 16
-  let res := if saturate && res ≥ 0x7f80 then 0x7f7f else res
-  let res := sign ||| res
-  if mag > 0x7f800000 then (raw >>> 16) ||| 0x40
-  else if mag == 0x7f800000 then sign ||| (if sr && saturate then 0x7f7f else 0x7f80)
-  else res
+  if g.flushOut then flushDenormF32 x else x
 
 /-- gfx950 packed FP32-to-FP16 narrowing (`narrow_f16_pk_gfx950`): the model `narrow` with the
 guest rounding, output flushing as tiny-result flushing and `FP16_OVFL` saturation.
@@ -145,31 +61,6 @@ def narrowF16PkGfx950 (raw : BitVec 32) (flags : BitVec 64) : BitVec 32 :=
   let r : BitVec 16 :=
     narrow .f32 .f16 { direction := g.rounding, flushTiny := g.flushOut, saturate := g.fp16Ovfl } raw
   r.setWidth 32
-
-/-- gfx950 stochastic FP32-to-FP16 narrowing (`narrow_f16_sr_gfx950`): the significand aligned
-to the FP16 exponent (shift capped at 25), the seed's top 13 bits added, results limited to
-infinity or (with `saturate`) the largest finite value, infinities to the limit, NaNs quieted
-keeping sign and top payload bits.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion_impl.h:160-183 @ e74d2436 -/
-def narrowF16SrGfx950 (raw seed : BitVec 32) (saturate : Bool) : BitVec 32 :=
-  let sign := (raw >>> 16) &&& 0x8000
-  let mag := raw &&& 0x7fffffff
-  let field := mag >>> 23
-  let sig := (mag &&& 0x7fffff) ||| (if field == 0 then 0 else 0x800000)
-  let sub := field < 113
-  let sh : BitVec 32 := if sub then 113 - field else 0
-  let sh := if sh > 25 then 25 else sh
-  let aligned := sig >>> sh
-  let expBits : BitVec 32 := if sub then 0 else (field - 113) <<< 10
-  let res := expBits + ((aligned + (seed >>> 19)) >>> 13)
-  let res := if field ≥ 143 then 0x7c00 else res
-  let limit : BitVec 32 := if saturate then 0x7bff else 0x7c00
-  let res := if res > limit then limit else res
-  let res := if mag == 0 then 0 else res
-  let res := sign ||| res
-  if mag > 0x7f800000 then sign ||| 0x7e00 ||| ((mag >>> 13) &&& 0x1ff)
-  else if mag == 0x7f800000 then sign ||| limit
-  else res
 
 /-- The FP16/BF16 conversions (`Float16Conversion`).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion.h:14 @ e74d2436 -/
@@ -230,24 +121,29 @@ def f16Core (fmt : F16Format) (op : F16Op) (gfx950 : Bool) (flags inst : BitVec 
     | .stochastic =>
       let value :=
         if gfx950 then
-          (if fmt == .bf16 then narrowBf16Gfx950 (source a[i] 0) b[i] true saturate flushIn
-           else narrowF16SrGfx950 (source a[i] 0) b[i] saturate)
-        else narrowFloat16 fmt (source a[i] 0) b[i] true saturate
+          let h : BitVec 16 :=
+            if fmt == .bf16 then Narrow.narrowBf16Gfx950 (.stochastic b[i]) (source a[i] 0) saturate flushIn
+            else Narrow.narrowF16SrGfx950 b[i] (source a[i] 0) saturate
+          h.setWidth 32
+        else narrowFloat16 fmt (.stochastic b[i]) (source a[i] 0) saturate
       let shift := if inst &&& aluHighD != 0 then 16 else 0
       (d[i] &&& ~~~((0xffff : BitVec 32) <<< shift)) ||| (value <<< shift)
     | .stochasticPack =>
-      narrowFloat16 fmt a[i] (c[i] <<< 16) true saturate |||
-        (narrowFloat16 fmt b[i] (c[i] &&& 0xffff0000) true saturate <<< 16)
+      narrowFloat16 fmt (.stochastic (c[i] <<< 16)) a[i] saturate |||
+        (narrowFloat16 fmt (.stochastic (c[i] &&& 0xffff0000)) b[i] saturate <<< 16)
     | .pack =>
       if gfx950 then
         if fmt == .bf16 then
-          narrowBf16Gfx950 (source a[i] 0) 0 false saturate flushIn |||
-            (narrowBf16Gfx950 (source b[i] 1) 0 false saturate flushIn <<< 16)
+          let half (x : BitVec 32) : BitVec 32 :=
+            (Narrow.narrowBf16Gfx950 .nearestEven x saturate flushIn).setWidth 32
+          half (source a[i] 0) ||| (half (source b[i] 1) <<< 16)
         else narrowF16PkGfx950 (source a[i] 0) flags ||| (narrowF16PkGfx950 (source b[i] 1) flags <<< 16)
       else
-        let low := narrowFloat16 fmt (source a[i] 0) 0 false saturate
-        let high := narrowFloat16 fmt (source b[i] 1) 0 false saturate
-        if g.flushOut then flushF16 low ||| (flushF16 high <<< 16) else low ||| (high <<< 16)],
+        let low := narrowFloat16 fmt .nearestEven (source a[i] 0) saturate
+        let high := narrowFloat16 fmt .nearestEven (source b[i] 1) saturate
+        let flush (x : BitVec 32) : BitVec 32 :=
+          (Format.f16.flushSubnormal (x.setWidth 16)).setWidth 32
+        if g.flushOut then flush low ||| (flush high <<< 16) else low ||| (high <<< 16)],
     exec⟩
 
 /-- `convert<Format, Op, Gfx950>` on one Wave32: DPP with SDWA is invalid; DPP routes source A.

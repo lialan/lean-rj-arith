@@ -11,7 +11,7 @@ divided by 16), `V_CVT_PK_U8_F32` (FP32 to a saturated byte inserted into a pack
 are the host `alu_output` (`RjArith.Amdgpu.aluOutput`).
 -/
 namespace RjArith.Amdgpu.Conversion
-open RjArith RjArith.Float
+open RjArith RjArith.Float RjArith.Float.Convert
 
 /-- The exact FP32 encoding of `value * 2^exp` (`float(byte)`, `float(nibble) * 0.0625f`). -/
 def exactF32 (neg : Bool) (value : Nat) (exp : Int) : BitVec 32 :=
