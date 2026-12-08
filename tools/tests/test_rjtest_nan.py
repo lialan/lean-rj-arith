@@ -9,7 +9,9 @@ must pass; `fail_*` vectors must fail with the expected operand/lane/element mes
 `reject_*` vectors are refused: the synthetic entry outside its test, and an `out` whose operand
 names do not match the mirror's. `*_bitop3_select_a*` replay a real integer mirror in loose
 mode (table 0xf0 copies A, whose lane 0 is a NaN pattern): exact output passes, and a NaN-to-NaN
-change fails as an exact element.
+change fails as an exact element. `*_two_vgprs`, `*_three_vgprs*` and `*_fp6_*` cover elements
+in later VGPRs, elements that cross a VGPR boundary and lane bits above the last whole element
+(the word-level comparison of `RjArith/Core/NaN.lean`, "Executable fast path").
 
 Usage: test_rjtest_nan.py   (from the repository root, after `lake build rjtest`)
 """
@@ -47,6 +49,14 @@ EXPECT = {
     'reject_missing_operand': "out: missing operand 'd'",
     'reject_unexpected_operand': "out: unexpected operand 'e'",
     'pass_bitop3_select_a': None,
+    'pass_f16_two_vgprs': None,
+    'fail_f16_two_vgprs_not_written': 'operand d lane 0 element 3 (f16, exact): Lean 0x7e01,'
+                                      ' oracle 0xfe05\n',
+    'pass_f64_three_vgprs': None,
+    'fail_f64_three_vgprs_rest': 'operand d lane 1: bits above the last whole element differ\n',
+    'fail_fp6_straddle': 'operand d lane 0 element 5 (fp6, free): Lean 0x17, oracle 0x13;'
+                         " Lean's element is not NaN",
+    'fail_fp6_rest': 'operand d lane 0: bits above the last whole element differ\n',
     'fail_bitop3_select_a_nan': 'operand d lane 0 element 0 (int, exact): Lean 0x7fc00000,'
                                 ' oracle 0x7fc00001\n',
 }
