@@ -78,6 +78,15 @@ gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/inclu
   "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/conversion_basic
 scripts/run_exhaustive.sh build/oracle/conversion_basic rj_arith_v_cvt_off_f32_i4_w64 \
   rj_arith_v_sat_pk4_i4_i8_w32 rj_arith_v_cvt_norm_i16_f16_w64
+# Exhaustive low-precision conversions (oracle/exhaustive/conv_lowp.c), smoke subset: an FP8 and
+# an FP16 widening, a gfx1250 wide widening and a stochastic narrowing. All 140:
+# `scripts/run_exhaustive.sh --strict build/oracle/conv_lowp`.
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/exhaustive/conv_lowp.c "$BUILD/lib/arith/src/librj_arith.a" \
+  "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/conv_lowp
+scripts/run_exhaustive.sh --strict build/oracle/conv_lowp rj_arith_v_cvt_f32_fp8_w32_gfx950 \
+  rj_arith_v_cvt_f16_bf8_w64 rj_arith_v_cvt_scale_pk8_f16_fp4_w32_gfx1250 \
+  rj_arith_v_cvt_scalef32_sr_pk8_fp8_f32_w32_gfx1250
 # FP16 LOG/EXP (gap G2) against the upstream FNV digests of hardware captures.
 lake exe check_half_log_exp_digests
 # The decode-once multiply-add step of the gfx1250 WMMA kernels (unproved) against the reference

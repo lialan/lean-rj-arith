@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Exhaustive oracle vectors for the low-precision conversions (the conversion-lowp unit) at CPU
-// level 0, as JSONL in vector format v1 (docs/vector-format.md); replay with
-// `build/oracle/conv_lowp GROUP | lake exe rjtest -`. Every call has full EXEC; the pre-call D and
-// the unselected source bits are pseudo-random (std::minstd_rand high bits). Groups:
+// level 0, as JSONL in vector format v1 (docs/vector-format.md), per entry for
+// scripts/run_exhaustive.sh or per group. Every call has full EXEC; the pre-call D and the
+// unselected source bits are pseudo-random (std::minstd_rand high bits, seed 1 per run). Groups:
 //   fp8      V_CVT_{F32,F16}_{FP8,BF8} (all policies): every code at every CVT_BYTE, with every
 //            CLAMP (gfx1250 E5M3), HIGH_D and FP16_OVFL setting, modes 0, 1, 2, 3, 7
 //   fp8pk    V_CVT_PK_{F32,F16}_{FP8,BF8}: every pair of codes, both HIGH_A halves, every
@@ -25,14 +25,16 @@
 //            V_CVT_SCALEF32_PK_{FP8,BF8,FP4}_{F16,BF16} and _SR_{FP8,BF8}_{F16,BF16} every value
 //            (in each element) x every scale exponent with both FLUSH_INPUT settings in mode 0,
 //            random seeds, and modes 1, 2, 3, 7 on every 16th exponent (Wave32)
-// Usage: conv_lowp GROUP [w32|w64|all] [SUBSTRING]   (only entries whose name contains it)
+// Usage: conv_lowp list                 the covered entries, one per line
+//        conv_lowp ENTRY                the records of one entry (as in its group)
+//        conv_lowp GROUP [w32|w64|all] [SUBSTRING]   a group (entries whose name contains it)
 // Build (one command, from the repository root, RJ and BUILD as for scripts/ci.sh):
 //   gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include"
 //     oracle/exhaustive/conv_lowp.c "$BUILD/lib/arith/src/librj_arith.a"
 //     "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/conv_lowp
-// Run every group (rjtest exits 1 on a failure and on notTranslated records; none are expected):
-//   for g in fp8 fp8pk scaled scaledpk wide sr narrow16; do
-//     build/oracle/conv_lowp "$g" | lake exe rjtest -; done
+// Replay every entry (none is expected to fail or be notTranslated):
+//   scripts/run_exhaustive.sh --strict build/oracle/conv_lowp
+// or a group: build/oracle/conv_lowp GROUP | lake exe rjtest -
 #include "rj_arith/rj_arith.h"
 
 #include <inttypes.h>
@@ -131,7 +133,8 @@ typedef struct {
 } Call;
 
 static long index_ = 0;
-static const char *group_ = "", *filter_ = "";
+static const char *group_ = "", *filter_ = "", *entry_ = NULL;
+static int list_ = 0, found_ = 0;
 
 static void regs(const char *name, uint32_t (*v)[64], int r, int lanes, int last) {
   printf("\"%s\":[", name);
@@ -179,9 +182,14 @@ static void call(Call *x) {
 static const uint64_t kModes[] = {0, 1, 2, 3, 7};
 static Call X;
 
-// Select an entry; false when the filter excludes it.
+// Select an entry; false when listing or when the entry or filter excludes it.
 static int setup(const char *entry, Fn fn, int lanes, int rd, int ra, int rb, int rc) {
-  if (!strstr(entry, filter_)) return 0;
+  if (list_) {
+    printf("rj_arith_%s\n", entry);
+    return 0;
+  }
+  if (entry_ ? strcmp(entry_ + strlen("rj_arith_"), entry) != 0 : !strstr(entry, filter_)) return 0;
+  found_ = 1;
   X.mode_param = 0;
   X.entry = entry;
   X.fn = fn;
@@ -409,15 +417,8 @@ static void scaled16(const char *entry, Fn fn, int stochastic, int fp4) {
 
 #define FN(n) #n, w_##n
 
-int main(int argc, char **argv) {
-  if (argc < 2) {
-    fprintf(stderr, "usage: conv_lowp fp8|fp8pk|scaled|scaledpk|wide|sr|narrow16 "
-                    "[w32|w64|all] [SUBSTRING]\n");
-    return 2;
-  }
-  const char *g = argv[1], *which = argc > 2 ? argv[2] : "all";
-  if (argc > 3) filter_ = argv[3];
-  int w32 = strcmp(which, "w64") != 0, w64 = strcmp(which, "w32") != 0;
+// Run (or list) the entries of group `g` with the selected wave sizes; false for an unknown group.
+static int run_group(const char *g, int w32, int w64) {
   group_ = g;
 #define L(n32, n64, ...)                    \
   do {                                      \
@@ -539,6 +540,34 @@ int main(int argc, char **argv) {
     scaled16(FN(v_cvt_scalef32_sr_fp8_bf16_w32_gfx950), 1, 0);
     scaled16(FN(v_cvt_scalef32_sr_bf8_bf16_w32_gfx950), 1, 0);
   } else {
+    return 0;
+  }
+  return 1;
+}
+
+static const char *const kGroups[] = {"fp8", "fp8pk", "scaled", "scaledpk", "wide", "sr",
+                                      "narrow16"};
+
+int main(int argc, char **argv) {
+  if (argc < 2) {
+    fprintf(stderr, "usage: conv_lowp list | ENTRY | fp8|fp8pk|scaled|scaledpk|wide|sr|narrow16 "
+                    "[w32|w64|all] [SUBSTRING]\n");
+    return 2;
+  }
+  const char *g = argv[1];
+  if (!strcmp(g, "list") || !strncmp(g, "rj_arith_", strlen("rj_arith_"))) {
+    list_ = !strcmp(g, "list");
+    entry_ = list_ ? NULL : g;
+    for (size_t k = 0; k < sizeof kGroups / sizeof kGroups[0]; ++k) run_group(kGroups[k], 1, 1);
+    if (!list_ && !found_) {
+      fprintf(stderr, "conv_lowp: unknown entry '%s'\n", g);
+      return 2;
+    }
+    return 0;
+  }
+  const char *which = argc > 2 ? argv[2] : "all";
+  if (argc > 3) filter_ = argv[3];
+  if (!run_group(g, strcmp(which, "w64") != 0, strcmp(which, "w32") != 0)) {
     fprintf(stderr, "conv_lowp: unknown group '%s'\n", g);
     return 2;
   }
