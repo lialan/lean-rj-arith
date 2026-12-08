@@ -47,6 +47,24 @@ theorem pow2_eq (n : Nat) : pow2 n = 2 ^ n := by
 theorem lt_pow2 (n i : Nat) : i % pow2 n < 2 ^ n := by
   rw [pow2_eq]; exact Nat.mod_lt _ (Nat.two_pow_pos n)
 
+/-- `n <<< k` as the product `n * pow2 k` for `k < 64`. The runtime's `Nat.shiftLeft` builds a GMP
+number on every call (about 1100 instructions); the product stays a scalar when it fits. -/
+@[inline] def natShiftLeft (n k : Nat) : Nat := if k < 64 then n * pow2 k else Nat.shiftLeft n k
+
+theorem natShiftLeft_eq (n k : Nat) : natShiftLeft n k = n <<< k := by
+  unfold natShiftLeft
+  split
+  · rw [pow2_eq, Nat.shiftLeft_eq]
+  · rfl
+
+/-- `<<<` on `Nat` elaborates to this instance, which the compiler inlines to `Nat.shiftLeft`
+before a `@[csimp]` on that could apply; the instance is replaced instead. -/
+@[instance_reducible] def instNatShiftLeft : ShiftLeft Nat := ⟨natShiftLeft⟩
+
+@[csimp] theorem instShiftLeftNat_csimp : @Nat.instShiftLeft = @instNatShiftLeft := by
+  show ShiftLeft.mk Nat.shiftLeft = ShiftLeft.mk natShiftLeft
+  congr; funext n k; exact (natShiftLeft_eq n k).symm
+
 /-- `i` itself when it fits (no division; a `% 2^63` or `% 2^64` would go through GMP). -/
 def ofNat (n i : Nat) : BitVec n :=
   if h : i < pow2 n then BitVec.ofNatLT i (pow2_eq n ▸ h)
@@ -111,6 +129,17 @@ def setWidth {w : Nat} (v : Nat) (x : BitVec w) : BitVec v := ofNat v x.toNat
   funext w v x
   apply BitVec.eq_of_toNat_eq
   simp [setWidth, ofNat_eq, BitVec.toNat_setWidth]
+
+/-- `BitVec.cons` (`laneMask`'s step) through `ofNat`: the core definition appends with a `Nat`
+shift compiled in the core library, where `instShiftLeftNat_csimp` cannot reach. -/
+def cons {n : Nat} (msb : Bool) (lsbs : BitVec n) : BitVec (n + 1) :=
+  ofNat (n + 1) (msb.toNat <<< n ||| lsbs.toNat)
+
+@[csimp] theorem cons_csimp : @BitVec.cons = @cons := by
+  funext n msb lsbs
+  apply BitVec.eq_of_toNat_eq
+  rw [cons, ofNat_eq, BitVec.toNat_ofNat, ← BitVec.toNat_cons]
+  exact (Nat.mod_eq_of_lt (BitVec.isLt _)).symm
 
 def extractLsb' {n : Nat} (start len : Nat) (x : BitVec n) : BitVec len :=
   ofNat len (x.toNat >>> start)
