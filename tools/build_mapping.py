@@ -188,7 +188,10 @@ edges from functions of P to functions of Q.
 Gaps: G1-G6 are parsed from docs/SPEC.md section 10 (with the section 11 decision 3 applied to
 G1/G3). Generated rows (all lower bounds: M5b closures cover default controls and the eight M8
 input sets): every (entry, mode) whose M5b libm_called (reference build) contains tanhf (G1),
-exp2/log2 (G2) or exp2f/log2f (G3), kind libm-noncr; every (entry, mode) of
+exp2/log2 (G2) or exp2f/log2f (G3), kind libm-noncr, and the mode-0 rows again for mode 1 where
+its nan_freedom is per-call (the calls strict rejects run the loose model, which the
+default-control mode-1 closure need not show, e.g. gfx950 V_EXP_F32 with an active OMOD,
+cdna_unary.cpp:81-90; evidence_mode 0 marks the cited mode-0 closure); every (entry, mode) of
 inventory/db/m5b_nan_only.jsonl (NaN-only output differences between the instrumented and
 reference builds, written by tools/dynamic_closure.py; the triple counts must equal M5b's
 m8_outputs:nan_only row), kind nan-observed; and every (entry, mode) with any_success whose
@@ -1802,14 +1805,23 @@ def build_gaps(db, nan, nan_line, spec_path, freedom):
         for name, calls in (r['libm_called'] or {}).items():
             pairs[name].append((e, m, calls))
     for name in sorted(n for n in pairs if n in NONCR_GAP):
-        for e, m, calls in sorted(pairs[name], key=lambda x: (rank[x[0]], x[1])):
-            generated.append({
+        seen = {(e, m) for e, m, _ in pairs[name]}
+        # Per-call mode 1: the calls strict rejects run mode 0's loose model, which the
+        # default-control mode-1 closure does not show.
+        fallback = [(e, 1, calls, 0) for e, m, calls in pairs[name]
+                    if m == 0 and (e, 1) not in seen and freedom[(e, 1)][0] == 'per-call']
+        rows = [(e, m, calls, m) for e, m, calls in pairs[name]] + fallback
+        for e, m, calls, at in sorted(rows, key=lambda x: (rank[x[0]], x[1])):
+            row = {
                 'id': f'{NONCR_GAP[name]}:{e}:{m}:{name}', 'gap': NONCR_GAP[name],
                 'kind': 'libm-noncr', 'entry': e, 'mode': m, 'function': name,
                 'max_calls_per_entry_call': calls,
                 'resolution': ('notTranslated (SPEC 11 decision 3)'
                                if NONCR_GAP[name] in ('G1', 'G3') else 'open (SPEC 10 G2)'),
-                'evidence': f'inventory/db/dynamic_closure.jsonl:{db.dyn_line[(e, m)]}'})
+                'evidence': f'inventory/db/dynamic_closure.jsonl:{db.dyn_line[(e, at)]}'}
+            if at != m:
+                row['evidence_mode'] = at
+            generated.append(row)
     for (e, m), (sets, line) in sorted(nan.items(), key=lambda kv: (rank[kv[0][0]], kv[0][1])):
         generated.append({
             'id': f'G4:observed:{e}:{m}', 'gap': 'G4', 'kind': 'nan-observed', 'entry': e, 'mode': m,

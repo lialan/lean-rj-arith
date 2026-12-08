@@ -187,6 +187,16 @@ assert all(g['evidence'].startswith('inventory/db/m5b_nan_only.jsonl:') for g in
 cand = {(g['entry'], g['mode']) for g in gaps if g['kind'] == 'nan-candidate'}
 assert ('rj_arith_v_sub_f16_w32', 0) in cand and ('rj_arith_v_bitop3_b32_w32', 0) not in cand
 assert sorted(g['function'] for g in gaps if g['kind'] == 'modelable') == sorted(build_mapping.MODELABLE)
+# gfx950 V_EXP/V_LOG F32/F16 mode 1 is per-call: an active OMOD (outside IEEE mode) runs the loose
+# model, whose exp2f/log2f the default-control mode-1 closure does not show (cdna_unary.cpp:81-90,
+# cdna_half.cpp:48-59). The G3 rows are mode 0's, cited there.
+fallback = {g['id']: g for g in gaps if g.get('evidence_mode') is not None}
+assert sorted(fallback) == sorted(
+    f'G3:rj_arith_v_{op}_{t}_w{w}_gfx950:1:{op}2f' for op in ('exp', 'log') for t in ('f32', 'f16')
+    for w in (32, 64)), sorted(fallback)
+g = fallback['G3:rj_arith_v_exp_f32_w32_gfx950:1:exp2f']
+assert g['evidence_mode'] == 0 and g['evidence'] == next(
+    x['evidence'] for x in gaps if x['id'] == 'G3:rj_arith_v_exp_f32_w32_gfx950:0:exp2f')
 
 # NaN freedom (SPEC 3) and output element layouts.
 def free(e, m):

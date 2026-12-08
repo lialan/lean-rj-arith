@@ -45,9 +45,9 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
                     (qualification_text evidence, per-mode evidence, write_order, exec, ambiguous
                     candidates) name an existing line of the pinned checkout and the quoted
                     sentence starts on that line (comment markers stripped, lines joined);
-                    inventory/db/*.jsonl:line citations name a record of the same entry (and mode)
-                    whose content the generated quote states; docs/SPEC.md citations name the
-                    gap's table row or the decision line
+                    inventory/db/*.jsonl:line citations name a record of the same entry (and mode,
+                    or a gap row's evidence_mode) whose content the generated quote states;
+                    docs/SPEC.md citations name the gap's table row or the decision line
   regenerate        (default; --no-regenerate skips it; needs RJ) copies inventory/ to a temporary
                     directory, reruns tools/build_mapping.py and tools/report.py there and fails
                     on any byte difference from the committed semantic_mapping, primitives, gaps,
@@ -516,7 +516,7 @@ def main():
                     if not read_lines(spec)[dl - 1].strip().startswith(g['decision']['text'][:30]):
                         cite.fail(g['id'], g['decision']['source'], 'not the decision line')
             elif g.get('entry'):
-                cite.record(g['id'], g['evidence'], g['entry'], g['mode'])
+                cite.record(g['id'], g['evidence'], g['entry'], g.get('evidence_mode', g['mode']))
                 if g.get('source_row'):
                     rel, line = g['source_row'].rsplit(':', 1)
                     row = json.loads(cite.lines(rel)[int(line) - 1])

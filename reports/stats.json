@@ -4702,7 +4702,7 @@
   {
    "name": "semantic_gap_report:G3.kind.libm-noncr",
    "report": "semantic_gap_report",
-   "numerator": 56,
+   "numerator": 64,
    "denominator": 20320
   },
   {
@@ -4781,13 +4781,13 @@
    "name": "semantic_gap_report:G3.libm-noncr.mode0",
    "report": "semantic_gap_report",
    "numerator": 52,
-   "denominator": 56
+   "denominator": 64
   },
   {
    "name": "semantic_gap_report:G3.libm-noncr.mode1",
    "report": "semantic_gap_report",
-   "numerator": 4,
-   "denominator": 56
+   "numerator": 12,
+   "denominator": 64
   },
   {
    "name": "semantic_gap_report:G4.nan-candidate.mode0",
