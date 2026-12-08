@@ -7,11 +7,13 @@
 # (else exit 2). Each (source, pass, file) job is split into n shards, run in parallel (--jobs,
 # largest first); shard k streams the whole file through
 # `zcat | grep | awk 'NR % n == k' | rjtest --per-entry -` (no awk when n is 1): grep keeps the
-# records of the selected entries, awk every n-th of those. n is min(32, ceil(S / 32 MiB)), S
+# records of the selected entries, awk every n-th of those. n is min(32, ceil(S / 16 MiB)), S
 # estimating the selected uncompressed bytes: the file's uncompressed size (gzip trailer) times
 # the fraction of the family's inventory entries that are selected (pass "gap": that have a
-# decided-gap pair), so small files and small selections stay one shard; --shards N uses N for
-# every file. The per-entry lines of all shards are summed into $RESULTS (default
+# decided-gap pair), so small files and small selections stay one shard. Every shard decompresses
+# the whole file (about 7 s for the largest) while the runner's time per byte varies about 30x
+# between families (mfma is the slowest); the 16 MiB target favours the slow families. --shards N
+# uses N for every file. The per-entry lines of all shards are summed into $RESULTS (default
 # build/vector_results.jsonl; the sums, so the file, do not depend on n), one line per selected
 # entry in inventory order (written only when every shard succeeded: a file that does not
 # decompress, a grep or awk error, a runner exit status other than 0 or 1, a malformed per-entry
@@ -202,7 +204,7 @@ python3 -I - "$WORK" "$RJTEST" "$SHARDS" "$CACHE" <<'PY' || exit 2
 import hashlib, json, math, os, shutil, struct, sys
 from concurrent.futures import ThreadPoolExecutor
 work, rjtest, shards_opt, cache = sys.argv[1:]
-SHARD_BYTES, MAX_SHARDS = 32 << 20, 32
+SHARD_BYTES, MAX_SHARDS = 16 << 20, 32
 VERSION = 'run_vectors shard cache 1'
 
 
@@ -263,8 +265,9 @@ for j, (src, pas, file) in enumerate(jobs, 1):
         s = {'job': j, 'k': k, 'n': n, 'key': None, 'keytext': None, 'cached': False}
         shards.append(s)
         if cache:
-            s['keytext'] = '\n'.join(fixed + [f'vectors {file_hash[file]}', f'selection {selection[pas]}',
-                                              f'pass {pas}', f'shard {k}/{n}'])
+            s['keytext'] = '\n'.join(fixed + [f'vectors {file_hash[file]}',
+                                              f'selection {selection[pas]}', f'pass {pas}',
+                                              f'shard {k}/{n}'])
             s['key'] = hashlib.sha256(s['keytext'].encode()).hexdigest()
             path = f'{cache}/{s["key"]}.json'
             try:

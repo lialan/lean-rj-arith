@@ -182,7 +182,8 @@ def test_shards_and_cache(tmp):
     assert '6 jobs in 6 shards: 6 to replay, 0 cached (cache off)' in base.stderr, base.stderr
     calls, records = replays(log)
     assert calls == 6 and records > 0 and not os.path.exists(f'{tmp}/cache')
-    for args, n in ((['--shards', '3'], 18), (['--shards', '64'], 384), (['--shards', '5', '--jobs', '2'], 30)):
+    for args, n in ((['--shards', '3'], 18), (['--shards', '64'], 384),
+                    (['--shards', '5', '--jobs', '2'], 30)):
         p, _ = run(tmp, '--registered', '--no-cache', *args, STUB_LOG=log)
         assert (p.returncode, p.results, p.stdout) == (1, base.results, base.stdout), (args, p.stderr)
         assert replays(log) == (n, records), args  # every record replayed once
@@ -253,7 +254,7 @@ def test_shards_and_cache(tmp):
         p, _ = run(tmp, '--registered', '--shards', '3', STUB_LOG=log)
         assert (p.returncode, p.results) == (1, base.results) and replays(log)[0] == 1, p.stderr
 
-    # The size bound (least recently used first), and lake as the runner (cache off).
+    # The size bound, and lake as the runner (cache off).
     p, _ = run(tmp, '--registered', '--shards', '3', VECTOR_CACHE_MAX_MB='0')
     assert p.results == base.results and cache_state(tmp) == {}, p.stderr
     p, _ = run(tmp, '--registered', VECTOR_CACHE_MAX_MB='x')
