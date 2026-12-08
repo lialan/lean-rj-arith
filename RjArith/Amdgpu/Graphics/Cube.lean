@@ -17,7 +17,7 @@ namespace RjArith.Amdgpu.Graphics
 open RjArith.Float
 
 /-- The four cube operations (`rocjitsu::arith::Cube`).
-Upstream: emulation/rocjitsu/lib/arith/src/graphics/cube.h:1-40 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/cube.h:13 @ e74d2436 -/
 inductive Cube where
   | id
   | sc
