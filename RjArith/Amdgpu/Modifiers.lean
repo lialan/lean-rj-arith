@@ -9,7 +9,7 @@ The ALU modifier helpers of `common/alu.h` (source ABS/NEG and input flushing, O
 its bitwise and host-float forms, CLAMP, the RDNA3 OMOD gate), the format-generic output
 processing of `fp/float_output.h` (`floatOutput`, `selectionOutput`, `divisionScaleBits`), the
 output-modifier model of `conversion/model/output_modifier.h`, and SDWA output processing
-(`with_sdwa_output`, `scale_sdwa_wave`, `sdwa_scale_f32`).
+(`with_sdwa_output`, `scale_sdwa_wave`, `sdwa_scale_f32`, `sdwa_finalize_f16`).
 
 Order of modifiers: sources apply ABS, then NEG, then guest input flushing (keeping the sign);
 results apply OMOD, then CLAMP. Modifier words follow upstream's convention: the modifiers of
@@ -327,6 +327,18 @@ def sdwaScaleWord (output : SdwaOutput) (bits : BitVec 32) (mode : BitVec 64) (p
     let half : BitVec 16 := (bits >>> shift).setWidth 16
     let field := p.apply .f16 half
     (bits &&& ~~~((0xffff : BitVec 32) <<< shift)) ||| (field.setWidth 32 <<< shift)
+
+/-- SDWA finalization of an already rounded FP16 result (`sdwa_finalize_f16`): an active OMOD
+turns zeros and subnormals into `+0`; then CLAMP (`OutputPolicy.clampBits`).
+Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_output.h:94-104 @ e74d2436 -/
+def sdwaFinalizeF16 (bits : BitVec 16) (p : OutputPolicy) : BitVec 16 :=
+  let bits := if p.omod ≠ 0 && bits &&& 0x7c00 == 0 then 0 else bits
+  p.clampBits .f16 bits
+
+/-- `sdwa_finalize_packed_f16`: `sdwaFinalizeF16` on both halves of a packed result.
+Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_output.h:115-120 @ e74d2436 -/
+def sdwaFinalizePackedF16 (bits : BitVec 32) (p : OutputPolicy) : BitVec 32 :=
+  sdwaFinalizeF16 ((bits >>> 16).setWidth 16) p ++ sdwaFinalizeF16 (bits.setWidth 16) p
 
 /-- Scale and clamp the active lanes of a rounded result (`scale_sdwa_wave` at CPU level 0): the
 RDNA3 OMOD gate (F32 nearest ignores the output-denormal gate), then `sdwaScaleWord` when OMOD or

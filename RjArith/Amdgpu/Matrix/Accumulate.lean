@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MIT
+import RjArith.Amdgpu.Fp.Binary
 import RjArith.Float.Host
 import RjArith.Matrix.Layout
 
@@ -13,17 +14,19 @@ reuse by the MFMA, older WMMA and FP DOT kernels):
   final FP32 → FP16 narrowing (`f32ToF16`);
 * `matrixNanFma`, the inherited deterministic NaN priority of the compatibility reductions;
 * ordered reductions over `k = 0, 1, …, n - 1` with the host operations of `RjArith.Float.Host`
-  (`loop`, `fmaChain`, `mulAddChain`, `nanFmaChain`).
+  (`fmaChain`, `mulAddChain`, `nanFmaChain`, `Nat.fold` loops), and their decode-once forms on
+  tabulated `Option Exact` inputs (`fmaChainDec`, `nanFmaChainDec`, `mulAddChainDec`).
 
 Gap G4 (docs/SPEC.md §10): when two NaNs meet in a host `float` operation, the x86 SSE rule
 returns the operation's first source, and which C++ operand the compiler makes the first source is
 a property of the pinned binary. For a `fmaf`/`fma` call the compiler may likewise swap the two
 factors (the multiplication is commutative), and libm then picks the NaN among the call's
 arguments (`Host.fma`: `y`, `x`, `z`). `FmaOrder` and `MulAddOrder` name the compiled order; each
-kernel uses a named rule, marked "binary-observed", read from the disassembly of the pinned
-CPU-level-0 objects (`build-e74d2436/lib/arith/src/CMakeFiles/rj_arith.dir/wmma/*.cpp.o`). On
-NaN-free calls (docs/SPEC.md §3) the choice is irrelevant; it decides the NaN bits only on the
-bit-exact compatibility paths. Every rule must be re-read on a re-pin.
+kernel module defines its own named rules, marked "binary-observed", read from the disassembly of
+the pinned CPU-level-0 objects. On NaN-free calls (docs/SPEC.md §3) the choice is irrelevant
+(`FmaOrder.step_comm`, `fmaChain_comm`, `MulAddOrder.step_comm`); it decides the NaN bits only on
+the bit-exact compatibility paths. Every rule must be re-read on a
+re-pin.
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)", §10 G4
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:18-125 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/nan_fma.h:10-26 @ e74d2436
@@ -32,10 +35,6 @@ namespace RjArith.Amdgpu.Matrix
 open RjArith RjArith.Float
 
 /-! ## Element widening and narrowing -/
-
-/-- Whether an FP32 encoding is a NaN (`(as_bits(x) & 0x7fffffff) > 0x7f800000`).
-Upstream: emulation/rocjitsu/lib/arith/src/mfma/nan_fma.h:13 @ e74d2436 -/
-def isNaNF32 (x : BitVec 32) : Bool := x.toNat % 0x80000000 > 0x7f800000
 
 /-- The subnormal normalisation loop of upstream's widenings (`exponent = 1; while (!(fraction &
 (1 << bits))) { fraction <<= 1; --exponent; }`), with `fuel` bounding the iterations: returns the
@@ -156,22 +155,19 @@ def matrixDecode (value format : Nat) : BitVec 32 :=
 
 /-! ## Deterministic NaN priority -/
 
-/-- `matrix_nan_fma(a, b, c)`: the host `fmaf(a, b, c)`; a NaN result becomes the first NaN of
-`a`, `b`, `c`, quieted, or the default NaN `0xffc00000` when no operand is a NaN.
+/-- `matrix_nan_fma(a, b, c)`: the host `fmaf(a, b, c)`; a NaN result (`(as_bits(x) & 0x7fffffff)
+> 0x7f800000`, `Fp.isNaNF32`) becomes the first NaN of `a`, `b`, `c`, quieted, or the default NaN
+`0xffc00000` when no operand is a NaN.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/nan_fma.h:10-26 @ e74d2436 -/
 def matrixNanFma (a b c : BitVec 32) : BitVec 32 :=
   let result := Host.fma .f32 a b c
-  if !isNaNF32 result then result
-  else if isNaNF32 a then a ||| 0x00400000
-  else if isNaNF32 b then b ||| 0x00400000
-  else if isNaNF32 c then c ||| 0x00400000
+  if !Fp.isNaNF32 result then result
+  else if Fp.isNaNF32 a then a ||| 0x00400000
+  else if Fp.isNaNF32 b then b ||| 0x00400000
+  else if Fp.isNaNF32 c then c ||| 0x00400000
   else 0xffc00000
 
 /-! ## Ordered reductions -/
-
-/-- The C loop `for (k = 0; k < n; ++k) acc = step(k, acc);` over an accumulator. -/
-def loop {α : Type} (n : Nat) (step : Nat → α → α) (init : α) : α :=
-  Nat.fold n (fun k _ acc => step k acc) init
 
 /-- Which factor a compiled `fma(x, y, acc)` call passes as its first argument (`ab`: the A
 factor `x`; `ba`: the B factor `y`). With two NaN factors the order decides the NaN: glibc's
@@ -187,10 +183,11 @@ def FmaOrder.step (o : FmaOrder) (f : Format) (x y acc : BitVec f.width) : BitVe
   | .ab => Host.fma f x y acc
   | .ba => Host.fma f y x acc
 
-/-- `acc = fma(x(k), y(k), acc)` for `k = 0 … n - 1` (`__builtin_fmaf`/`::fma` chains). -/
+/-- `acc = fma(x(k), y(k), acc)` for `k = 0 … n - 1` (`__builtin_fmaf`/`::fma` chains; the C
+loop `for (k = 0; k < n; ++k)` is `Nat.fold`). -/
 def fmaChain (f : Format) (o : FmaOrder) (n : Nat) (x y : Nat → BitVec f.width)
     (init : BitVec f.width) : BitVec f.width :=
-  loop n (fun k acc => o.step f (x k) (y k) acc) init
+  Nat.fold n (fun k _ acc => o.step f (x k) (y k) acc) init
 
 /-- The compiled operand order of `acc += x * y` (`-ffp-contract=off`: a rounded product, then a
 rounded sum): whether the product's first source is the B factor `y`, and whether step `k`'s sum
@@ -208,69 +205,282 @@ def MulAddOrder.step (o : MulAddOrder) (f : Format) (k : Nat) (x y acc : BitVec 
 /-- `acc += x(k) * y(k)` for `k = 0 … n - 1`. -/
 def mulAddChain (f : Format) (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec f.width)
     (init : BitVec f.width) : BitVec f.width :=
-  loop n (fun k acc => o.step f k (x k) (y k) acc) init
+  Nat.fold n (fun k _ acc => o.step f k (x k) (y k) acc) init
 
 /-- `acc = matrix_nan_fma(x(k), y(k), acc)` for `k = 0 … n - 1`.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_float.h:121-126 @ e74d2436 -/
 def nanFmaChain (n : Nat) (x y : Nat → BitVec 32) (init : BitVec 32) : BitVec 32 :=
-  loop n (fun k acc => matrixNanFma (x k) (y k) acc) init
+  Nat.fold n (fun k _ acc => matrixNanFma (x k) (y k) acc) init
 
-/-! ## Binary-observed operand orders (gap G4)
+/-! ## Order independence
 
-Each rule below was read from the pinned CPU-level-0 object of its kernel (`objdump -d`; AT&T
-syntax, so the destination register, which is the first source, is listed last). -/
+The compiled operand order of a step decides only which of two NaN operands survives. -/
 
-/-- Binary-observed: the baseline gfx1250 FP16 → FP32 reduction (`acc += x * y`,
-`evaluate<F32F16>` in `wmma_gfx1250_half.cpp`) and the FP8/BF8 K = 64 FP32-output reductions
-(`evaluate<64, *, *, false>` in `wmma_gfx1250_fp8.cpp`) vectorise four K at a time: `mulps` with
-the B values as first source, then four `addss` with the product first for `k % 4` in {0, 1, 2}
-and the accumulator first for `k % 4 = 3`.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:81-88 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_fp8.cpp:72-74 @ e74d2436 -/
-def gfx1250AddOrderP : MulAddOrder := ⟨true, fun k => k % 4 != 3⟩
+/-- `Exact.mul` is commutative. -/
+theorem exact_mul_comm (a b : Exact) : a.mul b = b.mul a := by
+  simp only [Exact.mul, Nat.mul_comm, Int.add_comm, bne_comm]
 
-/-- Binary-observed: the baseline gfx1250 FP16 → packed FP16 reduction (`evaluate<F16>`) and the
-other FP8/BF8 reductions (K = 128, and every packed FP16 output): `mulps` with the B values first,
-then `addss` with the accumulator first for `k % 4` in {0, 3} and the product first for {1, 2}.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:81-88 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_fp8.cpp:72-74 @ e74d2436 -/
-def gfx1250AddOrderQ : MulAddOrder := ⟨true, fun k => k % 4 == 1 || k % 4 == 2⟩
+/-- `Exact.add` is commutative (also the sign of an exact zero sum). -/
+theorem exact_add_comm (rm : RoundingMode) (a b : Exact) : a.add rm b = b.add rm a := by
+  unfold Exact.add Exact.align
+  simp only [Int.min_comm b.exp a.exp]
+  generalize a.sig <<< (a.exp - min a.exp b.exp).toNat = p
+  generalize b.sig <<< (b.exp - min a.exp b.exp).toNat = q
+  by_cases hs : a.neg = b.neg
+  · simp [hs, Nat.add_comm]
+  · have h1 : (b.neg == a.neg) = false := by simp; exact fun h => hs h.symm
+    have h2 : (a.neg == b.neg) = false := by simp [hs]
+    simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
+    by_cases hpq : p < q <;> by_cases hqp : q < p <;> simp [hpq, hqp] <;> omega
 
-/-- Binary-observed: the unscaled gfx1250 mixed-format reduction (`gfx1250_mixed_kernel<M, 0>`)
-vectorises over columns: `mulps` with the A value first, then `addps` with the accumulator first.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:97-101 @ e74d2436 -/
-def gfx1250MixedAddOrder : MulAddOrder := ⟨false, fun _ => false⟩
+/-- The first NaN of `y :: x :: rest` and of `x :: y :: rest` agree unless both `x` and `y` are
+NaNs. -/
+theorem select_swap {f : Format} (r : NaNRule f) (x y : BitVec f.width) (rest : List (BitVec f.width))
+    (h : ¬(f.isNaN x = true ∧ f.isNaN y = true)) :
+    r.select (y :: x :: rest) = r.select (x :: y :: rest) := by
+  unfold NaNRule.select
+  cases hx : f.isNaN x <;> cases hy : f.isNaN y <;> simp_all [List.find?]
 
-/-- Binary-observed: `V_WMMA_F32_16X16X4_F32`'s baseline `__builtin_fmaf(rows[row][k],
-columns[k][col], acc)` calls `fmaf` with the B value first.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_f32.h:38-44 @ e74d2436 -/
-def wmmaF32FmaOrder : FmaOrder := .ba
+/-- `Host.fma` is symmetric in its factors unless both are NaNs. -/
+theorem host_fma_swap (f : Format) (x y z : BitVec f.width)
+    (h : ¬(f.isNaN x = true ∧ f.isNaN y = true)) : Host.fma f y x z = Host.fma f x y z := by
+  unfold Host.fma
+  rw [select_swap _ y x _ (fun h2 => h ⟨h2.2, h2.1⟩), select_swap _ x y _ h]
+  split
+  · rfl
+  · cases f.isInf x <;> cases f.isInf y <;> cases f.isZero x <;> cases f.isZero y <;>
+      simp only [Bool.or_false, Bool.and_true, Bool.and_false, Bool.or_true,
+        bne_comm (a := f.neg y)] <;>
+      cases f.toExact? x <;> cases f.toExact? y <;> cases f.toExact? z <;>
+      simp [Exact.fma, exact_mul_comm]
 
-/-- Binary-observed: the BF16-input WMMA reductions (`evaluate<F32Bf16>`, `<Bf16>`, `<Bf16F32>`)
-call `fmaf(x, y, acc)` with the A value first.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_half.cpp:84-86 @ e74d2436 -/
-def wmmaBf16FmaOrder : FmaOrder := .ab
+/-- `Host.mul` is commutative unless both operands are NaNs. -/
+theorem host_mul_swap (f : Format) (x y : BitVec f.width)
+    (h : ¬(f.isNaN x = true ∧ f.isNaN y = true)) : Host.mul f y x = Host.mul f x y := by
+  unfold Host.mul
+  rw [select_swap _ x y _ h]
+  split
+  · rfl
+  · cases f.decode x <;> cases f.decode y <;> simp [exact_mul_comm, bne_comm]
 
-/-- Binary-observed: the scaled mixed-format block dots (`gfx1250_mixed_kernel<M, Block>`) call
-`fmaf` with the B value first; the scaled block sum is then added with the scaled value as first
-source (`addss scaled, result`), see `gfx1250ScaledAddFirst`.
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:81-94 @ e74d2436 -/
-def gfx1250ScaledFmaOrder : FmaOrder := .ba
+/-- An FP32 infinity of a given sign has one encoding. -/
+theorem f32_inf_eq {x y : BitVec Format.f32.width} {s t : Bool}
+    (hx : Format.f32.decode x = .inf s) (hy : Format.f32.decode y = .inf t) (hst : s = t) : x = y := by
+  have hxl := x.isLt
+  have hyl := y.isLt
+  simp only [Format.decode] at hx hy
+  split at hx <;> (try contradiction)
+  split at hx <;> (try contradiction)
+  split at hy <;> (try contradiction)
+  split at hy <;> (try contradiction)
+  rename_i _ hix _ hiy
+  simp only [Value.inf.injEq] at hx hy
+  subst hst
+  simp [Format.isInf, Format.expField, Format.fracField, Format.mag, Format.expAllOnes, Format.f32,
+    Format.neg, Format.width, Format.signBits] at hix hiy hx hy hxl hyl
+  apply BitVec.eq_of_toNat_eq
+  simp only [Bool.cond_true, Nat.reduceAdd, Format.width, Format.f32, Format.signBits] at *
+  cases s <;> simp only [decide_eq_true_eq, decide_eq_false_iff_not] at hx hy <;> omega
 
-/-- Binary-observed: `result[row][col] += scaled` of the scaled mixed-format kernel compiles to
-`scaled + result` (the scaled block value is the first source).
-Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_mixed.h:91-93 @ e74d2436 -/
-def gfx1250ScaledAddFirst : Bool := true
+/-- FP32 `Host.add` is commutative unless both operands are NaNs. -/
+theorem host_add_swap_f32 (x y : BitVec Format.f32.width)
+    (h : ¬(Format.f32.isNaN x = true ∧ Format.f32.isNaN y = true)) :
+    Host.add .f32 y x = Host.add .f32 x y := by
+  unfold Host.add
+  rw [select_swap _ x y _ h]
+  split
+  · rfl
+  · cases hx : Format.f32.decode x <;> cases hy : Format.f32.decode y <;> simp [exact_add_comm]
+    rename_i s t
+    by_cases hst : s = t
+    · subst hst; simp; exact f32_inf_eq hy hx rfl
+    · simp [hst, Ne.symm hst]
 
-/-- Binary-observed: the gfx1251 FP64 WMMA baseline `::fma(rows[row][k], columns[k][col], acc)`
-calls `fma` with the B value first.
-Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:136-143 @ e74d2436 -/
-def wmmaF64FmaOrder : FmaOrder := .ba
+/-- The factor order of an FMA step matters only when both factors are NaNs. -/
+theorem FmaOrder.step_comm (o o' : FmaOrder) (f : Format) (x y acc : BitVec f.width)
+    (h : ¬(f.isNaN x = true ∧ f.isNaN y = true)) : o.step f x y acc = o'.step f x y acc := by
+  have := host_fma_swap f x y acc h
+  cases o <;> cases o' <;> simp [FmaOrder.step, this]
 
-/-- Binary-observed: the loose gfx1250 SWMMAC baseline `__builtin_fmaf(values[t],
-right[selected[t]][col], acc)` calls `fmaf` with the A value first.
-Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_float.h:121-126 @ e74d2436 -/
-def swmmacFmaOrder : FmaOrder := .ab
+/-- An FMA chain is independent of the factor order when no step has two NaN factors. -/
+theorem fmaChain_comm (f : Format) (o o' : FmaOrder) (n : Nat) (x y : Nat → BitVec f.width)
+    (init : BitVec f.width) (h : ∀ k < n, ¬(f.isNaN (x k) = true ∧ f.isNaN (y k) = true)) :
+    fmaChain f o n x y init = fmaChain f o' n x y init := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp only [fmaChain, Nat.fold_succ] at *
+    rw [ih (fun k hk => h k (by omega))]
+    exact FmaOrder.step_comm o o' f _ _ _ (h n (by omega))
+
+/-- The operand orders of an FP32 multiply-add step (`acc += x * y`) matter only when both factors
+are NaNs or both the product and the accumulator are NaNs. -/
+theorem MulAddOrder.step_comm (o o' : MulAddOrder) (k : Nat) (x y acc : BitVec Format.f32.width)
+    (hxy : ¬(Format.f32.isNaN x = true ∧ Format.f32.isNaN y = true))
+    (hpa : ¬(Format.f32.isNaN (Host.mul .f32 x y) = true ∧ Format.f32.isNaN acc = true)) :
+    o.step .f32 k x y acc = o'.step .f32 k x y acc := by
+  have hm := host_mul_swap .f32 x y hxy
+  have ha := host_add_swap_f32 (Host.mul .f32 x y) acc hpa
+  unfold MulAddOrder.step
+  simp only [hm, ha, ite_self]
+
+/-! ## Decode-once fast paths
+
+The kernels decode every A/B element once into a table of `Option Exact` and run a step with
+finite operands as one exact multiply-add and one rounding, skipping `Host`'s classification of
+each operand (`toExactF32` decodes the accumulator). The fused chains are proved equal to their
+reference chains (`fmaChainDec_eq`, `nanFmaChainDec_eq`). The unfused fast step
+(`MulAddOrder.stepDec`) rounds the exact `acc + x * y` once, which equals `MulAddOrder.step` when
+the rounded product is exact: its factors come from `exactProductFactor?`, which accepts only
+values whose pairwise products are exact in binary32. That equality is not proved; the compiled
+check `check_wmma1250_fastpath` (`RjArithTest/Wmma1250FastPath.lean`, run by scripts/ci.sh)
+compares it with `MulAddOrder.step` on boundary and random operands. -/
+
+/-- `Host.fma` on three finite operands is its finite case: one rounding of the exact
+`x * y + z`. -/
+theorem host_fma_finite {f : Format} {x y z : BitVec f.width} {a b c : Exact}
+    (hx : f.toExact? x = some a) (hy : f.toExact? y = some b) (hz : f.toExact? z = some c) :
+    Host.fma f x y z = Host.roundRne f (Exact.fma .nearestEven a b c) := by
+  have fin : ∀ {w : BitVec f.width} {v : Exact}, f.toExact? w = some v →
+      f.isNaN w = false ∧ f.isInf w = false := by
+    intro w v h
+    unfold Format.toExact? Format.isFinite at h
+    cases hn : f.isNaN w <;> cases hi : f.isInf w <;> simp_all
+  obtain ⟨nx, ix⟩ := fin hx
+  obtain ⟨ny, iy⟩ := fin hy
+  obtain ⟨nz, iz⟩ := fin hz
+  unfold Host.fma NaNRule.select
+  simp [List.find?, nx, ny, nz, ix, iy, iz, hx, hy, hz]
+
+/-- The finite value of an FP32 factor whose products with every other such factor are exact in
+binary32: a zero, or a normal of at most 11 significant bits (fraction bits 12..0 clear) with
+`2^-24 ≤ |x| < 2^16`; such products have at most 22 significant bits and `2^-48 ≤ |p| < 2^32`.
+Every FP16, FP8/BF8, FP6 and FP4 value widened to FP32 qualifies; BF16 values outside that range
+and FP32 subnormals give `none`, the reference step. -/
+def exactProductFactor? (x : BitVec 32) : Option Exact :=
+  let mag := x.toNat % 0x80000000
+  if mag = 0 then toExactF32 x
+  else
+    let e := mag / 0x800000
+    if 103 ≤ e ∧ e < 143 ∧ mag % 0x2000 = 0 then toExactF32 x else none
+
+theorem exactProductFactor?_some {x : BitVec 32} {v : Exact} (h : exactProductFactor? x = some v) :
+    Format.f32.toExact? x = some v := by
+  rw [← toExactF32_eq]
+  unfold exactProductFactor? at h
+  dsimp only at h
+  split at h
+  · exact h
+  · split at h
+    · exact h
+    · cases h
+
+/-- One `fmaChain` step on pre-decoded factors (`a`, `b`): with a finite accumulator too,
+`Host.fma`'s finite case, symmetric in the factors (`FmaOrder.stepDec_eq`); else `o.step`. -/
+def FmaOrder.stepDec (o : FmaOrder) (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) :
+    BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c => Host.roundRne .f32 (Exact.fma .nearestEven a b c)
+  | _, _, _ => o.step .f32 x y acc
+
+theorem FmaOrder.stepDec_eq (o : FmaOrder) (x y acc : BitVec 32) (a b : Option Exact)
+    (ha : ∀ v, a = some v → Format.f32.toExact? x = some v)
+    (hb : ∀ v, b = some v → Format.f32.toExact? y = some v) :
+    o.stepDec x y a b acc = o.step .f32 x y acc := by
+  unfold FmaOrder.stepDec
+  cases a with
+  | none => rfl
+  | some a =>
+    cases b with
+    | none => rfl
+    | some b =>
+      cases hc : toExactF32 acc with
+      | none => rfl
+      | some c =>
+        rw [toExactF32_eq] at hc
+        have hx := ha a rfl
+        have hy := hb b rfl
+        cases o
+        · exact (host_fma_finite hx hy hc).symm
+        · show Host.roundRne .f32 (Exact.fma .nearestEven a b c) = Host.fma .f32 y x acc
+          rw [host_fma_finite hy hx hc, Exact.fma, Exact.fma, exact_mul_comm a b]
+
+/-- `fmaChain .f32` on pre-decoded factors (`xe`, `ye`: the finite values of `x`, `y` or `none`). -/
+def fmaChainDec (o : FmaOrder) (n : Nat) (x y : Nat → BitVec 32) (xe ye : Nat → Option Exact)
+    (init : BitVec 32) : BitVec 32 :=
+  Nat.fold n (fun k _ acc => o.stepDec (x k) (y k) (xe k) (ye k) acc) init
+
+theorem fmaChainDec_eq (o : FmaOrder) (n : Nat) (x y : Nat → BitVec 32)
+    (xe ye : Nat → Option Exact) (init : BitVec 32)
+    (hx : ∀ k v, xe k = some v → Format.f32.toExact? (x k) = some v)
+    (hy : ∀ k v, ye k = some v → Format.f32.toExact? (y k) = some v) :
+    fmaChainDec o n x y xe ye init = fmaChain .f32 o n x y init := by
+  unfold fmaChainDec fmaChain
+  congr 1
+  funext k _ acc
+  exact FmaOrder.stepDec_eq o _ _ _ _ _ (hx k) (hy k)
+
+/-- One `nanFmaChain` step on pre-decoded factors: with a finite accumulator too, the rounded
+exact `a * b + acc` unless it is a NaN (`nanFmaStepDec_eq`); else `matrixNanFma`. -/
+def nanFmaStepDec (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) : BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c =>
+    let r := Host.roundRne .f32 (Exact.fma .nearestEven a b c)
+    if Fp.isNaNF32 r then matrixNanFma x y acc else r
+  | _, _, _ => matrixNanFma x y acc
+
+theorem nanFmaStepDec_eq (x y acc : BitVec 32) (a b : Option Exact)
+    (ha : ∀ v, a = some v → Format.f32.toExact? x = some v)
+    (hb : ∀ v, b = some v → Format.f32.toExact? y = some v) :
+    nanFmaStepDec x y a b acc = matrixNanFma x y acc := by
+  unfold nanFmaStepDec
+  cases a with
+  | none => rfl
+  | some a =>
+    cases b with
+    | none => rfl
+    | some b =>
+      cases hc : toExactF32 acc with
+      | none => rfl
+      | some c =>
+        rw [toExactF32_eq] at hc
+        have hf := host_fma_finite (ha a rfl) (hb b rfl) hc
+        show (if Fp.isNaNF32 (Host.roundRne .f32 (Exact.fma .nearestEven a b c)) then
+            matrixNanFma x y acc else Host.roundRne .f32 (Exact.fma .nearestEven a b c)) =
+          matrixNanFma x y acc
+        rw [← hf]
+        cases hn : Fp.isNaNF32 (Host.fma .f32 x y acc)
+        · simp [matrixNanFma, hn] <;> rfl
+        · rfl
+
+/-- `nanFmaChain` on pre-decoded factors. -/
+def nanFmaChainDec (n : Nat) (x y : Nat → BitVec 32) (xe ye : Nat → Option Exact)
+    (init : BitVec 32) : BitVec 32 :=
+  Nat.fold n (fun k _ acc => nanFmaStepDec (x k) (y k) (xe k) (ye k) acc) init
+
+theorem nanFmaChainDec_eq (n : Nat) (x y : Nat → BitVec 32) (xe ye : Nat → Option Exact)
+    (init : BitVec 32) (hx : ∀ k v, xe k = some v → Format.f32.toExact? (x k) = some v)
+    (hy : ∀ k v, ye k = some v → Format.f32.toExact? (y k) = some v) :
+    nanFmaChainDec n x y xe ye init = nanFmaChain n x y init := by
+  unfold nanFmaChainDec nanFmaChain
+  congr 1
+  funext k _ acc
+  exact nanFmaStepDec_eq _ _ _ _ _ (hx k) (hy k)
+
+/-- One `mulAddChain .f32` step on factors decoded by `exactProductFactor?`: with a finite
+accumulator, the exact `acc + a * b` rounded once (the product needs no rounding, and the sum is
+symmetric); else `o.step`. Unproved equal to `o.step` (see above); checked by
+`check_wmma1250_fastpath`. -/
+def MulAddOrder.stepDec (o : MulAddOrder) (k : Nat) (x y : BitVec 32) (a b : Option Exact)
+    (acc : BitVec 32) : BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c => Host.roundRne .f32 (c.add .nearestEven (a.mul b))
+  | _, _, _ => o.step .f32 k x y acc
+
+/-- `mulAddChain .f32` on factors decoded by `exactProductFactor?` (`MulAddOrder.stepDec`). -/
+def mulAddChainDec (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec 32)
+    (xe ye : Nat → Option Exact) (init : BitVec 32) : BitVec 32 :=
+  Nat.fold n (fun k _ acc => o.stepDec k (x k) (y k) (xe k) (ye k) acc) init
 
 /-! ## Checks -/
 
