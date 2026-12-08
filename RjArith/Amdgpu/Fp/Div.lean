@@ -35,6 +35,27 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:63-68 @ e74d2436 -/
 def divLane {n r : Nat} (v : Vector (Vgpr n) r) (i : Fin n) : Nat :=
   Fin.foldl r (fun acc k => acc + v[k][i].toNat * 2 ^ (32 * k.val)) 0
 
+/-- `divLane` joining the two words of an FP64 lane in `UInt64` (one allocation for a lane at
+or above `2^63` instead of a big product and a big sum); compiled code uses it
+(`divLane_csimp`). -/
+def divLaneFast {n r : Nat} (v : Vector (Vgpr n) r) (i : Fin n) : Nat :=
+  if h : r = 2 then
+    ((v[0]'(by omega))[i].toNat.toUInt64 + (v[1]'(by omega))[i].toNat.toUInt64 * 4294967296).toNat
+  else divLane v i
+
+@[csimp] theorem divLane_csimp : @divLane = @divLaneFast := by
+  funext n r v i
+  unfold divLaneFast
+  split
+  · subst r
+    have h0 := (v[0])[i].isLt
+    have h1 := (v[1])[i].isLt
+    simp only [divLane, Fin.foldl_succ, Fin.foldl_zero, Nat.toUInt64_eq, UInt64.toNat_add,
+      UInt64.toNat_mul, UInt64.toNat_ofNat'] at *
+    simp at *
+    omega
+  · rfl
+
 /-- The staged stores of the division helpers: lane `i` of EXEC gets `value i` (VGPR `k` taking
 bits `32k .. 32k + 31`), the other lanes keep `old`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:74-80 @ e74d2436 -/
@@ -102,6 +123,31 @@ def ieeeSource (f : Format) (x : Nat) (abs neg : Bool) : Nat :=
 (`mode & (RJ_ARITH_ALU_ABS_A << k)`, then `mode & (RJ_ARITH_ALU_NEG_A << k)`). -/
 def divSource (f : Format) (mode : BitVec 64) (k : Nat) (x : Nat) : Nat :=
   ieeeSource f x (mode &&& (aluAbsA <<< k) != 0) (mode &&& (aluNegA <<< k) != 0)
+
+/-- `x &&& (2^j <<< k)` is nonzero exactly when bit `j + k` of `x` is set. -/
+theorem and_twoPow_shiftLeft_ne_zero {w : Nat} (x : BitVec w) (j k : Nat) :
+    (x &&& (BitVec.twoPow w j <<< k) != 0) = x.getLsbD (j + k) := by
+  rw [BitVec.twoPow, ← BitVec.shiftLeft_add, ← BitVec.twoPow, BitVec.and_twoPow]
+  cases h : x.getLsbD (j + k)
+  · simp
+  · have hlt := BitVec.lt_of_getLsbD h
+    have hne : BitVec.twoPow w (j + k) ≠ 0#w := by
+      intro he
+      have := congrArg (fun y => y.getLsbD (j + k)) he
+      simp [hlt] at this
+    simpa using hne
+
+/-- `divSource` reading the ABS and NEG bits of source `k` without shifting a mask (a `Nat`
+shift allocates); compiled code uses it (`divSource_csimp`). -/
+def divSourceBits (f : Format) (mode : BitVec 64) (k : Nat) (x : Nat) : Nat :=
+  ieeeSource f x (mode.getLsbD (3 + k)) (mode.getLsbD (0 + k))
+
+@[csimp] theorem divSource_csimp : @divSource = @divSourceBits := by
+  funext f mode k x
+  have ha : aluAbsA = BitVec.twoPow 64 3 := by decide
+  have hn : aluNegA = BitVec.twoPow 64 0 := by decide
+  rw [divSource, divSourceBits, ha, hn, and_twoPow_shiftLeft_ne_zero,
+    and_twoPow_shiftLeft_ne_zero]
 
 /-- A zero or subnormal becomes the zero of its sign (`if (!(x & infinity)) x &= sign`). -/
 def ieeeFlush (f : Format) (x : Nat) : Nat :=
