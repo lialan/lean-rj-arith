@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
-// LD_PRELOAD shim for oracle/fma_argorder/argorder.c: log every host fmaf/fma call of the pinned
-// library (argument bits in call order) to stderr, then forward to libm.
+// LD_PRELOAD shim of the host operand-order probes (oracle/fma_argorder/check.sh,
+// oracle/fma_argorder_wmma1250/check.sh): log every host fmaf/fma call of the pinned library
+// (argument bits in call order) to stderr, then forward to libm. A new probe that logs host
+// fmaf/fma calls builds this file instead of a copy.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdint.h>

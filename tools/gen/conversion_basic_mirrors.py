@@ -11,20 +11,25 @@ entry's target, operation and wave size, so their mirrors and registry are gener
 - `instruction_flags` or the `mode` value parameter, the status operand, the output format and
   VGPR count of `d`, and the NaN freedom of each mode come from the entry's record in
   inventory/db/semantic_mapping.jsonl (`operands`, `nan_layout`, `write_extent`,
-  `modes[m].nan_freedom`: `loose` in modes 0, 1 and 7, `per-call` in mode 1, `none` or absent;
-  any other value, or loose freedom in a strict mode, is an input error);
+  `modes[m].nan_freedom`, see NAN_FREEDOM: exactly the modes 0, 1, 2, 3 and 7, with mode 0
+  `loose`; mode 1 `loose`, `per-call`, `none` or absent; modes 2 and 3 `none` or absent; mode 7
+  `loose`, `none` or absent; any other value or mode set is an input error);
 - each `Upstream:` citation is the line range of the entry's definition in the pinned upstream
   source (RJ_DIR/lib/arith/src/conversion/<file>), found by name; a forwarding entry also cites
   the definition it forwards to;
 - the entry set must equal the inventory's: every entry of semantic_mapping.jsonl defined in one
   of those files, at the line found upstream.
 
+The entry bodies are not parsed (the kernel comes from the entry name); each mirror cites its
+definition, whose text tools/check_lean_citations.py pins.
+
 Usage: conversion_basic_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate in memory and compare with the committed file instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
   --root   repository root (default: this repository)
-Exit status: 0 written or identical, 1 different (--check), 2 usage or input errors.
+Exit status: 0 written or identical, 1 different (--check), 2 usage or input errors (any
+unreadable or malformed input).
 """
 import difflib
 import json
@@ -198,6 +203,11 @@ end ConversionBasic
 '''
 
 
+# The `nan_freedom` values each mode may have (None: absent).
+NAN_FREEDOM = {'0': ('loose',), '1': ('loose', 'per-call', 'none', None), '2': ('none', None),
+               '3': ('none', None), '7': ('loose', 'none', None)}
+
+
 def fail(msg):
     raise Error(msg)
 
@@ -304,16 +314,17 @@ def mirror(name, inv, defs, sha):
             fail(f'{name}: d has {regs} VGPRs, expected {want}')
     elif regs != 1:
         fail(f'{name}: d has {regs} VGPRs')
-    for k, v in sorted(e['modes'].items()):
-        nf = v.get('nan_freedom')
-        if nf not in (None, 'loose', 'per-call', 'none'):
-            fail(f'{name}: mode {k}: nan_freedom {nf!r} is not loose, per-call or none')
-        if nf == 'loose' and k in ('2', '3'):
-            fail(f'{name}: loose NaN freedom in strict mode {k}')
-    loose = sorted(int(k) for k, v in e['modes'].items() if v.get('nan_freedom') == 'loose')
-    per_call = [k for k, v in e['modes'].items() if v.get('nan_freedom') == 'per-call']
-    if per_call not in ([], ['1']):
-        fail(f'{name}: per-call NaN freedom outside mode 1: {per_call}')
+    modes = e['modes']
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        fail(f'{name}: inventory modes {sorted(modes) if isinstance(modes, dict) else modes!r}, '
+             f'expected {", ".join(sorted(NAN_FREEDOM))}')
+    for k, allowed in NAN_FREEDOM.items():
+        nf = modes[k].get('nan_freedom') if isinstance(modes[k], dict) else modes[k]
+        if not isinstance(modes[k], dict) or nf not in allowed:
+            fail(f'{name}: mode {k}: nan_freedom {nf!r}, expected one of '
+                 f'{", ".join(str(a) for a in allowed)}')
+    loose = sorted(int(k) for k, v in modes.items() if v.get('nan_freedom') == 'loose')
+    per_call = [k for k, v in modes.items() if v.get('nan_freedom') == 'per-call']
     head, _, rest = call.partition(' ')
     rest = rest.replace('{t}', target).replace('{gfx950}', 'true' if suffix == 'gfx950' else 'false')
     kernel = f'Conversion.{head}W{wave}' + (f' {rest}' if rest else '')
@@ -429,6 +440,10 @@ def main(argv):
     except Error as e:
         print(f'conversion_basic_mirrors: {e}', file=sys.stderr)
         return 2
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as e:
+        print(f'conversion_basic_mirrors: malformed input: {type(e).__name__}: {e}',
+              file=sys.stderr)
+        return 2
     out = os.path.join(root, OUT)
     if not check:
         with open(out, 'w') as f:
@@ -454,4 +469,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        print(f'conversion_basic_mirrors: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(2)

@@ -14,19 +14,19 @@ mnemonic and the wave width; from the pinned upstream source the definition's li
 `defined_at` to the closing brace); and the kernel from the entry name (operation, format, wave,
 target suffix). It emits one mirror per entry and the family registry.
 
-NaN freedom (docs/SPEC.md §3): mode 0 must be `loose`; mode 1 `loose`, `per-call`, `none`,
-`unknown` or absent; modes 2 and 3 `none` or absent; mode 7 `loose`, `none`, `unknown` or absent.
-`unknown` (the inventory could not decide) and absent are bit-exact, the conservative choice.
-`per-call` frees the written elements exactly when the same call with strict semantics (mode 2) is
-rejected. Any other value is an error. MODE1_OVERRIDES replaces the inventory's mode-1 value for
-the entries listed there (each cited; an override whose inventory row changed is an error).
+NaN freedom (docs/SPEC.md §3): mode 0 must be `loose`; mode 1 `loose`, `per-call`, `none`, `unknown`
+or absent; modes 2 and 3 `none` or absent; mode 7 `loose`, `none`, `unknown` or absent; exactly
+these modes (a missing or extra one is an error). `unknown` (the inventory could not decide) and
+absent are bit-exact, the conservative choice. `per-call` frees the written elements exactly when
+the same call with strict semantics (mode 2) is rejected. Any other value is an error.
+MODE1_OVERRIDES replaces the inventory's mode-1 value for the entries listed there (each cited; an
+override whose inventory row changed is an error).
 
 Usage: fp_fma_div_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/FpFmaDiv.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
-  --root   repository root of the output file (default: this repository; the inventory is
-           always read from this repository)
+  --root   repository root (default: this repository): the output file and the inventory
 Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
 errors.
 """
@@ -53,28 +53,15 @@ ACCEPTED = {'0': {'loose'},
             '7': {'loose', 'none', 'unknown', None}}
 
 # Mode-1 overrides of the inventory: entry -> (inventory value it replaces, new value, reason).
-# The gfx950 forms run the loose model in best-effort exactly when strict semantics reject the
-# call, which the inventory does not record (absent: bit-exact) or records for every call (`loose`).
-_GFX950_FMAS = ('`run_gfx950` (DIV_FMAS): an active OMOD (flushed outputs, IEEE clear) is '
-                'unsupported in strict and runs best-effort as loose; '
-                f'{SRC}div_fmas.cpp:503-512')
-_GFX950_FIXUP_HALF = ('`gfx950_fixup_f16`: an active OMOD is unsupported in strict and runs '
-                      f'best-effort as loose; {SRC}div_fixup.cpp:645-663')
-_GFX950_FIXUP_WIDE = ('`run_gfx950_wide`: an active OMOD is unsupported in strict and runs '
-                      f'best-effort as loose; {SRC}div_fixup.cpp:684-694')
+# The gfx950 MAD_MIX forms run the loose model in best-effort exactly when strict semantics reject
+# the call, which the inventory records for every call (`loose`: the default probe controls are
+# unqualified). The gfx950 DIV_FMAS and DIV_FIXUP forms need no override: the inventory marks
+# their mode 1 `per-call` (rule `strict-fallback`, div_fmas.cpp:508/511, div_fixup.cpp:653/656
+# and :690/693).
 _GFX950_MAD = ('`run_gfx950(mad, fma)`: an unqualified guest mode is unsupported in strict and '
                'runs the MAD (loose) entry in best-effort; a qualified one runs the FMA entry; '
                f'{SRC}mixed_mad.cpp:179-190')
 MODE1_OVERRIDES = {}
-for _f in ('f32', 'f64'):
-    for _w in ('32', '64'):
-        MODE1_OVERRIDES[f'rj_arith_v_div_fmas_{_f}_w{_w}_gfx950'] = (None, 'per-call', _GFX950_FMAS)
-        MODE1_OVERRIDES[f'rj_arith_v_div_fixup_{_f}_w{_w}_gfx950'] = \
-            (None, 'per-call', _GFX950_FIXUP_WIDE)
-for _f in ('f16', 'legacy_f16'):
-    for _w in ('32', '64'):
-        MODE1_OVERRIDES[f'rj_arith_v_div_fixup_{_f}_w{_w}_gfx950'] = \
-            (None, 'per-call', _GFX950_FIXUP_HALF)
 for _op in ('mix_f32', 'mixlo_f16', 'mixhi_f16'):
     for _w in ('32', '64'):
         MODE1_OVERRIDES[f'rj_arith_v_mad_{_op}_w{_w}_gfx950'] = ('loose', 'per-call', _GFX950_MAD)
@@ -88,10 +75,15 @@ class GenError(Exception):
 
 def freedom(entry, modes):
     """The loose and per-call mode lists of an entry."""
+    if not isinstance(modes, dict) or not all(isinstance(v, dict) for v in modes.values()):
+        raise GenError(f'{entry}: malformed modes {modes!r}')
     for m in modes:
         if m not in ACCEPTED:
             raise GenError(f'{entry}: unexpected mode {m}')
-    nf = {m: modes.get(m, {}).get('nan_freedom') for m in ACCEPTED}
+    missing = sorted(set(ACCEPTED) - set(modes))
+    if missing:
+        raise GenError(f'{entry}: inventory modes lack mode {", ".join(missing)}')
+    nf = {m: modes[m].get('nan_freedom') for m in ACCEPTED}
     if entry in MODE1_OVERRIDES:
         old, new, _ = MODE1_OVERRIDES[entry]
         if nf['1'] != old:
@@ -106,15 +98,15 @@ def freedom(entry, modes):
     return loose, per_call
 
 
-def load_entries(rj):
+def load_entries(rj, root):
     """The in-scope entries: file, definition span, NaN-freedom modes, `d` layout, status outputs,
     mnemonic and wave width."""
     out = {}
     sources = {}
-    with open(os.path.join(ROOT, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
+    with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
-            path, _, at = r.get('defined_at', '').rpartition(':')
+            path, _, at = r['defined_at'].rpartition(':')  # every row has one
             if not path.startswith(SRC) or path[len(SRC):] not in FILES:
                 continue
             fn = path[len(SRC):]
@@ -176,8 +168,9 @@ Every mirror returns `d` with the entry's element format (`inventory/db/semantic
 ORed with the call's causes; unchanged where the entry never reports), DIV_SCALE's `condition`.
 NaN freedom follows the inventory (`modes[m].nan_freedom`, docs/SPEC.md §3; `unknown` is exact):
 the written elements of `d` are free in the entry's loose modes and, in its per-call modes, when
-strict semantics (mode 2) reject the same call; every other call is bit-exact. The gfx950 DIV_FMAS,
-DIV_FIXUP and MAD_MIX forms are per-call in mode 1 by the generator's cited `MODE1_OVERRIDES`.
+strict semantics (mode 2) reject the same call; every other call is bit-exact. The gfx950 DIV_FMAS
+and DIV_FIXUP forms are per-call in mode 1 by the inventory (`strict-fallback`), the gfx950 MAD_MIX
+forms by the generator's cited `MODE1_OVERRIDES`.
 
 Generated by `tools/gen/fp_fma_div_mirrors.py` from the inventory and the upstream sources.
 -/
@@ -743,8 +736,8 @@ def emit(name, info):
     return doc + f'\ndef {name} : Mirror :=\n' + wrap_call(head, args, kernel) + '\n'
 
 
-def generate(rj):
-    entries = load_entries(rj)
+def generate(rj, root):
+    entries = load_entries(rj, root)
     order = sorted(entries, key=lambda n: (FILES.index(entries[n]['file']), entries[n]['span'][0]))
     parts = [HEADER, '\n'.join(emit(n, entries[n]) for n in order)]
     spans = []
@@ -788,8 +781,8 @@ def main(argv):
     if not os.path.isdir(os.path.join(rj, 'lib', 'arith')):
         usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
     try:
-        text, count = generate(rj)
-    except (OSError, KeyError, AttributeError, IndexError, GenError) as e:
+        text, count = generate(rj, root)
+    except (OSError, GenError, KeyError, IndexError, ValueError, TypeError, AttributeError) as e:
         print(f'fp_fma_div_mirrors: {e!r}', file=sys.stderr)
         sys.exit(2)
     target_path = os.path.join(root, OUT)
@@ -812,4 +805,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        print(f'fp_fma_div_mirrors: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(2)

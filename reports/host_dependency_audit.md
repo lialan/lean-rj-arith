@@ -98,7 +98,7 @@ A call is NaN-free when it executes the loose model; its written floating-point 
 | Mode | loose | per-call | none | unknown |
 |---|---|---|---|---|
 | 0 | 4,064 / 4,064 (100.0%) | - | - | - |
-| 1 | 675 / 4,064 (16.6%) | 111 / 4,064 (2.7%) | 3,191 / 4,064 (78.5%) | 87 / 4,064 (2.1%) |
+| 1 | 675 / 4,064 (16.6%) | 151 / 4,064 (3.7%) | 3,151 / 4,064 (77.5%) | 87 / 4,064 (2.1%) |
 | 2 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 3 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 7 | 495 / 4,064 (12.2%) | - | 3,457 / 4,064 (85.1%) | 112 / 4,064 (2.8%) |
@@ -110,6 +110,7 @@ Rules behind the written mode-1 and mode-7 values (none is written only with a r
 | 1 | loose | `strict-rejects` | 675 / 4,064 (16.6%) |
 | 1 | per-call | `strict-controls` | 103 / 4,064 (2.5%) |
 | 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
+| 1 | per-call | `strict-fallback` | 40 / 4,064 (1.0%) |
 | 1 | unknown | `closure-differs` | 87 / 4,064 (2.1%) |
 | 7 | loose | `probe-loose` | 266 / 4,064 (6.5%) |
 | 7 | loose | `static-best-effort` | 22 / 4,064 (0.5%) |

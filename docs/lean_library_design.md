@@ -257,6 +257,17 @@ per call. Definitions, proofs, `decide` and `bv_decide` are unaffected; there is
 `implemented_by`, `extern` or axiom. Kernels are therefore written with ordinary `BitVec`
 operators; hoisting per-call constants out of per-lane functions still pays (BITOP3's table words).
 
+`Nat` powers and `BitVec` literals go through core instances (`instNatPowNat`, `BitVec.instOfNat`)
+that the compiler inlines into `Nat.pow` and the core `BitVec.ofNat` before any `@[csimp]` on
+those functions can apply (a `@[csimp]` on `Nat.pow` has no effect), so the instances themselves
+are replaced (`instNatPowNat_csimp`, `instOfNat_csimp`): every `2 ^ e` in compiled code reads the
+table (`e ≤ 1024`, else a shift) instead of GMP's `pow`, which took 66% of the instructions of an
+FP32 FMA replay. A `@[csimp]` only affects code compiled in modules that import it:
+`Core/Wave.lean` imports `BitVecRuntime`, so `Core/NaN.lean`, `Float/Format.lean` and everything
+after them are covered; a new module that imports neither `Core.Wave` nor `Core.Basic` must import
+it to get the replacements. `Float/Format.lean` likewise replaces `mag`, `expField` and `fracField`
+by division-free versions (`mag_csimp`, `expField_csimp`, `fracField_csimp`).
+
 ### Compiled output comparison (`RjArith/Core/NaN.lean`, "Executable fast path")
 
 `OutOperand.allowed` and `ElemLayout.elem`/`rest` read every element through `laneBits`, which

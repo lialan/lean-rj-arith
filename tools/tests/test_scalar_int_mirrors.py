@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Test of tools/gen/scalar_int_mirrors.py: the committed RjArith/Api/ScalarInt.lean is exactly
 what the generator produces (--check), and --check reports a difference, a write restores the
-file, and an inventory that disagrees with the generator's table is an input error.
+file, and an inventory that disagrees with the generator's table, NaN freedom outside the allowed
+set and a malformed inventory are input errors (exit 2, also under `python3 -O`).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout).
 Usage: test_scalar_int_mirrors.py   (from anywhere)
@@ -55,5 +56,11 @@ with tempfile.TemporaryDirectory() as tmp:
         f.writelines(r for r in rows if '"entry":"rj_arith_s_wqm_b64"' not in r.replace(' ', ''))
     rc, out = run('--check', '--root', tmp)
     assert rc == 2 and "missing [], extra ['rj_arith_s_wqm_b64']" in out, out
+
+# Fail closed on a doctored inventory.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+gen_cli.Generator(TOOL, OUT, RJ, needs=[os.path.join('inventory', 'db', 'entry_points.jsonl')]) \
+    .fail_closed('rj_arith_s_add_co_u32', drops=('modes', 'category'))
 
 print('test_scalar_int_mirrors: ok')
