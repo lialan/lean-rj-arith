@@ -74,6 +74,30 @@ with tempfile.TemporaryDirectory() as tmp:
     rc, out = run('--check', '--root', tmp)
     assert rc == 1 and '+  ConversionBasic.out f .f16 [] false' in out, out
 
+    # NaN freedom the mirrors cannot state is an input error: loose freedom in a strict mode, a
+    # per-call freedom outside mode 1, and any value other than loose, per-call or none.
+    entry = 'rj_arith_v_cvt_f16_f32_w32_gfx12'
+    for mode, value, msg in (('2', 'loose', 'loose NaN freedom in strict mode 2'),
+                             ('3', 'loose', 'loose NaN freedom in strict mode 3'),
+                             ('7', 'per-call', "per-call NaN freedom outside mode 1"),
+                             ('1', 'unknown', "mode 1: nan_freedom 'unknown' is not loose"),
+                             ('0', 'sometimes', "mode 0: nan_freedom 'sometimes' is not loose")):
+        for e in rows:
+            if e['entry'] == entry:
+                e['modes']['0']['nan_freedom'] = 'loose'
+                saved = e['modes'][mode].get('nan_freedom')
+                e['modes'][mode]['nan_freedom'] = value
+        with open(os.path.join(tmp, MAPPING), 'w') as f:
+            f.writelines(json.dumps(e) + '\n' for e in rows)
+        rc, out = run('--check', '--root', tmp)
+        assert rc == 2 and f'{entry}: {msg}' in out, (mode, value, out)
+        for e in rows:
+            if e['entry'] == entry:
+                if saved is None:
+                    del e['modes'][mode]['nan_freedom']
+                else:
+                    e['modes'][mode]['nan_freedom'] = saved
+
     # An inventory entry without a table row, or a moved definition, is an input error.
     for e in rows:
         if e['entry'] == 'rj_arith_v_cvt_f16_f32_w32_gfx12':

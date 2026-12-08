@@ -11,7 +11,8 @@ entry's target, operation and wave size, so their mirrors and registry are gener
 - `instruction_flags` or the `mode` value parameter, the status operand, the output format and
   VGPR count of `d`, and the NaN freedom of each mode come from the entry's record in
   inventory/db/semantic_mapping.jsonl (`operands`, `nan_layout`, `write_extent`,
-  `modes[m].nan_freedom`);
+  `modes[m].nan_freedom`: `loose` in modes 0, 1 and 7, `per-call` in mode 1, `none` or absent;
+  any other value, or loose freedom in a strict mode, is an input error);
 - each `Upstream:` citation is the line range of the entry's definition in the pinned upstream
   source (RJ_DIR/lib/arith/src/conversion/<file>), found by name; a forwarding entry also cites
   the definition it forwards to;
@@ -300,6 +301,12 @@ def mirror(name, inv, defs, sha):
             fail(f'{name}: d has {regs} VGPRs, expected {want}')
     elif regs != 1:
         fail(f'{name}: d has {regs} VGPRs')
+    for k, v in sorted(e['modes'].items()):
+        nf = v.get('nan_freedom')
+        if nf not in (None, 'loose', 'per-call', 'none'):
+            fail(f'{name}: mode {k}: nan_freedom {nf!r} is not loose, per-call or none')
+        if nf == 'loose' and k in ('2', '3'):
+            fail(f'{name}: loose NaN freedom in strict mode {k}')
     loose = sorted(int(k) for k, v in e['modes'].items() if v.get('nan_freedom') == 'loose')
     per_call = [k for k, v in e['modes'].items() if v.get('nan_freedom') == 'per-call']
     if per_call not in ([], ['1']):
