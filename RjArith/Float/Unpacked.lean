@@ -49,13 +49,141 @@ def isNaN (f : Format) (x : BitVec f.width) : Bool :=
   | .fnuz => f.neg x && f.mag x == 0
   | .none => false
 
+/-! Compiled code tests FP32, FP16 and BF16 encodings with one mask and compare: the `@[csimp]`
+theorems below (`isNaN_csimp`, `isInf_csimp`, `isZero_csimp`, `finiteValue_csimp`) check the
+format first and fall back to the definitions for other formats. -/
+
+theorem isNaN_f32 (x : BitVec Format.f32.width) :
+    Format.f32.isNaN x = decide (x.toNat &&& (2 ^ 31 - 1) > 0x7f800000) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Bool.eq_iff_iff]
+  simp only [isNaN, expField, fracField, mag, expAllOnes, f32, Nat.reducePow, Nat.reduceAdd,
+    Nat.reduceSub, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq]
+  omega
+
+theorem isNaN_f16 (x : BitVec Format.f16.width) :
+    Format.f16.isNaN x = decide (x.toNat &&& (2 ^ 15 - 1) > 0x7c00) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Bool.eq_iff_iff]
+  simp only [isNaN, expField, fracField, mag, expAllOnes, f16, Nat.reducePow, Nat.reduceAdd,
+    Nat.reduceSub, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq]
+  omega
+
+theorem isNaN_bf16 (x : BitVec Format.bf16.width) :
+    Format.bf16.isNaN x = decide (x.toNat &&& (2 ^ 15 - 1) > 0x7f80) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Bool.eq_iff_iff]
+  simp only [isNaN, expField, fracField, mag, expAllOnes, bf16, Nat.reducePow, Nat.reduceAdd,
+    Nat.reduceSub, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq]
+  omega
+
+/-- `isNaN` as compiled (`isNaN_csimp`): one mask and compare for FP32, FP16 and BF16. -/
+def isNaNImpl (f : Format) (x : BitVec f.width) : Bool :=
+  if f = .f32 then x.toNat &&& (2 ^ 31 - 1) > 0x7f800000
+  else if f = .f16 then x.toNat &&& (2 ^ 15 - 1) > 0x7c00
+  else if f = .bf16 then x.toNat &&& (2 ^ 15 - 1) > 0x7f80
+  else f.isNaN x
+
+@[csimp] theorem isNaN_csimp : @isNaN = @isNaNImpl := by
+  funext f x
+  unfold isNaNImpl
+  split
+  · subst_vars; exact isNaN_f32 x
+  · split
+    · subst_vars; exact isNaN_f16 x
+    · split
+      · subst_vars; exact isNaN_bf16 x
+      · rfl
+
 /-- Whether an encoding is an infinity. -/
 def isInf (f : Format) (x : BitVec f.width) : Bool :=
   f.specials == .ieee && f.expField x == f.expAllOnes && f.fracField x == 0
 
+theorem isInf_f32 (x : BitVec Format.f32.width) :
+    Format.f32.isInf x = decide (x.toNat &&& (2 ^ 31 - 1) == 0x7f800000) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Bool.eq_iff_iff]
+  simp only [isInf, expField, fracField, mag, expAllOnes, f32, Nat.reducePow, Nat.reduceAdd,
+    Nat.reduceSub, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, true_and]
+
+  omega
+
+theorem isInf_f16 (x : BitVec Format.f16.width) :
+    Format.f16.isInf x = decide (x.toNat &&& (2 ^ 15 - 1) == 0x7c00) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Bool.eq_iff_iff]
+  simp only [isInf, expField, fracField, mag, expAllOnes, f16, Nat.reducePow, Nat.reduceAdd,
+    Nat.reduceSub, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, true_and]
+  omega
+
+theorem isInf_bf16 (x : BitVec Format.bf16.width) :
+    Format.bf16.isInf x = decide (x.toNat &&& (2 ^ 15 - 1) == 0x7f80) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Bool.eq_iff_iff]
+  simp only [isInf, expField, fracField, mag, expAllOnes, bf16, Nat.reducePow, Nat.reduceAdd,
+    Nat.reduceSub, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, true_and]
+  omega
+
+/-- `isInf` as compiled (`isInf_csimp`): one mask and compare for FP32, FP16 and BF16. -/
+def isInfImpl (f : Format) (x : BitVec f.width) : Bool :=
+  if f = .f32 then x.toNat &&& (2 ^ 31 - 1) == 0x7f800000
+  else if f = .f16 then x.toNat &&& (2 ^ 15 - 1) == 0x7c00
+  else if f = .bf16 then x.toNat &&& (2 ^ 15 - 1) == 0x7f80
+  else f.isInf x
+
+@[csimp] theorem isInf_csimp : @isInf = @isInfImpl := by
+  funext f x
+  unfold isInfImpl
+  split
+  · subst_vars; exact isInf_f32 x
+  · split
+    · subst_vars; exact isInf_f16 x
+    · split
+      · subst_vars; exact isInf_bf16 x
+      · rfl
+
 /-- Whether an encoding is a zero. -/
 def isZero (f : Format) (x : BitVec f.width) : Bool :=
   f.subnormals && f.mag x == 0 && !f.isNaN x
+
+theorem isZero_f32 (x : BitVec Format.f32.width) :
+    Format.f32.isZero x = (x.toNat &&& (2 ^ 31 - 1) == 0) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Bool.eq_iff_iff]
+  simp only [isZero, isNaN, expField, fracField, mag, expAllOnes, f32, Nat.reducePow,
+    Nat.reduceAdd, Nat.reduceSub, Bool.and_eq_true, beq_iff_eq,
+    Bool.not_eq_true', Bool.and_eq_false_iff, true_and, beq_eq_false_iff_ne, bne_eq_false_iff_eq,
+    ne_eq]
+  omega
+
+theorem isZero_f16 (x : BitVec Format.f16.width) :
+    Format.f16.isZero x = (x.toNat &&& (2 ^ 15 - 1) == 0) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Bool.eq_iff_iff]
+  simp only [isZero, isNaN, expField, fracField, mag, expAllOnes, f16, Nat.reducePow,
+    Nat.reduceAdd, Nat.reduceSub, Bool.and_eq_true, beq_iff_eq,
+    Bool.not_eq_true', Bool.and_eq_false_iff, true_and, beq_eq_false_iff_ne, bne_eq_false_iff_eq,
+    ne_eq]
+  omega
+
+theorem isZero_bf16 (x : BitVec Format.bf16.width) :
+    Format.bf16.isZero x = (x.toNat &&& (2 ^ 15 - 1) == 0) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Bool.eq_iff_iff]
+  simp only [isZero, isNaN, expField, fracField, mag, expAllOnes, bf16, Nat.reducePow,
+    Nat.reduceAdd, Nat.reduceSub, Bool.and_eq_true, beq_iff_eq,
+    Bool.not_eq_true', Bool.and_eq_false_iff, true_and, beq_eq_false_iff_ne, bne_eq_false_iff_eq,
+    ne_eq]
+  omega
+
+/-- `isZero` as compiled (`isZero_csimp`): one mask for FP32, FP16 and BF16. -/
+def isZeroImpl (f : Format) (x : BitVec f.width) : Bool :=
+  if f = .f32 then x.toNat &&& (2 ^ 31 - 1) == 0
+  else if f = .f16 then x.toNat &&& (2 ^ 15 - 1) == 0
+  else if f = .bf16 then x.toNat &&& (2 ^ 15 - 1) == 0
+  else f.isZero x
+
+@[csimp] theorem isZero_csimp : @isZero = @isZeroImpl := by
+  funext f x
+  unfold isZeroImpl
+  split
+  · subst_vars; exact isZero_f32 x
+  · split
+    · subst_vars; exact isZero_f16 x
+    · split
+      · subst_vars; exact isZero_bf16 x
+      · rfl
 
 /-- Whether an encoding is subnormal (nonzero with a zero exponent field). -/
 def isSubnormal (f : Format) (x : BitVec f.width) : Bool :=
@@ -83,6 +211,90 @@ def finiteValue (f : Format) (x : BitVec f.width) : Exact :=
   let m := f.fracField x
   if f.subnormals && e = 0 then ⟨f.neg x, m, f.emin - f.manBits⟩
   else ⟨f.neg x, f.hidden + m, (e : Int) - f.bias - f.manBits⟩
+
+/-- `finiteValue` of F32 bits `n`, the fields read by shifts and masks. -/
+def finiteValueF32 (n : Nat) : Exact :=
+  let e : Nat := n >>> 23 &&& (2 ^ 8 - 1)
+  let m : Nat := n &&& (2 ^ 23 - 1)
+  if e = 0 then ⟨2 ^ 31 ≤ n, m, -149⟩ else ⟨2 ^ 31 ≤ n, 2 ^ 23 + m, (e : Int) - 150⟩
+
+theorem finiteValue_f32 (x : BitVec Format.f32.width) :
+    Format.f32.finiteValue x = finiteValueF32 x.toNat := by
+  have he : Format.f32.expField x = x.toNat >>> 23 &&& (2 ^ 8 - 1) := by
+    rw [Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]
+    simp only [expField, mag, f32, Nat.reducePow, Nat.reduceAdd]
+    omega
+  have hf : Format.f32.fracField x = x.toNat &&& (2 ^ 23 - 1) := by
+    rw [Nat.and_two_pow_sub_one_eq_mod]; rfl
+  have hn : Format.f32.neg x = decide (2 ^ 31 ≤ x.toNat) := by
+    simp only [neg, f32, Nat.reducePow, Nat.reduceAdd, Bool.true_and, ge_iff_le]
+  unfold finiteValue finiteValueF32
+  rw [he, hf, hn]
+  generalize x.toNat >>> 23 &&& (2 ^ 8 - 1) = E
+  by_cases h : E = 0 <;> simp [h, f32, emin, hidden] <;> omega
+
+
+/-- `finiteValue` of F16 bits `n`, the fields read by shifts and masks. -/
+def finiteValueF16 (n : Nat) : Exact :=
+  let e : Nat := n >>> 10 &&& (2 ^ 5 - 1)
+  let m : Nat := n &&& (2 ^ 10 - 1)
+  if e = 0 then ⟨2 ^ 15 ≤ n, m, -24⟩ else ⟨2 ^ 15 ≤ n, 2 ^ 10 + m, (e : Int) - 25⟩
+
+theorem finiteValue_f16 (x : BitVec Format.f16.width) :
+    Format.f16.finiteValue x = finiteValueF16 x.toNat := by
+  have he : Format.f16.expField x = x.toNat >>> 10 &&& (2 ^ 5 - 1) := by
+    rw [Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]
+    simp only [expField, mag, f16, Nat.reducePow, Nat.reduceAdd]
+    omega
+  have hf : Format.f16.fracField x = x.toNat &&& (2 ^ 10 - 1) := by
+    rw [Nat.and_two_pow_sub_one_eq_mod]; rfl
+  have hn : Format.f16.neg x = decide (2 ^ 15 ≤ x.toNat) := by
+    simp only [neg, f16, Nat.reducePow, Nat.reduceAdd, Bool.true_and, ge_iff_le]
+  unfold finiteValue finiteValueF16
+  rw [he, hf, hn]
+  generalize x.toNat >>> 10 &&& (2 ^ 5 - 1) = E
+  by_cases h : E = 0 <;> simp [h, f16, emin, hidden] <;> omega
+
+
+/-- `finiteValue` of BF16 bits `n`, the fields read by shifts and masks. -/
+def finiteValueBF16 (n : Nat) : Exact :=
+  let e : Nat := n >>> 7 &&& (2 ^ 8 - 1)
+  let m : Nat := n &&& (2 ^ 7 - 1)
+  if e = 0 then ⟨2 ^ 15 ≤ n, m, -133⟩ else ⟨2 ^ 15 ≤ n, 2 ^ 7 + m, (e : Int) - 134⟩
+
+theorem finiteValue_bf16 (x : BitVec Format.bf16.width) :
+    Format.bf16.finiteValue x = finiteValueBF16 x.toNat := by
+  have he : Format.bf16.expField x = x.toNat >>> 7 &&& (2 ^ 8 - 1) := by
+    rw [Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow]
+    simp only [expField, mag, bf16, Nat.reducePow, Nat.reduceAdd]
+    omega
+  have hf : Format.bf16.fracField x = x.toNat &&& (2 ^ 7 - 1) := by
+    rw [Nat.and_two_pow_sub_one_eq_mod]; rfl
+  have hn : Format.bf16.neg x = decide (2 ^ 15 ≤ x.toNat) := by
+    simp only [neg, bf16, Nat.reducePow, Nat.reduceAdd, Bool.true_and, ge_iff_le]
+  unfold finiteValue finiteValueBF16
+  rw [he, hf, hn]
+  generalize x.toNat >>> 7 &&& (2 ^ 8 - 1) = E
+  by_cases h : E = 0 <;> simp [h, bf16, emin, hidden] <;> omega
+
+
+/-- `finiteValue` as compiled (`finiteValue_csimp`): shifts and masks for FP32, FP16 and BF16. -/
+def finiteValueImpl (f : Format) (x : BitVec f.width) : Exact :=
+  if f = .f32 then finiteValueF32 x.toNat
+  else if f = .f16 then finiteValueF16 x.toNat
+  else if f = .bf16 then finiteValueBF16 x.toNat
+  else f.finiteValue x
+
+@[csimp] theorem finiteValue_csimp : @finiteValue = @finiteValueImpl := by
+  funext f x
+  unfold finiteValueImpl
+  split
+  · subst_vars; exact finiteValue_f32 x
+  · split
+    · subst_vars; exact finiteValue_f16 x
+    · split
+      · subst_vars; exact finiteValue_bf16 x
+      · rfl
 
 /-- Decode an encoding. A NaN's quiet flag agrees with `classify` (`!isSignaling`): IEEE NaNs are
 quiet when the fraction's top bit is set, the FNUZ and `nanAllOnes` NaNs are always quiet. -/
