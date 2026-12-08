@@ -37,22 +37,26 @@ open RjArith RjArith.Amdgpu
 namespace Graphics
 
 /-- Whether a call runs a loose model: mode 0, or mode 1 of a `lenient` (loose-only) entry.
-Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
+Spec: docs/SPEC.md §3 "NaN freedom (decision 6)"
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:17-23 @ e74d2436 -/
 def looseCall (flags : BitVec 64) (lenient : Bool := false) : Bool :=
   let s := flags &&& semanticsMask
   s == semLoose || (lenient && s == semBestEffort)
 
 /-- A binary32 destination of `n` lanes, its written lanes free when `free`.
-Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
+Spec: docs/SPEC.md §3 "NaN freedom (decision 6)"
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:93-98 @ e74d2436 -/
 def f32Out {n : Nat} (name : String) (free : Bool) (exec : BitVec n) (d : Vgpr n) : Output n :=
   .vgprs { name, layout := ⟨.f32, 1⟩, rep := #v[d],
            free := if free then Freedom.written exec fun _ => true else Freedom.exact }
 
-/-- The result of a three-source entry with one binary32 destination `d`. -/
+/-- The result of a three-source entry with one binary32 destination `d`.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:93-98 @ e74d2436 -/
 def vop3Out {n : Nat} (flags : BitVec 64) (exec : BitVec n) (d : Vgpr n) : MirrorOut :=
   ⟨n, [f32Out "d" (looseCall flags) exec d]⟩
 
-/-- A three-source graphics kernel of `n` lanes: flags, instruction flags, EXEC, D, A, B, C. -/
+/-- A three-source graphics kernel of `n` lanes: flags, instruction flags, EXEC, D, A, B, C.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:343-346 @ e74d2436 -/
 abbrev Kernel3 (n : Nat) :=
   BitVec 64 → BitVec 64 → BitVec n → Vgpr n → Vgpr n → Vgpr n → Vgpr n → Except RjError (Vgpr n)
 
@@ -82,7 +86,8 @@ def mullitMirror (n : Nat) (statusName : String) (lenient : Bool) (k : Kernel3 n
 
 /-- A binary16 destination of `n` lanes whose half `high` (element 1) or low (element 0) is
 written; that element of active lanes is free when `free`.
-Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
+Spec: docs/SPEC.md §3 "NaN freedom (decision 6)"
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:223-226 @ e74d2436 -/
 def f16HalfOut {n : Nat} (name : String) (free high : Bool) (exec : BitVec n) (d : Vgpr n) :
     Output n :=
   .vgprs { name, layout := ⟨.f16, 1⟩, rep := #v[d],
@@ -90,7 +95,9 @@ def f16HalfOut {n : Nat} (name : String) (free high : Bool) (exec : BitVec n) (d
              else Freedom.exact }
 
 /-- The result of an interpolation entry: binary32 `d`, or (`halfOut`) the binary16 half of `d`
-that HIGH_D of the instruction flags selects; free on loose calls. -/
+that HIGH_D of the instruction flags selects; free on loose calls.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:88-90 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:223-226 @ e74d2436 -/
 def interpOut {n : Nat} (halfOut : Bool) (flags inst : BitVec 64) (exec : BitVec n) (d : Vgpr n) :
     MirrorOut :=
   if halfOut then ⟨n, [f16HalfOut "d" (looseCall flags) (inst &&& aluHighD != 0) exec d]⟩
@@ -144,7 +151,8 @@ def lodOperands (n : Nat) (f : Frame) (exec : BitVec n) :
   return (d, quads.toArray, ← readLodControls (← f.struct "controls"))
 
 /-- The result of a GET_LOD entry: D as two binary32 words per lane, the active lanes free (every
-successful call runs the loose model). -/
+successful call runs the loose model).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/image_lod.cpp:74-79 @ e74d2436 -/
 def lodOut {n : Nat} (exec : BitVec n) (d : Vector (Vgpr n) 2) : MirrorOut :=
   ⟨n, [.vgprs { name := "d", layout := ⟨.f32, 2⟩, rep := d,
                 free := Freedom.written exec fun _ => true }]⟩
@@ -200,7 +208,8 @@ def bvhLanes (n : Nat) (f : Frame) (live : BitVec n) (stride : BitVec 32) :
   return lanes.toArray
 
 /-- The result of a BVH entry: D as four words per lane; of an active lane only the binary32
-words (`bvhFloatWord`) are free (every successful call runs the loose model). -/
+words (`bvhFloatWord`) are free (every successful call runs the loose model).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh.cpp:43-55 @ e74d2436 -/
 def bvhOut {n : Nat} (exec live : BitVec n) (lanes : Array (Amdgpu.Graphics.BvhRay × Array (BitVec 32)))
     (controls : Amdgpu.Graphics.BvhControls) (d : Vector (Vgpr n) 4) : MirrorOut :=
   ⟨n, [.vgprs { name := "d", layout := ⟨.f32, 4⟩, rep := d,
