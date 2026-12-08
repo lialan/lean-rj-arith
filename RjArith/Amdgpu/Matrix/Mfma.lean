@@ -85,8 +85,8 @@ whose `n` selected A (`x`) and B (`y`) factors are all finite becomes the adjace
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/layout.h:63-81 @ e74d2436 -/
 def clampOverflow (n : Nat) (x y : Nat → BitVec 32) (result initial : BitVec 32) : BitVec 32 :=
   if !Format.isInf .f32 result || !Format.isFinite .f32 initial then result
-  else if loop n (fun k ok => ok && Format.isFinite .f32 (x k) && Format.isFinite .f32 (y k)) true
-  then result - 1
+  else if Nat.fold n (fun k _ ok => ok && Format.isFinite .f32 (x k) && Format.isFinite .f32 (y k))
+      true then result - 1
   else result
 
 /-- The C++ source argument order `fmaf(left[ai], right[bi], acc)` (the A factor first). Used on
@@ -118,8 +118,8 @@ def reduceScalar {cr : Nat} (s : MfmaShape) (perWord : Nat) (fused : Bool) (mode
     let initial := word c (mfmaOutput s p.2.1 p.2.2 p.1)
     let acc := if model = .gfx90a ∧ flushIn then flushF32 initial else initial
     let acc :=
-      if fused then loop s.k (fun k acc => (order p.1 p.2.1 p.2.2 k).step .f32 (x k) (y k) acc) acc
-      else loop s.k (fun k acc => Host.add .f32 acc (Host.mul .f32 (x k) (y k))) acc
+      if fused then Nat.fold s.k (fun k _ acc => (order p.1 p.2.1 p.2.2 k).step .f32 (x k) (y k) acc) acc
+      else Nat.fold s.k (fun k _ acc => Host.add .f32 acc (Host.mul .f32 (x k) (y k))) acc
     let acc := if model = .default ∧ clamp then clampOverflow s.k x y acc initial else acc
     if model = .gfx90a ∧ flushOut then flushF32 acc else acc
 
@@ -184,12 +184,12 @@ def gfx950F32FmaOrder (s : MfmaShape) (blgp : Nat) (_batch row col k : Nat) : Fm
 
 /-- `step_fma32_gfx950`: one exact gfx950 FP32 FMA step (optionally flushing subnormal inputs and
 output to signed zero): `0 × ∞` gives `0xffc00000` (upstream's NaN tests in that branch cannot
-fire: an infinite or zero factor is not a NaN); then the first NaN of A, B, C quieted; an infinite product (C of the opposite infinity gives `0xffc00000`); an
-infinite C; else the correctly rounded `fmaf` of finite operands.
+fire: an infinite or zero factor is not a NaN); then the first NaN of A, B, C (`Fp.isNaNF32`)
+quieted; an infinite product (C of the opposite infinity gives `0xffc00000`); an infinite C; else
+the correctly rounded `fmaf` of finite operands.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f32.cpp:269-323 @ e74d2436 -/
 def stepFma32 (a b c : BitVec 32) (flush : Bool) : BitVec 32 :=
   let isSub (u : BitVec 32) := u &&& 0x7f800000 == 0 && u &&& 0x007fffff != 0
-  let isNan (u : BitVec 32) := u &&& 0x7f800000 == 0x7f800000 && u &&& 0x007fffff != 0
   let isInf (u : BitVec 32) := u &&& 0x7fffffff == 0x7f800000
   let a := if flush && isSub a then a &&& 0x80000000 else a
   let b := if flush && isSub b then b &&& 0x80000000 else b
@@ -197,9 +197,9 @@ def stepFma32 (a b c : BitVec 32) (flush : Bool) : BitVec 32 :=
   let za := a &&& 0x7fffffff == 0
   let zb := b &&& 0x7fffffff == 0
   if (isInf a && zb) || (za && isInf b) then 0xffc00000
-  else if isNan a then a ||| 0x00400000
-  else if isNan b then b ||| 0x00400000
-  else if isNan c then c ||| 0x00400000
+  else if Fp.isNaNF32 a then a ||| 0x00400000
+  else if Fp.isNaNF32 b then b ||| 0x00400000
+  else if Fp.isNaNF32 c then c ||| 0x00400000
   else if isInf a || isInf b then
     let sign := (a ^^^ b) &&& 0x80000000
     if isInf c && c &&& 0x80000000 != sign then 0xffc00000 else sign ||| 0x7f800000
@@ -217,7 +217,7 @@ def gfx950F32Exact {ar br cr : Nat} (s : MfmaShape) (cbsz abid : Nat) (controls 
     Vector (Vgpr 64) s.outRegs :=
   gather s.outRegs 64 (mfmaOutputCoord s) fun p =>
     let lane k i := p.1 * s.m + k * s.m * s.batch + i
-    loop s.k (fun k acc =>
+    Nat.fold s.k (fun k _ acc =>
       stepFma32 (word a ⟨0, gfx950F32ALane s.m (lane k p.2.1) cbsz abid⟩)
         (word b ⟨0, mfmaBLane (lane k p.2.2) controls⟩) acc flush)
       (word c (mfmaOutput s p.2.1 p.2.2 p.1))
@@ -400,7 +400,7 @@ def f64Gfx950 {ar br cr : Nat} (s : MfmaShape) (flags controls : BitVec 64)
   if !isExact flags || !qualified then
     return ⟨denseF64 s negA negB negC absA absB absC a b c, true⟩
   return ⟨f64Store s fun batch row col =>
-    loop 4 (fun k acc =>
+    Nat.fold 4 (fun k _ acc =>
       stepFma64 (f64Read a ⟨0, mfmaSourceLane s row k batch⟩ negA absA)
         (f64Read b ⟨0, mfmaSourceLane s col k batch⟩ negB absB) acc)
       (f64Read c (mfmaF64Output s.m batch row col) negC absC), false⟩

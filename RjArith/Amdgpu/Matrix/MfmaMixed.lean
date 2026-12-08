@@ -54,11 +54,11 @@ becomes the largest finite value of its sign.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed.h:397-478 @ e74d2436 -/
 def looseDot (s : MfmaShape) (scaled clamp : Bool) (controls : BitVec 64) (x y : Nat → BitVec 32)
     (initial : BitVec 32) (exps : Nat → Nat × Nat) : BitVec 32 :=
-  if !scaled then loop s.k (fun k acc => Host.add .f32 acc (Host.mul .f32 (x k) (y k))) initial
+  if !scaled then Nat.fold s.k (fun k _ acc => Host.add .f32 acc (Host.mul .f32 (x k) (y k))) initial
   else
     let initial := if controls &&& scaleAbsC != 0 then initial &&& 0x7fffffff else initial
     let initial := if controls &&& scaleNegC != 0 then initial ^^^ 0x80000000 else initial
-    let r := loop (s.k / 32) (fun blk (st : BitVec 32 × Bool) =>
+    let r := Nat.fold (s.k / 32) (fun blk _ (st : BitVec 32 × Bool) =>
       let sums : BitVec 32 :=
         fmaChain .f32 .ab 32 (fun i => x (32 * blk + i)) (fun i => y (32 * blk + i)) 0
       let e := exps blk
@@ -96,7 +96,7 @@ NaN factor, `0 × ∞`, a NaN C, or infinities of both signs (infinite factors, 
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed_exact.h:211-249 @ e74d2436 -/
 def nonFinite (products : Nat) (x y : Nat → Gfx942.Elem) (c : BitVec 32) (scaleNan : Bool) :
     Option (BitVec 32) :=
-  let st := loop products (fun i (st : Bool × Bool × Bool) =>
+  let st := Nat.fold products (fun i _ (st : Bool × Bool × Bool) =>
     let ab := (x i).bits
     let bb := (y i).bits
     let aSpec := ab >>> 23 % 256 == 255
@@ -128,9 +128,9 @@ and an infinity the largest finite value of its sign.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed_exact.h:146-256 @ e74d2436 -/
 def exactDot (s : MfmaShape) (pps : Nat) (scaled noInfNan : Bool) (x y : Nat → Gfx942.Elem)
     (c : BitVec 32) (exps : Nat → Nat × Nat) : BitVec 32 :=
-  loop (s.k / pps) (fun pass acc =>
+  Nat.fold (s.k / pps) (fun pass _ acc =>
     let start := pass * pps
-    let d := loop (pps / 8) (fun g (d : Int × Int) =>
+    let d := Nat.fold (pps / 8) (fun g _ (d : Int × Int) =>
       let chunk := sumChunk8 fun i =>
         Gfx942.product (x (start + 8 * g + i)) (y (start + 8 * g + i))
       let e := max d.2 chunk.2

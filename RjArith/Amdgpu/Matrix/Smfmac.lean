@@ -70,8 +70,8 @@ def kernel {dr ar br ir : Nat} (m k bits : Nat) (bfA bfB fnuz preserve clamp : B
     let result : BitVec 32 :=
       if preserve then nanFmaChain (k / 2) x y initial else fmaChain .f32 .ab (k / 2) x y initial
     if clamp && Format.isInf .f32 result && Format.isFinite .f32 initial &&
-        loop (k / 2) (fun t ok => ok && Format.isFinite .f32 (x t) && Format.isFinite .f32 (y t))
-          true then
+        Nat.fold (k / 2) (fun t _ ok =>
+          ok && Format.isFinite .f32 (x t) && Format.isFinite .f32 (y t)) true then
       result - 1
     else result
 

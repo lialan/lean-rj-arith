@@ -162,8 +162,8 @@ and the top exponent. gfx942 keeps 24 fraction bits (`drop` 0, `cap` 30); the gf
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/gfx942_exact.cpp:86-127 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed_exact.h:46-83 @ e74d2436 -/
 def sumProducts (count drop cap : Nat) (p : Nat → Int × Int) : Int × Int :=
-  let top := loop count (fun i t => max t (p i).2) zeroProductExponent
-  let sum := loop count (fun i s =>
+  let top := Nat.fold count (fun i _ t => max t (p i).2) zeroProductExponent
+  let sum := Nat.fold count (fun i _ s =>
     let shift := (min (top - (p i).2 + drop) cap).toNat
     let scaled := (p i).1 * 16
     s + ((scaled + (if scaled < 0 then 2 ^ shift - 1 else 0)) >>> shift)) 0
@@ -223,7 +223,7 @@ both signs (infinite factors, products of at least `2^128`, an infinite C) give 
 infinities of one sign give that infinity; otherwise `none`.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/gfx942_exact.cpp:185-234 @ e74d2436 -/
 def nonFiniteResult (products : Nat) (x y : Nat → Elem) (c : BitVec 32) : Option (BitVec 32) :=
-  let (nan, pos, neg) := loop products (fun i (st : Bool × Bool × Bool) =>
+  let (nan, pos, neg) := Nat.fold products (fun i _ (st : Bool × Bool × Bool) =>
     let a := x i
     let b := y i
     let addInf (sign : Bool) : Bool × Bool × Bool :=
@@ -258,7 +258,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/mfma/gfx942_exact.cpp:237-312 @ e74d2
 def dot (ar : Arithmetic) (n : Nat) (x y : Nat → Elem) (c : BitVec 32) (noInfNan : Bool) :
     BitVec 32 :=
   let pps := ar.productsPerStep
-  loop ((n + pps - 1) / pps) (fun s acc =>
+  Nat.fold ((n + pps - 1) / pps) (fun s _ acc =>
     let start := s * pps
     let products := min (n - start) pps
     let xs i := x (start + i)
