@@ -14,8 +14,9 @@ low-precision conversion kernels (`RjArith.Amdgpu.Conversion.Lowp.Fp8`, `.Scaled
 
 - widening is exact: a finite source value is decoded (`Format.decode`) and rounded to the wider
   format (`round`, which is exact there, `widenFinite`); infinities and NaNs get upstream's
-  encodings (`toF32`: `fp8_to_float`, the FP4/FP6 tables and the E5M3 path). `f16_to_float`,
-  whose NaN keeps its payload unquieted, is `RjArith.Float.Convert.widen .f16 .f32 false`;
+  encodings (`toF32`: FNUZ `fp8_to_float`, the FP4/FP6 tables and the E5M3 path). The OCP FP8/BF8
+  `fp8_to_float` and `f16_to_float` (NaN payload kept unquieted) are the shared
+  `RjArith.Float.Half.fp8ToF32` and `RjArith.Float.Half.f16ToF32`;
 - narrowing to FP16 (`float_to_f16`) is `RjArith.Float.Half.floatToF16`; narrowing to BF16
   (`float_to_bf16`: the bit pattern rounded to nearest even, NaNs quieted keeping sign and top
   payload bits) is `RjArith.Float.Narrow.narrowBf16Gfx950 .nearestEven` without saturation or
@@ -84,8 +85,7 @@ theorem encoding_examples :
     toF32 .fp8E4M3Fnuz (0x7f : BitVec 8) = 0x43700000 ∧
     toF32 e5m3 (0x01 : BitVec 8) = 0x37000000 ∧ toF32 e5m3 (0xff : BitVec 8) = 0x7fc00000 ∧
     toF32 .fp4E2M1 (0x7 : BitVec 4) = 0x40c00000 ∧ toF32 .fp6E2M3 (0x20 : BitVec 6) = 0x80000000 ∧
-    Convert.widen .f16 .f32 false 0x7c01 = 0x7f802000 ∧
-    Convert.widen .f16 .f32 false 0x0001 = 0x33800000 ∧
+    Half.f16ToF32 0x7c01 = 0x7f802000 ∧ Half.f16ToF32 0x0001 = 0x33800000 ∧
     bf16 0x3f808000 = 0x3f80 ∧ bf16 0x3f818000 = 0x3f82 ∧ bf16 0x7f800001 = 0x7fc0 ∧
     bf16 0xff812345 = 0xffc1 ∧ bf16 0x7f7fffff = 0x7f80 ∧ bf16 0xff800000 = 0xff80 ∧
     bf16 0x00018000 = 0x0002 ∧ bf16 0x80008000 = 0x8000 := by
