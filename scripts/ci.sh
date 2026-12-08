@@ -30,6 +30,8 @@ python3 -I tools/tests/test_rjtest_nan.py
 python3 -I tools/tests/test_rjtest_outputs.py
 python3 -I tools/tests/test_registry.py
 python3 -I tools/tests/test_compare_int_mirrors.py
+python3 -I tools/tests/test_scalar_int_mirrors.py
+python3 -I tools/tests/test_rjtest_scalar_int.py
 python3 -I tools/tests/test_check_lean_citations.py
 python3 -I tools/check_lean_citations.py "$RJ"
 python3 -I tools/tests/test_run_vectors.py

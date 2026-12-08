@@ -47,4 +47,16 @@ import RjArith.Lane.PackedPermute
 import RjArith.Lane.PairMove
 import RjArith.Lane.ScreenPartition
 import RjArith.Api.Register
+import RjArith.Scalar.Basic
+import RjArith.Scalar.Integer
+import RjArith.Scalar.Boolean
+import RjArith.Scalar.Count
+import RjArith.Scalar.Field
+import RjArith.Scalar.Shift
+import RjArith.Scalar.Move
+import RjArith.Scalar.RelativeMove
+import RjArith.Scalar.Exec
+import RjArith.Scalar.Pack
+import RjArith.Scalar.GuestMode
+import RjArith.Api.ScalarInt
 import RjArith.Api.Registry
