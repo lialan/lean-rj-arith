@@ -1,45 +1,45 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Build every exhaustive oracle harness into build/oracle and replay all of its entries through
-# scripts/run_exhaustive.sh (scripts/ci.sh replays a smoke subset of each), then print one total
-# line per harness. The register sweeps (oracle/gen_register_sweeps.c) run in full in
-# scripts/ci.sh and are not repeated here.
+# Build every exhaustive oracle harness of oracle/exhaustive/manifest.json into build/oracle and
+# replay all of its entries through scripts/run_exhaustive.sh (scripts/ci.sh replays a smoke
+# subset of each), then classify the notTranslated records: every one must be in a decided gap
+# (a G1/G3 (entry, mode) pair of inventory/db/gaps.jsonl with a successful reference). Prints one
+# total line per harness. The manifest is the harness list: `tools/exhaustive_coverage.py --check`
+# builds every harness and checks that every exhaustive candidate has one (or is pending with its
+# unit, or exempt) and that every harness lists its manifest entries; `--results` classifies the
+# replay. The register sweeps (oracle/gen_register_sweeps.c) run in full in scripts/ci.sh and
+# are not repeated here.
 #
-# Usage: run_exhaustive_all.sh [--jobs N] [--strict]
-#   --jobs N  entries replayed in parallel, per harness (default: nproc)
-#   --strict  also fail on notTranslated records (math_unary_f16 and math_b_f16 have expected ones)
-# Exit status: 0 when every harness passes, else the highest exit status of run_exhaustive.sh
-# (1: a record failed, or was notTranslated under --strict; 2: a harness or runner error).
+# Usage: run_exhaustive_all.sh [--jobs N] [--strict] [--report FILE]
+#   --jobs N       entries replayed in parallel, per harness (default: nproc)
+#   --strict       also fail on notTranslated records in decided gaps
+#   --report FILE  also write the per-entry Markdown report (reports/exhaustive_status.md)
+# Exit status: 0 when every record passes or is notTranslated in a decided gap; 1 when a record
+# failed or was notTranslated outside the decided gaps (or at all under --strict), or the
+# coverage check failed (nothing is replayed then); 2 on a build, harness or runner error.
 # Environment: RJ and BUILD as for scripts/ci.sh; RJTEST as for scripts/run_exhaustive.sh.
 set -euo pipefail
 : "${RJ:?set RJ to emulation/rocjitsu of the pinned rocm-systems checkout}"
 : "${BUILD:?set BUILD to the pinned upstream build directory}"
-cd "$(dirname "$0")/.."
-ARGS=()
+usage() { sed -n '/^# Usage:/,/^#   --report/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+JOBS=$(nproc) STRICT=() REPORT=
 while [ $# -gt 0 ]; do
   case $1 in
     --jobs)
-      [ $# -ge 2 ] || { echo "run_exhaustive_all: --jobs needs a value" >&2; exit 2; }
-      ARGS+=(--jobs "$2"); shift 2 ;;
-    --strict) ARGS+=(--strict); shift ;;
-    *) sed -n '/^# Usage:/,/^#   --strict/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+      [ $# -ge 2 ] && [[ $2 =~ ^[1-9][0-9]*$ ]] ||
+        { echo "run_exhaustive_all: --jobs needs a positive integer" >&2; exit 2; }
+      JOBS=$2; shift 2 ;;
+    --strict) STRICT=(--strict); shift ;;
+    --report)
+      [ $# -ge 2 ] || { echo "run_exhaustive_all: --report needs a file" >&2; exit 2; }
+      REPORT=$(realpath -m "$2"); shift 2 ;;
+    *) usage ;;
   esac
 done
-HARNESSES=(
-  oracle/exhaustive/conversion_basic.c
-  oracle/exhaustive/conv_lowp.c
-  oracle/exhaustive/not_b16.c
-  oracle/exhaustive/frexp_exp_i16_f16.c
-  oracle/exhaustive/math_unary_f16.c
-  oracle/exhaustive/math_b_f16.c
-  oracle/gen_scalar_exhaustive.c
-)
-mkdir -p build/oracle
-for src in "${HARNESSES[@]}"; do
-  gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" "$src" \
-    "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" -lm \
-    -o "build/oracle/$(basename "$src" .c)"
-done
+cd "$(dirname "$0")/.."
+python3 -I tools/exhaustive_coverage.py --check
+names=$(python3 -I tools/exhaustive_coverage.py --harnesses)
+mapfile -t HARNESSES <<< "$names"
 if [ -z "${RJTEST:-}" ]; then
   lake build rjtest >&2
   RJTEST="$PWD/.lake/build/bin/rjtest"
@@ -48,15 +48,20 @@ export RJTEST
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 status=0
-for src in "${HARNESSES[@]}"; do
-  name=$(basename "$src" .c)
+for name in "${HARNESSES[@]}"; do
   echo "== $name"
   start=$SECONDS rc=0
-  scripts/run_exhaustive.sh "${ARGS[@]}" "build/oracle/$name" | tee "$WORK/$name.out" || rc=$?
+  scripts/run_exhaustive.sh --jobs "$JOBS" "${STRICT[@]}" "build/oracle/$name" |
+    tee "$WORK/$name.out" || rc=$?
   total=$(sed -n 's/^run_exhaustive: \([0-9]* entries,.*\)/\1/p' "$WORK/$name.out")
   echo "$name: ${total:-no totals}, exit $rc, $((SECONDS - start)) s" >> "$WORK/summary"
   [ "$rc" -le "$status" ] || status=$rc
 done
+echo "== decided gaps"
+rc=0
+python3 -I tools/exhaustive_coverage.py --results "$WORK" --jobs "$JOBS" \
+  ${REPORT:+--report "$REPORT"} || rc=$?
+[ "$rc" -le "$status" ] || status=$rc
 echo "== totals"
 cat "$WORK/summary"
 exit "$status"
