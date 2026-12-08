@@ -3,7 +3,7 @@ import RjArith.Scalar.HalfExpLog
 
 /-!
 Checks `RjArith.Scalar.HalfExpLog` (gap G2: correctly rounded FP16 `exp2`/`log2`) against the
-upstream formula tabulated by `oracle/gen_half_exp_log.c`: every finite FP16 input of
+library's exact-mode results tabulated by `oracle/gen_half_exp_log.c`: every finite FP16 input of
 `exp2Half` and every positive finite nonzero input of `log2Half`, FP16_OVFL clear and set. Each
 line is `<exp|log> <saturate 0|1> 0x<input> 0x<upstream result>`; a mismatch or an error result
 (`notTranslated`: no rounding decision within the precision fuel) is a failure.

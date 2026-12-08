@@ -62,10 +62,26 @@ build/oracle/gen_register_sweeps swap_b16_alias > vectors/register_swap_b16_alia
 lake env lean --run tools/tests/check_swap_alias.lean vectors/register_swap_b16_alias.jsonl
 python3 -I tools/check_lean_tables.py "$RJ"
 
-# Gap G2: RjArith.Scalar.HalfExpLog against upstream's FP16 exp2/log2 formula on every input.
-gcc-13 -std=c2x -O2 -Wall -Werror oracle/gen_half_exp_log.c -lm -o build/oracle/gen_half_exp_log
+# Gap G2: RjArith.Scalar.HalfExpLog against the library's exact FP16 exp2/log2 on every input.
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/gen_half_exp_log.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" -lm \
+  -o build/oracle/gen_half_exp_log
 build/oracle/gen_half_exp_log > build/oracle/half_exp_log.txt
 lake env lean --run tools/tests/check_half_exp_log.lean build/oracle/half_exp_log.txt
+
+# Scalar FP: every FP16 input of the exact pseudo-scalar EXP/LOG/RCP/RSQ/SQRT rows (the "ci"
+# subset of the pseudo-scalar generator), and corner vectors of the gfx1150 conversions and
+# integral rounding and of MUL/FMA near the output-flush threshold.
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/gen_scalar_pseudo.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" -lm \
+  -o build/oracle/gen_scalar_pseudo
+for entry in $(build/oracle/gen_scalar_pseudo list); do
+  build/oracle/gen_scalar_pseudo "$entry" 0 1 ci
+done | lake exe rjtest -
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/gen_scalar_fp_corners.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" \
+  -lm -o build/oracle/gen_scalar_fp_corners
+build/oracle/gen_scalar_fp_corners | lake exe rjtest -
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).

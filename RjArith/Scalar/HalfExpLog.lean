@@ -23,10 +23,10 @@ of the exact real `2^x` or `log2 x`, without host floating point and without tab
   power of two), so refinement terminates; `notTranslated` reports exhausted fuel, which no FP16
   input reaches (every input is decided at the first precision, 40 bits).
 
-Validation: `oracle/gen_half_exp_log.c` reproduces upstream's formula (its `f16_to_float` and
-`half_fma_narrow` verbatim, glibc `exp2`/`log2` as the pinned build calls them) for every finite
-FP16 input (`exp2Half`) and every positive finite nonzero input (`log2Half`), FP16_OVFL clear and
-set: 190,462 calls, equal to the library's mode-2 `rj_arith_v_s_{exp,log}_f16` results;
+Validation: `oracle/gen_half_exp_log.c` tabulates the library's strict-mode
+`rj_arith_v_s_{exp,log}_f16` without modifiers or flush controls, which return upstream's
+narrowed FP64 `exp2`/`log2` unchanged, for every finite FP16 input (`exp2Half`) and every
+positive finite nonzero input (`log2Half`), FP16_OVFL clear and set: 190,462 calls;
 `tools/tests/check_half_exp_log.lean` compares this module against the table. Every input agrees
 with the correctly rounded value, so the exception lists (`exp2Exceptions`, `log2Exceptions`,
 inputs where upstream's double rounding or libm error would differ) are empty.

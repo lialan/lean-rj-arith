@@ -20,6 +20,10 @@
 // the same records as one run. CLASS "g2" keeps only the FP16 EXP/LOG exact-model (entry, mode)
 // pairs (gap G2: unsuffixed modes 1, 2, 7; gfx1250 mode 7), "g3" the Loose EXP/LOG pairs (gap G3:
 // unsuffixed mode 0, gfx1250 modes 0, 1; only the random-mode records reach them), "main" the rest.
+// CLASS "ci" is the deterministic subset scripts/ci.sh runs: for the FP16 entries, every input
+// 0..0xffff once in each exact mode (unsuffixed 1, 2, 7; gfx1250 7) under one flag combination,
+// combos[(x * 40503) >> 12 & 15], so each combination covers 4096 inputs per mode; nothing for
+// the FP32 entries.
 // Usage: gen_scalar_pseudo ENTRY PART NPARTS CLASS > FILE   (gen_scalar_pseudo list: the entries)
 #include "rj_arith/rj_arith.h"
 
@@ -83,6 +87,9 @@ static uint64_t mix(uint64_t z) {  // splitmix64
 // Random value k of the record about to be emitted.
 static uint64_t rnd(uint64_t k) { return mix(ekey ^ ((uint64_t)counter << 4) ^ k); }
 
+// Whether mode field m runs the exact models (unsuffixed 1, 2, 7; gfx1250 7).
+static int exact_mode(unsigned m) { return E->gfx ? m == 7 : m == 1 || m == 2 || m == 7; }
+
 // 1: a G2 pair (FP16 EXP/LOG exact model), 2: a G3 pair (Loose EXP/LOG), 0: otherwise.
 static int classify(uint64_t flags) {
   unsigned m = (flags >> 16) & 7;
@@ -95,7 +102,8 @@ static void emit(uint64_t flags, uint64_t inst, uint32_t a) {
   long index = counter;
   uint32_t d0 = (uint32_t)rnd(15), d = d0;
   ++counter;
-  if (index % nparts != part || classify(flags) != want_class) return;
+  if (index % nparts != part) return;
+  if (want_class == 3 ? !exact_mode((flags >> 16) & 7) : classify(flags) != want_class) return;
   int rc = E->fn(flags, inst, &d, a, NULL);
   printf("{\"v\":1,\"entry\":\"%s\",\"flags\":\"0x%" PRIx64 "\",\"instruction_flags\":\"0x%" PRIx64
          "\",\"in\":{\"d\":\"0x%" PRIx32 "\",\"a\":\"0x%" PRIx32 "\"},\"out\":{\"rc\":%d",
@@ -191,8 +199,14 @@ static void run_half(void) {
   int n = modes_for(modes);
   for (int m = 0; m < n; ++m)
     for (unsigned c = 0; c < NCOMBO; ++c)
-      for (uint32_t x = 0; x <= 0xffff; ++x)
+      for (uint32_t x = 0; x <= 0xffff; ++x) {
+        if (want_class == 3 && c != ((x * 40503u) >> 12 & 15)) {
+          ++counter;  // the record of the full set, not emitted
+          continue;
+        }
         emit(modes[m] << 16 | combos[c][0], combos[c][1], (uint32_t)rnd(1) << 16 | x);
+      }
+  if (want_class == 3) return;
   misc();
 }
 
@@ -245,7 +259,7 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (argc != 5) {
-    fprintf(stderr, "usage: gen_scalar_pseudo ENTRY PART NPARTS main|g2|g3\n");
+    fprintf(stderr, "usage: gen_scalar_pseudo ENTRY PART NPARTS main|g2|g3|ci\n");
     return 2;
   }
   for (unsigned i = 0; i < NENTRY; ++i)
@@ -255,6 +269,7 @@ int main(int argc, char **argv) {
   want_class = !strcmp(argv[4], "main") ? 0
                : !strcmp(argv[4], "g2") ? 1
                : !strcmp(argv[4], "g3") ? 2
+               : !strcmp(argv[4], "ci") ? 3
                                         : -1;
   if (!E || nparts < 1 || part < 0 || part >= nparts || want_class < 0) {
     fprintf(stderr, "gen_scalar_pseudo: bad arguments\n");
@@ -262,7 +277,7 @@ int main(int argc, char **argv) {
   }
   if (E->half)
     run_half();
-  else
+  else if (want_class != 3)
     run_single();
   return 0;
 }
