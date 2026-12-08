@@ -171,9 +171,11 @@ def f32 {ar br cr : Nat} (s : MfmaShape) (xf32 gfx942 : Bool) (model : Model)
 calls (in unswitched, unrolled copies) behave as different factor orders, so with two NaN
 factors libm (`Host.fma`, second argument first) returns A's NaN under `.ba` and B's under `.ab`.
 The rule was observed by calling the pinned CPU-level-0 library in
-mode 7 with NaN factors at one step and finite factors elsewhere, for every CBSZ, ABID and BLGP,
-and checked on all 3,309,568 (output, step) pairs whose choice reaches the result (a later step
-that reads a NaN factor of the same output decides instead): 32×32×1 A always; 16×16×1 A for
+mode 7 with NaN factors at one step and finite factors elsewhere, for every CBSZ, ABID and BLGP.
+A step's choice reaches D unless a later step of the same output reads a NaN factor (libm returns
+a NaN factor before a NaN accumulator, so earlier NaN steps do not hide it); the rule holds on all
+4,374,528 such (output, step) pairs (1,411,072 pairs of 32×32×2 and 16×16×4 are hidden by a later
+step; re-pin check `oracle/fma_order_mfma_gfx950/check.sh`): 32×32×1 A always; 16×16×1 A for
 column 15 (BLGP 0..2) and columns 1..4 (BLGP 1, 2), else B; 4×4×1 A for rows 1 and 2 (BLGP 0..2),
 else B; 32×32×2 and 16×16×4 A, except B at step 1 of 32×32×2 with BLGP 0 and at step 0 of
 16×16×4 with BLGP 3.
@@ -320,7 +322,8 @@ def fp8 {ar br cr : Nat} (s : MfmaShape) (bf8A bf8B fnuz : Bool) (flags controls
 `mfma_f64.cpp`, through `evaluate_gfx950` with and without the ABS controls) behave as
 `fma(b, a, acc)` although the source reads `::fma(rows, columns, acc)`: two NaN factors give A's
 (libm returns the second argument's NaN first). Observed by calling the pinned CPU-level-0 library
-in mode 7 with NaN factors at each step, for all 64 control values of both gfx950 forms.
+in mode 7 with NaN factors at each step, for all 64 control values of both gfx950 forms (81,920
+outputs; re-pin check `oracle/fma_order_mfma_gfx950/check.sh`).
 Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:136-143 @ e74d2436 -/
 def mfmaF64FmaOrder : FmaOrder := .ba
 
