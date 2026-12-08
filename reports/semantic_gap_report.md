@@ -6,12 +6,12 @@ Gaps G1-G6 come from `docs/SPEC.md` section 10. Generated rows are (entry, mode)
 
 | Gap | Title | (entry, mode) rows by kind | Entries | Decision | Source |
 |---|---|---|---|---|---|
-| G1 | glibc `tanhf` is the semantics | libm-noncr 9 / 20,320 (0.0%) | 3 / 4,064 (0.1%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:590` |
-| G2 | double `exp2`/`log2` narrowed to FP16 | libm-noncr 64 / 20,320 (0.3%) | 26 / 4,064 (0.6%) |  | `docs/SPEC.md:591` |
-| G3 | glibc `exp2f`/`log2f` | libm-noncr 64 / 20,320 (0.3%) | 52 / 4,064 (1.3%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:592` |
-| G4 | host NaN selection without repair | nan-candidate 4,566 / 20,320 (22.5%), nan-observed 241 / 20,320 (1.2%) | 1,334 / 4,064 (32.8%) |  | `docs/SPEC.md:593` |
-| G5 | oracle depends on runtime glibc | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:594` |
-| G6 | latent UB guarded by callers | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:595` |
+| G1 | glibc `tanhf` is the semantics | libm-noncr 9 / 20,320 (0.0%) | 3 / 4,064 (0.1%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:605` |
+| G2 | double `exp2`/`log2` narrowed to FP16 | libm-noncr 64 / 20,320 (0.3%) | 26 / 4,064 (0.6%) |  | `docs/SPEC.md:606` |
+| G3 | glibc `exp2f`/`log2f` | libm-noncr 64 / 20,320 (0.3%) | 52 / 4,064 (1.3%) | 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. | `docs/SPEC.md:607` |
+| G4 | host NaN selection without repair | nan-candidate 4,566 / 20,320 (22.5%), nan-observed 241 / 20,320 (1.2%) | 1,334 / 4,064 (32.8%) |  | `docs/SPEC.md:608` |
+| G5 | oracle depends on runtime glibc | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:609` |
+| G6 | latent UB guarded by callers | - | 0 / 4,064 (0.0%) |  | `docs/SPEC.md:610` |
 
 **Note:** the data has no mode-7 G3 rows: no dynamic closure calls `exp2f` or `log2f` in Compatibility (they occur in modes 0 and 1 only). SPEC 10 G3 names gfx1250 pseudo-scalar `S_EXP/S_LOG_F32` in Compatibility; that text is to be updated in the next task (default controls only, so this is a lower bound).
 
@@ -21,7 +21,7 @@ Gaps G1-G6 come from `docs/SPEC.md` section 10. Generated rows are (entry, mode)
 - Where: `src/math/tanh_gfx1250.cpp:25,33,49,55`; `src/math/bf16_gfx1250.cpp:44,122`
 - Affects: gfx1250 `V_TANH_{F32,F16,BF16}` in loose **and compatibility** (rocjitsu default); strict is rejected, no hardware model exists
 - Resolution path: F16/BF16: test whether correctly-rounded tanh matches all 65,536 oracle outputs; if so define it mathematically. F32: `notTranslated` (decision 3 in §11)
-- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:630`)
+- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:645`)
 
 ### G1 libm-noncr
 
@@ -58,7 +58,7 @@ Other entries: `rj_arith_v_exp_f16_w32` (1 exp2; 2 exp2; 7 exp2), `rj_arith_v_ex
 - Where: `src/math/unary_impl.h:71-87`; `src/scalar/pseudo_scalar.cpp:99-113`
 - Affects: loose `V_EXP/LOG_F32` and pseudo-scalar `S_EXP/S_LOG` (modes 0 and 1 only; Phase 0 found no compatibility-mode call: gfx1250 compatibility uses `unary_exact_value`)
 - Resolution path: `notTranslated` (decision 3 in §11; glibc 2.35 is not correctly rounded for these)
-- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:630`)
+- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:645`)
 
 ### G3 libm-noncr
 
@@ -105,13 +105,22 @@ Other entries: `rj_arith_v_mfma_f32_16x16x16_bf16_w64_gfx90a` (0; 1; 7), `rj_ari
 
 A G4 row is covered when its (entry, mode) is NaN-free for its calls: `nan_freedom` loose, or per-call with mode 2 rejecting every input set of a nan-observed row. Open rows are on bit-exact paths (none) or undecided (unknown; per-call candidate rows).
 
-| Mode | G4 observed covered | G4 observed open | G4 candidate covered | G4 candidate open |
-|---|---|---|---|---|
-| 0 | 107 / 107 (100.0%) | 0 / 107 (0.0%) | 1,321 / 1,321 (100.0%) | 0 / 1,321 (0.0%) |
-| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 419 / 1,143 (36.7%) | 724 / 1,143 (63.3%) |
-| 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) |
-| 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) |
-| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 307 / 1,180 (26.0%) | 873 / 1,180 (74.0%) |
+| Mode | G4 observed covered | G4 observed open | G4 candidate covered | G4 candidate verified | G4 candidate open |
+|---|---|---|---|---|---|
+| 0 | 107 / 107 (100.0%) | 0 / 107 (0.0%) | 1,321 / 1,321 (100.0%) | 0 / 1,321 (0.0%) | 0 / 1,321 (0.0%) |
+| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 419 / 1,143 (36.7%) | 0 / 1,143 (0.0%) | 724 / 1,143 (63.3%) |
+| 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) | 0 / 674 (0.0%) |
+| 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) | 0 / 248 (0.0%) |
+| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 307 / 1,180 (26.0%) | 0 / 1,180 (0.0%) | 873 / 1,180 (74.0%) |
+
+#### G4 rows verified against the oracle (pinned build)
+
+`oracle_verified` of the nan-candidate rows of modes 2 and 3 (bit-exact, `nan_freedom` none), copied from `inventory/g4_verification.json` (`tools/g4_verification.py`, checked by `scripts/ci.sh`). A row is verified when every oracle record of its entry replays through the Lean mirror (`scripts/run_vectors.sh`; notTranslated only in decided gaps of other modes) and its rc-0 records of the mode exercise NaN inputs: two distinct NaNs in one element position when the entry has two or more floating-point inputs (basis nan-pair; the oracle generator's `nan_pair` category), a NaN in its one floating-point input (nan-input), or, without a floating-point input, no written NaN (no-fp-input). The NaN the pinned binary selects is then the one the Lean kernel computes, for this build: a re-pin re-verifies (SPEC 10 G4, "re-probed on every re-pin").
+
+| Mode | Rows | Verified nan-pair | Verified nan-input | Verified no-fp-input | Not verified |
+|---|---|---|---|---|---|
+| 2 | 674 | 474 / 674 (70.3%) | 178 / 674 (26.4%) | 22 / 674 (3.3%) | 0 / 674 (0.0%) |
+| 3 | 248 | 172 / 248 (69.4%) | 56 / 248 (22.6%) | 20 / 248 (8.1%) | 0 / 248 (0.0%) |
 
 #### Open G4 rows (NaN-input verification work)
 
@@ -120,17 +129,11 @@ Host FP arithmetic on paths whose NaN bits are constrained: each open row needs 
 | Mode | Open rows | nan-observed by nan_freedom | nan-candidate by nan_freedom |
 |---|---|---|---|
 | 1 | 724 | - | per-call 49, none 650, unknown 25 |
-| 2 | 674 | - | none 674 |
-| 3 | 248 | - | none 248 |
 | 7 | 875 | none 2 | none 784, unknown 89 |
 
 Open nan-observed rows: `rj_arith_v_wmma_f32_16x16x32_f16_w32` (7), `rj_arith_v_wmma_f16_16x16x32_f16_w32` (7)
 
 Open mode-1 nan-candidate rows of gfx1250-reachable entries (58): `rj_arith_s_add_f16_gfx1250`, `rj_arith_s_add_f32_gfx1250`, `rj_arith_s_fmaak_f32_gfx1250`, `rj_arith_s_fmac_f32_gfx1250`, `rj_arith_s_fmamk_f32_gfx1250`, `rj_arith_s_mul_f16_gfx1250`, `rj_arith_s_mul_f32_gfx1250`, `rj_arith_s_sub_f16_gfx1250`, `rj_arith_s_sub_f32_gfx1250`, `rj_arith_v_add_f32_w32_gfx1250`, `rj_arith_v_ceil_f64_w32_gfx12`, `rj_arith_v_cvt_f16_bf8_w32`, `rj_arith_v_cvt_f16_fp8_w32`, `rj_arith_v_cvt_f32_fp8_w32_gfx1250`, `rj_arith_v_cvt_f32_ubyte0_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte1_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte2_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte3_w32_gfx12`, `rj_arith_v_cvt_off_f32_i4_w32_gfx12`, `rj_arith_v_cvt_pk_f16_bf8_w32`, `rj_arith_v_cvt_pk_f16_fp8_w32`, `rj_arith_v_dual_add_f32_w32_gfx1250`, `rj_arith_v_dual_add_f64_w32_gfx1250`, `rj_arith_v_dual_fma_f32_w32_gfx1250`, `rj_arith_v_dual_fmaak_f32_w32_gfx12`, `rj_arith_v_dual_fmac_f32_w32_gfx1250`, `rj_arith_v_dual_fmamk_f32_w32_gfx12`, `rj_arith_v_dual_max_num_f32_w32_gfx1250`, `rj_arith_v_dual_min_num_f32_w32_gfx1250`, `rj_arith_v_dual_mul_f32_w32_gfx1250`, `rj_arith_v_dual_sub_f32_w32_gfx1250`, `rj_arith_v_dual_subrev_f32_w32_gfx1250`, `rj_arith_v_exp_f16_w32_gfx1250`, `rj_arith_v_floor_f64_w32_gfx12`, `rj_arith_v_fma_dx9_zero_f32_w32_gfx12`, `rj_arith_v_fma_f16_w32_gfx12`, `rj_arith_v_fma_f32_w32_gfx12`, `rj_arith_v_fma_mix_f32_w32_gfx12`, `rj_arith_v_fma_mixhi_f16_w32_gfx12`, `rj_arith_v_fma_mixlo_f16_w32_gfx12`, `rj_arith_v_fract_f16_w32_gfx12`, `rj_arith_v_fract_f32_w32_gfx12`, `rj_arith_v_fract_f64_w32_gfx12`, `rj_arith_v_frexp_mant_f64_w32_gfx12`, `rj_arith_v_ldexp_f16_w32_gfx12`, `rj_arith_v_log_f16_w32_gfx1250`, `rj_arith_v_max_num_f32_w32_gfx1250`, `rj_arith_v_maximum_f32_w32_gfx1250`, `rj_arith_v_min_num_f32_w32_gfx1250`, `rj_arith_v_minimum_f32_w32_gfx1250`, `rj_arith_v_mul_f32_w32_gfx1250`, `rj_arith_v_pk_add_f16_w32_gfx12`, `rj_arith_v_pk_fma_f16_w32_gfx12`, `rj_arith_v_pk_fmac_f16_w32_gfx12`, `rj_arith_v_rcp_iflag_f32_w32_gfx1250`, `rj_arith_v_sub_f32_w32_gfx1250`, `rj_arith_v_subrev_f32_w32_gfx1250`, `rj_arith_v_trunc_f64_w32_gfx12`
-
-Open mode-2 nan-candidate rows of gfx1250-reachable entries (41): `rj_arith_v_ceil_f64_w32_gfx12`, `rj_arith_v_cvt_f16_bf8_w32`, `rj_arith_v_cvt_f16_fp8_w32`, `rj_arith_v_cvt_f32_fp8_w32_gfx1250`, `rj_arith_v_cvt_f32_ubyte0_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte1_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte2_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte3_w32_gfx12`, `rj_arith_v_cvt_off_f32_i4_w32_gfx12`, `rj_arith_v_cvt_pk_f16_bf8_w32`, `rj_arith_v_cvt_pk_f16_fp8_w32`, `rj_arith_v_dual_add_f32_w32_gfx1250`, `rj_arith_v_dual_add_f64_w32_gfx1250`, `rj_arith_v_dual_fma_f32_w32_gfx1250`, `rj_arith_v_dual_fmaak_f32_w32_gfx12`, `rj_arith_v_dual_fmac_f32_w32_gfx1250`, `rj_arith_v_dual_fmamk_f32_w32_gfx12`, `rj_arith_v_dual_max_num_f32_w32_gfx1250`, `rj_arith_v_dual_min_num_f32_w32_gfx1250`, `rj_arith_v_dual_sub_f32_w32_gfx1250`, `rj_arith_v_dual_subrev_f32_w32_gfx1250`, `rj_arith_v_floor_f64_w32_gfx12`, `rj_arith_v_fma_dx9_zero_f32_w32_gfx12`, `rj_arith_v_fma_f16_w32_gfx12`, `rj_arith_v_fma_f32_w32_gfx12`, `rj_arith_v_fma_mix_f32_w32_gfx12`, `rj_arith_v_fma_mixhi_f16_w32_gfx12`, `rj_arith_v_fma_mixlo_f16_w32_gfx12`, `rj_arith_v_fract_f16_w32_gfx12`, `rj_arith_v_fract_f32_w32_gfx12`, `rj_arith_v_fract_f64_w32_gfx12`, `rj_arith_v_frexp_mant_f64_w32_gfx12`, `rj_arith_v_ldexp_f16_w32_gfx12`, `rj_arith_v_max_num_f32_w32_gfx1250`, `rj_arith_v_maximum_f32_w32_gfx1250`, `rj_arith_v_min_num_f32_w32_gfx1250`, `rj_arith_v_minimum_f32_w32_gfx1250`, `rj_arith_v_pk_add_f16_w32_gfx12`, `rj_arith_v_pk_fma_f16_w32_gfx12`, `rj_arith_v_pk_fmac_f16_w32_gfx12`, `rj_arith_v_trunc_f64_w32_gfx12`
-
-Open mode-3 nan-candidate rows of gfx1250-reachable entries (16): `rj_arith_v_cvt_f16_bf8_w32`, `rj_arith_v_cvt_f16_fp8_w32`, `rj_arith_v_cvt_f32_fp8_w32_gfx1250`, `rj_arith_v_cvt_f32_ubyte0_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte1_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte2_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte3_w32_gfx12`, `rj_arith_v_cvt_off_f32_i4_w32_gfx12`, `rj_arith_v_cvt_pk_f16_bf8_w32`, `rj_arith_v_cvt_pk_f16_fp8_w32`, `rj_arith_v_fma_dx9_zero_f32_w32_gfx12`, `rj_arith_v_fma_f16_w32_gfx12`, `rj_arith_v_fma_mixhi_f16_w32_gfx12`, `rj_arith_v_fma_mixlo_f16_w32_gfx12`, `rj_arith_v_pk_fma_f16_w32_gfx12`, `rj_arith_v_pk_fmac_f16_w32_gfx12`
 
 Open mode-7 nan-candidate rows of gfx1250-reachable entries (106): `rj_arith_s_fmaak_f32_gfx1250`, `rj_arith_s_fmac_f32_gfx1250`, `rj_arith_s_fmamk_f32_gfx1250`, `rj_arith_v_add_f32_w32_gfx1250`, `rj_arith_v_add_f64_w32_gfx1250`, `rj_arith_v_ceil_f64_w32_gfx12`, `rj_arith_v_cvt_f16_bf8_w32`, `rj_arith_v_cvt_f16_fp8_w32`, `rj_arith_v_cvt_f32_fp8_w32_gfx1250`, `rj_arith_v_cvt_f32_ubyte0_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte1_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte2_w32_gfx12`, `rj_arith_v_cvt_f32_ubyte3_w32_gfx12`, `rj_arith_v_cvt_off_f32_i4_w32_gfx12`, `rj_arith_v_cvt_pk_f16_bf8_w32`, `rj_arith_v_cvt_pk_f16_fp8_w32`, `rj_arith_v_dual_add_f32_w32_gfx1250`, `rj_arith_v_dual_add_f64_w32_gfx1250`, `rj_arith_v_dual_fma_f32_w32_gfx1250`, `rj_arith_v_dual_fma_f64_w32_gfx1250`, `rj_arith_v_dual_fmaak_f32_w32_gfx12`, `rj_arith_v_dual_fmac_f32_w32_gfx1250`, `rj_arith_v_dual_fmamk_f32_w32_gfx12`, `rj_arith_v_dual_max_num_f32_w32_gfx1250`, `rj_arith_v_dual_min_num_f32_w32_gfx1250`, `rj_arith_v_dual_mul_f32_w32_gfx1250`, `rj_arith_v_dual_mul_f64_w32_gfx1250`, `rj_arith_v_dual_sub_f32_w32_gfx1250`, `rj_arith_v_dual_subrev_f32_w32_gfx1250`, `rj_arith_v_exp_f16_w32_gfx1250`, `rj_arith_v_floor_f64_w32_gfx12`, `rj_arith_v_fma_dx9_zero_f32_w32_gfx12`, `rj_arith_v_fma_f16_w32_gfx12`, `rj_arith_v_fma_f32_w32_gfx12`, `rj_arith_v_fma_f64_w32_gfx1250`, `rj_arith_v_fma_mix_f32_w32_gfx12`, `rj_arith_v_fma_mixhi_bf16_w32`, `rj_arith_v_fma_mixhi_f16_w32_gfx12`, `rj_arith_v_fma_mixlo_bf16_w32`, `rj_arith_v_fma_mixlo_f16_w32_gfx12`, `rj_arith_v_fmaak_f64_w32_gfx1250`, `rj_arith_v_fmac_f64_w32_gfx1250`, `rj_arith_v_fmamk_f64_w32_gfx1250`, `rj_arith_v_fract_f16_w32_gfx12`, `rj_arith_v_fract_f32_w32_gfx12`, `rj_arith_v_fract_f64_w32_gfx12`, `rj_arith_v_frexp_mant_f64_w32_gfx12`, `rj_arith_v_ldexp_f16_w32_gfx12`, `rj_arith_v_log_f16_w32_gfx1250`, `rj_arith_v_max_num_f32_w32_gfx1250`, `rj_arith_v_maximum_f32_w32_gfx1250`, `rj_arith_v_min_num_f32_w32_gfx1250`, `rj_arith_v_minimum_f32_w32_gfx1250`, `rj_arith_v_mul_f16_w32_gfx1250`, `rj_arith_v_mul_f32_w32_gfx1250`, `rj_arith_v_mul_f64_w32_gfx1250`, `rj_arith_v_mullit_f32_w32_gfx1250`, `rj_arith_v_pk_add_bf16_w32`, `rj_arith_v_pk_add_f16_w32_gfx12`, `rj_arith_v_pk_add_f32_w32_gfx1250`, `rj_arith_v_pk_add_f64_w32`, `rj_arith_v_pk_fma_bf16_w32`, `rj_arith_v_pk_fma_f16_w32_gfx12`, `rj_arith_v_pk_fma_f32_w32_gfx1250`, `rj_arith_v_pk_fma_f64_w32`, `rj_arith_v_pk_fmac_f16_w32_gfx12`, `rj_arith_v_pk_mul_bf16_w32`, `rj_arith_v_pk_mul_f16_w32_gfx1250`, `rj_arith_v_pk_mul_f32_w32_gfx1250`, `rj_arith_v_pk_mul_f64_w32`, `rj_arith_v_rcp_iflag_f32_w32_gfx1250`, `rj_arith_v_s_exp_f16_gfx1250`, `rj_arith_v_s_exp_f32_gfx1250`, `rj_arith_v_s_log_f16_gfx1250`, `rj_arith_v_s_log_f32_gfx1250`, `rj_arith_v_s_rcp_f16_gfx1250`, `rj_arith_v_s_rcp_f32_gfx1250`, `rj_arith_v_s_rsq_f16_gfx1250`, `rj_arith_v_s_rsq_f32_gfx1250`, `rj_arith_v_s_sqrt_f16_gfx1250`, `rj_arith_v_s_sqrt_f32_gfx1250`, `rj_arith_v_sub_f32_w32_gfx1250`, `rj_arith_v_subrev_f16_w32_gfx1250`, `rj_arith_v_subrev_f32_w32_gfx1250`, `rj_arith_v_swmmac_bf16_16x16x64_bf16_w32`, `rj_arith_v_swmmac_bf16f32_16x16x64_bf16_w32`, `rj_arith_v_swmmac_f16_16x16x128_bf8_bf8_w32`, `rj_arith_v_swmmac_f16_16x16x128_bf8_fp8_w32`, `rj_arith_v_swmmac_f16_16x16x128_fp8_bf8_w32`, `rj_arith_v_swmmac_f16_16x16x128_fp8_fp8_w32`, `rj_arith_v_swmmac_f16_16x16x64_f16_w32`, `rj_arith_v_swmmac_f32_16x16x128_bf8_bf8_w32`, `rj_arith_v_swmmac_f32_16x16x128_bf8_fp8_w32`, `rj_arith_v_swmmac_f32_16x16x128_fp8_bf8_w32`, `rj_arith_v_swmmac_f32_16x16x128_fp8_fp8_w32`, `rj_arith_v_swmmac_f32_16x16x64_bf16_w32`, `rj_arith_v_swmmac_f32_16x16x64_f16_w32`, `rj_arith_v_tanh_bf16_w32_gfx1250`, `rj_arith_v_tanh_f16_w32_gfx1250`, `rj_arith_v_tanh_f32_w32_gfx1250`, `rj_arith_v_trunc_f64_w32_gfx12`, `rj_arith_v_wmma_bf16_16x16x32_bf16_w32`, `rj_arith_v_wmma_bf16f32_16x16x32_bf16_w32`, `rj_arith_v_wmma_f16_16x16x32_f16_w32`, `rj_arith_v_wmma_f32_16x16x32_bf16_w32`, `rj_arith_v_wmma_f32_16x16x32_f16_w32`
 

@@ -77,7 +77,11 @@ together with a rule):
                   names the forwarding shape (kind and target). status: the entry's status in
                   inventory/lean_status.json (not-started, failing, partial or passing;
                   tools/lean_status.py: registered rjtest mirror and vector results),
-                  "not-started" when that file is absent.
+                  "not-started" when that file is absent. Utility entries (category utility:
+                  no int f(uint64_t flags, ...) contract, so no rjtest mirror or vectors) have
+                  status "utility" and no mirror; kernel and kernel_module name the Lean def
+                  under RjArith/ (outside RjArith/Api) whose doc comment's first line names the
+                  entry in backticks, when one exists.
   verification    upstream_vectors: per-entry record count from the V1 manifest (a
                   records_by_entry map at top level or under "entries"; entries missing from the
                   map count 0); without such a map, 0 for entries the manifest lists as not
@@ -317,7 +321,12 @@ output's bytes little-endian), plus why when unknown:
              (pk, F16/BF16 WMMA) split per element by the width.
 G4 rows (gaps.jsonl, SPEC 3 "Effect on gaps") carry nan_freedom (of their (entry, mode)) and
 covered_by_nan_freedom: true for loose, and for per-call nan-observed rows all of whose input sets
-mode 2 rejects; false otherwise (a per-call nan-candidate row spans every input set).
+mode 2 rejects; false otherwise (a per-call nan-candidate row spans every input set). The
+nan-candidate rows of modes 2 and 3 that inventory/g4_verification.json (tools/g4_verification.py)
+lists carry oracle_verified (its verified: the row's rc-0 oracle records hold NaN inputs, two
+distinct NaNs in one element position when the entry has two or more floating-point inputs, and
+every oracle record of the entry replays through its Lean mirror) and oracle_basis (nan-pair,
+nan-input or no-fp-input). A verified row holds for the pinned build; a re-pin re-verifies it.
 
 gfx1250 classification (gfx1250_coverage.jsonl): class_final carries non-arith, vm-arith and
 unclassified from M7 class_static. For rj-arith instructions, entries = rj_wave32_reachable:
@@ -648,6 +657,12 @@ class Db:
         status_path = os.path.join(os.path.dirname(db), 'lean_status.json')
         self.lean_status = (load_json(status_path)['entries'] if os.path.exists(status_path)
                             else {})
+        verification_path = os.path.join(os.path.dirname(db), 'g4_verification.json')
+        self.g4_verification = {}
+        if os.path.exists(verification_path):
+            for e, ms in load_json(verification_path)['rows'].items():
+                for m, v in ms.items():
+                    self.g4_verification[(e, int(m))] = v
 
 
 # ---------------------------------------------------------------- primitives
@@ -2042,6 +2057,9 @@ def build_gaps(db, nan, nan_line, spec_path, freedom):
             f = freedom[(g['entry'], g['mode'])][0]
             g['nan_freedom'] = f
             g['covered_by_nan_freedom'] = g4_covered(db, g, f)
+            v = db.g4_verification.get((g['entry'], g['mode']))
+            if v is not None and g['kind'] == 'nan-candidate':
+                g['oracle_verified'], g['oracle_basis'] = v['verified'], v['basis']
     counts = collections.Counter(g['gap'] for g in generated)
     by_kind = collections.defaultdict(collections.Counter)
     for g in generated:
@@ -2099,6 +2117,46 @@ def lean_mirrors():
     return {e: declared.get(e, (f'RjArith.Api.{e}', mod)) for e, mod in listed.items()}
 
 
+LEAN_DOC_DEF = re.compile(r'/--((?:(?!-/).)*)-/\s*(?:@\[[^\]]*\]\s*)?'
+                          r'(?:(?:private|protected|noncomputable|partial)\s+)*def\s+([\w.]+)', re.S)
+
+
+def lean_scopes(text):
+    """The namespaces open at the end of text (LEAN_SCOPE, as lean_mirrors tracks them)."""
+    scopes = []
+    for line in text.splitlines():
+        m = LEAN_SCOPE.match(line)
+        if m and m.group(1) == 'end':
+            if scopes:
+                scopes.pop()
+        elif m:
+            scopes.append(m.group(2) if m.group(1) == 'namespace' else '')
+    return [x for x in scopes if x]
+
+
+def lean_utility_kernels(utilities):
+    """utility entry -> (declared name, module) of the first def under RjArith/ outside
+    RjArith/Api whose doc comment's first line names the entry in backticks."""
+    base, found = path('RjArith'), {}
+    for dirpath, dirs, files in sorted(os.walk(base)):
+        dirs.sort()
+        if os.path.relpath(dirpath, base).split(os.sep)[0] == 'Api':
+            continue
+        for name in sorted(f for f in files if f.endswith('.lean')):
+            p = os.path.join(dirpath, name)
+            text = read_text(p)
+            named = [u for u in utilities if f'`{u}`' in text]
+            if not named:
+                continue
+            module = 'RjArith.' + os.path.relpath(p, base)[:-len('.lean')].replace(os.sep, '.')
+            for d in LEAN_DOC_DEF.finditer(text):
+                first = d.group(1).split('\n', 1)[0]
+                for u in named:
+                    if f'`{u}`' in first and u not in found:
+                        found[u] = ('.'.join(lean_scopes(text[:d.start()]) + [d.group(2)]), module)
+    return found
+
+
 def kernel_source(db, e):
     """The final entry after public forwards."""
     seen, cur = set(), e
@@ -2111,7 +2169,7 @@ def kernel_source(db, e):
     return cur
 
 
-def lean_record(db, e, mirrors):
+def lean_record(db, e, mirrors, utility, kernels):
     """The lean record of entry e; see the module docstring."""
     own = db.impl[e]['forwards_to']
     if own['kind'] == 'public':
@@ -2120,11 +2178,16 @@ def lean_record(db, e, mirrors):
         strategy = f'{own["kind"]} {own["name"]}'
     else:
         strategy = 'inline'
-    rec = {'mirror': f'RjArith.Api.{e}', 'strategy': strategy, 'status': 'not-started'}
+    if utility:
+        rec = {'strategy': strategy, 'status': 'utility'}
+        if e in kernels:
+            rec['kernel'], rec['kernel_module'] = kernels[e]
+    else:
+        rec = {'mirror': f'RjArith.Api.{e}', 'strategy': strategy, 'status': 'not-started'}
     cur = kernel_source(db, e)
     if cur != e:
         rec['kernel_source'] = cur
-    if e in db.lean_status:
+    if not utility and e in db.lean_status:
         rec['status'] = db.lean_status[e]['status']
         if db.lean_status[e]['registered'] and e in mirrors:
             rec['mirror'], rec['mirror_module'] = mirrors[e]
@@ -2273,6 +2336,7 @@ def build(db, text, gaps_rows, prim_ids, freedom):
             gap_by_pair[(g['entry'], g['mode'])].append((g['gap'], g['kind']))
     encodings = {g['instruction']: g['xml_encodings'] for g in db.gfx}
     mirrors = lean_mirrors()
+    kernels = lean_utility_kernels([r['entry'] for r in db.entries if r['category'] != 'arithmetic'])
     man = db.manifest or {}
     counts = man.get('records_by_entry') or (man.get('entries') or {}).get('records_by_entry')
     not_exercised = set((man.get('entries') or {}).get('not_exercised', []))
@@ -2375,7 +2439,7 @@ def build(db, text, gaps_rows, prim_ids, freedom):
             r['closure']['dynamic_size'] = dyn_sizes
             r['operands'] = operands(db, text, e, ok)
         r['gaps'] = sorted({gid for m in MODES for gid, _ in gap_by_pair.get((e, m), [])})
-        r['lean'] = lean_record(db, e, mirrors)
+        r['lean'] = lean_record(db, e, mirrors, utility, kernels)
         if counts is not None:
             vectors = counts.get(e, 0)
         elif e in not_exercised:
@@ -2548,7 +2612,7 @@ def views(db, mapping, coverage, views_dir):
                        compat.get('consistent', ''), r['closure']['static_size'],
                        r['closure']['host_fp'], ' '.join(r['closure']['libm_shipped']),
                        ' '.join(r['primitives']['static']), ' '.join(r['gaps']),
-                       r['lean']['mirror'], r['lean'].get('mirror_module', ''),
+                       r['lean'].get('mirror', ''), r['lean'].get('mirror_module', ''),
                        r['lean']['status'], r['verification']['exhaustive_candidate'],
                        r['verification']['exhaustive_bits'], r['verification']['upstream_vectors']])
     write_csv(os.path.join(views_dir, 'semantic_mapping.csv'), header, rows)
@@ -2617,6 +2681,11 @@ def main():
     print('G4 covered/open by mode: ' + ', '.join(
         f'{m} {k.split("-")[1]} {g4[(m, k, True)]}/{g4[(m, k, False)]}'
         for m in SEM_MODES for k in ('nan-observed', 'nan-candidate') if g4[(m, k, True)] + g4[(m, k, False)]))
+    ver = collections.Counter((g['mode'], g['oracle_verified']) for g in gaps_rows
+                              if 'oracle_verified' in g)
+    print('G4 oracle-verified/unverified by mode (inventory/g4_verification.json): ' + (', '.join(
+        f'{m} {ver[(m, True)]}/{ver[(m, False)]}' for m in SEM_MODES
+        if ver[(m, True)] + ver[(m, False)]) or 'none'))
     print('gfx1250 class_final: ' + ', '.join(
         f'{k} {v}' for k, v in collections.Counter(c['class_final'] for c in coverage).most_common()))
     return 0

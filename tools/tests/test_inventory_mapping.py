@@ -54,12 +54,25 @@ assert r['mirror_module'] == 'RjArith.Api.MathUnary', r
 status_path = os.path.join(os.path.dirname(os.path.abspath(db)), 'lean_status.json')
 lean_status = json.load(open(status_path))['entries'] if os.path.exists(status_path) else {}
 for e, r in mapping.items():
-    want = lean_status[e]['status'] if e in lean_status else 'not-started'
+    want = ('utility' if r['utility'] else
+            lean_status[e]['status'] if e in lean_status else 'not-started')
     assert r['lean']['status'] == want, (e, r['lean']['status'], want)
     registered = e in lean_status and lean_status[e]['registered']
     assert ('mirror_module' in r['lean']) == registered, (e, r['lean'])
+    assert ('mirror' in r['lean']) != r['utility'], (e, r['lean'])
 assert all(r['lean']['status'] in ('not-started', 'failing', 'partial', 'passing')
-           for r in mapping.values())
+           for r in mapping.values() if not r['utility'])
+# Utility entries (no int f(uint64_t flags, ...) contract, so no rjtest mirror): the sampler
+# utilities of image_lod.cpp name the kernels whose doc comments name them
+# (RjArith/Amdgpu/Graphics/ImageLod.lean); rj_arith_limit_cpu_flags has none (CPU level 0 pinned).
+u = mapping['rj_arith_detail_image_footprint']['lean']
+assert (u['kernel'], u['kernel_module']) == ('RjArith.Amdgpu.Graphics.imageFootprint',
+                                             'RjArith.Amdgpu.Graphics.ImageLod'), u
+u = mapping['rj_arith_detail_image_mip_fraction']['lean']
+assert (u['kernel'], u['kernel_module']) == ('RjArith.Amdgpu.Graphics.mipFraction',
+                                             'RjArith.Amdgpu.Graphics.ImageLod'), u
+u = mapping['rj_arith_limit_cpu_flags']['lean']
+assert u['status'] == 'utility' and 'kernel' not in u and 'mirror' not in u, u
 assert b['gaps'] == [] and not b['closure']['host_fp'] and b['closure']['libm_shipped'] == []
 assert b['modes']['2']['support'] == 'ok' and tier('rj_arith_v_bitop3_b32_w32', 2) != 'rejected'
 assert tier('rj_arith_v_bitop3_b32_w32', 0) == 'loose'
@@ -429,6 +442,18 @@ g4 = [g for g in gaps if g.get('gap') == 'G4' and g.get('entry')]
 assert all(g['covered_by_nan_freedom'] for g in g4 if g['mode'] == 0)
 assert sum(1 for g in g4 if g['mode'] == 2 and not g['covered_by_nan_freedom']) == 674
 assert sum(1 for g in g4 if g['mode'] == 3 and not g['covered_by_nan_freedom']) == 248
+# inventory/g4_verification.json (tools/g4_verification.py) lists exactly those nan-candidate rows;
+# their oracle_verified is its verified.
+ver_path = os.path.join(os.path.dirname(os.path.abspath(db)), 'g4_verification.json')
+if os.path.exists(ver_path):
+    ver = json.load(open(ver_path))['rows']
+    for g in g4:
+        v = ver.get(g['entry'], {}).get(str(g['mode']))
+        if g['kind'] == 'nan-candidate' and g['mode'] in (2, 3):
+            assert v and g['oracle_verified'] is v['verified'], (g['id'], v)
+            assert g['oracle_basis'] == v['basis'], g['id']
+        else:
+            assert v is None and 'oracle_verified' not in g, g['id']
 
 # Primitives: the 23 survey groups are present.
 survey = ['bit-layer', 'decode', 'parametric-rounding', 'stochastic-narrowing', 'exact-fma',

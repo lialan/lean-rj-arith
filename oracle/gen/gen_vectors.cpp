@@ -11,6 +11,9 @@
 // Plan (stdin), one entry block after another:
 //   E <entry index> <entry name> <seed> <fill>...   one fill token per operand (below)
 //   C <index> <flags> <control> <exec> <inputs>     one call; hex numbers, inputs 0..8, 16..24
+//   N <index> <flags> <control> <exec> <pattern> <nan>...
+//                                                   a nan_pair call (below): input set 0, then
+//                                                   per operand "-" or <format>.<slot>
 // Per call the word stream (std::minstd_rand high bits, probe_inputs.h next32) is seeded from
 // (seed, index) and warmed up; inputs 4..8 are the M8 probe's constant input sets (every word
 // 0x7fc00000, 0x7f800001, 1, 0 or 0xffffffff, specials off). Then every operand gets fresh caller
@@ -28,6 +31,12 @@
 // sets"): the call's struct inputs, node stride, fetch mask and cube sources come from one
 // correlated draw made before the operands are filled; the other operands are filled as above
 // with density 0.
+// nan_pair calls (tools/gen_vectors.py, nan_pair): after the fill, an operand <format>.<slot>
+// (format f16 bf16 f32 f64 fp8 bf8 fp8n bf8n) holds a NaN in every element: element k (the
+// fill's element order: VGPR word r * lanes + l, then the elements of the word, lowest first;
+// 64-bit elements (r / 2) * lanes + l) gets NAN_<format>[(k + base + slot * step) mod n] with
+// (base, step) = NAN_PATTERN[pattern]. Scalar values, pointer outputs and pointer inputs number
+// their elements from 0 in the same way.
 // Caller memory: CAPV VGPRs per VGPR operand (pointer array ending at a guard page), element
 // arrays of NELEM elements ending at a guard page, single pointees of one element. A reference
 // execution that needs more than the caller memory holds fails the call (counted, not recorded).
@@ -51,6 +60,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <iterator>
 #include <map>
 #include <string>
 #include <unordered_set>
@@ -164,6 +174,47 @@ const uint64_t SP_BF8N[] = {0x00, 0x80, 0x01, 0x81, 0x03, 0x83, 0x04, 0x84, 0x7f
 const uint64_t SP_E8M0[] = {0x00, 0x01, 0x7e, 0x7f, 0x80, 0x81, 0xfe, 0xff};
 
 template <size_t N> uint64_t pick(const uint64_t (&t)[N]) { return t[next32() % N]; }
+
+// ---- nan_pair NaNs -----------------------------------------------------------------------
+// Quiet and signalling NaNs alternate (q, s, q, s, ...) with varied signs and payloads, so step
+// 1 pairs a quiet with a signalling NaN and step 2 two of a kind. The FP32 NaNs' 16-bit halves
+// are FP16 NaNs (the low halves alternate in kind as well). OCP E4M3 has two NaNs (S.1111.111),
+// which differ in sign only, so step 2 gives two FP8 operands the same NaN; FNUZ has one (0x80).
+const uint64_t NAN_F16[] = {0x7e01, 0xfc01, 0xfe55, 0x7d5a, 0x7fff, 0xfdff, 0xfe00, 0x7c01};
+const uint64_t NAN_BF16[] = {0x7fc1, 0xff81, 0xffd5, 0x7fa5, 0x7fff, 0xffbf, 0xffc0, 0x7f81};
+const uint64_t NAN_F32[] = {0x7fc07e01, 0xff80fc01, 0xffd5fd55, 0x7fa57e5a,
+                            0x7fffffff, 0xff81fe00, 0xffc07c01, 0x7f807fff};
+const uint64_t NAN_F64[] = {0x7ff8000000000001, 0xfff0000000000001, 0xfffaaaaa55555555,
+                            0x7ff4000000000000, 0x7fffffffffffffff, 0xfff7ffffffffffff,
+                            0xfff8000000000000, 0x7ff0deadbeef0001};
+const uint64_t NAN_FP8[] = {0x7f, 0xff};
+const uint64_t NAN_BF8[] = {0x7e, 0xfd, 0xff, 0x7d, 0xfe, 0x7f};
+const uint64_t NAN_FNUZ[] = {0x80};
+const int NAN_PATTERN[][2] = {{0, 1}, {1, 1}, {2, 2}, {3, 2}}; // (base, step)
+
+struct NanSpec {
+  int fill = F_NONE; // F_NONE: the operand keeps its fill
+  int slot = 0;
+};
+
+struct NanTable {
+  const uint64_t *v;
+  size_t n;
+};
+
+NanTable nan_table(int fill) {
+  switch (fill) {
+  case F_F16: return {NAN_F16, std::size(NAN_F16)};
+  case F_BF16: return {NAN_BF16, std::size(NAN_BF16)};
+  case F_F32: return {NAN_F32, std::size(NAN_F32)};
+  case F_F64: return {NAN_F64, std::size(NAN_F64)};
+  case F_FP8: return {NAN_FP8, std::size(NAN_FP8)};
+  case F_BF8: return {NAN_BF8, std::size(NAN_BF8)};
+  case F_FP8N:
+  case F_BF8N: return {NAN_FNUZ, std::size(NAN_FNUZ)};
+  default: return {nullptr, 0};
+  }
+}
 
 int width(int fill) {
   switch (fill) {
@@ -996,11 +1047,98 @@ void fill_operand(const Entry &e, int i, const FillSpec &f, int density, rec::Ar
   }
 }
 
+// The nan_pair NaN of element k (comment at the top).
+uint64_t nan_value(const NanSpec &s, int pattern, uint64_t k) {
+  const NanTable t = nan_table(s.fill);
+  const uint64_t i = k + (uint64_t)NAN_PATTERN[pattern][0] + (uint64_t)s.slot * NAN_PATTERN[pattern][1];
+  return t.v[i % t.n];
+}
+
+// Overwrite `count` 32-bit words (row-major, `lanes` per row) with NaNs of s's format; 64-bit
+// elements take rows 2r (low) and 2r + 1 of a lane.
+void nan_words(uint32_t *w, int rows, int lanes, const NanSpec &s, int pattern) {
+  const int bits = width(s.fill);
+  if (bits == 64) {
+    for (int r = 0; r + 1 < rows; r += 2) {
+      for (int l = 0; l < lanes; ++l) {
+        const uint64_t v = nan_value(s, pattern, (uint64_t)(r / 2) * lanes + l);
+        w[r * lanes + l] = (uint32_t)v;
+        w[(r + 1) * lanes + l] = (uint32_t)(v >> 32);
+      }
+    }
+    return;
+  }
+  const uint32_t emask = bits == 32 ? ~0u : (1u << bits) - 1;
+  const int per = 32 / bits;
+  for (int i = 0; i < rows * lanes; ++i) {
+    for (int b = 0; b < per; ++b) {
+      const uint32_t v = (uint32_t)nan_value(s, pattern, (uint64_t)i * per + b) & emask;
+      w[i] = (w[i] & ~(emask << (b * bits))) | v << (b * bits);
+    }
+  }
+}
+
+// The nan_pair overwrite of operand i after fill_operand: every element of the operand a NaN.
+void nan_operand(const Entry &e, int i, const NanSpec &s, int pattern, rec::Args &a) {
+  const Operand &d = e.op[i];
+  const int lanes = e.lanes ? e.lanes : 1;
+  const int bits = width(s.fill);
+  switch (d.kind) {
+  case rec::K_VIN:
+  case rec::K_VOUT: nan_words(MEM.vgpr[i], CAPV, lanes, s, pattern); return;
+  case rec::K_SIN: {
+    uint32_t w[2] = {(uint32_t)a.val[i], (uint32_t)(a.val[i] >> 32)};
+    if (d.size == 8 && bits == 64) {
+      nan_words(w, 2, 1, s, pattern);
+    } else {
+      nan_words(w, 1, d.size == 8 ? 2 : 1, s, pattern);
+    }
+    a.val[i] = d.size == 8 ? (uint64_t)w[1] << 32 | w[0] : d.size == 2 ? w[0] & 0xffff : w[0];
+    return;
+  }
+  case rec::K_SOUT:
+  case rec::K_PIN: {
+    if (d.size % 4 != 0 && !(d.size == 2 && bits <= 16)) die("nan_pair operand size", d.name);
+    unsigned char *p = (unsigned char *)a.ptr[i];
+    const size_t bytes = (size_t)(MEM.eend[i] - p);
+    if (d.size == 2) {
+      for (size_t k = 0; k < bytes / 2; ++k) {
+        uint32_t w = 0;
+        memcpy(&w, p + 2 * k, 2);
+        const uint32_t emask = (1u << bits) - 1;
+        for (int b = 0; b < 16; b += bits) {
+          const uint32_t v = (uint32_t)nan_value(s, pattern, k * (16 / bits) + b / bits) & emask;
+          w = (w & ~(emask << b)) | v << b;
+        }
+        memcpy(p + 2 * k, &w, 2);
+      }
+      return;
+    }
+    std::vector<uint32_t> w(bytes / 4);
+    memcpy(w.data(), p, w.size() * 4);
+    if (bits == 64) {
+      for (size_t k = 0; k + 1 < w.size(); k += 2) {
+        const uint64_t v = nan_value(s, pattern, k / 2);
+        w[k] = (uint32_t)v;
+        w[k + 1] = (uint32_t)(v >> 32);
+      }
+    } else {
+      nan_words(w.data(), 1, (int)w.size(), s, pattern);
+    }
+    memcpy(p, w.data(), w.size() * 4);
+    return;
+  }
+  default: die("nan_pair operand kind", d.name);
+  }
+}
+
 // ---- one entry ---------------------------------------------------------------------------
 
 struct Call {
   uint64_t index, flags, ctrl, exec;
   int density;
+  int pattern = -1;           // nan_pair calls: NAN_PATTERN index
+  std::vector<NanSpec> nan;   // nan_pair calls: one per operand
 };
 
 struct Block {
@@ -1053,6 +1191,7 @@ std::string run_block(const Block &b) {
       if (k == rec::K_EXEC) a.val[i] = c.exec;
       if (k == rec::K_IFLAGS || k == rec::K_CTRL) a.val[i] = c.ctrl;
       fill_operand(e, i, b.fills[i], density, a);
+      if (c.pattern >= 0 && c.nan[i].fill != F_NONE) nan_operand(e, i, c.nan[i], c.pattern, a);
     }
     const int mode = (int)(c.flags >> 16) & 7;
     const rec::Fail fail = rec::reference(e, a, c.flags, mode == 3 || mode == 7, base);
@@ -1148,6 +1287,33 @@ void run_isolated(const Block &b) {
   write_all(1, s.data(), s.size());
 }
 
+// N <index> <flags> <control> <exec> <pattern> <nan>... (comment at the top).
+Call parse_nan_call(const Block &b, char *line) {
+  Call c;
+  int used = 0;
+  if (b.id < 0 || sscanf(line, "N %" SCNu64 " %" SCNx64 " %" SCNx64 " %" SCNx64 " %d%n", &c.index,
+                         &c.flags, &c.ctrl, &c.exec, &c.pattern, &used) != 5 ||
+      c.pattern < 0 || c.pattern >= (int)std::size(NAN_PATTERN)) {
+    die("bad nan_pair line", line);
+  }
+  c.density = 0;
+  char *save = nullptr;
+  for (char *t = strtok_r(line + used, " ", &save); t; t = strtok_r(nullptr, " ", &save)) {
+    NanSpec s;
+    if (strcmp(t, "-") != 0) {
+      char *dot = strchr(t, '.');
+      if (!dot) die("bad nan_pair operand", t);
+      *dot = 0;
+      s.fill = parse_fill(t).fill;
+      s.slot = atoi(dot + 1);
+      if (!nan_table(s.fill).n || s.slot < 0) die("bad nan_pair operand", t);
+    }
+    c.nan.push_back(s);
+  }
+  if ((int)c.nan.size() != rec::ENTRIES[b.id].nop) die("nan_pair operand count", line);
+  return c;
+}
+
 } // namespace
 
 int main(int argc, char **) {
@@ -1187,6 +1353,8 @@ int main(int argc, char **) {
         die("bad call line", line);
       }
       b.calls.push_back(c);
+    } else if (line[0] == 'N') {
+      b.calls.push_back(parse_nan_call(b, line));
     } else if (len) {
       die("bad plan line", line);
     }

@@ -13,10 +13,12 @@ Reports (each starts with the generated-file marker naming the upstream commit):
                                  compatibility resolution, planned Lean kernels
   semantic_dependency_audit.md   static/dynamic closures, primitives, unattached functions
   host_dependency_audit.md       host FP and libm by mode, NaN-payload evidence, NaN freedom per
-                                 mode, output element layouts, G4 coverage by NaN freedom
+                                 mode, output element layouts, G4 coverage by NaN freedom and
+                                 oracle verification
   gfx1250_coverage_report.md     final classification, arithmetic vs total ISA coverage
-  semantic_gap_report.md         G1-G6, generated gap rows (G4 covered by NaN freedom or open),
-                                 modelable notes
+  semantic_gap_report.md         G1-G6, generated gap rows (G4 covered by NaN freedom, verified
+                                 against the oracle for the pinned build, or open), modelable
+                                 notes
   qualification_report.md        qualification tiers per mode and suffix, ambiguous matches
   batch_candidates.md            Batch 1 / 1b candidates, exhaustive candidates
   translation_progress.md        Lean status per family and per batch (lean.status, copied from
@@ -426,8 +428,14 @@ def g4_rows(inv):
     return [g for g in inv.gaps if g.get('gap') == 'G4' and g.get('entry')]
 
 
+def g4_verified(g):
+    """An uncovered G4 row that inventory/g4_verification.json verifies (oracle_verified)."""
+    return not g['covered_by_nan_freedom'] and g.get('oracle_verified') is True
+
+
 def g4_coverage_table(inv, S, prefix):
-    """Mode x kind table of G4 rows covered by NaN freedom and open."""
+    """Mode x kind table of G4 rows covered by NaN freedom, verified against the oracle for the
+    pinned build (nan-candidate rows only) and open."""
     rows = []
     g4 = g4_rows(inv)
     for m in SEM_MODES:
@@ -435,12 +443,16 @@ def g4_coverage_table(inv, S, prefix):
         for kind in G4_KINDS:
             rs = [g for g in g4 if g['mode'] == m and g['kind'] == kind]
             cov = sum(1 for g in rs if g['covered_by_nan_freedom'])
+            ver = sum(1 for g in rs if g4_verified(g))
             k = kind.split('-')[1]
-            row += ([S.pct(f'{prefix}.m{m}.{k}.covered', cov, len(rs)),
-                     S.pct(f'{prefix}.m{m}.{k}.open', len(rs) - cov, len(rs))] if rs else ['-', '-'])
+            cells = [S.pct(f'{prefix}.m{m}.{k}.covered', cov, len(rs))] if rs else ['-']
+            if kind == 'nan-candidate':
+                cells += [S.pct(f'{prefix}.m{m}.{k}.verified', ver, len(rs))] if rs else ['-']
+            cells += [S.pct(f'{prefix}.m{m}.{k}.open', len(rs) - cov - ver, len(rs))] if rs else ['-']
+            row += cells
         rows.append(row)
     return table(['Mode', 'G4 observed covered', 'G4 observed open', 'G4 candidate covered',
-                  'G4 candidate open'], rows)
+                  'G4 candidate verified', 'G4 candidate open'], rows)
 
 
 def nan_freedom_section(inv, S):
@@ -483,8 +495,11 @@ def nan_freedom_section(inv, S):
     out.append(table(['Family', 'Output operands'], [[f, '; '.join(v)] for f, v in sorted(unk.items())]))
     out.append('\n## G4 rows covered by NaN freedom\n')
     out.append('SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or '
-               'per-call with mode 2 rejecting every input set of a nan-observed row; open rows '
-               'need NaN-input verification against the oracle.\n')
+               'per-call with mode 2 rejecting every input set of a nan-observed row. A '
+               'nan-candidate row of mode 2 or 3 is verified for the pinned build when '
+               '`inventory/g4_verification.json` verifies it against the oracle vectors '
+               '(`oracle_verified`; `reports/semantic_gap_report.md`); the other rows are open '
+               'and need NaN-input verification against the oracle.\n')
     out.append(g4_coverage_table(inv, S, 'g4'))
     return '\n'.join(out) + '\n'
 
@@ -806,13 +821,40 @@ def semantic_gap_report(inv, S):
 
 
 def g4_open_section(inv, S):
-    """G4 rows covered by NaN freedom and the open rows (NaN-input verification work)."""
+    """G4 rows covered by NaN freedom, verified against the oracle, and the open rows
+    (NaN-input verification work)."""
     out = ['### G4 and NaN freedom (SPEC 3)\n',
            'A G4 row is covered when its (entry, mode) is NaN-free for its calls: `nan_freedom` '
            'loose, or per-call with mode 2 rejecting every input set of a nan-observed row. Open '
            'rows are on bit-exact paths (none) or undecided (unknown; per-call candidate rows).\n']
     out.append(g4_coverage_table(inv, S, 'G4.free'))
-    g4 = [g for g in g4_rows(inv) if not g['covered_by_nan_freedom']]
+    out.append('\n#### G4 rows verified against the oracle (pinned build)\n')
+    out.append('`oracle_verified` of the nan-candidate rows of modes 2 and 3 (bit-exact, '
+               '`nan_freedom` none), copied from `inventory/g4_verification.json` '
+               '(`tools/g4_verification.py`, checked by `scripts/ci.sh`). A row is verified when '
+               'every oracle record of its entry replays through the Lean mirror '
+               '(`scripts/run_vectors.sh`; notTranslated only in decided gaps of other modes) and '
+               'its rc-0 records of the mode exercise NaN inputs: two distinct NaNs in one element '
+               'position when the entry has two or more floating-point inputs (basis nan-pair; '
+               'the oracle generator\'s `nan_pair` category), a NaN in its one floating-point '
+               'input (nan-input), or, without a floating-point input, no written NaN '
+               '(no-fp-input). The NaN the pinned binary selects is then the one the Lean kernel '
+               'computes, for this build: a re-pin re-verifies (SPEC 10 G4, "re-probed on every '
+               're-pin").\n')
+    rows = []
+    for m in SEM_MODES:
+        rs = [g for g in g4_rows(inv) if g['mode'] == m and 'oracle_verified' in g]
+        if not rs:
+            continue
+        c = collections.Counter(g['oracle_basis'] for g in rs if g4_verified(g))
+        rows.append([m, len(rs)]
+                    + [S.pct(f'G4.ver.m{m}.{b}', c[b], len(rs))
+                       for b in ('nan-pair', 'nan-input', 'no-fp-input')]
+                    + [S.pct(f'G4.ver.m{m}.unverified', len(rs) - sum(c.values()), len(rs))])
+    out.append(table(['Mode', 'Rows', 'Verified nan-pair', 'Verified nan-input',
+                      'Verified no-fp-input', 'Not verified'], rows) if rows else
+               'No row: `inventory/g4_verification.json` is absent.\n')
+    g4 = [g for g in g4_rows(inv) if not g['covered_by_nan_freedom'] and not g4_verified(g)]
     out.append('\n#### Open G4 rows (NaN-input verification work)\n')
     out.append('Host FP arithmetic on paths whose NaN bits are constrained: each open row needs its '
                'NaN results verified against the oracle (SPEC 10 G4).\n')
@@ -1079,6 +1121,13 @@ def translation_progress(inv, S):
         return [label, f'{len(recs):,}'] + [S.pct(f'{name}.{s}', c[s], len(recs)) for s in LEAN_STATUSES]
     head = ['Set', 'Entries'] + list(LEAN_STATUSES)
     out.append(table(head, [row('all', 'All arithmetic entries', arith)]))
+    util = [r for r in inv.mapping if r['utility']]
+    out.append(f'\nThe {len(util)} utility entries have no `int f(uint64_t flags, ...)` contract, so '
+               'no mirror and no vectors; their `lean.status` is utility and they are not counted '
+               'above: ' + ', '.join(
+                   f'{code(r["entry"])} (' + (f'kernel {code(r["lean"]["kernel"])}'
+                                              if 'kernel' in r['lean'] else 'no kernel') + ')'
+                   for r in util) + '.')
     out.append('\n## By family\n')
     fams = sorted({r['family'] for r in arith})
     out.append(table(['Family', 'Entries'] + list(LEAN_STATUSES),

@@ -239,8 +239,16 @@ that contract.
   unsound equivalence proofs possible.
 - **Effect on gaps.** G4 rows on NaN-free calls are covered by this rule. G4
   stays open for host-IEEE arithmetic on bit-exact paths, which needs
-  NaN-input verification against the oracle. Upstream finding U1 runs the
-  loose model in mode 7 and is therefore permitted.
+  NaN-input verification against the oracle. In the bit-exact modes 2 and 3,
+  `tools/g4_verification.py` does that verification for the pinned build. It
+  writes `inventory/g4_verification.json` and `oracle_verified` in
+  `gaps.jsonl`. A candidate row is verified when every oracle record of its
+  entry replays through the Lean mirror, and its records of that mode feed
+  NaNs into its floating-point inputs: two distinct NaNs in one element
+  position (the generator category `nan_pair`), one NaN when the entry has a
+  single floating-point input, and no written NaN when it has none. A
+  verified row is still a G4 row, and a re-pin verifies it again. Upstream
+  finding U1 runs the loose model in mode 7 and is therefore permitted.
 - **Refinements applied by the inventory (each frees fewer calls).** A loose
   resolution counts only if the executed functions (M5b) equal mode 0's, so a
   compatibility-specific policy handed to a loose kernel stays exact. A mode-7
@@ -256,8 +264,9 @@ that contract.
 - **Measured at the pin** (`reports/semantic_gap_report.md`): NaN-free calls are
   loose for all 4,064 entries in mode 0; in mode 1 669 loose and 167 per-call;
   in mode 7 512 loose; modes 2 and 3 none. G4: every observed row except two in
-  mode 7 is covered; open candidate rows remain 724 (mode 1), 674 (mode 2), 248
-  (mode 3) and 873 (mode 7).
+  mode 7 is covered. The uncovered candidate rows of mode 2 (674) and mode 3
+  (248) are all verified against the oracle for the pinned build. Candidate
+  rows remain open in mode 1 (724) and mode 7 (873).
 
 ## 4. Semantic variants and qualification
 
@@ -469,6 +478,12 @@ literal string `"unknown"`, never omitted):
   "verification": {"upstream_tests": "unknown", "differential": "unknown", "exhaustive": "n/a", "proofs": []}
 }
 ```
+
+A utility entry has no `int f(uint64_t flags, ...)` contract, so it has no
+`rjtest` mirror and no vectors. Its record carries `lean.status` `utility` and
+no mirror. Where a Lean kernel exists, `lean.kernel` and `lean.kernel_module`
+name it. `rj_arith_limit_cpu_flags` has none, because this specification pins
+CPU level 0.
 
 ### 7.3 Required summary statistics (all generated, each with its denominator)
 
