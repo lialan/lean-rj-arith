@@ -84,6 +84,12 @@ def packed (op : Op) (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vect
 /-- A packed operand that no source reads. -/
 def noSourcePacked : Vector (Vgpr 32) 4 := Vector.replicate 4 (Vector.replicate 32 0)
 
+/-- `packed<Op>` with the sources A and B (ADD, MUL, MIN_NUM, MAX_NUM).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f64_gfx1251.cpp:121-126 @ e74d2436 -/
+def packed2 (op : Op) (flags inst : BitVec 64) (exec : BitVec 32) (d a b : Vector (Vgpr 32) 4) :
+    Except RjError (Vector (Vgpr 32) 4) :=
+  packed op flags inst exec d a b noSourcePacked
+
 /-- Packed MIN_NUM of two NaNs without CLAMP is the canonical `+qNaN`. -/
 theorem packed_examples :
     let nan : Vector (Vgpr 32) 4 := Vector.replicate 4 (Vector.replicate 32 0xfff00001)

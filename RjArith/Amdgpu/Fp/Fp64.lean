@@ -484,13 +484,37 @@ def entry (target : BitVec 64) (op : Op) (cfg : Cfg) (flags inst : BitVec 64) (e
   fp64 op cfg (← prologue target flags inst) exec inst d a b c
 
 /-- A plain Wave64 entry point: `prologue target`, then `fp64Wave64 op cfg`.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:441-453 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:747-759 @ e74d2436 -/
 def entryWave64 (target : BitVec 64) (op : Op) (cfg : Cfg) (flags inst exec : BitVec 64)
     (d a b c : Vector (Vgpr 64) 2) : Except RjError (Vector (Vgpr 64) 2) := do
   fp64Wave64 op cfg (← prologue target flags inst) exec inst d a b c
 
 /-- A Wave64 operand that no source reads. -/
 def noSourceWave64 : Vector (Vgpr 64) 2 := Vector.replicate 2 (Vector.replicate 64 0)
+
+/-- A plain Wave32 entry point with the one source A.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:1070-1082 @ e74d2436 -/
+def entry1 (target : BitVec 64) (op : Op) (cfg : Cfg) (flags inst : BitVec 64) (exec : BitVec 32)
+    (d a : Vector (Vgpr 32) 2) : Except RjError (Vector (Vgpr 32) 2) :=
+  entry target op cfg flags inst exec d a noSource noSource
+
+/-- A plain Wave32 entry point with the sources A and B.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:426-438 @ e74d2436 -/
+def entry2 (target : BitVec 64) (op : Op) (cfg : Cfg) (flags inst : BitVec 64) (exec : BitVec 32)
+    (d a b : Vector (Vgpr 32) 2) : Except RjError (Vector (Vgpr 32) 2) :=
+  entry target op cfg flags inst exec d a b noSource
+
+/-- A plain Wave64 entry point with the one source A.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:1085-1097 @ e74d2436 -/
+def entry1Wave64 (target : BitVec 64) (op : Op) (cfg : Cfg) (flags inst exec : BitVec 64)
+    (d a : Vector (Vgpr 64) 2) : Except RjError (Vector (Vgpr 64) 2) :=
+  entryWave64 target op cfg flags inst exec d a noSourceWave64 noSourceWave64
+
+/-- A plain Wave64 entry point with the sources A and B.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:747-759 @ e74d2436 -/
+def entry2Wave64 (target : BitVec 64) (op : Op) (cfg : Cfg) (flags inst exec : BitVec 64)
+    (d a b : Vector (Vgpr 64) 2) : Except RjError (Vector (Vgpr 64) 2) :=
+  entryWave64 target op cfg flags inst exec d a b noSourceWave64
 
 /-- `cdna_unary<Op, true>` (gfx942 integral rounding, FRACT and FREXP_MANT): resolve
 Compatibility to strict, then the plain prologue and `fp64<Op, Rdna3, Cdna, AcceptExact>`.
