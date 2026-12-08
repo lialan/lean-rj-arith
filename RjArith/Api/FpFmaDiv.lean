@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.Frame
 import RjArith.Amdgpu.Fp.Mixed
+import RjArith.Amdgpu.Fp.Div
 
 /-!
 # FP FMA, division-helper and mixed-precision mirrors
@@ -477,10 +478,469 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:188-195 @ e74d2436 
 def rj_arith_v_fma_mixhi_bf16_w32 : Mirror :=
   mixedMirror32 .bf16 .high "excp_flag_user" looseModes01 (Fp.mixedBf16 .high)
 
+
+/-! ## Division helpers -/
+
+/-- The `d` output of a division helper: `r` VGPRs of element format `fmt` with freedom `free`. -/
+def divD {n r : Nat} (fmt : ElemFormat) (free : Freedom n) (d : Vector (Vgpr n) r) : Output n :=
+  .vgprs { name := "d", layout := ⟨fmt, r⟩, rep := d, free }
+
+/-- Modes 0, 1 and 7: CDNA entries resolving Compatibility to loose. -/
+def looseModes017 (flags inst : BitVec 64) : Bool :=
+  looseModes01 flags inst || semIs flags semCompatibility
+
+/-- gfx950 DIV_SCALE (`per-call` mode 1): loose in mode 0, and in mode 1 exactly when strict
+semantics would reject the call (OMOD or CLAMP encoded).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:306-339 @ e74d2436 -/
+def divScaleGfx950Loose (flags inst : BitVec 64) : Bool :=
+  semIs flags semLoose || (semIs flags semBestEffort && inst &&& (aluOmodMask ||| aluClamp) != 0)
+
+/-- Mirror template of the Wave32 DIV_SCALE entries (`d`, `condition`, `a`, `b`, `c`): `d` with
+the written EXEC lanes free in a loose call, and the condition mask.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:17-83 @ e74d2436 -/
+def divScaleMirror32 (fmt : ElemFormat) (r : Nat) (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 32 → BitVec 64 → Vector (Vgpr 32) r → Vector (Vgpr 32) r →
+      Vector (Vgpr 32) r → Vector (Vgpr 32) r → Except RjError (Vector (Vgpr 32) r × BitVec 32)) :
+    Mirror := fun f => do
+  let exec ← f.exec 32
+  let inst ← f.instructionFlags
+  let (d, condition) ← run f.flags exec inst (← f.vgprs "d" 32 r) (← f.vgprs "a" 32 r)
+    (← f.vgprs "b" 32 r) (← f.vgprs "c" 32 r)
+  return ⟨32, [divD fmt (fmaDivFree (loose f.flags inst) exec) d, Output.mask "condition" condition]⟩
+
+/-- Mirror template of the Wave64 DIV_SCALE entries.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:85-119 @ e74d2436 -/
+def divScaleMirror64 (fmt : ElemFormat) (r : Nat) (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 64 → BitVec 64 → Vector (Vgpr 64) r → Vector (Vgpr 64) r →
+      Vector (Vgpr 64) r → Vector (Vgpr 64) r → Except RjError (Vector (Vgpr 64) r × BitVec 64)) :
+    Mirror := fun f => do
+  let exec ← f.exec 64
+  let inst ← f.instructionFlags
+  let (d, condition) ← run f.flags exec inst (← f.vgprs "d" 64 r) (← f.vgprs "a" 64 r)
+    (← f.vgprs "b" 64 r) (← f.vgprs "c" 64 r)
+  return ⟨64, [divD fmt (fmaDivFree (loose f.flags inst) exec) d, Output.mask "condition" condition]⟩
+
+/-- Mirror template of the Wave32 DIV_FMAS entries (`d`, `a`, `b`, `c`, `condition`, status):
+`d` with the written EXEC lanes free in a loose call, and the status word ORed with the causes.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:90-167 @ e74d2436 -/
+def fmasMirror32 (fmt : ElemFormat) (r : Nat) (status : String)
+    (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 32 → BitVec 64 → Vector (Vgpr 32) r → Vector (Vgpr 32) r →
+      Vector (Vgpr 32) r → Vector (Vgpr 32) r → BitVec 32 →
+      Except RjError (Vector (Vgpr 32) r × BitVec 32)) : Mirror := fun f => do
+  let old ← f.word status 32
+  let exec ← f.exec 32
+  let inst ← f.instructionFlags
+  let (d, causes) ← run f.flags exec inst (← f.vgprs "d" 32 r) (← f.vgprs "a" 32 r)
+    (← f.vgprs "b" 32 r) (← f.vgprs "c" 32 r) (← f.word "condition" 32)
+  return ⟨32, [divD fmt (fmaDivFree (loose f.flags inst) exec) d, .status status (old ||| causes)]⟩
+
+/-- Mirror template of the Wave64 DIV_FMAS entries.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:169-206 @ e74d2436 -/
+def fmasMirror64 (fmt : ElemFormat) (r : Nat) (status : String)
+    (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 64 → BitVec 64 → Vector (Vgpr 64) r → Vector (Vgpr 64) r →
+      Vector (Vgpr 64) r → Vector (Vgpr 64) r → BitVec 64 →
+      Except RjError (Vector (Vgpr 64) r × BitVec 32)) : Mirror := fun f => do
+  let old ← f.word status 32
+  let exec ← f.exec 64
+  let inst ← f.instructionFlags
+  let (d, causes) ← run f.flags exec inst (← f.vgprs "d" 64 r) (← f.vgprs "a" 64 r)
+    (← f.vgprs "b" 64 r) (← f.vgprs "c" 64 r) (← f.word "condition" 64)
+  return ⟨64, [divD fmt (fmaDivFree (loose f.flags inst) exec) d, .status status (old ||| causes)]⟩
+
+/-- Mirror template of the Wave32 FP32/FP64 DIV_FIXUP entries (`d`, `a`, `b`, `c`, status).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:83-222 @ e74d2436 -/
+def fixupMirror32 (fmt : ElemFormat) (r : Nat) (status : String)
+    (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 32 → BitVec 64 → Vector (Vgpr 32) r → Vector (Vgpr 32) r →
+      Vector (Vgpr 32) r → Vector (Vgpr 32) r → Except RjError (Vector (Vgpr 32) r × BitVec 32)) :
+    Mirror := fun f => do
+  let old ← f.word status 32
+  let exec ← f.exec 32
+  let inst ← f.instructionFlags
+  let (d, causes) ← run f.flags exec inst (← f.vgprs "d" 32 r) (← f.vgprs "a" 32 r)
+    (← f.vgprs "b" 32 r) (← f.vgprs "c" 32 r)
+  return ⟨32, [divD fmt (fmaDivFree (loose f.flags inst) exec) d, .status status (old ||| causes)]⟩
+
+/-- Mirror template of the Wave64 FP32/FP64 DIV_FIXUP entries.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:224-276 @ e74d2436 -/
+def fixupMirror64 (fmt : ElemFormat) (r : Nat) (status : String)
+    (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 64 → BitVec 64 → Vector (Vgpr 64) r → Vector (Vgpr 64) r →
+      Vector (Vgpr 64) r → Vector (Vgpr 64) r → Except RjError (Vector (Vgpr 64) r × BitVec 32)) :
+    Mirror := fun f => do
+  let old ← f.word status 32
+  let exec ← f.exec 64
+  let inst ← f.instructionFlags
+  let (d, causes) ← run f.flags exec inst (← f.vgprs "d" 64 r) (← f.vgprs "a" 64 r)
+    (← f.vgprs "b" 64 r) (← f.vgprs "c" 64 r)
+  return ⟨64, [divD fmt (fmaDivFree (loose f.flags inst) exec) d, .status status (old ||| causes)]⟩
+
+/-- The FP16 half a DIV_FIXUP writes: element 1 with HIGH_D, else element 0. -/
+def fixupHalfWritten (inst : BitVec 64) (e : Nat) : Bool :=
+  e == (if inst &&& aluHighD != 0 then 1 else 0)
+
+/-- Mirror template of the Wave32 FP16 DIV_FIXUP entries: DPP routes A (`Fp.dppWritten`); only
+the HIGH_D half of the written lanes is free in a loose call.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:83-222 @ e74d2436 -/
+def fixupHalfMirror32 (status : String) (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 32 → BitVec 64 → Vector (Vgpr 32) 1 → Vector (Vgpr 32) 1 →
+      Vector (Vgpr 32) 1 → Vector (Vgpr 32) 1 → Except RjError (Vector (Vgpr 32) 1 × BitVec 32)) :
+    Mirror := fun f => do
+  let old ← f.word status 32
+  let exec ← f.exec 32
+  let inst ← f.instructionFlags
+  let a ← f.vgprs "a" 32 1
+  let (d, causes) ← run f.flags exec inst (← f.vgprs "d" 32 1) a (← f.vgprs "b" 32 1)
+    (← f.vgprs "c" 32 1)
+  let free := fmaDivFree (loose f.flags inst) (Fp.dppWritten exec inst a[0]) (fixupHalfWritten inst)
+  return ⟨32, [divD .f16 free d, .status status (old ||| causes)]⟩
+
+/-- Mirror template of the Wave64 FP16 DIV_FIXUP entries.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:224-276 @ e74d2436 -/
+def fixupHalfMirror64 (status : String) (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 64 → BitVec 64 → Vector (Vgpr 64) 1 → Vector (Vgpr 64) 1 →
+      Vector (Vgpr 64) 1 → Vector (Vgpr 64) 1 → Except RjError (Vector (Vgpr 64) 1 × BitVec 32)) :
+    Mirror := fun f => do
+  let old ← f.word status 32
+  let exec ← f.exec 64
+  let inst ← f.instructionFlags
+  let a ← f.vgprs "a" 64 1
+  let (d, causes) ← run f.flags exec inst (← f.vgprs "d" 64 1) a (← f.vgprs "b" 64 1)
+    (← f.vgprs "c" 64 1)
+  let free :=
+    fmaDivFree (loose f.flags inst) (Fp.dppWrittenWave64 exec inst a[0]) (fixupHalfWritten inst)
+  return ⟨64, [divD .f16 free d, .status status (old ||| causes)]⟩
+
+/-- `DIV_SCALE_F32`, gfx11, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:246-257 @ e74d2436 -/
+def rj_arith_v_div_scale_f32_w32 : Mirror :=
+  divScaleMirror32 .f32 1 looseOnly0 (Fp.divScaleEntry .f32 true)
+
+/-- `DIV_SCALE_F32`, gfx11, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:261-272 @ e74d2436 -/
+def rj_arith_v_div_scale_f32_w64 : Mirror :=
+  divScaleMirror64 .f32 1 looseOnly0 (Fp.divScaleEntryWave64 .f32 true)
+
+/-- `DIV_SCALE_F32`, gfx12, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:152-164 @ e74d2436 -/
+def rj_arith_v_div_scale_f32_w32_gfx12 : Mirror :=
+  divScaleMirror32 .f32 1 looseOnly0 (Fp.divScaleEntry .f32 false)
+
+/-- `DIV_SCALE_F32`, gfx12, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:184-196 @ e74d2436 -/
+def rj_arith_v_div_scale_f32_w64_gfx12 : Mirror :=
+  divScaleMirror64 .f32 1 looseOnly0 (Fp.divScaleEntryWave64 .f32 false)
+
+/-- `DIV_SCALE_F32`, gfx942, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:275-280 @ e74d2436 -/
+def rj_arith_v_div_scale_f32_w32_gfx942 : Mirror :=
+  divScaleMirror32 .f32 1 looseModes017 (Fp.divScaleCdnaEntry .f32)
+
+/-- `DIV_SCALE_F32`, gfx942, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:283-288 @ e74d2436 -/
+def rj_arith_v_div_scale_f32_w64_gfx942 : Mirror :=
+  divScaleMirror64 .f32 1 looseModes017 (Fp.divScaleCdnaEntryWave64 .f32)
+
+/-- `DIV_SCALE_F32`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:343-348 @ e74d2436 -/
+def rj_arith_v_div_scale_f32_w32_gfx950 : Mirror :=
+  divScaleMirror32 .f32 1 divScaleGfx950Loose (Fp.divScaleGfx950Entry .f32)
+
+/-- `DIV_SCALE_F32`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:350-355 @ e74d2436 -/
+def rj_arith_v_div_scale_f32_w64_gfx950 : Mirror :=
+  divScaleMirror64 .f32 1 divScaleGfx950Loose (Fp.divScaleGfx950EntryWave64 .f32)
+
+/-- `DIV_SCALE_F64`, gfx11, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:216-227 @ e74d2436 -/
+def rj_arith_v_div_scale_f64_w32 : Mirror :=
+  divScaleMirror32 .f64 2 looseOnly0 (Fp.divScaleEntry .f64 true)
+
+/-- `DIV_SCALE_F64`, gfx11, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:231-242 @ e74d2436 -/
+def rj_arith_v_div_scale_f64_w64 : Mirror :=
+  divScaleMirror64 .f64 2 looseOnly0 (Fp.divScaleEntryWave64 .f64 true)
+
+/-- `DIV_SCALE_F64`, gfx12, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:168-180 @ e74d2436 -/
+def rj_arith_v_div_scale_f64_w32_gfx12 : Mirror :=
+  divScaleMirror32 .f64 2 looseOnly0 (Fp.divScaleEntry .f64 false)
+
+/-- `DIV_SCALE_F64`, gfx12, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:200-212 @ e74d2436 -/
+def rj_arith_v_div_scale_f64_w64_gfx12 : Mirror :=
+  divScaleMirror64 .f64 2 looseOnly0 (Fp.divScaleEntryWave64 .f64 false)
+
+/-- `DIV_SCALE_F64`, gfx942, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:291-296 @ e74d2436 -/
+def rj_arith_v_div_scale_f64_w32_gfx942 : Mirror :=
+  divScaleMirror32 .f64 2 looseModes017 (Fp.divScaleCdnaEntry .f64)
+
+/-- `DIV_SCALE_F64`, gfx942, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:299-304 @ e74d2436 -/
+def rj_arith_v_div_scale_f64_w64_gfx942 : Mirror :=
+  divScaleMirror64 .f64 2 looseModes017 (Fp.divScaleCdnaEntryWave64 .f64)
+
+/-- `DIV_SCALE_F64`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:357-362 @ e74d2436 -/
+def rj_arith_v_div_scale_f64_w32_gfx950 : Mirror :=
+  divScaleMirror32 .f64 2 divScaleGfx950Loose (Fp.divScaleGfx950Entry .f64)
+
+/-- `DIV_SCALE_F64`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:364-369 @ e74d2436 -/
+def rj_arith_v_div_scale_f64_w64_gfx950 : Mirror :=
+  divScaleMirror64 .f64 2 divScaleGfx950Loose (Fp.divScaleGfx950EntryWave64 .f64)
+
+/-- `DIV_FMAS_F32`, gfx11, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:213-225 @ e74d2436 -/
+def rj_arith_v_div_fmas_f32_w32 : Mirror :=
+  fmasMirror32 .f32 1 "trapsts" looseOnly0 (Fp.divFmasEntry .f32 true (Fp.divNativeF32 true))
+
+/-- `DIV_FMAS_F32`, gfx11, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:247-259 @ e74d2436 -/
+def rj_arith_v_div_fmas_f32_w64 : Mirror :=
+  fmasMirror64 .f32 1 "trapsts" looseOnly0 (Fp.divFmasEntryWave64 .f32 true (Fp.divNativeF32 true))
+
+/-- `DIV_FMAS_F32`, gfx12, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:281-294 @ e74d2436 -/
+def rj_arith_v_div_fmas_f32_w32_gfx12 : Mirror :=
+  fmasMirror32 .f32 1 "excp_flag_user" looseOnly0 (Fp.divFmasEntry .f32 false (Fp.divNativeF32 false))
+
+/-- `DIV_FMAS_F32`, gfx12, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:317-331 @ e74d2436 -/
+def rj_arith_v_div_fmas_f32_w64_gfx12 : Mirror :=
+  fmasMirror64 .f32 1 "excp_flag_user" looseOnly0 (Fp.divFmasEntryWave64 .f32 false (Fp.divNativeF32 false))
+
+/-- `DIV_FMAS_F32`, gfx942, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:353-371 @ e74d2436 -/
+def rj_arith_v_div_fmas_f32_w32_gfx942 : Mirror :=
+  fmasMirror32 .f32 1 "fp_status" looseOnly0 (Fp.divFmasCdnaEntry .f32 true (Fp.divNativeF32 true))
+
+/-- `DIV_FMAS_F32`, gfx942, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:374-392 @ e74d2436 -/
+def rj_arith_v_div_fmas_f32_w64_gfx942 : Mirror :=
+  fmasMirror64 .f32 1 "fp_status" looseOnly0 (Fp.divFmasCdnaEntryWave64 .f32 true (Fp.divNativeF32 true))
+
+/-- `DIV_FMAS_F32`, gfx1250, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:395-413 @ e74d2436 -/
+def rj_arith_v_div_fmas_f32_w32_gfx1250 : Mirror :=
+  fmasMirror32 .f32 1 "fp_status" looseOnly0 (Fp.divFmasCdnaEntry .f32 false (Fp.divNativeF32 false))
+
+/-- `DIV_FMAS_F32`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:525-531 @ e74d2436 -/
+def rj_arith_v_div_fmas_f32_w32_gfx950 : Mirror :=
+  fmasMirror32 .f32 1 "trapsts" looseOnly0 (Fp.divFmasGfx950Entry .f32 (Fp.divNativeF32 true))
+
+/-- `DIV_FMAS_F32`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:533-539 @ e74d2436 -/
+def rj_arith_v_div_fmas_f32_w64_gfx950 : Mirror :=
+  fmasMirror64 .f32 1 "trapsts" looseOnly0 (Fp.divFmasGfx950EntryWave64 .f32 (Fp.divNativeF32 true))
+
+/-- `DIV_FMAS_F64`, gfx11, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:230-242 @ e74d2436 -/
+def rj_arith_v_div_fmas_f64_w32 : Mirror :=
+  fmasMirror32 .f64 2 "trapsts" looseOnly0 (Fp.divFmasEntry .f64 true (Fp.divNativeF64 true))
+
+/-- `DIV_FMAS_F64`, gfx11, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:264-276 @ e74d2436 -/
+def rj_arith_v_div_fmas_f64_w64 : Mirror :=
+  fmasMirror64 .f64 2 "trapsts" looseOnly0 (Fp.divFmasEntryWave64 .f64 true (Fp.divNativeF64 true))
+
+/-- `DIV_FMAS_F64`, gfx12, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:299-312 @ e74d2436 -/
+def rj_arith_v_div_fmas_f64_w32_gfx12 : Mirror :=
+  fmasMirror32 .f64 2 "excp_flag_user" looseOnly0 (Fp.divFmasEntry .f64 false (Fp.divNativeF64 false))
+
+/-- `DIV_FMAS_F64`, gfx12, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:336-350 @ e74d2436 -/
+def rj_arith_v_div_fmas_f64_w64_gfx12 : Mirror :=
+  fmasMirror64 .f64 2 "excp_flag_user" looseOnly0 (Fp.divFmasEntryWave64 .f64 false (Fp.divNativeF64 false))
+
+/-- `DIV_FMAS_F64`, gfx942, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:416-434 @ e74d2436 -/
+def rj_arith_v_div_fmas_f64_w32_gfx942 : Mirror :=
+  fmasMirror32 .f64 2 "fp_status" looseOnly0 (Fp.divFmasCdnaEntry .f64 true (Fp.divNativeF64 true))
+
+/-- `DIV_FMAS_F64`, gfx942, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:437-455 @ e74d2436 -/
+def rj_arith_v_div_fmas_f64_w64_gfx942 : Mirror :=
+  fmasMirror64 .f64 2 "fp_status" looseOnly0 (Fp.divFmasCdnaEntryWave64 .f64 true (Fp.divNativeF64 true))
+
+/-- `DIV_FMAS_F64`, gfx1250, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:458-476 @ e74d2436 -/
+def rj_arith_v_div_fmas_f64_w32_gfx1250 : Mirror :=
+  fmasMirror32 .f64 2 "fp_status" looseOnly0 (Fp.divFmasCdnaEntry .f64 false (Fp.divNativeF64 false))
+
+/-- `DIV_FMAS_F64`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:541-547 @ e74d2436 -/
+def rj_arith_v_div_fmas_f64_w32_gfx950 : Mirror :=
+  fmasMirror32 .f64 2 "trapsts" looseOnly0 (Fp.divFmasGfx950Entry .f64 (Fp.divNativeF64 true))
+
+/-- `DIV_FMAS_F64`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:549-555 @ e74d2436 -/
+def rj_arith_v_div_fmas_f64_w64_gfx950 : Mirror :=
+  fmasMirror64 .f64 2 "trapsts" looseOnly0 (Fp.divFmasGfx950EntryWave64 .f64 (Fp.divNativeF64 true))
+
+/-- `DIV_FIXUP_F16`, gfx12, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:312-329 @ e74d2436 -/
+def rj_arith_v_div_fixup_f16_w32_gfx12 : Mirror :=
+  fixupHalfMirror32 "excp_flag_user" looseOnly0 Fp.fixupGfx12Half
+
+/-- `DIV_FIXUP_F16`, gfx12, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:370-379 @ e74d2436 -/
+def rj_arith_v_div_fixup_f16_w64_gfx12 : Mirror :=
+  fixupHalfMirror64 "excp_flag_user" looseOnly0 (Fp.fixupGfx12Wave64 true Fp.fixupGfx12Half)
+
+/-- `DIV_FIXUP_F16`, gfx11, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:504-535 @ e74d2436 -/
+def rj_arith_v_div_fixup_f16_w32 : Mirror :=
+  fixupHalfMirror32 "trapsts" looseOnly0 Fp.fixupGfx11Half
+
+/-- `DIV_FIXUP_F16`, gfx11, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:540-546 @ e74d2436 -/
+def rj_arith_v_div_fixup_f16_w64 : Mirror :=
+  fixupHalfMirror64 "trapsts" looseOnly0 (Fp.fixupWave64 Fp.fixupGfx11Half)
+
+/-- `DIV_FIXUP_F16`, gfx942, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:549-554 @ e74d2436 -/
+def rj_arith_v_div_fixup_f16_w32_gfx942 : Mirror :=
+  fixupHalfMirror32 "fp_status" looseModes017 (Fp.fixupCdna .f16 true)
+
+/-- `DIV_FIXUP_F16`, gfx942, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:557-562 @ e74d2436 -/
+def rj_arith_v_div_fixup_f16_w64_gfx942 : Mirror :=
+  fixupHalfMirror64 "fp_status" looseModes01 (Fp.fixupWave64 (Fp.fixupCdna .f16 true))
+
+/-- `DIV_FIXUP_F16`, gfx1250, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:565-570 @ e74d2436 -/
+def rj_arith_v_div_fixup_f16_w32_gfx1250 : Mirror :=
+  fixupHalfMirror32 "fp_status" looseModes017 (Fp.fixupCdna .f16 false)
+
+/-- `DIV_FIXUP_LEGACY_F16`, Wave32 (the gfx942 entry).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:621-627 @ e74d2436 -/
+def rj_arith_v_div_fixup_legacy_f16_w32 : Mirror :=
+  fixupHalfMirror32 "trapsts" looseModes017 (Fp.fixupCdna .f16 true)
+
+/-- `DIV_FIXUP_LEGACY_F16`, Wave64 (the gfx942 entry).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:630-636 @ e74d2436 -/
+def rj_arith_v_div_fixup_legacy_f16_w64 : Mirror :=
+  fixupHalfMirror64 "trapsts" looseModes01 (Fp.fixupWave64 (Fp.fixupCdna .f16 true))
+
+/-- `DIV_FIXUP_F16`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:737-743 @ e74d2436 -/
+def rj_arith_v_div_fixup_f16_w32_gfx950 : Mirror :=
+  fixupHalfMirror32 "trapsts" looseOnly0 Fp.fixupGfx950HalfEntry
+
+/-- `DIV_FIXUP_F16`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:745-751 @ e74d2436 -/
+def rj_arith_v_div_fixup_f16_w64_gfx950 : Mirror :=
+  fixupHalfMirror64 "trapsts" looseOnly0 Fp.fixupGfx950HalfEntryWave64
+
+/-- `DIV_FIXUP_LEGACY_F16`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:753-759 @ e74d2436 -/
+def rj_arith_v_div_fixup_legacy_f16_w32_gfx950 : Mirror :=
+  fixupHalfMirror32 "trapsts" looseOnly0 Fp.fixupGfx950HalfEntry
+
+/-- `DIV_FIXUP_LEGACY_F16`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:761-767 @ e74d2436 -/
+def rj_arith_v_div_fixup_legacy_f16_w64_gfx950 : Mirror :=
+  fixupHalfMirror64 "trapsts" looseOnly0 Fp.fixupGfx950HalfEntryWave64
+
+/-- `DIV_FIXUP_F32`, gfx12, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:334-347 @ e74d2436 -/
+def rj_arith_v_div_fixup_f32_w32_gfx12 : Mirror :=
+  fixupMirror32 .f32 1 "excp_flag_user" looseOnly0 (Fp.fixupGfx12Wide .f32)
+
+/-- `DIV_FIXUP_F32`, gfx12, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:384-394 @ e74d2436 -/
+def rj_arith_v_div_fixup_f32_w64_gfx12 : Mirror :=
+  fixupMirror64 .f32 1 "excp_flag_user" looseOnly0 (Fp.fixupGfx12Wave64 false (Fp.fixupGfx12Wide .f32))
+
+/-- `DIV_FIXUP_F32`, gfx11, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:414-443 @ e74d2436 -/
+def rj_arith_v_div_fixup_f32_w32 : Mirror :=
+  fixupMirror32 .f32 1 "trapsts" looseOnly0 (Fp.fixupGfx11Wide .f32)
+
+/-- `DIV_FIXUP_F32`, gfx11, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:448-454 @ e74d2436 -/
+def rj_arith_v_div_fixup_f32_w64 : Mirror :=
+  fixupMirror64 .f32 1 "trapsts" looseOnly0 (Fp.fixupWave64 (Fp.fixupGfx11Wide .f32))
+
+/-- `DIV_FIXUP_F32`, gfx942, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:573-578 @ e74d2436 -/
+def rj_arith_v_div_fixup_f32_w32_gfx942 : Mirror :=
+  fixupMirror32 .f32 1 "fp_status" looseModes01 (Fp.fixupCdna .f32 true)
+
+/-- `DIV_FIXUP_F32`, gfx942, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:581-586 @ e74d2436 -/
+def rj_arith_v_div_fixup_f32_w64_gfx942 : Mirror :=
+  fixupMirror64 .f32 1 "fp_status" looseModes01 (Fp.fixupWave64 (Fp.fixupCdna .f32 true))
+
+/-- `DIV_FIXUP_F32`, gfx1250, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:589-594 @ e74d2436 -/
+def rj_arith_v_div_fixup_f32_w32_gfx1250 : Mirror :=
+  fixupMirror32 .f32 1 "fp_status" looseModes01 (Fp.fixupCdna .f32 false)
+
+/-- `DIV_FIXUP_F32`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:769-774 @ e74d2436 -/
+def rj_arith_v_div_fixup_f32_w32_gfx950 : Mirror :=
+  fixupMirror32 .f32 1 "trapsts" looseOnly0 (Fp.fixupGfx950Wide .f32)
+
+/-- `DIV_FIXUP_F32`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:776-781 @ e74d2436 -/
+def rj_arith_v_div_fixup_f32_w64_gfx950 : Mirror :=
+  fixupMirror64 .f32 1 "trapsts" looseOnly0 (Fp.fixupWave64 (Fp.fixupGfx950Wide .f32))
+
+/-- `DIV_FIXUP_F64`, gfx12, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:352-365 @ e74d2436 -/
+def rj_arith_v_div_fixup_f64_w32_gfx12 : Mirror :=
+  fixupMirror32 .f64 2 "excp_flag_user" looseOnly0 (Fp.fixupGfx12Wide .f64)
+
+/-- `DIV_FIXUP_F64`, gfx12, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:399-409 @ e74d2436 -/
+def rj_arith_v_div_fixup_f64_w64_gfx12 : Mirror :=
+  fixupMirror64 .f64 2 "excp_flag_user" looseOnly0 (Fp.fixupGfx12Wave64 false (Fp.fixupGfx12Wide .f64))
+
+/-- `DIV_FIXUP_F64`, gfx11, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:459-488 @ e74d2436 -/
+def rj_arith_v_div_fixup_f64_w32 : Mirror :=
+  fixupMirror32 .f64 2 "trapsts" looseOnly0 (Fp.fixupGfx11Wide .f64)
+
+/-- `DIV_FIXUP_F64`, gfx11, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:493-499 @ e74d2436 -/
+def rj_arith_v_div_fixup_f64_w64 : Mirror :=
+  fixupMirror64 .f64 2 "trapsts" looseOnly0 (Fp.fixupWave64 (Fp.fixupGfx11Wide .f64))
+
+/-- `DIV_FIXUP_F64`, gfx942, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:597-602 @ e74d2436 -/
+def rj_arith_v_div_fixup_f64_w32_gfx942 : Mirror :=
+  fixupMirror32 .f64 2 "fp_status" looseModes01 (Fp.fixupCdna .f64 true)
+
+/-- `DIV_FIXUP_F64`, gfx942, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:605-610 @ e74d2436 -/
+def rj_arith_v_div_fixup_f64_w64_gfx942 : Mirror :=
+  fixupMirror64 .f64 2 "fp_status" looseModes01 (Fp.fixupWave64 (Fp.fixupCdna .f64 true))
+
+/-- `DIV_FIXUP_F64`, gfx1250, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:613-618 @ e74d2436 -/
+def rj_arith_v_div_fixup_f64_w32_gfx1250 : Mirror :=
+  fixupMirror32 .f64 2 "fp_status" looseModes01 (Fp.fixupCdna .f64 false)
+
+/-- `DIV_FIXUP_F64`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:783-788 @ e74d2436 -/
+def rj_arith_v_div_fixup_f64_w32_gfx950 : Mirror :=
+  fixupMirror32 .f64 2 "trapsts" looseOnly0 (Fp.fixupGfx950Wide .f64)
+
+/-- `DIV_FIXUP_F64`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:790-795 @ e74d2436 -/
+def rj_arith_v_div_fixup_f64_w64_gfx950 : Mirror :=
+  fixupMirror64 .f64 2 "trapsts" looseOnly0 (Fp.fixupWave64 (Fp.fixupGfx950Wide .f64))
 namespace FpFmaDiv
 
 /-- The registry of the FP FMA, division-helper and mixed-precision entries.
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:52-91 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:54-2359 @ e74d2436 -/
 def registry : List (String × Mirror) :=
   mirrors% [rj_arith_v_fma_f32_w32_gfx12,
     rj_arith_v_fma_dx9_zero_f32_w32_gfx12,
@@ -544,7 +1004,72 @@ def registry : List (String × Mirror) :=
     rj_arith_v_mad_mixhi_f16_w64_gfx908,
     rj_arith_v_fma_mix_f32_bf16_w32,
     rj_arith_v_fma_mixlo_bf16_w32,
-    rj_arith_v_fma_mixhi_bf16_w32]
+    rj_arith_v_fma_mixhi_bf16_w32,
+    rj_arith_v_div_scale_f32_w32,
+    rj_arith_v_div_scale_f32_w64,
+    rj_arith_v_div_scale_f32_w32_gfx12,
+    rj_arith_v_div_scale_f32_w64_gfx12,
+    rj_arith_v_div_scale_f32_w32_gfx942,
+    rj_arith_v_div_scale_f32_w64_gfx942,
+    rj_arith_v_div_scale_f32_w32_gfx950,
+    rj_arith_v_div_scale_f32_w64_gfx950,
+    rj_arith_v_div_scale_f64_w32,
+    rj_arith_v_div_scale_f64_w64,
+    rj_arith_v_div_scale_f64_w32_gfx12,
+    rj_arith_v_div_scale_f64_w64_gfx12,
+    rj_arith_v_div_scale_f64_w32_gfx942,
+    rj_arith_v_div_scale_f64_w64_gfx942,
+    rj_arith_v_div_scale_f64_w32_gfx950,
+    rj_arith_v_div_scale_f64_w64_gfx950,
+    rj_arith_v_div_fmas_f32_w32,
+    rj_arith_v_div_fmas_f32_w64,
+    rj_arith_v_div_fmas_f32_w32_gfx12,
+    rj_arith_v_div_fmas_f32_w64_gfx12,
+    rj_arith_v_div_fmas_f32_w32_gfx942,
+    rj_arith_v_div_fmas_f32_w64_gfx942,
+    rj_arith_v_div_fmas_f32_w32_gfx1250,
+    rj_arith_v_div_fmas_f32_w32_gfx950,
+    rj_arith_v_div_fmas_f32_w64_gfx950,
+    rj_arith_v_div_fmas_f64_w32,
+    rj_arith_v_div_fmas_f64_w64,
+    rj_arith_v_div_fmas_f64_w32_gfx12,
+    rj_arith_v_div_fmas_f64_w64_gfx12,
+    rj_arith_v_div_fmas_f64_w32_gfx942,
+    rj_arith_v_div_fmas_f64_w64_gfx942,
+    rj_arith_v_div_fmas_f64_w32_gfx1250,
+    rj_arith_v_div_fmas_f64_w32_gfx950,
+    rj_arith_v_div_fmas_f64_w64_gfx950,
+    rj_arith_v_div_fixup_f16_w32_gfx12,
+    rj_arith_v_div_fixup_f16_w64_gfx12,
+    rj_arith_v_div_fixup_f16_w32,
+    rj_arith_v_div_fixup_f16_w64,
+    rj_arith_v_div_fixup_f16_w32_gfx942,
+    rj_arith_v_div_fixup_f16_w64_gfx942,
+    rj_arith_v_div_fixup_f16_w32_gfx1250,
+    rj_arith_v_div_fixup_legacy_f16_w32,
+    rj_arith_v_div_fixup_legacy_f16_w64,
+    rj_arith_v_div_fixup_f16_w32_gfx950,
+    rj_arith_v_div_fixup_f16_w64_gfx950,
+    rj_arith_v_div_fixup_legacy_f16_w32_gfx950,
+    rj_arith_v_div_fixup_legacy_f16_w64_gfx950,
+    rj_arith_v_div_fixup_f32_w32_gfx12,
+    rj_arith_v_div_fixup_f32_w64_gfx12,
+    rj_arith_v_div_fixup_f32_w32,
+    rj_arith_v_div_fixup_f32_w64,
+    rj_arith_v_div_fixup_f32_w32_gfx942,
+    rj_arith_v_div_fixup_f32_w64_gfx942,
+    rj_arith_v_div_fixup_f32_w32_gfx1250,
+    rj_arith_v_div_fixup_f32_w32_gfx950,
+    rj_arith_v_div_fixup_f32_w64_gfx950,
+    rj_arith_v_div_fixup_f64_w32_gfx12,
+    rj_arith_v_div_fixup_f64_w64_gfx12,
+    rj_arith_v_div_fixup_f64_w32,
+    rj_arith_v_div_fixup_f64_w64,
+    rj_arith_v_div_fixup_f64_w32_gfx942,
+    rj_arith_v_div_fixup_f64_w64_gfx942,
+    rj_arith_v_div_fixup_f64_w32_gfx1250,
+    rj_arith_v_div_fixup_f64_w32_gfx950,
+    rj_arith_v_div_fixup_f64_w64_gfx950]
 
 end FpFmaDiv
 
