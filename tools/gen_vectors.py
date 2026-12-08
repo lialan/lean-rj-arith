@@ -41,6 +41,13 @@ word is instruction_flags, or the controls/mode parameter of matrix and CDNA FP8
                  (full half of the time), BOUND_CTRL, FI and modifiers at random
   fp_combo       12 calls with random values of every accepted FP field
   control_combo  16 calls with random subsets of the accepted modifier bits, a quarter with DPP
+  dpp_control_bit  entries that accept DPP: every low control bit (31..0) the entry accepts or
+                 rejects alone in mode 0, each under a valid descriptor (no modifiers; DPP16
+                 row and bank masks nonzero): 4 calls per bit, DPP8 in mode 0 with all-ones EXEC
+                 and in mode 2 with partial EXEC (random, neither zero nor all ones), DPP16 in
+                 mode 0 with partial and in mode 2 with all-ones EXEC (every pair of descriptor,
+                 mode and EXEC kind once). This covers the instruction's validation of its low
+                 controls, which execute_dpp runs on a zero-EXEC pass before routing
   random         the rest of the budget: random mode (supported 3:1), controls and FP flags
 The fixed categories come first (round-robin across them when they exceed the budget), then
 random calls up to --budget. EXEC (entries with exec_mask): all ones, random, zero,
@@ -63,6 +70,9 @@ not write are deleted; no other file is touched. --out must not be the upstream 
 An entry's records do not depend on the selection. vectors/oracle and
 inventory/oracle_vectors.manifest.json hold the full set (selection null): a selection needs
 another --out and --manifest, and --check rejects the default manifest when it is partial.
+Each family file and the manifest is written to a temporary file in its directory and then
+renamed over the old one (os.replace): a concurrent reader (a replay of vectors/oracle during a
+regeneration) reads the old file or the new one, never a partial one.
 
 --check verifies DIR against the manifest instead: it hashes the uncompressed records of every
 file the manifest lists; when one is missing or differs, or the generator sources changed since
@@ -79,6 +89,7 @@ Environment: RJ (emulation/rocjitsu of the pinned checkout), BUILD (pinned build
 """
 import argparse
 import concurrent.futures
+import contextlib
 import gzip
 import hashlib
 import json
@@ -115,6 +126,9 @@ DPP16_RANGES = [('quad_perm', 0x000, 0x0ff), ('row_shl', 0x101, 0x10f), ('row_sh
                 ('row_half_mirror', 0x141, 0x141), ('row_share', 0x150, 0x15f),
                 ('row_xmask', 0x160, 0x16f)]
 DPP16_INVALID = [0x100, 0x110, 0x120, 0x130, 0x13f, 0x142, 0x14f, 0x170, 0x1ff]
+# dpp_control_bit calls per low control bit: (descriptor 0 DPP8 / 1 DPP16, mode, partial EXEC).
+# Every pair of descriptor, mode and EXEC kind appears once.
+DPP_CONTROL_CALLS = [(0, 0, False), (0, 2, True), (1, 0, True), (1, 2, False)]
 # Guest FP fields of flags (rj_arith_common.h): (name, low bit, bits, valid nonzero values).
 FP_FIELDS = [('FP16_OVFL', 19, 1, [1]), ('FLUSH_INPUT_DENORMALS', 20, 1, [1]),
              ('FLUSH_OUTPUT_DENORMALS', 21, 1, [1]), ('IEEE_MODE', 22, 1, [1]),
@@ -135,6 +149,28 @@ LAYOUT_FILL = {'f16': 'f16', 'bf16': 'bf16', 'f32': 'f32', 'f64': 'f64', 'fp8_e4
                'bf8_e5m2': 'bf8', 'fp8_e4m3_fnuz': 'fp8n', 'bf8_e5m2_fnuz': 'bf8n'}
 PIN_FILL = {'S_NODES': 'pin:NODES', 'S_RAYS': 'pin:RAYS', 'S_BVHCTL': 'pin:BVHCTL',
             'S_GRAD': 'pin:GRAD', 'S_LODCTL': 'pin:LODCTL'}
+
+
+UMASK = os.umask(0)
+os.umask(UMASK)
+
+
+@contextlib.contextmanager
+def atomic_write(dest, mode='wb'):
+    """Open a temporary file in dest's directory for writing and, when the block completes,
+    os.replace dest with it: a concurrent reader sees the old file or the new one, never a
+    partial one. The temporary file is removed on error."""
+    fd, tmp = tempfile.mkstemp(prefix=f'.{os.path.basename(dest)}.', suffix='.tmp',
+                               dir=os.path.dirname(os.path.abspath(dest)))
+    try:
+        os.fchmod(fd, 0o666 & ~UMASK)
+        with os.fdopen(fd, mode) as f:
+            yield f
+        os.replace(tmp, dest)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
 
 
 def same_path(a, b):
@@ -351,6 +387,21 @@ def plan_entry(info, budget, seed):
             w |= subset(mods, 1, 4)
         return w
 
+    def dpp_descriptor(kind):
+        """A valid DPP8 or DPP16 descriptor without modifiers; DPP16 row and bank masks
+        nonzero, so accepted controls reach the routing."""
+        if kind == DPP8:
+            return DPP8 | (r.next32() & 0xffffff) << 40 | (DPP_FI if r.chance(1, 2) else 0)
+        _, lo, hi = r.choice(DPP16_RANGES)
+        w = DPP16 | (lo + r.below(hi - lo + 1)) << 40
+        w |= (0xf if r.chance(1, 2) else 1 + r.below(15)) << 49
+        w |= (0xf if r.chance(1, 2) else 1 + r.below(15)) << 53
+        if r.chance(1, 2):
+            w |= DPP_BOUND_CTRL
+        if r.chance(1, 4):
+            w |= DPP_FI
+        return w
+
     def call(cat, mode, ctrl=0, fp=0, exec_=None, density=None):
         return (cat, mode << 16 | fp, ctrl, ex() if exec_ is None else exec_,
                 dens() if density is None else density)
@@ -394,6 +445,24 @@ def plan_entry(info, budget, seed):
             if (dpp8 or dpp16) and r.chance(1, 4):
                 w |= dpp16_word() if dpp16 and (not dpp8 or r.chance(1, 2)) else dpp8_word()
             c.append(call('control_combo', r.choice(S), w))
+    cats.append(c)
+    # Last, so the earlier categories keep their draws and plan positions.
+    c = []
+    if (dpp8 or dpp16) and info.has_exec:
+        full = (1 << info.exec_bits) - 1
+
+        def partial():
+            while True:
+                e = rand_bits(r, info.exec_bits)
+                if e and e != full:
+                    return e
+
+        kinds = [k for k, ok in ((DPP8, dpp8), (DPP16, dpp16)) if ok]
+        for b in sorted(b for b in info.accepted + info.rejected if b < 32):
+            for kind, mode, part in DPP_CONTROL_CALLS:
+                kind = kinds[kind % len(kinds)]
+                c.append(call('dpp_control_bit', mode, dpp_descriptor(kind) | 1 << b,
+                              exec_=partial() if part else full))
     cats.append(c)
 
     plan = []
@@ -485,8 +554,7 @@ def write_family(args):
     family, parts, out = args
     stats, crashes, records = [], [], 0
     h = hashlib.sha256()  # uncompressed records
-    tmp = out + '.tmp'
-    with open(tmp, 'wb') as raw:
+    with atomic_write(out) as raw:
         with gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0, compresslevel=6) as gz:
             for part in parts:
                 with open(part, 'rb') as f:
@@ -499,9 +567,9 @@ def write_family(args):
                             gz.write(line)
                             h.update(line)
                             records += 1
-    os.replace(tmp, out)
+        gz_bytes = raw.tell()
     return family, {'records': records, 'content_sha256': h.hexdigest(),
-                    'gz_bytes': os.path.getsize(out)}, stats, crashes
+                    'gz_bytes': gz_bytes}, stats, crashes
 
 
 def content_sha256(p):
@@ -657,7 +725,7 @@ def generate(args, entries, family, seed, budget, manifest_path, previous):
         'records_by_entry': dict(sorted(by_entry.items())),
     }
     os.makedirs(os.path.dirname(os.path.abspath(manifest_path)), exist_ok=True)
-    with open(manifest_path, 'w') as f:
+    with atomic_write(manifest_path, 'w') as f:
         json.dump(manifest, f, indent=1, sort_keys=False)
         f.write('\n')
     total = time.time() - start
