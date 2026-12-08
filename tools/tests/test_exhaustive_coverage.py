@@ -3,9 +3,10 @@
 without a harness, pending or exemption; in two of them; a pending entry with a mirror; a harness
 entry without one; repeats), malformed inputs and build, `list` and environment errors (exit 2),
 `list` mismatches, the decided-gap classification against the grep pattern of
-scripts/run_vectors.sh, and a full --run through the real scripts/run_exhaustive.sh with a fake
-harness and runner (statuses passing/partial/failing, decided and undecided notTranslated, the
-report).
+scripts/run_vectors.sh, and full runs of the real scripts/run_exhaustive_all.sh (which takes its
+harnesses from the manifest and classifies the results with --results) with a fake harness and
+runner: statuses passing/partial/failing, decided and undecided notTranslated, the report, a
+harness error, a coverage problem (nothing replayed) and --strict.
 
 Usage: test_exhaustive_coverage.py   (from anywhere)
 """
@@ -109,8 +110,10 @@ def make_root(tmp, manifest=None, records=None, listed=None, inventory=None, gap
         json.dumps({'entry': r[0], 'verification': {'exhaustive_candidate': r[1]},
                     'lean': {'status': r[2]}}) + '\n' for r in inventory or INVENTORY))
     write(os.path.join(root, cov.GAPS), ''.join(json.dumps(g) + '\n' for g in gaps or GAPS))
-    os.makedirs(os.path.join(root, 'scripts'))
-    shutil.copy(os.path.join(ROOT, 'scripts', 'run_exhaustive.sh'), os.path.join(root, 'scripts'))
+    for f in ('scripts/run_exhaustive.sh', 'scripts/run_exhaustive_all.sh',
+              'tools/exhaustive_coverage.py', 'tools/lean_status.py'):
+        os.makedirs(os.path.dirname(os.path.join(root, f)), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, f), os.path.join(root, f))
     write(os.path.join(root, '.gitignore'), 'build/\nreports/\n')
     git = ['git', '-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t']
     for cmd in (['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'x']):
@@ -247,16 +250,29 @@ with tempfile.TemporaryDirectory() as tmp:
                                      'printf "#!/bin/sh\\nexit 3\\n" > build/oracle/fake; '
                                      'chmod +x build/oracle/fake # oracle/exhaustive/fake.py'}))
     expect(2, ['--root', root, '--check'], '`list` exited 3')
-    for args in (['--jobs', '2'], ['--check', '--report', 'x'], ['--run', '--jobs', '0'],
-                 ['--check', '--run'], ['--bogus']):
+    for args in (['--jobs', '2'], ['--check', '--report', 'x'], ['--main', 'main'],
+                 ['--results', tmp, '--jobs', '0'], ['--check', '--harnesses'], ['--bogus']):
         with contextlib.redirect_stderr(io.StringIO()):
             assert run('--root', root, *args)[0] == 2, args
+    root = make_root(tmp)
+    assert run('--root', root, '--harnesses')[:2] == (0, 'fake\n')
+    expect(2, ['--root', root, '--results', os.path.join(tmp, 'none')], 'fake.out')
+
+    def run_all(root, *args):
+        p = subprocess.run(['bash', os.path.join(root, 'scripts', 'run_exhaustive_all.sh')] +
+                           list(args), cwd=tmp, capture_output=True, text=True)
+        return p.returncode, p.stdout + p.stderr
 
     # The full run: statuses, decided and undecided notTranslated per mode, the report.
-    root = make_root(tmp)
     report = os.path.join(tmp, 'status.md')
-    out = expect(1, ['--root', root, '--run', '--jobs', '2', '--report', report],
-                 '5 entries replayed, 2 failing, 0 errors')
+    rc, out = run_all(root, '--jobs', '2', '--report', report)
+    assert rc == 1, out
+    for needle in ('== fake', 'fake: records 13, fail 1, notTranslated 5 (decided 3, undecided 2), '
+                   'failing entries 2', 'failing: fake e_und: mode 1: 1 notTranslated; mode 7: 1 '
+                   'notTranslated; mode 7: 1 notTranslated decided', 'failing: fake e_fail: mode '
+                   '3: 1 fail', '5 entries classified: notTranslated 5 (decided 3, undecided 2), 2 '
+                   'failing, 0 errors', 'fake: 5 entries, pass 7, fail 1, notTranslated 5, exit 1'):
+        assert needle in out, (needle, out)
     text = open(report).read()
     head = subprocess.run(['git', '-C', root, 'rev-parse', '--short', 'HEAD'], check=True,
                           capture_output=True, text=True).stdout.strip()
@@ -279,18 +295,27 @@ with tempfile.TemporaryDirectory() as tmp:
     assert '| e_new | unit-a | no mirror |' in text and '| e_ex | exempt | too wide |' in text
     assert 'Covered candidates: 1 passing, 1 partial, 2 failing, 0 not replayed.' in text, text
     assert '## Errors' not in text
-    # Every entry passing or partial: exit 0.
+    # Every entry passing or partial: exit 0, and 1 under --strict.
     records = {e: [r for r in v if r[2] != F and not (e == 'e_und' and r[0] != 0x20000)]
                for e, v in RECORDS.items()}
     root = make_root(tmp, records=records)
-    expect(0, ['--root', root, '--run', '--report', report], '0 failing, 0 errors')
-    # A harness that fails for an entry: the error is reported, the others still replayed.
-    records = dict(RECORDS, e_x=[(0x20000, 0, P)], e_pass=[])
+    rc, out = run_all(root, '--jobs', '2')
+    assert rc == 0 and '0 failing, 0 errors' in out, out
+    rc, out = run_all(root, '--strict')
+    assert rc == 1 and '0 failing, 0 errors' in out, out
+    # A harness that fails for an entry: the error is reported, the others still classified.
+    records = dict(RECORDS, e_pass=[])
     root = make_root(tmp, records=records)
-    expect(2, ['--root', root, '--run', '--report', report], 'the harness printed no record',
-           'run_exhaustive.sh printed no result for')
+    rc, out = run_all(root, '--report', report)
+    assert rc == 2 and 'the harness printed no record' in out and \
+        "no result for ['e_pass']" in out, out
     assert '## Errors' in open(report).read()
-    # No main branch to record: an error before the run.
+    # A coverage problem: nothing is replayed.
+    root = make_root(tmp, mutated(exempt=[]))
+    rc, out = run_all(root)
+    assert rc == 1 and 'candidate e_ex has no harness' in out and '== fake' not in out, out
+    # No main branch to record in the report.
     root = make_root(tmp)
-    expect(2, ['--root', root, '--run', '--main', 'nope', '--report', report], 'merge-base')
+    expect(2, ['--root', root, '--results', tmp, '--main', 'nope', '--report', report],
+           'merge-base')
 print('test_exhaustive_coverage: ok')

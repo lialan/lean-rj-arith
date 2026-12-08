@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Exhaustive-vector coverage of the exhaustive candidates, and their full exhaustive run.
+"""Exhaustive-vector coverage of the exhaustive candidates, and the classification of a full run.
 
 docs/implementation_roadmap.md: a batch is done only when, among others, "exhaustive vectors
 pass where `exhaustive_candidate` is true" (inventory/db/semantic_mapping.jsonl
 `verification.exhaustive_candidate`). oracle/exhaustive/manifest.json says which oracle harness
-sweeps each candidate:
+sweeps each candidate, and is the harness list of scripts/run_exhaustive_all.sh:
   harnesses   {NAME: {"source", "build", "entries"}}: a harness in the protocol of
               scripts/run_exhaustive.sh (`HARNESS list` prints its entries, one per line,
               `HARNESS ENTRY` the v1 records of one entry). `build` is the shell command that
@@ -22,27 +22,30 @@ mirror (lean.status other than not-started) and appears once in its harness; pen
 entries are candidates, pending ones without a Lean mirror; every source exists.
 
 Modes:
-  (default)  check the manifest against the inventory (nothing is built) and print the coverage
-             of every candidate, then the totals.
-  --check    also build every harness with its `build` command and require its `list` output to
-             equal its `entries`; print the totals.
-  --run      as --check, then replay all entries of every harness through scripts/run_exhaustive.sh
-             --jobs N. Each entry with a failed or notTranslated record is replayed once more
-             split by semantics mode (flags bits 16..18) to count its notTranslated records in
-             decided gaps, as scripts/run_vectors.sh does: the (entry, mode) pairs of the G1 and
-             G3 rows of inventory/db/gaps.jsonl (docs/SPEC.md section 11, decision 3) whose
-             reference succeeded (out.rc 0). The status of an entry is tools/lean_status.py's
-             (passing; partial: every notTranslated record decided; failing). Writes --report.
+  (default)      check the manifest against the inventory (nothing is built) and print the
+                 coverage of every candidate, then the totals.
+  --check        also build every harness with its `build` command and require its `list`
+                 output to equal its `entries`.
+  --harnesses    print the harness names, one per line.
+  --results DIR  classify a full replay (scripts/run_exhaustive_all.sh): DIR/NAME.out is the
+                 output of scripts/run_exhaustive.sh over every entry of harness NAME, and
+                 build/oracle/NAME the harness. Each entry with a failed or notTranslated record
+                 is replayed once more, split by semantics mode (flags bits 16..18), to count its
+                 notTranslated records in decided gaps as scripts/run_vectors.sh does: the
+                 (entry, mode) pairs of the G1 and G3 rows of inventory/db/gaps.jsonl (docs/SPEC.md
+                 section 11, decision 3) whose reference succeeded (out.rc 0). The status of an
+                 entry is tools/lean_status.py's (passing; partial: every notTranslated record
+                 decided; failing). Prints one line per harness and the failing entries; --report
+                 FILE also writes the per-entry Markdown report (reports/exhaustive_status.md).
 
-Usage: exhaustive_coverage.py [--check | --run [--jobs N] [--report FILE] [--main REF]]
-                              [--root REPO]
+Usage: exhaustive_coverage.py [--check | --harnesses | --results DIR [--jobs N] [--report FILE]
+                              [--main REF]] [--root REPO]
   --root    repository root (default: this repository)
-  --jobs N  --run: entries replayed in parallel (default 8)
-  --report  --run: the Markdown report (default REPO/reports/exhaustive_status.md)
-  --main    --run: the main branch; the report records `git merge-base HEAD REF` (default main)
-Exit status: 0 consistent (--run: no failing entry); 1 a coverage or `list` mismatch (--run: also
-a failing entry); 2 usage, input, build, harness or runner errors.
-Environment: RJ and BUILD (--check, --run); RJTEST (--run: the runner command; default:
+  --jobs N  entries replayed in parallel (default 8)
+  --main    the main branch; the report records `git merge-base HEAD REF` (default main)
+Exit status: 0 consistent (--results: no failing entry); 1 a coverage or `list` mismatch
+(--results: also a failing entry); 2 usage, input, build, harness or runner errors.
+Environment: RJ and BUILD (--check); RJTEST (--results: the runner command; default:
 `lake build rjtest`, then .lake/build/bin/rjtest).
 """
 import argparse
@@ -173,7 +176,7 @@ def load_manifest(root):
     path = os.path.join(root, MANIFEST)
     man = keys(MANIFEST, load_json(path), ('format', 'harnesses', 'generators', 'pending',
                                            'exempt'), ('description',))
-    if man['format'] != 1:
+    if man['format'] != 1 or isinstance(man['format'], bool):
         raise Error(f'{MANIFEST}: format {man["format"]!r}, expected 1')
     for kind in ('harnesses', 'generators'):
         if not isinstance(man[kind], dict):
@@ -343,12 +346,12 @@ def list_problems(name, listed, entries):
 
 
 def check_lists(root, man, env):
-    """Build every harness; ({name: binary}, list problems)."""
-    binaries, problems = {}, []
+    """Build every harness into build/oracle; the `list` problems."""
+    problems = []
     for name, h in man['harnesses'].items():
-        binaries[name] = build(root, name, h, env)
-        problems += list_problems(name, harness_list(name, binaries[name], root), h['entries'])
-    return binaries, problems
+        binary = build(root, name, h, env)
+        problems += list_problems(name, harness_list(name, binary, root), h['entries'])
+    return problems
 
 
 def lean_status_module():
@@ -379,22 +382,22 @@ def git(root, *args):
     return p.stdout.strip()
 
 
-def replay(root, name, binary, jobs, env):
-    """run_exhaustive.sh over every entry of a harness: ({entry: counts}, error or None); the
-    counts of the entries it printed are kept when it reports errors for others."""
-    script = os.path.join(root, 'scripts', 'run_exhaustive.sh')
-    p = subprocess.run([script, '--jobs', str(jobs), binary], cwd=root, env=env,
-                       stdin=subprocess.DEVNULL, capture_output=True, text=True)
+def read_results(results, name):
+    """{entry: counts} of DIR/NAME.out, the output of scripts/run_exhaustive.sh."""
+    path = os.path.join(results, f'{name}.out')
+    try:
+        with open(path) as f:
+            text = f.read()
+    except OSError as e:
+        raise Error(f'harness {name}: {e}') from None
     counts = {}
-    for line in p.stdout.splitlines():
+    for line in text.splitlines():
         m = ENTRY_LINE.match(line)
         if m:
+            if m.group(1) in counts:
+                raise Error(f'{path}: two results for {m.group(1)}')
             counts[m.group(1)] = dict(zip(COUNTS, map(int, m.groups()[1:])))
-    error = None
-    if p.returncode not in (0, 1):
-        error = (f'harness {name}: run_exhaustive.sh exited {p.returncode}: '
-                 f'{p.stderr.strip()[-3000:]}')
-    return counts, error
+    return counts
 
 
 def classify(line, entry, decided):
@@ -443,39 +446,46 @@ def split_by_mode(root, name, binary, entry, decided, argv):
                                    capture_output=True, text=True)
             if p.returncode not in (0, 1):
                 raise Error(f'{entry}: runner exit status {p.returncode}: {p.stderr[-1000:]}')
-            rows = [json.loads(l) for l in p.stdout.splitlines() if l.startswith('{')]
-            if [r.get('entry') for r in rows] != [entry]:
-                raise Error(f'{entry}: runner per-entry lines {p.stdout[:500]!r}')
-            parts[key] = {k: rows[0][k] for k in COUNTS}
+            try:
+                rows = [json.loads(l) for l in p.stdout.splitlines() if l.startswith('{')]
+                if [r.get('entry') for r in rows] != [entry]:
+                    raise ValueError('not one line of the entry')
+                parts[key] = {k: int(rows[0][k]) for k in COUNTS}
+            except (ValueError, KeyError, TypeError, AttributeError) as e:
+                raise Error(f'{entry}: runner per-entry lines {p.stdout[:500]!r}: {e}') from None
             fail = [l for l in p.stderr.splitlines() if l.startswith(('FAIL ', 'ERROR '))]
             if fail:
                 first[key] = fail[0][:300]
     return parts, first
 
 
-def run_all(root, man, inv, by_entry, binaries, args, env):
-    """The full run; (rows, errors). A row: harness, entry, counts, decided, status, modes."""
+def classify_results(root, man, inv, results, jobs):
+    """Classify a full replay; (rows, errors). A row: harness, entry, counts, decided, status,
+    the per-mode notes and the first failure lines."""
     status_of = lean_status_module()
-    env = dict(env)
-    argv = runner(root, env)
-    env['RJTEST'] = shlex.join(argv)
+    argv = runner(root, dict(os.environ))
     pairs = decided_pairs(root)
     rows, errors = [], []
     for name, h in man['harnesses'].items():
-        say(f'{name}: replaying {len(h["entries"])} entries')
-        counts, error = replay(root, name, binaries[name], args.jobs, env)
-        if error:
-            errors.append(error)
+        binary = os.path.join(root, 'build', 'oracle', name)
+        try:
+            counts = read_results(results, name)
+        except Error as e:
+            errors.append(str(e))
+            continue
         missing = [e for e in h['entries'] if e not in counts]
         unknown = sorted(set(counts) - set(h['entries']))
         if missing or unknown:
-            errors.append(f'harness {name}: run_exhaustive.sh printed no result for {missing}, '
-                          f'results for unlisted entries {unknown}')
+            errors.append(f'harness {name}: no result for {missing}, results for unlisted '
+                          f'entries {unknown}')
         todo = [e for e in h['entries'] if e in counts and
                 (counts[e]['fail'] or counts[e]['notTranslated'])]
+        if todo and not os.access(binary, os.X_OK):
+            errors.append(f'harness {name}: no executable build/oracle/{name}')
+            todo = []
         splits = {}
-        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            futures = {e: pool.submit(split_by_mode, root, name, binaries[name], e,
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            futures = {e: pool.submit(split_by_mode, root, name, binary, e,
                                       pairs.get(e, set()), argv) for e in todo}
             for e, fut in futures.items():
                 try:
@@ -483,7 +493,7 @@ def run_all(root, man, inv, by_entry, binaries, args, env):
                 except Error as err:
                     errors.append(str(err))
         for e in h['entries']:
-            if e not in counts:
+            if e not in counts or (e in todo and e not in splits):
                 continue
             c = counts[e]
             parts, first = splits.get(e, ({}, {}))
@@ -508,6 +518,14 @@ def run_all(root, man, inv, by_entry, binaries, args, env):
     return rows, errors
 
 
+def harness_totals(rows):
+    s = {k: sum(r[k] for r in rows) for k in COUNTS + ('decided',)}
+    s['records'] = s['pass'] + s['fail'] + s['notTranslated']
+    s['undecided'] = s['notTranslated'] - s['decided']
+    s['failing'] = sum(1 for r in rows if r['status'] == 'failing')
+    return s
+
+
 def cell(text):
     return str(text).replace('|', '\\|').replace('\n', ' ')
 
@@ -515,10 +533,11 @@ def cell(text):
 def report(path, rows, errors, by_entry, man, meta):
     lines = [
         '# Exhaustive vector status', '',
-        f'Generated by `python3 tools/exhaustive_coverage.py --run --jobs {meta["jobs"]}` on '
-        f'{meta["date"]} at commit `{meta["head"]}` (main `{meta["main"]}`, the merge base with '
-        f'`{meta["main_ref"]}`). Every entry of every harness of oracle/exhaustive/manifest.json '
-        'replayed through scripts/run_exhaustive.sh. Status as tools/lean_status.py: `passing` '
+        f'Generated by `scripts/run_exhaustive_all.sh --report` on {meta["date"]} at commit '
+        f'`{meta["head"]}` (main `{meta["main"]}`, the merge base with `{meta["main_ref"]}`): '
+        'every entry of every harness of oracle/exhaustive/manifest.json replayed through '
+        'scripts/run_exhaustive.sh, then classified by `tools/exhaustive_coverage.py --results`. '
+        'Status as tools/lean_status.py: `passing` '
         '(every record passed), `partial` (no failure; every notTranslated record in a decided '
         'gap: a G1/G3 (entry, mode) pair of inventory/db/gaps.jsonl with a successful reference), '
         '`failing` (a failed record, or a notTranslated record outside the decided gaps).', '']
@@ -529,12 +548,11 @@ def report(path, rows, errors, by_entry, man, meta):
     groups = [(name, [r for r in rows if r['harness'] == name]) for name in man['harnesses']]
     groups.append(('all', rows))
     for name, rs in groups:
-        s = {k: sum(r[k] for r in rs) for k in COUNTS + ('decided',)}
+        s = harness_totals(rs)
         lines.append(
             f'| {name} | {len(rs)} | {sum(1 for r in rs if r["candidate"])} | '
-            f'{s["pass"] + s["fail"] + s["notTranslated"]:,} | {s["pass"]:,} | {s["fail"]:,} | '
-            f'{s["notTranslated"]:,} | {s["decided"]:,} | {s["notTranslated"] - s["decided"]:,} | '
-            f'{sum(1 for r in rs if r["status"] == "failing")} |')
+            f'{s["records"]:,} | {s["pass"]:,} | {s["fail"]:,} | {s["notTranslated"]:,} | '
+            f'{s["decided"]:,} | {s["undecided"]:,} | {s["failing"]} |')
     replayed = {r['entry']: r['status'] for r in rows if r['candidate']}
     covered = [e for e, (k, _) in by_entry.items() if k == 'harness']
     by_status = {s: sum(1 for e in covered if replayed.get(e) == s)
@@ -584,54 +602,67 @@ def main(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true')
-    mode.add_argument('--run', action='store_true')
+    mode.add_argument('--harnesses', action='store_true')
+    mode.add_argument('--results')
     ap.add_argument('--root', default=os.path.dirname(TOOLS))
-    ap.add_argument('--jobs', type=int, default=8)
+    ap.add_argument('--jobs', type=int)
     ap.add_argument('--report')
-    ap.add_argument('--main', default='main')
+    ap.add_argument('--main')
     try:
         args = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
-    if args.jobs < 1:
-        say('--jobs needs a positive integer')
+    if args.results is None and (args.jobs is not None or args.report or args.main):
+        say('--jobs, --report and --main go with --results')
         return 2
-    if not args.run and (args.report or args.main != 'main' or args.jobs != 8):
-        say('--jobs, --report and --main go with --run')
+    if args.jobs is not None and args.jobs < 1:
+        say('--jobs needs a positive integer')
         return 2
     root = os.path.abspath(args.root)
     try:
         man = load_manifest(root)
+        if args.harnesses:
+            print('\n'.join(man['harnesses']))
+            return 0
         inv = inventory(root)
         problems, by_entry = coverage(root, man, inv)
-        if not args.check and not args.run:
+        if not args.check and args.results is None:
             for e, (kind, what) in by_entry.items():
                 print(f'{e}\t{kind or "uncovered"}\t'
                       f'{" ".join(what) if kind == "harness" else (what or "")}')
-        if (args.check or args.run) and not problems:
-            env = harness_env()
-            binaries, list_errors = check_lists(root, man, env)
-            problems += list_errors
+        if args.check and not problems:
+            problems += check_lists(root, man, harness_env())
         for p in problems:
             say(p)
         if problems:
             say(f'{len(problems)} problems; {totals(by_entry, man)}')
             return 1
         say(totals(by_entry, man))
-        if not args.run:
+        if args.results is None:
             return 0
-        meta = {'jobs': args.jobs, 'main_ref': args.main,
-                'date': datetime.date.today().isoformat(),
-                'head': git(root, 'rev-parse', '--short', 'HEAD'),
-                'main': git(root, 'rev-parse', '--short',
-                            git(root, 'merge-base', 'HEAD', args.main))}
-        rows, errors = run_all(root, man, inv, by_entry, binaries, args, env)
-        path = args.report or os.path.join(root, REPORT)
-        report(path, rows, errors, by_entry, man, meta)
+        meta = None
+        if args.report:
+            ref = args.main or 'main'
+            meta = {'main_ref': ref, 'date': datetime.date.today().isoformat(),
+                    'head': git(root, 'rev-parse', '--short', 'HEAD'),
+                    'main': git(root, 'rev-parse', '--short', git(root, 'merge-base', 'HEAD', ref))}
+        rows, errors = classify_results(root, man, inv, args.results, args.jobs or 8)
+        for name in man['harnesses']:
+            s = harness_totals([r for r in rows if r['harness'] == name])
+            print(f'{name}: records {s["records"]}, fail {s["fail"]}, notTranslated '
+                  f'{s["notTranslated"]} (decided {s["decided"]}, undecided {s["undecided"]}), '
+                  f'failing entries {s["failing"]}')
         failing = [r for r in rows if r['status'] == 'failing']
+        for r in failing:
+            print(f'failing: {r["harness"]} {r["entry"]}: {"; ".join(r["modes"])}')
+        if args.report:
+            report(args.report, rows, errors, by_entry, man, meta)
         for e in errors:
             say(e)
-        say(f'{len(rows)} entries replayed, {len(failing)} failing, {len(errors)} errors -> {path}')
+        s = harness_totals(rows)
+        say(f'{len(rows)} entries classified: notTranslated {s["notTranslated"]} (decided '
+            f'{s["decided"]}, undecided {s["undecided"]}), {len(failing)} failing, '
+            f'{len(errors)} errors' + (f' -> {args.report}' if args.report else ''))
         return 2 if errors else 1 if failing else 0
     except Error as e:
         say(str(e))
