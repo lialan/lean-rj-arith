@@ -33,13 +33,17 @@ python3 -I tools/tests/test_compare_int_mirrors.py
 python3 -I tools/tests/test_compare_fp_mirrors.py
 python3 -I tools/tests/test_compare_fp_arch_mirrors.py
 python3 -I tools/tests/test_fp_fma_div_mirrors.py
+python3 -I tools/tests/test_fp_half_mirrors.py
 python3 -I tools/tests/test_scalar_int_mirrors.py
 python3 -I tools/tests/test_math_unary_mirrors.py
 python3 -I tools/tests/test_math_b_mirrors.py
 python3 -I tools/tests/test_conversion_basic_mirrors.py
+python3 -I tools/tests/test_wmma1250_mirrors.py
+python3 -I tools/gen/wmma1250_mirrors.py "$RJ" --check
 python3 -I tools/tests/test_rjtest_scalar_int.py
 python3 -I tools/tests/test_gen_integer_matrix.py
 python3 -I tools/tests/test_fp_misc_mirrors.py
+python3 -I tools/tests/test_dual_mirrors.py
 python3 -I tools/tests/test_fp64_mirrors.py
 python3 -I tools/tests/test_check_lean_citations.py
 python3 -I tools/check_lean_citations.py "$RJ"
@@ -76,6 +80,9 @@ scripts/run_exhaustive.sh build/oracle/conversion_basic rj_arith_v_cvt_off_f32_i
   rj_arith_v_sat_pk4_i4_i8_w32 rj_arith_v_cvt_norm_i16_f16_w64
 # FP16 LOG/EXP (gap G2) against the upstream FNV digests of hardware captures.
 lake exe check_half_log_exp_digests
+# The decode-once multiply-add step of the gfx1250 WMMA kernels (unproved) against the reference
+# step.
+lake exe check_wmma1250_fastpath
 python3 -I tools/tests/test_check_lean_tables.py
 python3 -I tools/check_lean_tables.py "$RJ"
 # host IEEE reference (RjArith.Float.Host) against the oracle host libm: a fixed, deterministic
@@ -87,6 +94,9 @@ lake env lean --run oracle/host_ieee/check.lean build/oracle/host_ieee.txt
 # Host operand orders of the pinned library's fmaf/fma, `*` and `+` calls (gap G4) against the
 # binary-observed definitions of the FMA, mixed and division kernels.
 oracle/fma_argorder/check.sh
+# Host fmaf/fma operand orders of the gfx1250 WMMA/SWMMAC baseline paths (gap G4) against the
+# binary-observed orders the Lean kernels hard-code.
+oracle/fma_argorder_wmma1250/check.sh
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).

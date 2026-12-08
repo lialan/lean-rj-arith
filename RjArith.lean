@@ -33,6 +33,9 @@ import RjArith.Amdgpu.Conversion.Normalized
 import RjArith.Amdgpu.Conversion.Byte
 import RjArith.Amdgpu.Conversion.Pack
 import RjArith.Amdgpu.Conversion.F16
+import RjArith.Amdgpu.Fp.Half
+import RjArith.Amdgpu.Fp.HalfFma
+import RjArith.Amdgpu.Fp.Packed
 import RjArith.Amdgpu.Fp.Fp64Trans
 import RjArith.Amdgpu.Fp.Fp64
 import RjArith.Amdgpu.Fp.PackedF64
@@ -47,6 +50,7 @@ import RjArith.Int.Dot
 import RjArith.Int.MatrixI8
 import RjArith.Api.Integer
 import RjArith.Api.FpBinary
+import RjArith.Api.FpHalf
 import RjArith.Api.IntegerBits
 import RjArith.Int.Compare
 import RjArith.Api.CompareInt
@@ -115,5 +119,12 @@ import RjArith.Api.MathBMirror
 import RjArith.Api.MathB
 import RjArith.Api.FpFmaDiv
 import RjArith.Api.ConversionBasic
+import RjArith.Amdgpu.Dual
+import RjArith.Api.DualMirror
+import RjArith.Api.Dual
+import RjArith.Amdgpu.Matrix.Accumulate
+import RjArith.Amdgpu.Matrix.Wmma1250
+import RjArith.Amdgpu.Matrix.Swmmac1250
+import RjArith.Api.Wmma1250
 import RjArith.Api.Fp64
 import RjArith.Api.Registry
