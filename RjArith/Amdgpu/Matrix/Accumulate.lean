@@ -17,12 +17,13 @@ reuse by the MFMA, older WMMA and FP DOT kernels):
 
 Gap G4 (docs/SPEC.md §10): when two NaNs meet in a host `float` operation, the x86 SSE rule
 returns the operation's first source, and which C++ operand the compiler makes the first source is
-a property of the pinned binary (for a `fmaf`/`fma` call the host library's NaN choice too,
-`hostFmaCall`). `FmaOrder` and `MulAddOrder` name that choice; each kernel uses a
-named rule, marked "binary-observed", read from the disassembly of the pinned CPU-level-0 objects
-(`build-e74d2436/lib/arith/src/CMakeFiles/rj_arith.dir/wmma/*.cpp.o`). On NaN-free calls
-(docs/SPEC.md §3) the choice is irrelevant; it decides the NaN bits only on the bit-exact
-compatibility paths. Every rule must be re-read on a re-pin.
+a property of the pinned binary. For a `fmaf`/`fma` call the compiler may likewise swap the two
+factors (the multiplication is commutative), and libm then picks the NaN among the call's
+arguments (`Host.fma`: `y`, `x`, `z`). `FmaOrder` and `MulAddOrder` name the compiled order; each
+kernel uses a named rule, marked "binary-observed", read from the disassembly of the pinned
+CPU-level-0 objects (`build-e74d2436/lib/arith/src/CMakeFiles/rj_arith.dir/wmma/*.cpp.o`). On
+NaN-free calls (docs/SPEC.md §3) the choice is irrelevant; it decides the NaN bits only on the
+bit-exact compatibility paths. Every rule must be re-read on a re-pin.
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)", §10 G4
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:18-125 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/nan_fma.h:10-26 @ e74d2436
@@ -155,20 +156,11 @@ def matrixDecode (value format : Nat) : BitVec 32 :=
 
 /-! ## Deterministic NaN priority -/
 
-/-- Binary-observed: a compiled call `fmaf(x, y, z)` (or `fma`) of the pinned binary. glibc 2.35
-on the oracle host dispatches to `__fmaf_fma3`/`__fma_fma3` (`vfmadd213ss`/`sd` with `x` as
-destination), which computes the correctly rounded `y * x + z` and, with NaN operands, returns
-the quieted NaN of `y` first, then `x`, then `z` (observed on the oracle host for every
-combination of 1, 0, ∞, quiet and signaling NaN operands: `fmaf(n1, n2, n3) = n2`,
-`fmaf(n1, 1, n3) = n1`, `fma(n1, n2, 1) = n2`). `Host.fma` returns the first NaN of its own
-operand list, so the call is `Host.fma f y x z`; every other result is symmetric in `x`, `y`. -/
-def hostFmaCall (f : Format) (x y z : BitVec f.width) : BitVec f.width := Host.fma f y x z
-
 /-- `matrix_nan_fma(a, b, c)`: the host `fmaf(a, b, c)`; a NaN result becomes the first NaN of
 `a`, `b`, `c`, quieted, or the default NaN `0xffc00000` when no operand is a NaN.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/nan_fma.h:10-26 @ e74d2436 -/
 def matrixNanFma (a b c : BitVec 32) : BitVec 32 :=
-  let result := hostFmaCall .f32 a b c
+  let result := Host.fma .f32 a b c
   if !isNaNF32 result then result
   else if isNaNF32 a then a ||| 0x00400000
   else if isNaNF32 b then b ||| 0x00400000
@@ -181,18 +173,19 @@ def matrixNanFma (a b c : BitVec 32) : BitVec 32 :=
 def loop {α : Type} (n : Nat) (step : Nat → α → α) (init : α) : α :=
   Nat.fold n (fun k _ acc => step k acc) init
 
-/-- Which factor a compiled `fma(x, y, acc)` call passes first (`ab`: the A factor `x`; `ba`:
-the B factor `y`). With two NaN factors the order decides the NaN (`hostFmaCall`, gap G4). -/
+/-- Which factor a compiled `fma(x, y, acc)` call passes as its first argument (`ab`: the A
+factor `x`; `ba`: the B factor `y`). With two NaN factors the order decides the NaN: glibc's
+`fmaf`/`fma` (`Host.fma`) returns the second argument's NaN first (gap G4). -/
 inductive FmaOrder where
   | ab
   | ba
   deriving DecidableEq, Repr
 
-/-- One FMA step `acc = fma(x, y, acc)` with the factors in compiled order. -/
+/-- One FMA step `acc = fma(x, y, acc)` with the factors in compiled argument order. -/
 def FmaOrder.step (o : FmaOrder) (f : Format) (x y acc : BitVec f.width) : BitVec f.width :=
   match o with
-  | .ab => hostFmaCall f x y acc
-  | .ba => hostFmaCall f y x acc
+  | .ab => Host.fma f x y acc
+  | .ba => Host.fma f y x acc
 
 /-- `acc = fma(x(k), y(k), acc)` for `k = 0 … n - 1` (`__builtin_fmaf`/`::fma` chains). -/
 def fmaChain (f : Format) (o : FmaOrder) (n : Nat) (x y : Nat → BitVec f.width)
@@ -301,14 +294,14 @@ theorem f32ToF16_examples :
     f32ToF16 0x33400000 false = 0x0001 := by
   decide +kernel
 
-/-- The observed host `fmaf` NaN choices of `hostFmaCall`: `fmaf(n1, n2, n3) = n2`,
-`fmaf(n1, 1, n3) = n1`, `fmaf(1, qNaN, sNaN)` keeps the quiet `y`, and `fmaf(0, ∞, qNaN)` returns
-the quieted addend. -/
-theorem hostFmaCall_examples :
-    hostFmaCall .f32 0x7fc00001 0x7fc00002 0x7fc00003 = 0x7fc00002 ∧
-    hostFmaCall .f32 0x7fc00001 0x3f800000 0x7fc00003 = 0x7fc00001 ∧
-    hostFmaCall .f32 0x3f800000 0x7fc00011 0x7f800102 = 0x7fc00011 ∧
-    hostFmaCall .f32 0x00000000 0x7f800000 0x7fc00101 = 0x7fc00101 := by
+/-- Two NaN factors in an FMA step: the compiled `fmaf(x, y, acc)` (`ab`, the BF16 WMMA order)
+returns the B factor's NaN, `fmaf(y, x, acc)` (`ba`) the A factor's; a NaN addend survives an
+invalid product. -/
+theorem fmaStep_nan_examples :
+    FmaOrder.step .ab .f32 0x7fc00001 0x7fc00002 0x7fc00003 = 0x7fc00002 ∧
+    FmaOrder.step .ba .f32 0x7fc00001 0x7fc00002 0x7fc00003 = 0x7fc00001 ∧
+    FmaOrder.step .ab .f32 0x7fc00001 0x3f800000 0x7fc00003 = 0x7fc00001 ∧
+    FmaOrder.step .ab .f32 0x00000000 0x7f800000 0x7fc00101 = 0x7fc00101 := by
   decide +kernel
 
 /-- `matrixNanFma` picks A, then B, then C, quieted; an invalid product gives `0xffc00000`. -/
