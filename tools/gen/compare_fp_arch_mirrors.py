@@ -20,18 +20,20 @@ UNORDERED and CLASSIFY the unsuffixed `v_cmp_u` and `v_cmp_class` of the same wi
 `<true>` (`Constant`) and the gfx950 constant template must hold exactly for F and T (gfx908 never
 uses `<true>`). Entry names must agree with the arguments (wave, width, predicate, file), and the
 inventory (REPO/inventory/db/semantic_mapping.jsonl) must give every entry the outputs `d` and
-`trapsts` with `nan_layout.format` "int" (the mirrors write exact integer words). The
-generator writes one mirror per entry (a `CompareFpArch` builder at the template arguments, cited
-with the entry's definition lines), the per-entry `_eq` theorems and the registry, in source order
-(gfx1150, gfx950, gfx10, gfx908, half_gfx10). The pinned short commit comes from
-inventory/upstream.lock.json.
+`trapsts` with `nan_layout.format` "int" (the mirrors write exact integer words) and exactly the
+modes 0, 1, 2, 3 and 7 with the `nan_freedom` of NAN_FREEDOM (a missing or extra mode or any
+other value is an error). The generator writes one mirror per entry (a `CompareFpArch` builder at
+the template arguments, cited with the entry's definition lines), the per-entry `_eq` theorems
+and the registry, in source order (gfx1150, gfx950, gfx10, gfx908, half_gfx10). The pinned short
+commit comes from inventory/upstream.lock.json.
 
 Usage: compare_fp_arch_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/CompareFpArch.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
-  --root   repository root (default: this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+  --root   repository root (default: this repository); the inventory is read from it
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
+errors.
 """
 import difflib
 import json
@@ -69,6 +71,11 @@ PRED = {'f': ('alwaysFalse', 'false'), 'lt': ('less', 'a < b'), 'eq': ('equal', 
 WIDTH = {'16': '.b16', '32': '.b32', '64': '.b64'}
 NAME = re.compile(r'rj_arith_v_(cmpx?)_([a-z]+)_f(16|32|64)_w(32|64)_(gfx1150|gfx950|gfx10|gfx908)$')
 ARGS = 'flags, exec_mask, instruction_flags, d, a, b, trapsts'
+# The inventory `nan_freedom` of each semantics mode (None: absent). The outputs are exact integer
+# words (masks, status words), so no mode frees anything: mode 0 `loose` frees no integer word, and
+# a missing or extra mode or any other value is an inventory change to review.
+NAN_FREEDOM = {'0': ('loose',), '1': ('none', None), '2': ('none', None), '3': ('none', None),
+               '7': ('none', None)}
 
 # Everything before the per-entry mirrors. @...@ placeholders are filled in by generate().
 HEADER = '''-- SPDX-License-Identifier: MIT
@@ -352,8 +359,10 @@ def ranges(rj, names):
             i += 1
             continue
         j = i
-        while not lines[j].rstrip().endswith(';'):
+        while j < len(lines) and not lines[j].rstrip().endswith(';'):
             j += 1
+        if j == len(lines):
+            fail(f'{m.group(1)}: unterminated declaration at {HEADER_SRC}:{i + 1}')
         spans.append((m.group(1), i + 1, j + 1))
         i = j + 1
     wanted = set(names)
@@ -373,10 +382,24 @@ def ranges(rj, names):
     return ','.join(f'{s}-{e}' for s, e in out)
 
 
+def nan_freedom(name, row):
+    """Check the `nan_freedom` of every semantics mode of an inventory row against NAN_FREEDOM."""
+    modes = row.get('modes')
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        fail(f'{name}: inventory modes {sorted(modes) if isinstance(modes, dict) else modes!r}, '
+             f'expected {sorted(NAN_FREEDOM)}')
+    for m, allowed in NAN_FREEDOM.items():
+        v = modes[m].get('nan_freedom') if isinstance(modes[m], dict) else modes[m]
+        if not isinstance(modes[m], dict) or v not in allowed:
+            fail(f'{name}: mode {m} nan_freedom {v!r}, expected one of '
+                 f'{", ".join("absent" if a is None else a for a in allowed)} (the mirrors '
+                 'write exact integer words)')
+
+
 def check_inventory(repo, names):
     """The inventory (inventory/db/semantic_mapping.jsonl) must give every entry exactly the
-    outputs `d` and `trapsts`, both with `nan_layout.format` "int": the mirrors return them as
-    exact integer words (no NaN freedom)."""
+    outputs `d` and `trapsts`, both with `nan_layout.format` "int", and the NaN freedom of
+    NAN_FREEDOM: the mirrors return them as exact integer words (no NaN freedom)."""
     path = os.path.join(repo, 'inventory', 'db', 'semantic_mapping.jsonl')
     wanted, rows = set(names), {}
     try:
@@ -390,6 +413,7 @@ def check_inventory(repo, names):
     for name in names:
         if name not in rows:
             fail(f'{name}: missing from {path}')
+        nan_freedom(name, rows[name])
         outs = {o.get('name'): o for o in rows[name].get('operands', {}).get('outputs', [])}
         if set(outs) != {'d', 'trapsts'}:
             fail(f'{name}: inventory outputs {sorted(outs)} are not d and trapsts')
@@ -544,4 +568,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        fail(f'{type(e).__name__}: {e}')

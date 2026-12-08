@@ -14,13 +14,17 @@ theorems and registry are generated from the table ENTRIES below:
   source (RJ_DIR/lib/arith/src/scalar/<file>), found by name; a forwarding entry (RDNA3, CDNA and
   legacy spellings) also cites the definition it forwards to;
 - the entry set must equal the inventory's: every arithmetic entry of
-  inventory/db/semantic_mapping.jsonl defined in one of those files, at the line found upstream.
+  inventory/db/semantic_mapping.jsonl defined in one of those files, at the line found upstream;
+- the mirrors write exact integer words in every semantics mode, so each entry's row must have
+  exactly the modes 0, 1, 2, 3 and 7 with the `nan_freedom` of NAN_FREEDOM (mode 0 `loose`, which
+  frees no integer word; the others `none` or absent); a missing or extra mode or any other value
+  is an error.
 
 Usage: scalar_int_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate in memory and compare with the committed file instead of writing it;
            print a unified diff and exit 1 when they differ
-  --root   repository root (default: this repository)
+  --root   repository root (default: this repository); the inventory is read from it
 Exit status: 0 written or identical, 1 different (--check), 2 usage or input errors.
 """
 import argparse
@@ -44,6 +48,26 @@ KERNEL_MODULES = ['Basic', 'Integer', 'Boolean', 'Count', 'Field', 'Shift', 'Mov
 
 class Error(Exception):
     pass
+
+
+# The inventory `nan_freedom` of each semantics mode (None: absent).
+NAN_FREEDOM = {'0': ('loose',), '1': ('none', None), '2': ('none', None), '3': ('none', None),
+               '7': ('none', None)}
+
+
+def nan_freedom(name, row):
+    """Check the `nan_freedom` of every semantics mode of an inventory row against NAN_FREEDOM."""
+    modes = row.get('modes')
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        raise Error(f'{name}: inventory modes '
+                    f'{sorted(modes) if isinstance(modes, dict) else modes!r}, '
+                    f'expected {sorted(NAN_FREEDOM)}')
+    for m, allowed in NAN_FREEDOM.items():
+        v = modes[m].get('nan_freedom') if isinstance(modes[m], dict) else modes[m]
+        if not isinstance(modes[m], dict) or v not in allowed:
+            raise Error(f'{name}: mode {m} nan_freedom {v!r}, expected one of '
+                        f'{", ".join("absent" if a is None else a for a in allowed)} (the '
+                        'mirrors write exact integer words)')
 
 
 # ---------------------------------------------------------------------------------------------
@@ -324,6 +348,7 @@ def load(root, rj):
         if r['category'] == 'arithmetic' and at.startswith(SRC) and at[len(SRC):].split(':')[0] in FILES:
             fname, lno = at[len(SRC):].split(':')
             inventory[r['entry']] = (fname, int(lno))
+            nan_freedom(r['entry'], r)
     table = {'rj_arith_' + x['name']: x for x in ENTRIES}
     if len(table) != len(ENTRIES):
         raise Error('duplicate entry in ENTRIES')
@@ -704,4 +729,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        print(f'scalar_int_mirrors: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(2)
