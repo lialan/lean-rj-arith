@@ -523,7 +523,7 @@ theorem roundRne_mul_exactProductFactor {x y : BitVec 32} {a b : Exact}
   have hsig0 : (a'.mul b').sig ≠ 0 := by
     show a.sig / 2 ^ 13 * (b.sig / 2 ^ 13) ≠ 0
     simp [Nat.mul_eq_zero, hA0, hB0]
-  have hlen : bitLen (a'.mul b').sig ≤ 22 := bitLen_le_iff'.2 hsig
+  have hlen : bitLen (a'.mul b').sig ≤ 22 := (bitLen_le_iff _ _).2 hsig
   have hexp : (a'.mul b').exp = a.exp + b.exp + 26 := by
     simp only [Exact.mul, a', b']; omega
   have hfits := hf.decode_round_fits {} rfl hsig0 (by simp only [Format.f32]; omega)
