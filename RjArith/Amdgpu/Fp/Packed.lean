@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.HalfFma
+import RjArith.Amdgpu.Fp.Mixed
 
 /-!
 # Packed BF16 and packed FP32 arithmetic
@@ -11,10 +12,9 @@ level 0.
 
 - Packed BF16 widens each selected half to FP32 and calls an FP32 kernel per result half: the
   FP32 MIN_NUM/MAX_NUM entry (`binaryPolicy`), or the mixed BF16 FMA entry
-  `rj_arith_v_fma_mixlo_bf16_w32` (`src/fp/mixed_bf16.cpp`), which this unit translates locally
-  as `mixloBf16` (`mixedBf16Value` with its BF16 narrowing): host `fmaf` in loose modes and for
-  special operands, an exact round-to-odd FP64 intermediate narrowed in the guest mode in
-  Compatibility. FP16_OVFL saturation and `PK_CLAMP` follow.
+  `rj_arith_v_fma_mixlo_bf16_w32` (`RjArith.Amdgpu.Fp.Mixed.mixedBf16` with the low BF16
+  destination and an FP32 C, so host `fmaf` takes the binary-observed `fmaf(B, A, C)` order).
+  FP16_OVFL saturation and `PK_CLAMP` follow.
 - Packed FP32 selects whole FP32 words of two-VGPR operands and calls the FP32 FMA, ADD and MUL
   entry kernels (`fmaEntry`, `binaryEntry`, `binaryPolicy`) once per result word and 32-lane
   block, then flushes ADD/MUL outputs.
@@ -22,113 +22,10 @@ level 0.
 Packed BF16 kernels return a `BinaryResult` (no causes); packed FP32 kernels return both
 destination VGPRs.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:1-180 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:16-186 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:1-277 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Fp
-open RjArith.Float
-
-/-! ## Mixed BF16 FMA (local translation of `mixed_bf16.cpp`) -/
-
-/-- Narrow FP32 bits to BF16 with nearest-even rounding (`float_to_bf16`): a NaN keeps its top
-bits with the quiet bit set; finite values round on the integer encoding (overflow reaches
-infinity).
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:80-86 @ e74d2436 -/
-def floatToBf16 (bits : BitVec 32) : BitVec 16 :=
-  if bits &&& 0x7fffffff > 0x7f800000 then ((bits >>> 16) ||| 0x40).setWidth 16
-  else ((bits + 0x7fff + ((bits >>> 16) &&& 1)) >>> 16).setWidth 16
-
-/-- Round finite FP64 bits to BF16 in the guest rounding mode (`narrow` of `mixed_bf16.cpp`):
-integer rounding of the FP64 significand; values below `2^-134` give a signed zero (or the
-smallest subnormal rounding away from zero); overflow gives infinity, or the largest finite value
-when rounding toward zero.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:29-55 @ e74d2436 -/
-def bf16Narrow (bits : BitVec 64) (rm : RoundingMode) : BitVec 16 :=
-  let exponent := ((bits >>> 52) &&& 2047).toNat
-  let neg := bits.getLsbD 63
-  let sign : Nat := if neg then 0x8000 else 0
-  let directed := rm != .nearestEven
-  let away := rm.awayFromZero neg
-  let overflow : Nat := if directed && !away then 0x7f7f else 0x7f80
-  BitVec.ofNat 16 <|
-    if exponent < 889 then
-      sign + (if away && bits &&& 0x7fffffffffffffff != 0 then 1 else 0)
-    else if exponent > 1150 then sign + overflow
-    else
-      let shift := if exponent < 897 then 942 - exponent else 45
-      let significand := (bits &&& 0x000fffffffffffff).toNat + 2 ^ 52
-      let rounded :=
-        significand / 2 ^ shift + (if exponent ≥ 897 then (exponent - 897) * 128 else 0)
-      let remainder := significand % 2 ^ shift
-      let halfway := 2 ^ (shift - 1)
-      let up := if directed then away && remainder ≠ 0
-        else remainder > halfway || (remainder = halfway && rounded % 2 = 1)
-      let rounded := rounded + if up then 1 else 0
-      sign + if rounded ≥ 0x7f80 then overflow else rounded
-
-/-- One lane of mixed BF16 FMA into a BF16 half (`mixed_bf16_value` with a BF16 destination), on
-decoded FP32 sources. Loose semantics or a non-finite source: host `fmaf`, CLAMP to [0, 1] (NaN to
-`+0`), a NaN keeps its top bits (a lost payload sets bit 0), finite values `float_to_bf16`.
-Compatibility: the exact `a * b + c` as upstream's compensated FP64 intermediate (TwoSum residual
-jammed into an even sum: the value rounded to odd at 53 bits; exact zeros keep matching signs and
-cancel to `+0`, or `-0` toward −∞), CLAMP on that value, then `bf16Narrow`.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:120-169 @ e74d2436 -/
-def mixedBf16Value (compatibility : Bool) (rm : RoundingMode) (clamp : Bool) (a b c : BitVec 32) :
-    BitVec 16 :=
-  let special := a &&& 0x7fffffff ≥ 0x7f800000 || b &&& 0x7fffffff ≥ 0x7f800000 ||
-    c &&& 0x7fffffff ≥ 0x7f800000
-  if special || !compatibility then
-    let value := Host.fma .f32 a b c
-    let value : BitVec 32 :=
-      if !clamp then value
-      else if !Host.gt .f32 value 0 then 0
-      else if Host.gt .f32 value 0x3f800000 then 0x3f800000
-      else value
-    if value &&& 0x7fffffff > 0x7f800000 then
-      ((value >>> 16) ||| (if value &&& 0xffff != 0 then 1 else 0)).setWidth 16
-    else floatToBf16 value
-  else
-    let x := Exact.fma rm (Format.f32.finiteValue a) (Format.f32.finiteValue b)
-      (Format.f32.finiteValue c)
-    let bits := (round .f64 {} (Exact.roundOdd 53 x)).bits
-    if clamp && Host.le .f64 bits 0 then 0
-    else if clamp && Host.gt .f64 bits f64One then 0x3f80
-    else bf16Narrow bits rm
-
-/-- The source decoding of mixed BF16 FMA (`input`): a BF16 source (`MIX_BF16_A`) is the half
-`ALU_HIGH_A` selects, widened; then ABS and NEG. No flushing.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:18-27 @ e74d2436 -/
-def mixedBf16Input (raw : BitVec 32) (mode : BitVec 64) : BitVec 32 :=
-  let raw := if mode &&& mixBf16A != 0 then
-      (raw >>> (if mode &&& aluHighA != 0 then 16 else 0)) <<< 16
-    else raw
-  let raw := if mode &&& aluAbsA != 0 then raw &&& 0x7fffffff else raw
-  raw ^^^ (if mode &&& aluNegA != 0 then 0x80000000 else 0)
-
-/-- `rj_arith_v_fma_mixlo_bf16_w32` (mixed BF16 FMA into the low BF16 half): resolve
-Compatibility to loose for validation (mixed modifiers, guest flushing, IEEE and rounding), refuse
-strict semantics, restore the requested semantics; DPP routes A; an empty EXEC changes nothing;
-active lanes get `mixedBf16Value` in the low half.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:57-116 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:179-186 @ e74d2436 -/
-def mixloBf16 (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 64) (d a b c : Vgpr 32) :
-    Except RjError (Vgpr 32) := do
-  let semantics := flags &&& semanticsMask
-  let resolved := resolveCompatibility flags semLoose
-  let known := aluNegA ||| aluNegB ||| aluNegC ||| aluAbsA ||| aluAbsB ||| aluAbsC ||| aluClamp |||
-    aluHighA ||| aluHighB ||| aluHighC ||| mixBf16A ||| mixBf16B ||| mixBf16C
-  validate resolved ((mode &&& 0xffffffff) &&& ~~~known) kFmaGuestFpFlags
-  if semBestEffort < resolved &&& semanticsMask then throw .unsupportedSemantics
-  let flags := (resolved &&& ~~~semanticsMask) ||| semantics
-  Dpp.dispatch exec mode a fun mode exec a => do
-    if exec == 0 then return d
-    let g := GuestFp.ofFlags flags
-    let compatibility := flags &&& semanticsMask == semCompatibility
-    return Vgpr.mapExec exec d fun i =>
-      writeHalf d[i] false
-        (mixedBf16Value compatibility g.rounding (mode &&& aluClamp != 0)
-          (mixedBf16Input a[i] mode) (mixedBf16Input b[i] (mode >>> 1))
-          (mixedBf16Input c[i] (mode >>> 2)))
+namespace RjArith.Amdgpu.Fp.Packed
+open RjArith.Float RjArith.Amdgpu.Fp.Half RjArith.Amdgpu.Fp.HalfFma
 
 /-! ## Packed BF16 (`packed_bf16.cpp`) -/
 
@@ -153,9 +50,9 @@ remembered), validation (packed modifiers, C only for FMA; guest flushing, IEEE 
 strict semantics refused, an empty EXEC changes nothing; guest rounding, flushing and FP16_OVFL
 are dropped from the numeric controls. Per result half: the selected FP32-widened sources (ADD as
 `a * 1 + b`, MUL with a zero addend of the product's sign), the FP32 MIN_NUM/MAX_NUM entry (BF16
-from the high half) or `mixloBf16` (in Compatibility when the call was Compatibility); FP16_OVFL
-saturates an overflow of finite sources (not for selections); `PK_CLAMP` clamps to [0, 1] with
-negatives and NaNs to `+0`. Active lanes get both halves.
+from the high half) or `Mixed.mixedBf16` into the low half (in Compatibility when the call was
+Compatibility); FP16_OVFL saturates an overflow of finite sources (not for selections); `PK_CLAMP`
+clamps to [0, 1] with negatives and NaNs to `+0`. Active lanes get both halves.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_bf16.cpp:23-139 @ e74d2436 -/
 def packedBf16 (op : PackedBf16Op) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 64)
     (d a b c : Vgpr 32) : Except RjError (BinaryResult 32) := do
@@ -186,8 +83,8 @@ def packedBf16 (op : PackedBf16Op) (flags : BitVec 64) (exec : BitVec 32) (mode 
           zeroVgpr32 x y
         pure (r.d.map fun v : BitVec 32 => v >>> 16)
       else
-        mixloBf16 (if compatibility then flags ||| semCompatibility else flags) exec 0 zeroVgpr32
-          x y z
+        Mixed.mixedBf16 .low (if compatibility then flags ||| semCompatibility else flags) exec 0
+          zeroVgpr32 x y z
     let finite (v : BitVec 32) : Bool := v &&& 0x7fffffff < 0x7f800000
     return Vector.ofFn fun i =>
       let value := result[i].setWidth 16
@@ -326,19 +223,4 @@ def packedF32Wave64 (op : PackedF32Op) (oldCdna gfx950 : Bool) (flags exec mode 
       (packedF32Publish op flushOutput (execHalf exec 1) (old.half 1) hi)
   return #v[publish d[0] w00 w01, publish d[1] w10 w11]
 
-/-! ## Examples -/
-
-/-- BF16 narrowing and the mixed BF16 value: ties to even, NaN payloads, the Compatibility clamp
-and directed overflow. -/
-theorem packedBf16_examples :
-    floatToBf16 0x3f808000 = 0x3f80 ∧ floatToBf16 0x3f818000 = 0x3f82 ∧
-    floatToBf16 0x7f800001 = 0x7fc0 ∧
-    bf16Narrow 0x3ff0100000000000 .nearestEven = 0x3f80 ∧
-    bf16Narrow 0x3ff0100000000001 .nearestEven = 0x3f81 ∧
-    bf16Narrow 0x47f0000000000000 .towardZero = 0x7f7f ∧
-    mixedBf16Value true .nearestEven false 0x3f800000 0x3f800000 0x3f800000 = 0x4000 ∧
-    mixedBf16Value true .nearestEven true 0x3f800000 0x40000000 0x00000000 = 0x3f80 ∧
-    mixedBf16Value true .towardNeg false 0x3f800000 0x3f800000 0xbf800000 = 0x8000 := by
-  decide +kernel
-
-end RjArith.Amdgpu.Fp
+end RjArith.Amdgpu.Fp.Packed

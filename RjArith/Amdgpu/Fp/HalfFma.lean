@@ -27,8 +27,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:21-201 @ e74d243
 Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_fma.cpp:1-390 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:1-274 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Fp
-open RjArith.Float
+namespace RjArith.Amdgpu.Fp.HalfFma
+open RjArith.Float RjArith.Amdgpu.Fp.Half
 
 /-! ## Shared helpers -/
 
@@ -605,4 +605,4 @@ theorem halfFmaValue_examples :
       (0x3c00, exceptionInputDenorm ||| exceptionInexact) := by
   decide +kernel
 
-end RjArith.Amdgpu.Fp
+end RjArith.Amdgpu.Fp.HalfFma

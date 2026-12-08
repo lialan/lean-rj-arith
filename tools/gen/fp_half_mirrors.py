@@ -91,8 +91,9 @@ Entry-point mirrors (declared in `rj_arith_fp.h`) of
 - `src/fp/packed_bf16.cpp`: packed BF16 FMA, ADD, MUL, MIN_NUM and MAX_NUM (gfx1250);
 - `src/fp/packed_f32.cpp`: packed FP32 FMA, ADD and MUL for gfx942, gfx950 and gfx1250.
 
-Each in Wave32 and, where upstream has one, Wave64. The kernels are in `RjArith.Amdgpu.Fp`
-(`RjArith.Amdgpu.Fp.Half`, `RjArith.Amdgpu.Fp.HalfFma`, `RjArith.Amdgpu.Fp.Packed`).
+Each in Wave32 and, where upstream has one, Wave64. The kernels are in the namespaces
+`RjArith.Amdgpu.Fp.Half`, `RjArith.Amdgpu.Fp.HalfFma` and `RjArith.Amdgpu.Fp.Packed` (one per
+module).
 
 Every mirror returns `d` (FP16 or BF16 elements in one VGPR, or FP32 elements in two VGPRs for
 packed FP32) and its status word (`trapsts` or `excp_flag_user`), ORed with the causes the call
@@ -243,52 +244,53 @@ def binary_kernel(name, info):
     status = info['status']
     if suffix in ('', 'gfx12') and arith and not pk:
         rd = 'rdna3 := true, ' if suffix == '' else ''
-        k = f'Fp.halfStrictEntry{W} {{ op := {lop}, {rd}exactCapable := true }} false'
+        k = f'Fp.Half.halfStrictEntry{W} {{ op := {lop}, {rd}exactCapable := true }} false'
         what = 'strict prologue, then `half_binary` (exact stages in the exact modes)'
     elif suffix in ('', 'gfx12') and arith and pk:
         rd = 'rdna3 := true, ' if suffix == '' else ''
-        k = (f'Fp.halfPackedLooseEntry{W} '
+        k = (f'Fp.Half.halfPackedLooseEntry{W} '
              f'{{ op := {lop}, packed := true, {rd}exactCapable := true }}')
         what = 'Compatibility resolves to loose, then packed `half_binary`'
     elif suffix == '' and not legacy:
         if pk:
-            k = (f'Fp.halfStrictEntry{W} '
+            k = (f'Fp.Half.halfStrictEntry{W} '
                  f'{{ op := {lop}, packed := true, exactCapable := true }} false')
         else:
-            k = f'Fp.halfStrictEntry{W} {{ op := {lop} }} false'
+            k = f'Fp.Half.halfStrictEntry{W} {{ op := {lop} }} false'
         what = 'strict prologue, then the exact selection'
     elif suffix in ('', 'gfx942', 'gfx950') and legacy:
         lop = lop + ('Cdna' if suffix == 'gfx942' else '')
         if pk:
-            k = (f'Fp.halfStrictEntry{W} '
+            k = (f'Fp.Half.halfStrictEntry{W} '
                  f'{{ op := {lop}, packed := true, rdna3 := true, exactCapable := true }} false')
             what = 'strict prologue, then the exact legacy selection'
         else:
-            k = f'Fp.halfStrictEntry{W} {{ op := {lop}, rdna3 := true }} true'
+            k = f'Fp.Half.halfStrictEntry{W} {{ op := {lop}, rdna3 := true }} true'
             what = 'strict prologue, then the exact legacy selection with F16 SDWA output'
         if suffix == 'gfx950':
             what += ' (forwards to the unsuffixed entry)'
     elif suffix == 'gfx1250' and op in ('minimum', 'maximum') and pk:
-        k = f'Fp.pkSelectionGfx1250{W} {lop}'
+        k = f'Fp.Half.pkSelectionGfx1250{W} {lop}'
         what = '`cdna_packed_selection` around the packed strict entry'
     elif suffix in ('gfx908', 'gfx942') and arith:
         report = 'true' if (suffix == 'gfx942' and not pk) else 'false'
-        k = f'Fp.cdnaBinary{W} {lop} {packed} true {report}'
+        k = f'Fp.Half.cdnaBinary{W} {lop} {packed} true {report}'
         what = '`cdna_binary` (no exact model; Compatibility runs the inherited stages' + \
             (', with gfx942 causes)' if report == 'true' else ')')
     elif suffix == 'gfx1250' and op == 'mul':
-        k = f'Fp.cdnaBinary{W} {lop} {packed} false false'
+        k = f'Fp.Half.cdnaBinary{W} {lop} {packed} false false'
         what = '`cdna_binary` (no exact model; Compatibility runs the inherited stages)'
     elif suffix in ('gfx1250', 'gfx10') and arith:
         rd = 'true' if suffix == 'gfx10' else 'false'
-        k = f'Fp.looseOnlyBinary{W} {lop} {rd}'
+        k = f'Fp.Half.looseOnlyBinary{W} {lop} {rd}'
         what = '`loose_only_binary`'
     elif suffix in ('gfx1010', 'gfx1030'):
         g = 'true' if suffix == 'gfx1010' else 'false'
-        k = f'Fp.gfx10BinaryPolicy {lop} {g}' if not w64 else f'Fp.gfx10BinaryWave64 {lop} {g}'
+        k = (f'Fp.Half.gfx10BinaryWave64 {lop} {g}' if w64 else
+             f'Fp.Half.gfx10BinaryPolicy {lop} {g}')
         what = '`gfx10_binary_policy` (inherited Compatibility causes)'
     elif suffix == 'gfx950' and arith:
-        k = f'Fp.gfx950Binary{W} {lop} {packed}'
+        k = f'Fp.Half.gfx950Binary{W} {lop} {packed}'
         what = '`gfx950_binary`'
     else:
         raise GenError('unmapped ' + name)
@@ -305,14 +307,14 @@ def fma_kernel(name, info):
     W = 'Wave64' if w64 else ''
     rd = 'true' if suffix == '' else 'false'
     if form == 'fma':
-        return f'Fp.halfFmaEntry{W} {rd}', 'halfMirror3', \
+        return f'Fp.HalfFma.halfFmaEntry{W} {rd}', 'halfMirror3', \
             'resolve Compatibility to strict, then `run` (DPP routes A)'
     if form == 'fmac':
-        return f'Fp.halfFmacEntry{W} {rd}', 'halfMirror2', \
+        return f'Fp.HalfFma.halfFmacEntry{W} {rd}', 'halfMirror2', \
             'resolve Compatibility to strict, FMAC validation, then `run` with C = D'
     mul = 'true' if form == 'fmamk' else 'false'
     what = 'A*K+B' if form == 'fmamk' else 'A*B+K'
-    return f'Fp.halfFmaLiteralEntry{W} {mul} {rd}', 'halfMirrorLiteral', \
+    return f'Fp.HalfFma.halfFmaLiteralEntry{W} {mul} {rd}', 'halfMirrorLiteral', \
         f'resolve Compatibility to strict, no DPP, then `run` on `{what}`'
 
 
@@ -321,13 +323,13 @@ def mad_kernel(name, info):
     w64, suffix = m.group(1) == '64', m.group(2) or ''
     W = 'Wave64' if w64 else ''
     if suffix == 'gfx950':
-        return f'Fp.halfMadGfx950{W}', 'halfMirror3', \
+        return f'Fp.HalfFma.halfMadGfx950{W}', 'halfMirror3', \
             '`run_gfx950` (two separately rounded FP16 steps in the exact modes or with a guest ' \
             'rounding)'
     if suffix == 'gfx90a':
-        return f'Fp.halfMad{W} true', 'halfMirror3', \
+        return f'Fp.HalfFma.halfMad{W} true', 'halfMirror3', \
             '`run<true>` (two separately rounded FP16 steps in Compatibility)'
-    return f'Fp.halfMad{W} false', 'halfMirror3', '`run` (rounded FP32 intermediate)'
+    return f'Fp.HalfFma.halfMad{W} false', 'halfMirror3', '`run` (rounded FP32 intermediate)'
 
 
 def packed_fma_kernel(name, info):
@@ -335,22 +337,22 @@ def packed_fma_kernel(name, info):
     form, w64, suffix = m.group(1), m.group(2) == '64', m.group(3) or ''
     W = 'Wave64' if w64 else ''
     if form == 'fmac' and suffix == 'gfx950':
-        return f'Fp.pkFmacGfx950{W}', 'halfMirror2', \
+        return f'Fp.HalfFma.pkFmacGfx950{W}', 'halfMirror2', \
             'CDNA FMAC; a requested strict mode refuses SDWA'
     if form == 'fmac' and suffix == 'gfx942':
         p = '{ rdna3 := true, accumulate := true, cdna := true }'
-        return f'Fp.packedFmacEntry{W} {p} true', 'halfMirror2', \
+        return f'Fp.HalfFma.packedFmacEntry{W} {p} true', 'halfMirror2', \
             'CDNA FMAC; a requested strict mode is refused'
     rd = 'false' if suffix == 'gfx12' else 'true'
     if form == 'fmac':
         p = f'{{ rdna3 := {rd}, accumulate := true }}'
-        return f'Fp.packedFmacEntry{W} {p} false', 'halfMirror2', \
+        return f'Fp.HalfFma.packedFmacEntry{W} {p} false', 'halfMirror2', \
             'resolve Compatibility to strict, then packed `run` with C = D'
     p = f'{{ rdna3 := {rd} }}'
     what = 'resolve Compatibility to strict, then packed `run`'
     if suffix == 'gfx950':
         what += ' (forwards to the unsuffixed entry)'
-    return f'Fp.packedFmaEntry{W} {p} false', 'halfMirror3', what
+    return f'Fp.HalfFma.packedFmaEntry{W} {p} false', 'halfMirror3', what
 
 
 def bf16_kernel(name, info):
@@ -358,8 +360,8 @@ def bf16_kernel(name, info):
     op = {'fma': '.fma', 'add': '.add', 'mul': '.mul', 'min_num': '.min',
           'max_num': '.max'}[m.group(1)]
     if m.group(1) == 'fma':
-        return f'Fp.packedBf16 {op}', 'halfMirror3', 'packed BF16 `run<Fma>`'
-    return f'Fp.packedBf16Binary {op}', 'halfMirror2', 'packed BF16 `run`'
+        return f'Fp.Packed.packedBf16 {op}', 'halfMirror3', 'packed BF16 `run<Fma>`'
+    return f'Fp.Packed.packedBf16Binary {op}', 'halfMirror2', 'packed BF16 `run`'
 
 
 def f32_kernel(name, info):
@@ -368,7 +370,7 @@ def f32_kernel(name, info):
     W = 'Wave64' if w64 else ''
     old = 'false' if suffix == 'gfx1250' else 'true'
     g950 = 'true' if suffix == 'gfx950' else 'false'
-    return f'Fp.packedF32{W} .{op} {old} {g950}', op == 'fma', '`packed_arithmetic`'
+    return f'Fp.Packed.packedF32{W} .{op} {old} {g950}', op == 'fma', '`packed_arithmetic`'
 
 
 def mnemonic(info):

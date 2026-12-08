@@ -47,12 +47,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert rc == 0, out
 
     # A hand edit is reported with a diff.
-    old = '(Fp.halfMadGfx950Wave64)'
+    old = '(Fp.HalfFma.halfMadGfx950Wave64)'
     assert old in committed
     with open(target, 'w') as f:
-        f.write(committed.replace(old, '(Fp.halfMadWave64 true)', 1))
+        f.write(committed.replace(old, '(Fp.HalfFma.halfMadWave64 true)', 1))
     rc, out = run('--check', '--root', tmp)
-    assert rc == 1 and '+    (Fp.halfMadGfx950Wave64)' in out and 'differs' in out, out
+    assert rc == 1 and '+    (Fp.HalfFma.halfMadGfx950Wave64)' in out and 'differs' in out, out
 
 # Usage errors.
 p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)

@@ -30,7 +30,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:1-777 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:29-77 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-77 @ e74d2436
 -/
-namespace RjArith.Amdgpu.Fp
+namespace RjArith.Amdgpu.Fp.Half
 open RjArith.Float
 
 /-! ## FP16 encodings and FP64 intermediates -/
@@ -917,4 +917,4 @@ theorem packedHalfInstructionFlags_examples :
       aluNegA ||| aluHighA ||| aluHighC ||| aluClamp := by
   decide +kernel
 
-end RjArith.Amdgpu.Fp
+end RjArith.Amdgpu.Fp.Half
