@@ -141,6 +141,11 @@ gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/inclu
   oracle/gen_scalar_fp_corners.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" \
   -lm -o build/oracle/gen_scalar_fp_corners
 build/oracle/gen_scalar_fp_corners | lake exe rjtest -
+# Every exhaustive candidate has a harness in oracle/exhaustive/manifest.json (or is pending
+# with its unit, or exempt) and every harness lists its manifest entries. The full run:
+# `scripts/run_exhaustive_all.sh --report reports/exhaustive_status.md`.
+python3 -I tools/tests/test_exhaustive_coverage.py
+python3 -I tools/exhaustive_coverage.py --check
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).
