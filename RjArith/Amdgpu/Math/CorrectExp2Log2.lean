@@ -19,12 +19,15 @@ values instead, computed here with exact integer interval arithmetic and no tabl
 Both bounds are rounded to FP16; when they agree the common value is the correctly rounded
 result. Otherwise the precision doubles (64 to 2048 bits). Results that are exact (`exp2` of an
 integer, `log2` of a power of two) are computed exactly, every other result is irrational, so a
-precision that separates it from the FP16 rounding boundaries exists; the exhaustive check
-(`oracle/exhaustive/math_unary_f16.c`) shows that the bounded search decides every FP16 input,
-and an undecided input would be an explicit `notTranslated` error rather than a guess.
+precision that separates it from the FP16 rounding boundaries exists. An undecided input would
+be an explicit `notTranslated` error rather than a guess.
 
-Where the upstream binary64 evaluation and narrowing differ from the correctly rounded value,
-the inputs are listed in `exp2F16Exceptions` and `log2F16Exceptions` with the upstream results.
+The exhaustive comparison `oracle/exhaustive/math_unary_f16.c` (pass `g2`: all 65,536 inputs of
+every FP16 EXP and LOG entry in modes 1, 2 and 7 under every combination of input flushing, output
+flushing, FP16_OVFL and IEEE) found no input where the upstream binary64 evaluation and narrowing
+differs from the correctly rounded value, and no undecided input, so there is no exception list.
+The 32 FNV digests of FP16 hardware captures in upstream `MathHalfLogExp.CapturedDigests` also
+match (`tools/tests/check_half_log_exp_digests.lean`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:40-80 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Math

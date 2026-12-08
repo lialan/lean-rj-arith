@@ -24,33 +24,6 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1-1626 @ e74d2436
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
 
-/-! ## G2: FP16 EXP and LOG -/
-
-/-- FP16 EXP inputs where upstream (`half_fma_narrow` of glibc `exp2` in binary64, nearest even)
-differs from the correctly rounded `exp2`, with the upstream result. Found by the exhaustive
-comparison of `oracle/exhaustive/math_unary_f16.c`. -/
-def exp2F16Exceptions : List (BitVec 16 × BitVec 16) := []
-
-/-- FP16 LOG inputs where upstream (`half_fma_narrow` of glibc `log2` in binary64, nearest even)
-differs from the correctly rounded `log2`, with the upstream result. -/
-def log2F16Exceptions : List (BitVec 16 × BitVec 16) := []
-
-/-- FP16 `exp2` of a finite input as upstream computes it (gap G2): the listed exceptions, else
-the correctly rounded value.
-Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:73-77 @ e74d2436 -/
-def exp2F16 (x : BitVec 16) (saturate : Bool) : Except RjError (BitVec 16) :=
-  match exp2F16Exceptions.lookup x with
-  | some r => pure r
-  | none => correctExp2F16 x saturate
-
-/-- FP16 `log2` of a positive finite nonzero input as upstream computes it (gap G2): the listed
-exceptions, else the correctly rounded value.
-Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:66-70 @ e74d2436 -/
-def log2F16 (x : BitVec 16) (saturate : Bool) : Except RjError (BitVec 16) :=
-  match log2F16Exceptions.lookup x with
-  | some r => pure r
-  | none => correctLog2F16 x saturate
-
 /-! ## Exact models -/
 
 /-- Operations whose OMOD makes subnormal results `+0` and halving below twice the minimum normal
@@ -59,9 +32,9 @@ def UnaryOp.halfTiny (op : UnaryOp) : Bool :=
   op == .rcp || op == .exp || op == .log || op == .fract
 
 /-- One FP16 lane of the inherited models (`half_unary_exact_value<Op, Rdna3, PreserveClampNan>`):
-ABS, then NEG; EXP/LOG specials, input flushing, `exp2F16`/`log2F16` (G2) and output flushing;
-RCP/RSQ/SQRT through the FP32 models and `f32ToF16` (FP16_OVFL saturating, also for an infinite
-FP32 result of a finite input); FRACT through the exact FP64 difference and `halfFmaNarrow` in the
+ABS, then NEG; EXP/LOG specials, input flushing, `correctExp2F16`/`correctLog2F16` (G2) and
+output flushing; RCP/RSQ/SQRT through the FP32 models and `f32ToF16` (FP16_OVFL saturating, also
+for an infinite FP32 result of a finite input); FRACT through the exact FP64 difference and `halfFmaNarrow` in the
 guest rounding, capped below one; FREXP_MANT; integral rounding. RDNA3 without IEEE mode returns a
 NaN input. Then OMOD (zero and tiny results `+0`, halving, overflow per FP16_OVFL and the guest
 rounding of the integral roundings) and CLAMP (NaNs kept under `preserveClampNan`).
@@ -93,8 +66,8 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (flags mo
           if op == .log then
             if magnitude == 0 then pure (if ovfl then 0xfbff else 0xfc00)
             else if input &&& 0x8000 != 0 then pure 0xfe00
-            else (·.setWidth 32) <$> log2F16 (input.setWidth 16) ovfl
-          else (·.setWidth 32) <$> exp2F16 (input.setWidth 16) ovfl
+            else (·.setWidth 32) <$> correctLog2F16 (input.setWidth 16) ovfl
+          else (·.setWidth 32) <$> correctExp2F16 (input.setWidth 16) ovfl
         pure (flushOutput v)
     | .rcp | .rsq | .sqrt =>
       let input := if flushIn && magnitude < 0x400 then input &&& 0x8000 else input
