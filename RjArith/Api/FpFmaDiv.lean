@@ -25,27 +25,32 @@ open RjArith RjArith.Amdgpu
 
 /-- NaN freedom of a VGPR result: the written elements (`elems`) of the written lanes are free
 when `loose` holds (a NaN-free call), else nothing is free.
-Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
+Spec: docs/SPEC.md §3 "NaN freedom (decision 6)"
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-30 @ e74d2436 -/
 def fmaDivFree {n : Nat} (loose : Bool) (written : BitVec n) (elems : Nat → Bool := fun _ => true) :
     Freedom n :=
   if loose then Freedom.written written elems else Freedom.exact
 
-/-- Whether a call runs the loose model under semantics field `flags` (mode 0). -/
+/-- Whether a call runs the loose model under semantics field `flags` (mode 0).
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-30 @ e74d2436 -/
 def looseMode (flags : BitVec 64) : Bool := flags &&& semanticsMask == semLoose
 
-/-- An FP32 `d` (one VGPR) with its freedom. -/
+/-- An FP32 `d` (one VGPR) with its freedom.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:131-155 @ e74d2436 -/
 def f32D {n : Nat} (free : Freedom n) (d : Vgpr n) : Output n :=
   .vgprs { name := "d", layout := ⟨.f32, 1⟩, rep := #v[d], free }
 
 /-! ## FP32 FMA family (`fma.cpp`) and separately rounded MAD -/
 
 /-- An FP32 result whose status words are never written: `d` free on the written lanes of a
-loose call, each status word unchanged. -/
+loose call, each status word unchanged.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:436-441 @ e74d2436 -/
 def fmaOut {n : Nat} (flags : BitVec 64) (written : BitVec n) (d : Vgpr n)
     (status : List (String × BitVec 32)) : MirrorOut :=
   ⟨n, f32D (fmaDivFree (looseMode flags) written) d :: status.map fun (name, old) => .status name old⟩
 
-/-- Read the (never written) status words of an entry. -/
+/-- Read the (never written) status words of an entry.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:436-441 @ e74d2436 -/
 def readStatus (f : Frame) (names : List String) : Except RjError (List (String × BitVec 32)) :=
   names.mapM fun s => do return (s, ← f.word s 32)
 
@@ -254,12 +259,14 @@ def rj_arith_v_mad_legacy_f32_w64_gfx1010 : Mirror := madMirror 64 (Fp.madRunGfx
 
 /-! ## Mixed-precision FMA and MAD -/
 
-/-- Whether the semantics field of `flags` is `s`. -/
+/-- Whether the semantics field of `flags` is `s`.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-30 @ e74d2436 -/
 def semIs (flags s : BitVec 64) : Bool := flags &&& semanticsMask == s
 
 /-- A mixed FMA/MAD result: `d` with element format `fmt` (FP32, or FP16/BF16 halves of which
 `dst` writes one), free on the written elements of the written lanes of a loose call; status
-words unchanged. -/
+words unchanged.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:23-152 @ e74d2436 -/
 def mixedOut {n : Nat} (fmt : ElemFormat) (dst : Fp.MixedDst) (loose : Bool) (written : BitVec n)
     (d : Vgpr n) (status : List (String × BitVec 32)) : MirrorOut :=
   let o : OutOperand n :=
@@ -294,10 +301,12 @@ def mixedMirror64 (fmt : ElemFormat) (dst : Fp.MixedDst) (status : String)
   return mixedOut fmt dst (loose f.flags inst) (Fp.dppWrittenWave64 exec inst a) d old
 
 /-- Mode 0 only: the entries resolving Compatibility to an exact mode or to best-effort's exact
-path. -/
+path.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-30 @ e74d2436 -/
 def looseOnly0 (flags _inst : BitVec 64) : Bool := semIs flags semLoose
 
-/-- Modes 0 and 1: entries whose best-effort mode runs the loose model. -/
+/-- Modes 0 and 1: entries whose best-effort mode runs the loose model.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-30 @ e74d2436 -/
 def looseModes01 (flags _inst : BitVec 64) : Bool := semIs flags semLoose || semIs flags semBestEffort
 
 /-- `V_FMA_MIX_F32`, gfx12, Wave32: `Fp.mixedFmaEntry .float .gfx12`.
@@ -481,11 +490,13 @@ def rj_arith_v_fma_mixhi_bf16_w32 : Mirror :=
 
 /-! ## Division helpers -/
 
-/-- The `d` output of a division helper: `r` VGPRs of element format `fmt` with freedom `free`. -/
+/-- The `d` output of a division helper: `r` VGPRs of element format `fmt` with freedom `free`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:74-80 @ e74d2436 -/
 def divD {n r : Nat} (fmt : ElemFormat) (free : Freedom n) (d : Vector (Vgpr n) r) : Output n :=
   .vgprs { name := "d", layout := ⟨fmt, r⟩, rep := d, free }
 
-/-- Modes 0, 1 and 7: CDNA entries resolving Compatibility to loose. -/
+/-- Modes 0, 1 and 7: CDNA entries resolving Compatibility to loose.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-30 @ e74d2436 -/
 def looseModes017 (flags inst : BitVec 64) : Bool :=
   looseModes01 flags inst || semIs flags semCompatibility
 
@@ -577,7 +588,8 @@ def fixupMirror64 (fmt : ElemFormat) (r : Nat) (status : String)
     (← f.vgprs "b" 64 r) (← f.vgprs "c" 64 r)
   return ⟨64, [divD fmt (fmaDivFree (loose f.flags inst) exec) d, .status status (old ||| causes)]⟩
 
-/-- The FP16 half a DIV_FIXUP writes: element 1 with HIGH_D, else element 0. -/
+/-- The FP16 half a DIV_FIXUP writes: element 1 with HIGH_D, else element 0.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:209-211 @ e74d2436 -/
 def fixupHalfWritten (inst : BitVec 64) (e : Nat) : Bool :=
   e == (if inst &&& aluHighD != 0 then 1 else 0)
 
