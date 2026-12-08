@@ -803,6 +803,84 @@ def cdnaPackedSelection {n : Nat} (call : BitVec 64 → BitVec n → Except RjEr
     (if g.flushOut then flushF16 bits else bits).setWidth 32
   return Vgpr.mapExec exec d fun i => canon (halfOf d[i] true) <<< 16 ||| canon (halfOf d[i] false)
 
+/-! ## Entry kernels -/
+
+/-- A Wave32 entry that resolves Compatibility to strict (`strictPrologue`), then `half_binary`
+(arithmetic runs the exact stages in the exact modes), behind F16 SDWA output processing when
+`sdwa` (the ordinary legacy MIN/MAX entries).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:784-798 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:1122-1141 @ e74d2436 -/
+def halfStrictEntry (h : HalfBinary) (sdwa : Bool) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
+  let flags ← strictPrologue flags
+  let h := { h with exact := h.op.isArithmetic && isExact flags }
+  let run (inst : BitVec 64) := halfBinary h flags exec inst d a b
+  let d ← if sdwa then withSdwaOutput .f16 (.ofFlags flags) exec inst run (fun t d => t d)
+    else run inst
+  return ⟨d, exec, 0⟩
+
+/-- `halfStrictEntry` on a Wave64 (`half_binary_wave64`).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:1196-1212 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:1536-1555 @ e74d2436 -/
+def halfStrictEntryWave64 (h : HalfBinary) (sdwa : Bool) (flags exec inst : BitVec 64)
+    (d a b : Vgpr 64) : Except RjError (BinaryResult 64) := do
+  let flags ← strictPrologue flags
+  let h := { h with exact := h.op.isArithmetic && isExact flags }
+  let run (inst : BitVec 64) := halfBinaryWave64 h flags exec inst d a b
+  let d ← if sdwa then withSdwaOutput .f16 (.ofFlags flags) exec inst run (fun t d => t d)
+    else run inst
+  return ⟨d, exec, 0⟩
+
+/-- The gfx11/gfx12 packed ADD/MUL entries on one Wave32: `halfLoosePrologue`, then packed
+`half_binary` with its exact model, running the exact stages in Compatibility.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:994-1014 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:1610-1627 @ e74d2436 -/
+def halfPackedLooseEntry (h : HalfBinary) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
+  let (compatibility, flags) ← halfLoosePrologue flags
+  return ⟨← halfBinary { h with exact := compatibility } flags exec inst d a b, exec, 0⟩
+
+/-- `halfPackedLooseEntry` on a Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:1408-1429 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:1646-1663 @ e74d2436 -/
+def halfPackedLooseEntryWave64 (h : HalfBinary) (flags exec inst : BitVec 64) (d a b : Vgpr 64) :
+    Except RjError (BinaryResult 64) := do
+  let (compatibility, flags) ← halfLoosePrologue flags
+  return ⟨← halfBinaryWave64 { h with exact := compatibility } flags exec inst d a b, exec, 0⟩
+
+/-- `loose_only_binary<Op, Rdna3>` on one Wave32 (gfx10 and gfx1250 ADD/SUB/SUBREV).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:613-633 @ e74d2436 -/
+def looseOnlyBinary (op : BinaryOp) (rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
+  let (h, flags) ← looseOnlyPrologue op rdna3 flags
+  return ⟨← halfBinary h flags exec inst d a b, exec, 0⟩
+
+/-- `loose_only_binary<Op, Rdna3>` on a Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:613-633 @ e74d2436 -/
+def looseOnlyBinaryWave64 (op : BinaryOp) (rdna3 : Bool) (flags exec inst : BitVec 64)
+    (d a b : Vgpr 64) : Except RjError (BinaryResult 64) := do
+  let (h, flags) ← looseOnlyPrologue op rdna3 flags
+  return ⟨← halfBinaryWave64 h flags exec inst d a b, exec, 0⟩
+
+/-- The gfx1250 packed MINIMUM/MAXIMUM entries on one Wave32: `cdnaPackedSelection` around the
+packed strict entry.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:1904-1912 @ e74d2436 -/
+def pkSelectionGfx1250 (op : BinaryOp) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
+    (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
+  let call (flags : BitVec 64) (exec : BitVec 32) : Except RjError (Vgpr 32) := do
+    return (← halfStrictEntry { op, packed := true, exactCapable := true } false flags exec inst d
+      a b).d
+  return ⟨← cdnaPackedSelection call flags exec inst a b, exec, 0⟩
+
+/-- The gfx1250 packed MINIMUM/MAXIMUM entries on a Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:1913-1921 @ e74d2436 -/
+def pkSelectionGfx1250Wave64 (op : BinaryOp) (flags exec inst : BitVec 64) (d a b : Vgpr 64) :
+    Except RjError (BinaryResult 64) := do
+  let call (flags exec : BitVec 64) : Except RjError (Vgpr 64) := do
+    return (← halfStrictEntryWave64 { op, packed := true, exactCapable := true } false flags exec
+      inst d a b).d
+  return ⟨← cdnaPackedSelection call flags exec inst a b, exec, 0⟩
+
 /-! ## Examples -/
 
 /-- Encoding boundaries: subnormal widening, NaN payloads, ties to even, overflow with and

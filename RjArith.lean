@@ -19,6 +19,7 @@ import RjArith.Amdgpu.Policy
 import RjArith.Amdgpu.Modifiers
 import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.Binary
+import RjArith.Amdgpu.Fp.Half
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
@@ -30,6 +31,7 @@ import RjArith.Int.Dot
 import RjArith.Int.MatrixI8
 import RjArith.Api.Integer
 import RjArith.Api.FpBinary
+import RjArith.Api.FpHalf
 import RjArith.Api.IntegerBits
 import RjArith.Int.Compare
 import RjArith.Api.CompareInt
