@@ -6,7 +6,9 @@ entry without one; repeats), malformed inputs and build, `list` and environment 
 scripts/run_vectors.sh, and full runs of the real scripts/run_exhaustive_all.sh (which takes its
 harnesses from the manifest and classifies the results with --results) with a fake harness and
 runner: statuses passing/partial/failing, decided and undecided notTranslated, the report, a
-harness error, a coverage problem (nothing replayed) and --strict.
+harness error, a coverage problem (nothing replayed) and --strict. Results must carry the
+provenance line of scripts/run_exhaustive.sh: results without it, or replayed by another runner,
+with another harness build or another entry_points.jsonl are errors (exit 2), not classified.
 
 Usage: test_exhaustive_coverage.py   (from anywhere)
 """
@@ -111,7 +113,7 @@ def make_root(tmp, manifest=None, records=None, listed=None, inventory=None, gap
                     'lean': {'status': r[2]}}) + '\n' for r in inventory or INVENTORY))
     write(os.path.join(root, cov.GAPS), ''.join(json.dumps(g) + '\n' for g in gaps or GAPS))
     for f in ('scripts/run_exhaustive.sh', 'scripts/run_exhaustive_all.sh',
-              'tools/exhaustive_coverage.py', 'tools/lean_status.py'):
+              'tools/exhaustive_coverage.py', 'tools/lean_status.py', 'tools/vector_provenance.py'):
         os.makedirs(os.path.dirname(os.path.join(root, f)), exist_ok=True)
         shutil.copy(os.path.join(ROOT, f), os.path.join(root, f))
     write(os.path.join(root, '.gitignore'), 'build/\nreports/\n')
@@ -318,4 +320,44 @@ with tempfile.TemporaryDirectory() as tmp:
     root = make_root(tmp)
     expect(2, ['--root', root, '--results', tmp, '--main', 'nope', '--report', report],
            'merge-base')
+    # Provenance: the results of scripts/run_exhaustive.sh classify while its runner, harness and
+    # entry_points.jsonl are the current ones; stale or unattributed results are errors.
+    root = make_root(tmp)
+    run_all(root)
+    out_dir = os.path.join(tmp, 'out')
+    os.makedirs(out_dir, exist_ok=True)
+    harness = os.path.join(root, 'build', 'oracle', 'fake')
+
+    def replay(**env):
+        p = subprocess.run(['bash', os.path.join(root, 'scripts', 'run_exhaustive.sh'), harness],
+                           cwd=tmp, capture_output=True, text=True, env=dict(os.environ, **env))
+        assert p.returncode == 1, p.stdout + p.stderr
+        write(os.path.join(out_dir, 'fake.out'), p.stdout)
+        return p.stdout
+    text = replay()
+    prov = json.loads(text.splitlines()[-1][len('provenance '):])
+    assert prov == {'format': 1, 'runner': cov.vp.runner_digest([env['RJTEST']]),
+                    'harness_sha256': cov.vp.sha256_file(harness), 'inventory_sha256': None}, prov
+    expect(1, ['--root', root, '--results', out_dir], '2 failing, 0 errors')
+    write(os.path.join(out_dir, 'fake.out'), text.replace(text.splitlines()[-1] + '\n', ''))
+    expect(2, ['--root', root, '--results', out_dir], 'has no provenance line', '0 entries')
+    replay()
+    with open(harness, 'a') as f:
+        f.write('# rebuilt\n')
+    expect(2, ['--root', root, '--results', out_dir], 'another harness than build/oracle/fake')
+    replay()
+    runner = open(env['RJTEST']).read()
+    with open(env['RJTEST'], 'a') as f:
+        f.write('# rebuilt\n')
+    expect(2, ['--root', root, '--results', out_dir], 'replayed by another rjtest')
+    with open(env['RJTEST'], 'w') as f:
+        f.write(runner)
+    write(os.path.join(root, 'inventory', 'db', 'entry_points.jsonl'), '{}\n')
+    expect(2, ['--root', root, '--results', out_dir], 'another entry_points.jsonl')
+    os.remove(os.path.join(root, 'inventory', 'db', 'entry_points.jsonl'))
+    lake = os.path.join(tmp, 'bin', 'lake')
+    write(lake, f'#!/bin/sh\nexec {env["RJTEST"]} "$@"\n')
+    os.chmod(lake, 0o755)
+    replay(RJTEST=lake)
+    expect(2, ['--root', root, '--results', out_dir], 'not identified (RJTEST ran lake)')
 print('test_exhaustive_coverage: ok')

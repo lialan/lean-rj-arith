@@ -75,4 +75,9 @@ and caches the runner output of every shard in `build/vector_cache/`, keyed on t
 rjtest binary, of `inventory/db/entry_points.jsonl`, of the vector file and of the selection, so a
 second replay of the same build (such as the one in `scripts/ci.sh`) reuses it. `--no-cache`
 replays everything; the cache keeps at most `VECTOR_CACHE_MAX_MB` (default 1024) MiB, and
-`rm -rf build/vector_cache` empties it.
+`rm -rf build/vector_cache` empties it. Before replaying, every vector file it reads must match
+`inventory/upstream_vectors.manifest.json` or `inventory/oracle_vectors.manifest.json` (exit 2
+naming the file otherwise); `--no-manifest-check` replays ad-hoc vector sets as unverified results.
+The results start with a provenance line (`tools/vector_provenance.py`: rjtest, manifests, vector
+file digests, selection), and `tools/lean_status.py` and `tools/g4_verification.py` refuse
+results that are unverified or do not match the current tree. `--exact-nan` is passed to rjtest.
