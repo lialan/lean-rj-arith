@@ -439,26 +439,17 @@ def ldexpRoundedF16 (g : GuestFp) (inst : BitVec 64) (quiet : Bool) (a b : BitVe
       else encoded
     if inst &&& aluClamp != 0 then Exponent.halfFmaClamp encoded else encoded
 
-/-- Host `ldexpf` of FP32 bits: a NaN quieted (glibc returns `x + x`), infinities and zeros
-unchanged, finite values `x * 2^e` correctly rounded to nearest even (gradual underflow, overflow
-to infinity). Missing from `RjArith.Float.Host`; defined here for the loose FP16 LDEXP.
-Upstream: emulation/rocjitsu/lib/arith/src/common/math.h:10-12 @ e74d2436 -/
-def hostLdexpF32 (x : BitVec 32) (e : Int) : BitVec 32 :=
-  if Format.f32.isNaN x then x ||| 0x400000
-  else if Format.f32.isInf x || x &&& 0x7fffffff == 0 then x
-  else Host.roundRne .f32 ((Format.f32.finiteValue x).scale e)
-
 /-- One lane of the loose FP16 LDEXP (the scalar loop of `half_exponent<true, GuestDenormals>`):
-guest input flushing when `guest`; host `ldexpf` of the widened, modified A by the clamped signed B;
-with OMOD a value below 2^-14 becomes `+0`, else it is rounded to FP16 first; `alu_output_f16`
-(CLAMP keeps a NaN under DX10_CLAMP_OFF) and `float_to_f16` (saturating under FP16_OVFL); output
-flushing of values tiny before rounding when `guest`.
+guest input flushing when `guest`; host `ldexpf` (`Host.ldexp`) of the widened, modified A by the
+clamped signed B; with OMOD a value below 2^-14 becomes `+0`, else it is rounded to FP16 first;
+`alu_output_f16` (CLAMP keeps a NaN under DX10_CLAMP_OFF) and `float_to_f16` (saturating under
+FP16_OVFL); output flushing of values tiny before rounding when `guest`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:179-210 @ e74d2436 -/
 def ldexpLooseF16 (g : GuestFp) (guest : Bool) (inst : BitVec 64) (a b : BitVec 32) : BitVec 16 :=
   let bits := Select.halfOf a (inst &&& aluHighA != 0)
   let bits := if guest then Select.flushF16 g.flushIn bits else bits
   let exponent := max (-64) (min 64 (Select.halfOf b (inst &&& aluHighB != 0)).toInt)
-  let value := hostLdexpF32 (aluInputBits (Select.f16ToF32 bits) inst) exponent
+  let value := Host.ldexp .f32 (aluInputBits (Select.f16ToF32 bits) inst) exponent
   let tinyBefore := value &&& 0x7fffffff < 0x38800000
   let value :=
     if inst &&& aluOmodHalf != 0 then
