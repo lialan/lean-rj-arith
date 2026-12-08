@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.Frame
-import RjArith.Amdgpu.Fp.FmaFamily
+import RjArith.Amdgpu.Fp.Mixed
 
 /-!
 # FP FMA, division-helper and mixed-precision mirrors
@@ -251,6 +251,232 @@ def rj_arith_v_mad_legacy_f32_w32_gfx1010 : Mirror := madMirror 32 (Fp.madRunGfx
 Upstream: emulation/rocjitsu/lib/arith/src/fp/separately_rounded_mad.cpp:283-289 @ e74d2436 -/
 def rj_arith_v_mad_legacy_f32_w64_gfx1010 : Mirror := madMirror 64 (Fp.madRunGfx1010 true)
 
+/-! ## Mixed-precision FMA and MAD -/
+
+/-- Whether the semantics field of `flags` is `s`. -/
+def semIs (flags s : BitVec 64) : Bool := flags &&& semanticsMask == s
+
+/-- A mixed FMA/MAD result: `d` with element format `fmt` (FP32, or FP16/BF16 halves of which
+`dst` writes one), free on the written elements of the written lanes of a loose call; status
+words unchanged. -/
+def mixedOut {n : Nat} (fmt : ElemFormat) (dst : Fp.MixedDst) (loose : Bool) (written : BitVec n)
+    (d : Vgpr n) (status : List (String × BitVec 32)) : MirrorOut :=
+  let o : OutOperand n :=
+    { name := "d", layout := ⟨fmt, 1⟩, rep := #v[d], free := fmaDivFree loose written dst.written }
+  ⟨n, .vgprs o :: status.map fun (name, old) => .status name old⟩
+
+/-- Mirror template of the Wave32 mixed entries (`d`, `a`, `b`, `c`): `loose flags inst` tells
+whether the call runs the loose model; DPP routes A (`Fp.dppWritten`).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:23-152 @ e74d2436 -/
+def mixedMirror32 (fmt : ElemFormat) (dst : Fp.MixedDst) (status : String)
+    (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 32 → BitVec 64 → Vgpr 32 → Vgpr 32 → Vgpr 32 → Vgpr 32 →
+      Except RjError (Vgpr 32)) : Mirror := fun f => do
+  let old ← readStatus f [status]
+  let exec ← f.exec 32
+  let inst ← f.instructionFlags
+  let a ← f.vgpr "a" 32
+  let d ← run f.flags exec inst (← f.vgpr "d" 32) a (← f.vgpr "b" 32) (← f.vgpr "c" 32)
+  return mixedOut fmt dst (loose f.flags inst) (Fp.dppWritten exec inst a) d old
+
+/-- Mirror template of the Wave64 mixed entries.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:154-179 @ e74d2436 -/
+def mixedMirror64 (fmt : ElemFormat) (dst : Fp.MixedDst) (status : String)
+    (loose : BitVec 64 → BitVec 64 → Bool)
+    (run : BitVec 64 → BitVec 64 → BitVec 64 → Vgpr 64 → Vgpr 64 → Vgpr 64 → Vgpr 64 →
+      Except RjError (Vgpr 64)) : Mirror := fun f => do
+  let old ← readStatus f [status]
+  let exec ← f.exec 64
+  let inst ← f.instructionFlags
+  let a ← f.vgpr "a" 64
+  let d ← run f.flags exec inst (← f.vgpr "d" 64) a (← f.vgpr "b" 64) (← f.vgpr "c" 64)
+  return mixedOut fmt dst (loose f.flags inst) (Fp.dppWrittenWave64 exec inst a) d old
+
+/-- Mode 0 only: the entries resolving Compatibility to an exact mode or to best-effort's exact
+path. -/
+def looseOnly0 (flags _inst : BitVec 64) : Bool := semIs flags semLoose
+
+/-- Modes 0 and 1: entries whose best-effort mode runs the loose model. -/
+def looseModes01 (flags _inst : BitVec 64) : Bool := semIs flags semLoose || semIs flags semBestEffort
+
+/-- `V_FMA_MIX_F32`, gfx12, Wave32: `Fp.mixedFmaEntry .float .gfx12`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:183-195 @ e74d2436 -/
+def rj_arith_v_fma_mix_f32_w32_gfx12 : Mirror :=
+  mixedMirror32 .f32 .float "excp_flag_user" looseOnly0 (Fp.mixedFmaEntry .float .gfx12)
+
+/-- `V_FMA_MIXLO_F16`, gfx12, Wave32: `Fp.mixedFmaEntry .low .gfx12` (mode 3 computes without
+writing status).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:197-210 @ e74d2436 -/
+def rj_arith_v_fma_mixlo_f16_w32_gfx12 : Mirror :=
+  mixedMirror32 .f16 .low "excp_flag_user" looseOnly0 (Fp.mixedFmaEntry .low .gfx12)
+
+/-- `V_FMA_MIXHI_F16`, gfx12, Wave32: `Fp.mixedFmaEntry .high .gfx12`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:212-225 @ e74d2436 -/
+def rj_arith_v_fma_mixhi_f16_w32_gfx12 : Mirror :=
+  mixedMirror32 .f16 .high "excp_flag_user" looseOnly0 (Fp.mixedFmaEntry .high .gfx12)
+
+/-- `V_FMA_MIX_F32`, gfx12, Wave64: `Fp.mixedFmaEntryWave64 .float .gfx12`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:227-239 @ e74d2436 -/
+def rj_arith_v_fma_mix_f32_w64_gfx12 : Mirror :=
+  mixedMirror64 .f32 .float "excp_flag_user" looseOnly0 (Fp.mixedFmaEntryWave64 .float .gfx12)
+
+/-- `V_FMA_MIXLO_F16`, gfx12, Wave64: `Fp.mixedFmaEntryWave64 .low .gfx12`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:241-255 @ e74d2436 -/
+def rj_arith_v_fma_mixlo_f16_w64_gfx12 : Mirror :=
+  mixedMirror64 .f16 .low "excp_flag_user" looseOnly0 (Fp.mixedFmaEntryWave64 .low .gfx12)
+
+/-- `V_FMA_MIXHI_F16`, gfx12, Wave64: `Fp.mixedFmaEntryWave64 .high .gfx12`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:257-270 @ e74d2436 -/
+def rj_arith_v_fma_mixhi_f16_w64_gfx12 : Mirror :=
+  mixedMirror64 .f16 .high "excp_flag_user" looseOnly0 (Fp.mixedFmaEntryWave64 .high .gfx12)
+
+/-- `V_FMA_MIX_F32`, gfx11, Wave32: `Fp.mixedFmaEntry .float .gfx11`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:272-284 @ e74d2436 -/
+def rj_arith_v_fma_mix_f32_w32 : Mirror :=
+  mixedMirror32 .f32 .float "trapsts" looseOnly0 (Fp.mixedFmaEntry .float .gfx11)
+
+/-- `V_FMA_MIXLO_F16`, gfx11, Wave32: `Fp.mixedFmaEntry .low .gfx11`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:286-298 @ e74d2436 -/
+def rj_arith_v_fma_mixlo_f16_w32 : Mirror :=
+  mixedMirror32 .f16 .low "trapsts" looseOnly0 (Fp.mixedFmaEntry .low .gfx11)
+
+/-- `V_FMA_MIXHI_F16`, gfx11, Wave32: `Fp.mixedFmaEntry .high .gfx11`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:300-312 @ e74d2436 -/
+def rj_arith_v_fma_mixhi_f16_w32 : Mirror :=
+  mixedMirror32 .f16 .high "trapsts" looseOnly0 (Fp.mixedFmaEntry .high .gfx11)
+
+/-- `V_FMA_MIX_F32`, gfx11, Wave64: `Fp.mixedFmaEntryWave64 .float .gfx11`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:314-326 @ e74d2436 -/
+def rj_arith_v_fma_mix_f32_w64 : Mirror :=
+  mixedMirror64 .f32 .float "trapsts" looseOnly0 (Fp.mixedFmaEntryWave64 .float .gfx11)
+
+/-- `V_FMA_MIXLO_F16`, gfx11, Wave64: `Fp.mixedFmaEntryWave64 .low .gfx11`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:328-340 @ e74d2436 -/
+def rj_arith_v_fma_mixlo_f16_w64 : Mirror :=
+  mixedMirror64 .f16 .low "trapsts" looseOnly0 (Fp.mixedFmaEntryWave64 .low .gfx11)
+
+/-- `V_FMA_MIXHI_F16`, gfx11, Wave64: `Fp.mixedFmaEntryWave64 .high .gfx11`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:342-354 @ e74d2436 -/
+def rj_arith_v_fma_mixhi_f16_w64 : Mirror :=
+  mixedMirror64 .f16 .high "trapsts" looseOnly0 (Fp.mixedFmaEntryWave64 .high .gfx11)
+
+/-- `V_MAD_MIX_F32`, Wave32: `Fp.mixedMadRun .float` (loose in modes 0 and 1).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:107-113 @ e74d2436 -/
+def rj_arith_v_mad_mix_f32_w32 : Mirror :=
+  mixedMirror32 .f32 .float "trapsts" looseModes01 (Fp.mixedMadRun .float)
+
+/-- `V_MAD_MIX_F32`, Wave64: `Fp.mixedMadRun .float`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:115-121 @ e74d2436 -/
+def rj_arith_v_mad_mix_f32_w64 : Mirror :=
+  mixedMirror64 .f32 .float "trapsts" looseModes01 (Fp.mixedMadRun .float)
+
+/-- `V_MAD_MIXLO_F16`, Wave32: `Fp.mixedMadRun .low`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:123-129 @ e74d2436 -/
+def rj_arith_v_mad_mixlo_f16_w32 : Mirror :=
+  mixedMirror32 .f16 .low "trapsts" looseModes01 (Fp.mixedMadRun .low)
+
+/-- `V_MAD_MIXLO_F16`, Wave64: `Fp.mixedMadRun .low`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:131-137 @ e74d2436 -/
+def rj_arith_v_mad_mixlo_f16_w64 : Mirror :=
+  mixedMirror64 .f16 .low "trapsts" looseModes01 (Fp.mixedMadRun .low)
+
+/-- `V_MAD_MIXHI_F16`, Wave32: `Fp.mixedMadRun .high`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:139-145 @ e74d2436 -/
+def rj_arith_v_mad_mixhi_f16_w32 : Mirror :=
+  mixedMirror32 .f16 .high "trapsts" looseModes01 (Fp.mixedMadRun .high)
+
+/-- `V_MAD_MIXHI_F16`, Wave64: `Fp.mixedMadRun .high`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:147-153 @ e74d2436 -/
+def rj_arith_v_mad_mixhi_f16_w64 : Mirror :=
+  mixedMirror64 .f16 .high "trapsts" looseModes01 (Fp.mixedMadRun .high)
+
+/-- `V_MAD_MIX_F32`, gfx950, Wave32: `Fp.mixedMadGfx950` over the gfx11 FMA_MIX entry; loose when
+the call runs the MAD model in mode 0 or 1 (`Fp.mixedMadGfx950Loose`).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:198-204 @ e74d2436 -/
+def rj_arith_v_mad_mix_f32_w32_gfx950 : Mirror :=
+  mixedMirror32 .f32 .float "trapsts" Fp.mixedMadGfx950Loose
+    (Fp.mixedMadGfx950 .float (Fp.mixedFmaEntry .float .gfx11))
+
+/-- `V_MAD_MIX_F32`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:206-212 @ e74d2436 -/
+def rj_arith_v_mad_mix_f32_w64_gfx950 : Mirror :=
+  mixedMirror64 .f32 .float "trapsts" Fp.mixedMadGfx950Loose
+    (Fp.mixedMadGfx950 .float (Fp.mixedFmaEntryWave64 .float .gfx11))
+
+/-- `V_MAD_MIXLO_F16`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:214-220 @ e74d2436 -/
+def rj_arith_v_mad_mixlo_f16_w32_gfx950 : Mirror :=
+  mixedMirror32 .f16 .low "trapsts" Fp.mixedMadGfx950Loose
+    (Fp.mixedMadGfx950 .low (Fp.mixedFmaEntry .low .gfx11))
+
+/-- `V_MAD_MIXLO_F16`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:222-228 @ e74d2436 -/
+def rj_arith_v_mad_mixlo_f16_w64_gfx950 : Mirror :=
+  mixedMirror64 .f16 .low "trapsts" Fp.mixedMadGfx950Loose
+    (Fp.mixedMadGfx950 .low (Fp.mixedFmaEntryWave64 .low .gfx11))
+
+/-- `V_MAD_MIXHI_F16`, gfx950, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:230-236 @ e74d2436 -/
+def rj_arith_v_mad_mixhi_f16_w32_gfx950 : Mirror :=
+  mixedMirror32 .f16 .high "trapsts" Fp.mixedMadGfx950Loose
+    (Fp.mixedMadGfx950 .high (Fp.mixedFmaEntry .high .gfx11))
+
+/-- `V_MAD_MIXHI_F16`, gfx950, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:238-244 @ e74d2436 -/
+def rj_arith_v_mad_mixhi_f16_w64_gfx950 : Mirror :=
+  mixedMirror64 .f16 .high "trapsts" Fp.mixedMadGfx950Loose
+    (Fp.mixedMadGfx950 .high (Fp.mixedFmaEntryWave64 .high .gfx11))
+
+/-- `V_MAD_MIX_F32`, gfx908, Wave32: `Fp.mixedFmaGfx908 .float` (best-effort and Compatibility
+run the exact FP32 step).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma_gfx908.cpp:96-103 @ e74d2436 -/
+def rj_arith_v_mad_mix_f32_w32_gfx908 : Mirror :=
+  mixedMirror32 .f32 .float "trapsts" looseOnly0 (Fp.mixedFmaGfx908 .float)
+
+/-- `V_MAD_MIX_F32`, gfx908, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma_gfx908.cpp:105-112 @ e74d2436 -/
+def rj_arith_v_mad_mix_f32_w64_gfx908 : Mirror :=
+  mixedMirror64 .f32 .float "trapsts" looseOnly0 (Fp.mixedFmaGfx908 .float)
+
+/-- `V_MAD_MIXLO_F16`, gfx908, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma_gfx908.cpp:114-121 @ e74d2436 -/
+def rj_arith_v_mad_mixlo_f16_w32_gfx908 : Mirror :=
+  mixedMirror32 .f16 .low "trapsts" looseOnly0 (Fp.mixedFmaGfx908 .low)
+
+/-- `V_MAD_MIXLO_F16`, gfx908, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma_gfx908.cpp:123-130 @ e74d2436 -/
+def rj_arith_v_mad_mixlo_f16_w64_gfx908 : Mirror :=
+  mixedMirror64 .f16 .low "trapsts" looseOnly0 (Fp.mixedFmaGfx908 .low)
+
+/-- `V_MAD_MIXHI_F16`, gfx908, Wave32.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma_gfx908.cpp:132-139 @ e74d2436 -/
+def rj_arith_v_mad_mixhi_f16_w32_gfx908 : Mirror :=
+  mixedMirror32 .f16 .high "trapsts" looseOnly0 (Fp.mixedFmaGfx908 .high)
+
+/-- `V_MAD_MIXHI_F16`, gfx908, Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma_gfx908.cpp:141-148 @ e74d2436 -/
+def rj_arith_v_mad_mixhi_f16_w64_gfx908 : Mirror :=
+  mixedMirror64 .f16 .high "trapsts" looseOnly0 (Fp.mixedFmaGfx908 .high)
+
+/-- `V_FMA_MIX_F32_BF16`, gfx1250, Wave32: `Fp.mixedBf16 .float`; loose in modes 0, 1 and
+Compatibility (all host `fmaf`).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:171-177 @ e74d2436 -/
+def rj_arith_v_fma_mix_f32_bf16_w32 : Mirror :=
+  mixedMirror32 .f32 .float "excp_flag_user"
+    (fun flags inst => looseModes01 flags inst || semIs flags semCompatibility)
+    (Fp.mixedBf16 .float)
+
+/-- `V_FMA_MIXLO_BF16`, gfx1250, Wave32: `Fp.mixedBf16 .low`; loose in modes 0 and 1
+(Compatibility rounds finite results through its own exact model).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:179-186 @ e74d2436 -/
+def rj_arith_v_fma_mixlo_bf16_w32 : Mirror :=
+  mixedMirror32 .bf16 .low "excp_flag_user" looseModes01 (Fp.mixedBf16 .low)
+
+/-- `V_FMA_MIXHI_BF16`, gfx1250, Wave32: `Fp.mixedBf16 .high`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:188-195 @ e74d2436 -/
+def rj_arith_v_fma_mixhi_bf16_w32 : Mirror :=
+  mixedMirror32 .bf16 .high "excp_flag_user" looseModes01 (Fp.mixedBf16 .high)
+
 namespace FpFmaDiv
 
 /-- The registry of the FP FMA, division-helper and mixed-precision entries.
@@ -285,7 +511,40 @@ def registry : List (String × Mirror) :=
     rj_arith_v_mad_f32_w32_gfx1010,
     rj_arith_v_mad_f32_w64_gfx1010,
     rj_arith_v_mad_legacy_f32_w32_gfx1010,
-    rj_arith_v_mad_legacy_f32_w64_gfx1010]
+    rj_arith_v_mad_legacy_f32_w64_gfx1010,
+    rj_arith_v_fma_mix_f32_w32_gfx12,
+    rj_arith_v_fma_mixlo_f16_w32_gfx12,
+    rj_arith_v_fma_mixhi_f16_w32_gfx12,
+    rj_arith_v_fma_mix_f32_w64_gfx12,
+    rj_arith_v_fma_mixlo_f16_w64_gfx12,
+    rj_arith_v_fma_mixhi_f16_w64_gfx12,
+    rj_arith_v_fma_mix_f32_w32,
+    rj_arith_v_fma_mixlo_f16_w32,
+    rj_arith_v_fma_mixhi_f16_w32,
+    rj_arith_v_fma_mix_f32_w64,
+    rj_arith_v_fma_mixlo_f16_w64,
+    rj_arith_v_fma_mixhi_f16_w64,
+    rj_arith_v_mad_mix_f32_w32,
+    rj_arith_v_mad_mix_f32_w64,
+    rj_arith_v_mad_mixlo_f16_w32,
+    rj_arith_v_mad_mixlo_f16_w64,
+    rj_arith_v_mad_mixhi_f16_w32,
+    rj_arith_v_mad_mixhi_f16_w64,
+    rj_arith_v_mad_mix_f32_w32_gfx950,
+    rj_arith_v_mad_mix_f32_w64_gfx950,
+    rj_arith_v_mad_mixlo_f16_w32_gfx950,
+    rj_arith_v_mad_mixlo_f16_w64_gfx950,
+    rj_arith_v_mad_mixhi_f16_w32_gfx950,
+    rj_arith_v_mad_mixhi_f16_w64_gfx950,
+    rj_arith_v_mad_mix_f32_w32_gfx908,
+    rj_arith_v_mad_mix_f32_w64_gfx908,
+    rj_arith_v_mad_mixlo_f16_w32_gfx908,
+    rj_arith_v_mad_mixlo_f16_w64_gfx908,
+    rj_arith_v_mad_mixhi_f16_w32_gfx908,
+    rj_arith_v_mad_mixhi_f16_w64_gfx908,
+    rj_arith_v_fma_mix_f32_bf16_w32,
+    rj_arith_v_fma_mixlo_bf16_w32,
+    rj_arith_v_fma_mixhi_bf16_w32]
 
 end FpFmaDiv
 
