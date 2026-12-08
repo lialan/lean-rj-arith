@@ -19,7 +19,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16_ternary.cpp:16-174 
 -/
 namespace RjArith.Int.Int16Ternary
 open RjArith RjArith.Int.ArithBits
-open RjArith.Int.Int16 (widen halfOf writeHalf)
+open RjArith.Int.Int16 (widen)
+open RjArith.Float.Half (halfOf writeHalf)
 
 /-- The operation selector `Integer16Ternary`.
 Upstream: emulation/rocjitsu/lib/arith/src/integer/integer16_ternary.h:13 @ e74d2436 -/
@@ -107,10 +108,10 @@ def ternary (op : Op) (signed packed : Bool) (flags mode : BitVec 64) (exec : Bi
     validate flags (mode &&& ~~~accepted packed)
     if exec == 0 then return d
     let am := selectorMode packed mode
-    let shift : Nat := if mode &&& aluHighD != 0 then 16 else 0
+    let high := mode &&& aluHighD != 0
     return Vgpr.mapExec exec d fun i =>
       let r := lane op signed packed am a[i] b[i] c[i]
-      if packed then r else writeHalf d[i] r shift
+      if packed then r else writeHalf d[i] high (r.setWidth 16)
   if packed && mode >>> 32 != 0 then .error .invalidFlags
   else Dpp.dispatch exec mode a run
 
@@ -203,8 +204,8 @@ theorem ternary_lift (op : Op) (s p : Bool) (flags mode : BitVec 64) (exec : Bit
     ternary op s p flags mode exec d a b c =
       .ok (Vgpr.mapExec exec d fun i =>
         if p then lane op s p (selectorMode p mode) a[i] b[i] c[i]
-        else writeHalf d[i] (lane op s p (selectorMode p mode) a[i] b[i] c[i])
-          (if mode &&& aluHighD != 0 then 16 else 0)) := by
+        else writeHalf d[i] (mode &&& aluHighD != 0)
+          ((lane op s p (selectorMode p mode) a[i] b[i] c[i]).setWidth 16)) := by
   unfold ternary
   rw [ite_eq_right (by simp [hdpp]), Dpp.dispatch_noDpp _ _ _ _ hdpp]
   simp only [hv]

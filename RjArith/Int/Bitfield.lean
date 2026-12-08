@@ -57,6 +57,21 @@ def bitReverse (x : BitVec 32) : BitVec 32 :=
   let x := ((x >>> 8) &&& 0x00ff00ff) ||| ((x &&& 0x00ff00ff) <<< 8)
   (x >>> 16) ||| (x <<< 16)
 
+/-- `bit_reverse<uint64_t>`: the same swaps, then the halfword pairs and the words.
+Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:88-104 @ e74d2436 -/
+def bitReverse64 (x : BitVec 64) : BitVec 64 :=
+  let m1 : BitVec 64 := 0x5555555555555555
+  let m2 : BitVec 64 := 0x3333333333333333
+  let m4 : BitVec 64 := 0x0f0f0f0f0f0f0f0f
+  let m8 : BitVec 64 := 0x00ff00ff00ff00ff
+  let x := ((x >>> 1) &&& m1) ||| ((x &&& m1) <<< 1)
+  let x := ((x >>> 2) &&& m2) ||| ((x &&& m2) <<< 2)
+  let x := ((x >>> 4) &&& m4) ||| ((x &&& m4) <<< 4)
+  let x := ((x >>> 8) &&& m8) ||| ((x &&& m8) <<< 8)
+  let m16 : BitVec 64 := 0x0000ffff0000ffff
+  let x := ((x >>> 16) &&& m16) ||| ((x &&& m16) <<< 16)
+  (x >>> 32) ||| (x <<< 32)
+
 /-- One byte of `V_PERM_B32`: selectors 0..7 pick a byte of `source = A:B` (B low), 8..11 fill
 with the sign bit of halfword `selector - 8` (bit `16 (selector - 8) + 15`), 12 gives `0x00`,
 13..255 give `0xff`.

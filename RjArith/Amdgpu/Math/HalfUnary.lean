@@ -1,6 +1,8 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Math.Unary
 import RjArith.Amdgpu.Math.CorrectExp2Log2
+import RjArith.Float.Half
+import RjArith.Amdgpu.Fp.HalfFmaScalar
 
 /-!
 # FP16 unary math
@@ -23,6 +25,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1-1626 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
+open RjArith.Float.Half (f16ToF32 floatToF16 flushF16)
+open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrow)
 open UnaryLane
 
 /-! ## Exact models -/
@@ -34,7 +38,7 @@ def UnaryOp.halfTiny (op : UnaryOp) : Bool :=
 
 /-- One FP16 lane of the inherited models (`half_unary_exact_value<Op, Rdna3, PreserveClampNan>`):
 ABS, then NEG; EXP/LOG specials, input flushing, `correctExp2F16`/`correctLog2F16` (G2) and
-output flushing; RCP/RSQ/SQRT through the FP32 models and `f32ToF16` (FP16_OVFL saturating, also
+output flushing; RCP/RSQ/SQRT through the FP32 models and `floatToF16` (FP16_OVFL saturating, also
 for an infinite FP32 result of a finite input); FRACT through the exact FP64 difference and `halfFmaNarrow` in the
 guest rounding, capped below one; FREXP_MANT; integral rounding. RDNA3 without IEEE mode returns a
 NaN input. Then OMOD (zero and tiny results `+0`, halving, overflow per FP16_OVFL and the guest
@@ -52,17 +56,15 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (g : Gues
   let flushOut := g.flushOut
   let ovfl := g.fp16Ovfl
   let ieee := g.ieee
-  let flushOutput (v : BitVec 32) : BitVec 32 := if flushOut && v &&& 0x7fff < 0x400 then
-      v &&& 0x8000
-    else v
+  let flushOutput (v : BitVec 32) : BitVec 32 := if flushOut then flushF16 v else v
   let value : BitVec 32 ← match op with
     | .exp | .log =>
       if magnitude > 0x7c00 then pure (input ||| if !rdna3 || ieee then 0x200 else 0)
       else if magnitude == 0x7c00 then
         pure <| if input &&& 0x8000 != 0 then (if op == .log then 0xfe00 else 0) else input
       else
-        let (input, magnitude) := if flushIn && magnitude < 0x400 then (input &&& 0x8000, 0)
-          else (input, magnitude)
+        let input := if flushIn then flushF16 input else input
+        let magnitude := input &&& 0x7fff
         let v ←
           if op == .log then
             if magnitude == 0 then pure (if ovfl then 0xfbff else 0xfc00)
@@ -71,14 +73,14 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (g : Gues
           else (·.setWidth 32) <$> correctExp2F16 (input.setWidth 16) ovfl
         pure (flushOutput v)
     | .rcp | .rsq | .sqrt =>
-      let input := if flushIn && magnitude < 0x400 then input &&& 0x8000 else input
+      let input := if flushIn then flushF16 input else input
       let wide := f16ToF32 (input.setWidth 16)
       let quiet := !rdna3 || ieee
       let wideResult := match op with
         | .rcp => rcpF32Bits wide quiet
         | .rsq => rsqF32Bits wide quiet
         | _ => sqrtF32Bits wide quiet
-      let v := (f32ToF16 wideResult ovfl).setWidth 32
+      let v := (floatToF16 wideResult ovfl).setWidth 32
       let v := if ovfl && wideResult &&& 0x7fffffff == 0x7f800000 && magnitude < 0x7c00 then
           (v &&& 0x8000) ||| 0x7bff
         else v
@@ -86,7 +88,7 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (g : Gues
     | .fract =>
       if magnitude ≥ 0x7c00 then pure (if magnitude == 0x7c00 then 0xfe00 else input ||| 0x200)
       else
-        let input := if flushIn && magnitude < 0x400 then input &&& 0x8000 else input
+        let input := if flushIn then flushF16 input else input
         let v := (halfFmaNarrow (fractF64Bits (f16ToF32 (input.setWidth 16))) false
           g.rounding).setWidth 32 &&& 0x7fff
         let v : BitVec 32 := if v > 0x3bff then 0x3bff else v
@@ -137,12 +139,11 @@ namespace HalfLane
 
 /-- Write a 16-bit result into the half of `old` that `ALU_HIGH_D` selects. -/
 def writeHalf (mode : BitVec 64) (old : BitVec 32) (r : BitVec 16) : BitVec 32 :=
-  let shift := if mode &&& aluHighD != 0 then 16 else 0
-  (old &&& ~~~((0xffff : BitVec 32) <<< shift)) ||| (r.setWidth 32 <<< shift)
+  RjArith.Float.Half.writeHalf old (mode &&& aluHighD != 0) r
 
 /-- The 16-bit half of `a` that `ALU_HIGH_A` selects. -/
 def readHalf (mode : BitVec 64) (a : BitVec 32) : BitVec 16 :=
-  (a >>> if mode &&& aluHighA != 0 then 16 else 0).setWidth 16
+  RjArith.Float.Half.halfOf a (mode &&& aluHighA != 0)
 
 end HalfLane
 
@@ -176,13 +177,12 @@ take the loose value (`looseValue`), RCP/RSQ of zero saturating to ±65504 under
 rounded to FP16 first under OMOD without CLAMP; FRACT of a finite input narrows the exact FP64
 difference in the guest rounding and stays below one; output flushing; CLAMP off for NaNs under
 `preserveClampNan`; `aluOutputF16`; narrowing in the guest rounding (`halfFmaNarrow`) or nearest
-(`f32ToF16`); FRACT returns a NaN input outside IEEE mode unless CLAMP applies.
+(`floatToF16`); FRACT returns a NaN input outside IEEE mode unless CLAMP applies.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:190-302 @ e74d2436 -/
 def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool) (g : GuestFp)
     (modifiers : BitVec 64) (word : BitVec 32) : Except RjError (BitVec 16) := do
   let raw : BitVec 32 := (readHalf modifiers word).setWidth 32
-  let input := if (op.flushes || op == .fract) && guestDenormals && g.flushIn &&
-      raw &&& 0x7fff < 0x400 then raw &&& 0x8000
+  let input := if (op.flushes || op == .fract) && guestDenormals && g.flushIn then flushF16 raw
     else raw
   if op == .exp || op == .log then
     let input := if modifiers &&& aluAbsA != 0 then input &&& 0x7fff else input
@@ -200,7 +200,7 @@ def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool) (g : G
       (value &&& 0x80000000) ||| 0x477fe000
     else value
   let value := if root && modifiers &&& aluOmodMask != 0 && modifiers &&& aluClamp == 0 then
-      f16ToF32 (f32ToF16 value g.fp16Ovfl)
+      f16ToF32 (floatToF16 value g.fp16Ovfl)
     else value
   let value :=
     if op == .fract then
@@ -212,12 +212,12 @@ def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool) (g : G
   let value := if guestDenormals && g.flushOut && Host.lt .f32 (Host.fabs .f32 value) 0x38800000 then
       value &&& 0x80000000
     else value
-  let outputMode := if preserveClampNan && isNaN32 value then modifiers &&& ~~~aluClamp
+  let outputMode := if preserveClampNan && Fp.isNaNF32 value then modifiers &&& ~~~aluClamp
     else modifiers
   let output := aluOutputF16 false value outputMode
   let result := if g.rounding != .nearestEven && Host.isFinite .f32 output then
       halfFmaNarrow (Host.convert .f32 .f64 output) g.fp16Ovfl g.rounding
-    else f32ToF16 output g.fp16Ovfl
+    else floatToF16 output g.fp16Ovfl
   if op == .fract then
     let r := if modifiers &&& aluAbsA != 0 then raw &&& 0x7fff else raw
     let r := if modifiers &&& aluNegA != 0 then r ^^^ 0x8000 else r
@@ -314,9 +314,8 @@ def finalizeSdwaHalfWave {n : Nat} (g : GuestFp) (exec : BitVec n) (mode : BitVe
   else
     let p := sdwaOutputPolicy g mode
     Vgpr.mapExec exec d fun i =>
-      let half : BitVec 16 := (d[i] >>> if mode &&& aluHighD != 0 then 16 else 0).setWidth 16
-      let half : BitVec 16 := if p.omod ≠ 0 && half &&& 0x7c00 == 0 then 0 else half
-      writeHalf mode d[i] (p.clampBits .f16 half)
+      writeHalf mode d[i]
+        (sdwaFinalizeF16 (RjArith.Float.Half.halfOf d[i] (mode &&& aluHighD != 0)) p)
 
 /-- `with_sdwa_half_finalization`: without `ALU_SDWA` run `evaluate mode`; with it, DPP bits are
 invalid, the core runs without SDWA (keeping OMOD and CLAMP), and a successful result with a

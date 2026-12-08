@@ -35,6 +35,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/mfma/reduction.h:1-74 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Matrix.Mfma
 open RjArith RjArith.Float RjArith.Matrix RjArith.Amdgpu.Matrix
+open RjArith.Float.Half (bf16ToF32 f16ToF32)
 
 /-! ## Prologue and results -/
 
@@ -324,15 +325,6 @@ in mode 7 with NaN factors at each step, for all 64 control values of both gfx95
 outputs; re-pin check `oracle/fma_order_mfma_gfx950/check.sh`).
 Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:136-143 @ e74d2436 -/
 def mfmaF64FmaOrder : FmaOrder := .ba
-
-/-- `dense_f64_read` on a Wave64 operand: the FP64 value of the register pair whose low word is
-at `w` (high word in the next VGPR), ABS then NEG applied to its encoding.
-Upstream: emulation/rocjitsu/lib/arith/src/common/dense_f64.h:13-21 @ e74d2436 -/
-def f64Read {r : Nat} (v : Vector (Vgpr 64) r) (w : Word) (negate absolute : Bool) : BitVec 64 :=
-  let bits : BitVec 64 :=
-    BitVec.ofNat 64 ((word v ⟨w.reg + 1, w.lane⟩).toNat <<< 32 ||| (word v w).toNat)
-  let bits := if absolute then bits &&& 0x7fffffffffffffff else bits
-  if negate then bits ^^^ 0x8000000000000000 else bits
 
 /-- The FP64 D operand from one FP64 value per (batch, row, column), computed once and stored as
 register pairs (`mfmaF64Output`).

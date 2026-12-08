@@ -1,15 +1,18 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Scalar.Basic
+import RjArith.Int.Bitfield
 
 /-!
 # Scalar boolean operations and bit reversal (`scalar_boolean.cpp`)
 
 The B32 and B64 forms run the same code on `uint32_t` and `uint64_t` words, so each kernel is
 generic in the word width `w` (32 or 64); SCC is `d != 0` and always a 32-bit word. The legacy
-spellings `S_ANDN2_*`/`S_ORN2_*` forward to `S_AND_NOT1_*`/`S_OR_NOT1_*` unchanged.
+spellings `S_ANDN2_*`/`S_ORN2_*` forward to `S_AND_NOT1_*`/`S_OR_NOT1_*` unchanged. The
+`common/bits.h` reversals (`bitReverse`, `bitReverse64`) are `RjArith.Int`'s.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_boolean.cpp:1-451 @ e74d2436
 -/
 namespace RjArith.Scalar
+open RjArith.Int (bitReverse bitReverse64)
 
 /-- `S_AND_B32`/`S_AND_B64`: `d = a & b`, SCC is `d != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_boolean.cpp:17-55 @ e74d2436 -/
@@ -47,37 +50,9 @@ def orNot1B {w : Nat} (a b : BitVec w) : BitVec w × BitVec 32 := withScc (a |||
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_boolean.cpp:353-391 @ e74d2436 -/
 def notB {w : Nat} (a : BitVec w) : BitVec w × BitVec 32 := withScc (~~~a)
 
-/-- `bit_reverse<uint32_t>`: swap adjacent bits, pairs, nibbles, bytes, then the halfwords.
-Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:88-104 @ e74d2436 -/
-def bitReverse32 (x : BitVec 32) : BitVec 32 :=
-  let m1 : BitVec 32 := 0x55555555
-  let m2 : BitVec 32 := 0x33333333
-  let m4 : BitVec 32 := 0x0f0f0f0f
-  let m8 : BitVec 32 := 0x00ff00ff
-  let x := ((x >>> 1) &&& m1) ||| ((x &&& m1) <<< 1)
-  let x := ((x >>> 2) &&& m2) ||| ((x &&& m2) <<< 2)
-  let x := ((x >>> 4) &&& m4) ||| ((x &&& m4) <<< 4)
-  let x := ((x >>> 8) &&& m8) ||| ((x &&& m8) <<< 8)
-  (x >>> 16) ||| (x <<< 16)
-
-/-- `bit_reverse<uint64_t>`: the same swaps, then the halfword pairs and the words.
-Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:88-104 @ e74d2436 -/
-def bitReverse64 (x : BitVec 64) : BitVec 64 :=
-  let m1 : BitVec 64 := 0x5555555555555555
-  let m2 : BitVec 64 := 0x3333333333333333
-  let m4 : BitVec 64 := 0x0f0f0f0f0f0f0f0f
-  let m8 : BitVec 64 := 0x00ff00ff00ff00ff
-  let x := ((x >>> 1) &&& m1) ||| ((x &&& m1) <<< 1)
-  let x := ((x >>> 2) &&& m2) ||| ((x &&& m2) <<< 2)
-  let x := ((x >>> 4) &&& m4) ||| ((x &&& m4) <<< 4)
-  let x := ((x >>> 8) &&& m8) ||| ((x &&& m8) <<< 8)
-  let m16 : BitVec 64 := 0x0000ffff0000ffff
-  let x := ((x >>> 16) &&& m16) ||| ((x &&& m16) <<< 16)
-  (x >>> 32) ||| (x <<< 32)
-
 /-- `S_BREV_B32`: reverse the bits; no SCC.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_boolean.cpp:395-409 @ e74d2436 -/
-def brevB32 (a : BitVec 32) : BitVec 32 := bitReverse32 a
+def brevB32 (a : BitVec 32) : BitVec 32 := bitReverse a
 
 /-- `S_BREV_B64`: reverse the bits; no SCC.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_boolean.cpp:413-427 @ e74d2436 -/
@@ -87,8 +62,8 @@ def brevB64 (a : BitVec 64) : BitVec 64 := bitReverse64 a
 
 /-- The SWAR reversals are `BitVec.reverse`. -/
 theorem bitReverse_eq (x : BitVec 32) (y : BitVec 64) :
-    bitReverse32 x = x.reverse ∧ bitReverse64 y = y.reverse := by
-  simp only [bitReverse32, bitReverse64]
+    bitReverse x = x.reverse ∧ bitReverse64 y = y.reverse := by
+  simp only [bitReverse, bitReverse64]
   bv_decide
 
 /-- SCC of every boolean operation is `d != 0`. -/

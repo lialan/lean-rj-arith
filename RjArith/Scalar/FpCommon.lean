@@ -11,8 +11,8 @@ in their own namespace (the scalar integer unit owns `RjArith.Scalar`), opened b
 
 - FP16/FP32 encoding constants of a 32-bit scalar word (upstream's `template <bool Half>`
   parameters; an FP16 operand occupies the low half of its word);
-- `wordF16ToF32` and `floatToF16Word`: `f16_to_float` (`Float.Convert.widen` without quieting)
-  of a word's low half and `float_to_f16` (`Float.Half.floatToF16`) zero-extended to a word;
+- `wordF16ToF32` and `floatToF16Word`: `f16_to_float` (`Float.Half.f16ToF32`) of a word's low
+  half and `float_to_f16` (`Float.Half.floatToF16`) zero-extended to a word;
 - `prepareGfx1150` (`prepare_gfx1150_scalar`), the semantics policy of the gfx1150 forms;
 - the scalar FP status classifiers of `scalar/fp_status.h` (`scalarInputCauses`,
   `scalarResultCauses`, `scalarFmaCauses`);
@@ -47,7 +47,7 @@ def fpWord (half : Bool) (x : BitVec 32) : BitVec 32 := if half then x &&& 0xfff
 /-- Guest input flushing of a scalar operand: a zero exponent field keeps only the sign
 (`if (!(x & inf)) x &= sign`); FP32 is `flush_denorm_f32`. -/
 def flushInput (half : Bool) (x : BitVec 32) : BitVec 32 :=
-  if half then (if x &&& 0x7c00 == 0 then x &&& 0x8000 else x) else flushDenormF32 x
+  if half then RjArith.Float.Half.flushF16 x else flushDenormF32 x
 
 /-- Whether the operand bits encode a NaN (`(x & magnitude) > infinity`). -/
 def isNaNBits (half : Bool) (x : BitVec 32) : Bool :=
@@ -77,7 +77,7 @@ def prepareGfx1150 (flags : BitVec 64) : Except RjError (BitVec 64) := do
 /-- `f16_to_float` of the low half of a scalar word: exact, a NaN keeping its payload
 unquieted.
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-41 @ e74d2436 -/
-def wordF16ToF32 (x : BitVec 32) : BitVec 32 := Float.Convert.widen .f16 .f32 false (x.setWidth 16)
+def wordF16ToF32 (x : BitVec 32) : BitVec 32 := Float.Half.f16ToF32 (x.setWidth 16)
 
 /-- `float_to_f16(value, saturate)` zero-extended to a scalar word. -/
 def floatToF16Word (x : BitVec 32) (saturate : Bool := false) : BitVec 32 :=

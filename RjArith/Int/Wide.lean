@@ -1,11 +1,13 @@
 -- SPDX-License-Identifier: MIT
 import Std.Tactic.BVDecide
 import RjArith.Core.Wave
+import RjArith.Int.ArithBits
 
 /-!
 # Shared helpers of the integer wide-op kernels
 
-Integer helpers of `src/common/bits.h` (`extend_integer`, `clamp`, `minimum`) and the
+The `extend_integer` helper of `src/common/bits.h` (`clamp` and `minimum` are
+`RjArith.Int.ArithBits`') and the
 multi-VGPR plumbing of the 64-bit, MAD64 and SAD templates: a lane's 64-bit value from a
 low/high VGPR pair, the EXEC lifting of per-lane results that span several VGPRs (staged, then
 written VGPR by VGPR, as upstream does), and the Wave32 halves of a multi-VGPR Wave64 operand.
@@ -26,15 +28,6 @@ def extendInteger (bits : Nat) (signed : Bool) (x : BitVec 32) : BitVec 64 :=
     let sign : BitVec 64 := 1 <<< (bits - 1)
     (v ^^^ sign) - sign
   else v
-
-/-- `clamp(value, low, high)` on `int64_t`: `value < low ? low : high < value ? high : value`.
-Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:37-40 @ e74d2436 -/
-def sclamp (value low high : BitVec 64) : BitVec 64 :=
-  if value.slt low then low else if high.slt value then high else value
-
-/-- `minimum(a, b)` on an unsigned type: `b < a ? b : a`.
-Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:34-35 @ e74d2436 -/
-def umin {w : Nat} (a b : BitVec w) : BitVec w := if b < a then b else a
 
 /-- `int64_t(INT32_MIN)`, the signed saturation bound of MUL and MAD.
 Upstream: emulation/rocjitsu/lib/arith/src/integer/integer_mad.cpp:62-63 @ e74d2436 -/

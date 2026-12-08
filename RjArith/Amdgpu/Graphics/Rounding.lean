@@ -21,7 +21,7 @@ BVH kernel use, in specification form:
 
 These primitives are not in the shared Float layer; they live here, owned by the graphics unit.
 FP16 encodings are the shared ones: `RjArith.Float.Half.floatToF16`,
-`RjArith.Amdgpu.Fp.Mixed.f16ToF32Bits` and `RjArith.Amdgpu.Fp.Mixed.halfFmaClamp`.
+`RjArith.Float.Half.f16ToF32` and `RjArith.Amdgpu.Fp.HalfFmaScalar.halfFmaClamp`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/rounding.h:1-289 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Graphics

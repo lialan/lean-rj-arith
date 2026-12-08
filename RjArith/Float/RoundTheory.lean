@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import RjArith.Float.Round
+import RjArith.Float.RoundEq
 
 /-!
 # Rounding theory
@@ -23,52 +23,20 @@ theorem two_pow_bitLen_le {n : Nat} (h : n ≠ 0) : 2 ^ (bitLen n - 1) ≤ n := 
   simp only [h, ↓reduceIte, Nat.add_sub_cancel]
   exact Nat.log2_self_le h
 
-theorem bitLen_le_iff' {n b : Nat} : bitLen n ≤ b ↔ n < 2 ^ b := by
-  unfold bitLen
-  split
-  · subst ‹n = 0›; simp [Nat.two_pow_pos]
-  · rw [← Nat.log2_lt ‹_›]; omega
-
-theorem lt_bitLen_iff {n b : Nat} : b < bitLen n ↔ 2 ^ b ≤ n := by
-  rw [← Nat.not_le, bitLen_le_iff', Nat.not_lt]
+/-- `le_bitLen_iff` (`RjArith.Float.RoundEq`) with `<`. -/
+theorem lt_bitLen_iff {n b : Nat} : b < bitLen n ↔ 2 ^ b ≤ n := le_bitLen_iff n b
 
 theorem bitLen_eq_of {n b : Nat} (h1 : 2 ^ b ≤ n) (h2 : n < 2 ^ (b + 1)) : bitLen n = b + 1 := by
   have := lt_bitLen_iff.2 h1
-  have := bitLen_le_iff'.2 h2
+  have := (bitLen_le_iff _ _).2 h2
   omega
 
 theorem bitLen_pos {n : Nat} (h : n ≠ 0) : 0 < bitLen n := by
   unfold bitLen; simp [h]
 
-theorem bitLen_eq_zero {n : Nat} : bitLen n = 0 ↔ n = 0 := by
-  unfold bitLen; split <;> simp_all
-
+/-- `bitLen_shiftLeft` (`RjArith.Float.Exact`) as a product. -/
 theorem bitLen_mul_two_pow {n : Nat} (h : n ≠ 0) (k : Nat) : bitLen (n * 2 ^ k) = bitLen n + k := by
-  have h1 := two_pow_bitLen_le h
-  have h2 := lt_two_pow_bitLen n
-  have hp := bitLen_pos h
-  have e : bitLen n + k = (bitLen n - 1 + k) + 1 := by omega
-  rw [e]
-  apply bitLen_eq_of
-  · rw [Nat.pow_add]; exact Nat.mul_le_mul_right _ h1
-  · rw [show bitLen n - 1 + k + 1 = bitLen n + k by omega, Nat.pow_add]
-    exact Nat.mul_lt_mul_of_pos_right h2 (Nat.two_pow_pos k)
-
-/-! ## `roundsUp` -/
-
-/-- `roundsUp` sees only whether the discarded part is zero and how it compares with the half
-unit. -/
-theorem roundsUp_congr_kept (mode : RoundingMode) (neg : Bool) (kept : Nat) {r1 h1 r2 h2 : Nat}
-    (hz : r1 = 0 ↔ r2 = 0) (hlt : h1 < r1 ↔ h2 < r2) (heq : r1 = h1 ↔ r2 = h2) :
-    roundsUp mode neg kept r1 h1 = roundsUp mode neg kept r2 h2 := by
-  have e1 : (r1 == h1) = (r2 == h2) := Bool.eq_iff_iff.2 (by simp [heq])
-  have e2 : (r1 != 0) = (r2 != 0) := Bool.eq_iff_iff.2 (by simp [hz])
-  have e3 : decide (r1 > h1) = decide (r2 > h2) := Bool.eq_iff_iff.2 (by simp [hlt])
-  cases mode <;> simp only [roundsUp, e1, e2, e3]
-
-theorem roundsUp_zero (mode : RoundingMode) (neg : Bool) (kept : Nat) {h : Nat} (hh : 0 < h) :
-    roundsUp mode neg kept 0 h = false := by
-  cases mode <;> simp [roundsUp] <;> omega
+  rw [← Nat.shiftLeft_eq]; exact bitLen_shiftLeft k h
 
 /-! ## `roundMag` -/
 
@@ -78,69 +46,23 @@ def roundShift (mode : RoundingMode) (neg : Bool) (sig s : Nat) : Nat × Bool :=
   (sig / 2 ^ s + (if roundsUp mode neg (sig / 2 ^ s) (sig % 2 ^ s) (2 ^ (s - 1)) then 1 else 0),
     sig % 2 ^ s != 0)
 
-/-- Below the exponent `roundMag` is `roundShift` by `q - exp` bits (its shortcut for values below
-half a unit gives the same result). -/
+/-- Below the exponent `roundMag` is `roundShift` by `q - exp` bits (`roundMag_eq_S`: its shortcut
+for values below half a unit gives the same result). -/
 theorem roundMag_of_lt (mode : RoundingMode) (neg : Bool) (sig : Nat) {exp q : Int} (h : exp < q) :
     roundMag mode neg sig exp q = roundShift mode neg sig (q - exp).toNat := by
-  unfold roundMag roundShift
+  rw [roundMag_eq_S]
+  unfold roundMagS roundShift
   simp only [show ¬ q ≤ exp by omega, ↓reduceIte, Nat.shiftRight_eq_div_pow]
-  split
-  · rename_i hs
-    have hb := lt_two_pow_bitLen sig
-    have hlt : sig < 2 ^ ((q - exp).toNat - 1) :=
-      Nat.lt_of_lt_of_le hb (Nat.pow_le_pow_right (by decide) (by omega))
-    have hlt' : sig < 2 ^ (q - exp).toNat :=
-      Nat.lt_of_lt_of_le hlt (Nat.pow_le_pow_right (by decide) (by omega))
-    rw [Nat.div_eq_of_lt hlt', Nat.mod_eq_of_lt hlt',
-      roundsUp_congr_kept mode neg 0 (r2 := sig) (h2 := 2 ^ ((q - exp).toNat - 1)) Iff.rfl
-        (by omega) (by omega)]
-    simp
-  · rfl
 
 theorem roundMag_of_le (mode : RoundingMode) (neg : Bool) (sig : Nat) {exp q : Int} (h : q ≤ exp) :
     roundMag mode neg sig exp q = (sig * 2 ^ (exp - q).toNat, false) := by
   unfold roundMag
   simp [h, Nat.shiftLeft_eq]
 
-/-- `roundShift` of a value scaled by `2^k`, by `k` more bits. -/
-theorem roundShift_scale (mode : RoundingMode) (neg : Bool) (sig s k : Nat) (hs : 1 ≤ s) :
-    roundShift mode neg (sig * 2 ^ k) (s + k) = roundShift mode neg sig s := by
-  unfold roundShift
-  have hk := Nat.two_pow_pos k
-  have hk0 : 2 ^ k ≠ 0 := Nat.pos_iff_ne_zero.mp hk
-  have hdiv : sig * 2 ^ k / 2 ^ (s + k) = sig / 2 ^ s := by
-    rw [Nat.pow_add, Nat.mul_div_mul_right _ _ hk]
-  have hmod : sig * 2 ^ k % 2 ^ (s + k) = sig % 2 ^ s * 2 ^ k := by
-    rw [Nat.pow_add, Nat.mul_mod_mul_right]
-  have hhalf : 2 ^ (s + k - 1) = 2 ^ (s - 1) * 2 ^ k := by
-    rw [← Nat.pow_add]; congr 1; omega
-  rw [hdiv, hmod, hhalf]
-  rw [roundsUp_congr_kept mode neg (sig / 2 ^ s) (r2 := sig % 2 ^ s) (h2 := 2 ^ (s - 1))
-    (by simp [Nat.mul_eq_zero])
-    (Nat.mul_lt_mul_right hk)
-    ⟨Nat.eq_of_mul_eq_mul_right hk, fun h => by rw [h]⟩]
-  have e : (sig % 2 ^ s * 2 ^ k != 0) = (sig % 2 ^ s != 0) := by
-    apply Bool.eq_iff_iff.2; simp only [bne_iff_ne, ne_eq, Nat.mul_eq_zero, hk0, or_false]
-  rw [e]
-
-/-- `roundMag` depends only on the value `sig * 2^exp`. -/
+/-- `roundMag` depends only on the value `sig * 2^exp` (`roundMagS_shiftLeft`). -/
 theorem roundMag_scale (mode : RoundingMode) (neg : Bool) (sig : Nat) (exp q : Int) (k : Nat) :
     roundMag mode neg (sig * 2 ^ k) (exp - k) q = roundMag mode neg sig exp q := by
-  by_cases h1 : q ≤ exp - k
-  · rw [roundMag_of_le _ _ _ h1, roundMag_of_le _ _ _ (by omega), Nat.mul_assoc, ← Nat.pow_add]
-    congr 3; omega
-  · by_cases h2 : q ≤ exp
-    · rw [roundMag_of_lt _ _ _ (by omega), roundMag_of_le _ _ _ h2]
-      unfold roundShift
-      have e : sig * 2 ^ k = sig * 2 ^ (exp - q).toNat * 2 ^ (q - (exp - k)).toNat := by
-        rw [Nat.mul_assoc, ← Nat.pow_add]; congr 2; omega
-      have hp := Nat.two_pow_pos (q - (exp - ↑k)).toNat
-      rw [e, Nat.mul_div_cancel _ hp, Nat.mul_mod_left,
-        roundsUp_zero _ _ _ (Nat.two_pow_pos _)]
-      simp
-    · rw [roundMag_of_lt _ _ _ (by omega), roundMag_of_lt _ _ _ (by omega),
-        show (q - (exp - k)).toNat = (q - exp).toNat + k by omega]
-      exact roundShift_scale _ _ _ _ _ (by omega)
+  rw [roundMag_eq_S, roundMag_eq_S, ← Nat.shiftLeft_eq, roundMagS_shiftLeft]
 
 /-! ## Representations of one value -/
 
@@ -220,40 +142,16 @@ end Exact
 
 /-! ## `round` depends only on the value and its sign -/
 
-/-- `roundSigned` agrees on `x` and `y` when they share the sign, the zero test, the leading bit
-and every rounding at or below the format's precision. -/
-theorem roundSigned_congr_mag (f : Format) (o : RoundOpts) {x y : Exact} (hneg : y.neg = x.neg)
-    (hz : y.sig = 0 ↔ x.sig = 0) (htop : x.sig ≠ 0 → y.top = x.top)
-    (hm : x.sig ≠ 0 → ∀ mode q, x.top - 1 - f.manBits ≤ q →
-      roundMag mode x.neg y.sig y.exp q = roundMag mode x.neg x.sig x.exp q) :
-    roundSigned f o y = roundSigned f o x := by
-  by_cases hx : x.sig = 0
-  · have hy : y.sig = 0 := hz.2 hx
-    unfold roundSigned
-    simp [hx, hy, hneg]
-  · have hy : y.sig ≠ 0 := fun h => hx (hz.1 h)
-    unfold roundSigned
-    simp only [hx, hy, ↓reduceIte, hneg, htop hx]
-    rw [hm hx _ _ (Int.le_refl _)]
-    by_cases hs : f.subnormals = true
-    · simp only [hs, ↓reduceIte]
-      rw [hm hx _ _ (Int.le_max_left _ _)]
-    · simp only [hs, ↓reduceIte, Bool.false_eq_true]
-      rw [hm hx _ _ (Int.le_refl _)]
-
-/-- `round` agrees on `x` and `y` under the conditions of `roundSigned_congr_mag`, for both signs. -/
+/-- `round` agrees on `x` and `y` when they share the sign, the zero test, the leading bit and every
+rounding at or below the format's precision: `round_congr` at `RoundEq (f.manBits + 1)`. -/
 theorem round_congr_mag (f : Format) (o : RoundOpts) {x y : Exact} (hneg : y.neg = x.neg)
     (hz : y.sig = 0 ↔ x.sig = 0) (htop : x.sig ≠ 0 → y.top = x.top)
     (hm : x.sig ≠ 0 → ∀ mode neg q, x.top - 1 - f.manBits ≤ q →
       roundMag mode neg y.sig y.exp q = roundMag mode neg x.sig x.exp q) :
-    round f o y = round f o x := by
-  have h1 := roundSigned_congr_mag f o hneg hz htop (fun h mode q hq => hm h mode x.neg q hq)
-  have h2 : roundSigned f o y.abs = roundSigned f o x.abs :=
-    roundSigned_congr_mag f o (x := x.abs) (y := y.abs) rfl hz htop
-      (fun h mode q hq => hm h mode false q hq)
-  unfold round
-  rw [hneg, h1, h2]
-  simp only [hz]
+    round f o y = round f o x :=
+  (round_congr (P := f.manBits + 1) (o := o)
+    { neg := hneg.symm, zero := hz.symm, top := fun h => (htop h).symm,
+      mag := fun h m n q hq => (hm h m n q (by omega)).symm } (Nat.le_refl _)).symm
 
 theorem round_rescale (f : Format) (o : RoundOpts) {x : Exact} {E : Int} (hE : E ≤ x.exp) :
     round f o (x.rescale E) = round f o x :=
@@ -356,7 +254,7 @@ theorem roundShift_jam (mode : RoundingMode) (neg : Bool) (sig t u : Nat) (hu : 
     rw [lex_eq hr]
     simp only [bne_iff_ne, ne_eq]
     split <;> omega
-  rw [roundsUp_congr_kept mode neg _ hz hlt heq]
+  rw [roundsUp_congr mode neg rfl hlt heq hz]
   have hz2 := hz
   simp only [bne_iff_ne, ne_eq] at hz2
   have hb : (R - R % 2 + (if (r != 0) = true ∨ R % 2 = 1 then 1 else 0) != 0) =
@@ -526,7 +424,7 @@ end Exact
 /-! ## Exactly representable values in IEEE formats -/
 
 theorem bitLen_mono {a b : Nat} (h : a ≤ b) : bitLen a ≤ bitLen b :=
-  bitLen_le_iff'.2 (Nat.lt_of_le_of_lt h (lt_two_pow_bitLen b))
+  (bitLen_le_iff _ _).2 (Nat.lt_of_le_of_lt h (lt_two_pow_bitLen b))
 
 namespace Format
 
@@ -757,7 +655,7 @@ end Format
 /-! ## Round-to-odd FP64 intermediates -/
 
 theorem bitLen_mul_le (m n : Nat) : bitLen (m * n) ≤ bitLen m + bitLen n := by
-  apply bitLen_le_iff'.2
+  apply (bitLen_le_iff _ _).2
   rw [Nat.pow_add]
   by_cases hn : n = 0
   · subst hn; simp [Nat.two_pow_pos]
@@ -780,7 +678,7 @@ theorem shiftLeft_lt_two_pow_top (x : Exact) {e : Int} (he : e ≤ x.exp) :
   rw [Nat.shiftLeft_eq]
   by_cases h : x.sig = 0
   · simp [h, Nat.two_pow_pos]
-  · rw [← bitLen_le_iff', bitLen_mul_two_pow h]; unfold top; omega
+  · rw [← bitLen_le_iff, bitLen_mul_two_pow h]; unfold top; omega
 
 theorem top_add_le (rm : RoundingMode) (x y : Exact) :
     (add rm x y).top ≤ max x.top y.top + 1 := by
@@ -801,7 +699,7 @@ theorem top_add_le (rm : RoundingMode) (x y : Exact) :
   have hbound : ∀ n, n ≤ A + B → min x.exp y.exp + (bitLen n : Int) ≤ max x.top y.top + 1 := by
     intro n hn
     have h1 : n < 2 ^ ((max x.top y.top - min x.exp y.exp).toNat + 1) := by rw [hs]; omega
-    have := bitLen_le_iff'.2 h1
+    have := (bitLen_le_iff _ _).2 h1
     omega
   split
   · exact hbound (A + B) (Nat.le_refl _)
@@ -854,9 +752,9 @@ theorem Format.finiteValue_range (f : Format) (x : BitVec f.width) :
     unfold expField
     apply Nat.div_lt_of_lt_mul; rw [← Nat.pow_add, Nat.add_comm]; exact hm
   have hfr : f.fracField x < 2 ^ f.manBits := Nat.mod_lt _ (Nat.two_pow_pos _)
-  have hl1 : bitLen (f.fracField x) ≤ f.manBits := bitLen_le_iff'.2 hfr
+  have hl1 : bitLen (f.fracField x) ≤ f.manBits := (bitLen_le_iff _ _).2 hfr
   have hl2 : bitLen (f.hidden + f.fracField x) ≤ f.manBits + 1 := by
-    apply bitLen_le_iff'.2; rw [Nat.pow_succ]; unfold hidden; omega
+    apply (bitLen_le_iff _ _).2; rw [Nat.pow_succ]; unfold hidden; omega
   unfold finiteValue Exact.top emin
   dsimp only
   by_cases h : (f.subnormals && decide (f.expField x = 0)) = true

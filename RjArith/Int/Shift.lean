@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import Std.Tactic.BVDecide
 import RjArith.Core.Dpp
+import RjArith.Int.ArithBits
 
 /-!
 # Shifts
@@ -20,6 +21,7 @@ the count, B the value) from `src/integer/shift.cpp`, and the saturating byte pa
 Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_integer.h:258-275,908-931,1136-1151 @ e74d2436
 -/
 namespace RjArith.Int
+open RjArith.Int.ArithBits (sclamp)
 
 /-- `rocjitsu::arith::Shift`.
 Upstream: emulation/rocjitsu/lib/arith/src/integer/shift.h:14 @ e74d2436 -/
@@ -101,11 +103,6 @@ def shift64Wave64 (op : ShiftOp) (flags mode exec : BitVec 64) (d : Vector (Vgpr
 
 /-! ## Saturating byte packs (`byte_shift.cpp`) -/
 
-/-- `rocjitsu::arith::clamp` on signed 32-bit values: `low` below it, `high` above it.
-Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:37-40 @ e74d2436 -/
-def clampSigned (x low high : BitVec 32) : BitVec 32 :=
-  if x.slt low then low else if high.slt x then high else x
-
 /-- One lane of `pack<Signed>`: shift A and B arithmetically by `C & 31`, saturate each to a
 signed (`[-128, 127]`) or unsigned (`[0, 255]`) byte, and pack them (A's byte low).
 Upstream: emulation/rocjitsu/lib/arith/src/integer/byte_shift.cpp:52-57 @ e74d2436 -/
@@ -113,7 +110,7 @@ def ashrPkLane (signed : Bool) (a b c : BitVec 32) : BitVec 16 :=
   let n := c &&& 31
   let low : BitVec 32 := if signed then 0xffffff80 else 0
   let high : BitVec 32 := if signed then 127 else 255
-  let sat (v : BitVec 32) : BitVec 8 := (clampSigned (v.sshiftRight' n) low high).setWidth 8
+  let sat (v : BitVec 32) : BitVec 8 := (sclamp (v.sshiftRight' n) low high).setWidth 8
   sat b ++ sat a
 
 /-- `pack<Signed>` on one Wave32: DPP routes A (`Dpp.dispatch`); the low 32 bits of `mode` may
@@ -187,15 +184,15 @@ theorem shiftLane64_left_words (a hi lo : BitVec 32) (h : a &&& 63 < 32) :
 bytes; the signed pack saturates to `[-128, 127]`. -/
 theorem ashrPkLane_identity (a b : BitVec 32) (ha : a < 256) (hb : b < 256) :
     ashrPkLane false a b 0 = (b.setWidth 8 ++ a.setWidth 8) := by
-  simp only [ashrPkLane, clampSigned]
+  simp only [ashrPkLane, sclamp]
   bv_decide
 
 /-- Each signed packed byte, read as a signed byte, is the shifted source clamped to the byte
 range. -/
 theorem ashrPkLane_signed_low (a b c : BitVec 32) :
     ((ashrPkLane true a b c).extractLsb' 0 8).signExtend 32 =
-      clampSigned (a.sshiftRight' (c &&& 31)) 0xffffff80 127 := by
-  simp only [ashrPkLane, clampSigned]
+      sclamp (a.sshiftRight' (c &&& 31)) 0xffffff80 127 := by
+  simp only [ashrPkLane, sclamp]
   bv_decide
 
 end RjArith.Int

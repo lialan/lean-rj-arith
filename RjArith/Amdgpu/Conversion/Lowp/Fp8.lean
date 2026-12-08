@@ -31,6 +31,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:1-143 @ e74
 -/
 namespace RjArith.Amdgpu.Conversion.Lowp.Fp8
 open RjArith RjArith.Float RjArith.Float.Narrow
+open RjArith.Float.Half (f16ToF32 fp8ToF32)
 
 /-! ## Widening -/
 
@@ -53,16 +54,16 @@ def WidenPolicy.format (p : WidenPolicy) (bf8 : Bool) : Format :=
   | .gfx942 => if bf8 then .bf8E5M2Fnuz else .fp8E4M3Fnuz
   | _ => if bf8 then .bf8E5M2 else .fp8E4M3
 
-/-- The `widen` lambda of `convert`: the low byte of `code` widened to FP32 under the policy.
-Finite values and infinities are exact; NaNs become `0xffc00000` on gfx12 and gfx950 (RX 9070 and
-MI350X canonicalize either sign) and the quiet NaN of their sign otherwise (FNUZ `0x80` and E5M3
-`0xff` included).
+/-- The `widen` lambda of `convert`: the low byte of `code` widened to FP32 under the policy
+(OCP FP8/BF8 by `fp8ToF32`, FNUZ and E5M3 by `toF32`). Finite values and infinities are exact;
+NaNs become `0xffc00000` on gfx12 and gfx950 (RX 9070 and MI350X canonicalize either sign) and
+the quiet NaN of their sign otherwise (FNUZ `0x80` and E5M3 `0xff` included).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_conversion.cpp:69-89 @ e74d2436 -/
 def widenCode (p : WidenPolicy) (bf8 : Bool) (code : BitVec 32) : BitVec 32 :=
-  match decodeAt (p.format bf8) code with
-  | .nan neg _ _ => if p == .gfx12 || p == .gfx950 then 0xffc00000 else Format.f32.nanBits neg
-  | .inf neg => Format.f32.infBits neg
-  | .finite v => widenFinite .f32 v
+  let r := match p with
+    | .gfx942 | .e5m3 => toF32 (p.format bf8) code
+    | _ => fp8ToF32 bf8 (code.setWidth 8)
+  if (p == .gfx12 || p == .gfx950) && r &&& 0x7fffffff > 0x7f800000 then 0xffc00000 else r
 
 /-- The instruction controls a widening accepts: HIGH_A (packed) or CVT_BYTE (single), CLAMP for
 the gfx1250 policy, and for FP16 destinations HIGH_D plus the ignored ABS/NEG/OMOD/CLAMP.
@@ -153,12 +154,10 @@ selected byte or half of the old destination word.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:73-95 @ e74d2436 -/
 def narrowLane (bf8 stochastic half saturate flushOut : Bool) (policy : Fp8Policy)
     (mode : BitVec 64) (shift : Nat) (old a b : BitVec 32) : BitVec 32 :=
-  let bv := if half && !stochastic then Convert.widen .f16 .f32 false ((a >>> 16).setWidth 16)
-    else b
+  let bv := if half && !stochastic then f16ToF32 ((a >>> 16).setWidth 16) else b
   let av :=
     if half then
-      Convert.widen .f16 .f32 false
-        ((a >>> (if stochastic && mode &&& aluHighA != 0 then 16 else 0)).setWidth 16)
+      f16ToF32 ((a >>> (if stochastic && mode &&& aluHighA != 0 then 16 else 0)).setWidth 16)
     else a
   let av := absNeg (mode &&& aluAbsA != 0) (mode &&& aluNegA != 0) av
   let value :=

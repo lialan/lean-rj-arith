@@ -20,6 +20,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_float.h:17-193 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Matrix.Mfma.Smfmac
 open RjArith RjArith.Float RjArith.Matrix RjArith.Amdgpu.Matrix RjArith.Amdgpu.Matrix.Mfma
+open RjArith.Float.Half (bf16ToF32 f16ToF32)
 
 /-- `smfmac_decode`: element `element` of lane `lane` of a packed operand of `bits`-bit elements
 (at `flatIndex`), widened to FP32 (FP8/BF8 by `decodeFp8`, FNUZ when `fnuz`).

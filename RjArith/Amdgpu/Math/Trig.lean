@@ -30,6 +30,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_trig.cpp:1-337 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
+open RjArith.Float.Half (f16ToF32 floatToF16 flushF16)
 open HalfLane
 
 /-! ## Integer model (`trig_model.h`) -/
@@ -682,11 +683,10 @@ def trigF16 (cosine rdna3 : Bool) (flags : BitVec 64) (g : GuestFp) (exec : BitV
       let half := readHalf mode a[i]
       let half := if mode &&& aluAbsA != 0 then half &&& 0x7fff else half
       let half := if mode &&& aluNegA != 0 then half ^^^ 0x8000 else half
-      if g.flushIn && half &&& 0x7fff < 0x400 then half &&& 0x8000
-      else half
+      if g.flushIn then flushF16 half else half
     let rounded (i : Fin 32) : BitVec 16 :=
-      let r := f32ToF16 (trigEvaluate (f16ToF32 (input i)) cosine 3 quiet)
-      if g.flushOut && r &&& 0x7fff < 0x400 then r &&& 0x8000 else r
+      let r := floatToF16 (trigEvaluate (f16ToF32 (input i)) cosine 3 quiet)
+      if g.flushOut then flushF16 r else r
     let causes : BitVec 32 :=
       if report then
         (List.finRange 32).foldl (fun acc i =>

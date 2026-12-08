@@ -141,7 +141,8 @@ def bvhBox (node : Vector (BitVec 32) 32) (resource : BvhControls) (ray : BvhRay
       let bound (k : Nat) : BitVec 32 :=
         let index := 6 * c.val + k
         if half then
-          Fp.Mixed.f16ToF32Bits ((node.getD (4 + index / 2) 0 >>> ((index % 2) * 16)).setWidth 16)
+          RjArith.Float.Half.f16ToF32
+            ((node.getD (4 + index / 2) 0 >>> ((index % 2) * 16)).setWidth 16)
         else node.getD (4 + index) 0
       let (near, far) := boxSlabs ray bound [0, 1, 2] 0xff800000 0x7f800000
       let first := maxF32 0 near

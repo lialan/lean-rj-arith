@@ -14,7 +14,7 @@ at CPU level 0, for any wave size:
   fields of the destination registers; stochastic forms advance the seed after every element
   (`nextSeed`). gfx950 interleaves the elements of the FP32 RNE form between A and B;
 - `widen` is `convert<Lanes, Src, Dst, ByteScale>` of the wide widening: the packed FP4/FP6/BF6/
-  FP8/BF8 fields of A are decoded exactly (`toF32`), multiplied on the host by the scale
+  FP8/BF8 fields of A are decoded exactly (`WSource.decode`), multiplied on the host by the scale
   `2^(e - 127)` (gfx950: B's FP32 exponent; gfx1250: the CVT_BYTE-selected E8M0 byte of B) and
   rounded to FP32, FP16 or BF16 (`Scaled.encodeScaledWiden`, gfx1250 saturating under
   FP16_OVFL); exponent 255 writes `-qNaN` (gfx950) or `+qNaN` (gfx1250) to every element.
@@ -120,7 +120,7 @@ def widenLane (r : Nat) (src : WSource) (dst : WDest) (byteScale saturate flushO
   let packed := laneNat a ra
   let value (e : Nat) : BitVec 32 :=
     let v := if exponent == 255 then nanBits
-      else Host.mulF32 (toF32 src.format (field packed src.bits e)) (widenScale exponent)
+      else Host.mulF32 (src.decode (field packed src.bits e)) (widenScale exponent)
     encodeScaledWiden dst v saturate flushOutput
   Vector.ofFn fun k =>
     if dst == .f32 then value k.val else value (2 * k.val) ||| (value (2 * k.val + 1) <<< 16)

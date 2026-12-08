@@ -146,7 +146,7 @@ def evaluateLoose (op : Op) (half : Bool) (g : GuestFp) (mode : BitVec 64) (raw 
         (if value.msb then 0x8000 else 0) ||| 0x7bff
       else result
     let result :=
-      if (omod != 0 || g.flushOut) && result &&& 0x7c00 == 0 then result &&& 0x8000 else result
+      if omod != 0 || g.flushOut then RjArith.Float.Half.flushF16 result else result
     return result.setWidth 32
   else return aluOutputF32 (flushDenormF32 (Host.convert .f64 .f32 value)) mode
 
