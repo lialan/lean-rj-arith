@@ -110,7 +110,8 @@ theorem bitreplicate_bit (a : BitVec 32) (i : BitVec 64) (hi : i < 64) :
 
 /-- The packs select halfwords: `S_PACK_LL` is the concatenation of the low halves. -/
 theorem pack_eq (a b : BitVec 32) :
-    packLL a b = b.setWidth 16 ++ a.setWidth 16 ∧ packHH a b = (b >>> 16).setWidth 16 ++ (a >>> 16).setWidth 16 ∧
+    packLL a b = b.setWidth 16 ++ a.setWidth 16 ∧
+      packHH a b = (b >>> 16).setWidth 16 ++ (a >>> 16).setWidth 16 ∧
       packLH a b = (b >>> 16).setWidth 16 ++ a.setWidth 16 ∧
       packHL a b = b.setWidth 16 ++ (a >>> 16).setWidth 16 := by
   simp only [packLL, packHH, packLH, packHL]

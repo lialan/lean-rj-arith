@@ -69,15 +69,15 @@ no lanes; `MirrorOut.lanes` is 0 by convention). -/
 def out (outs : List (Output 0)) : MirrorOut := ⟨0, outs⟩
 
 /-- An exact element-array output of 32-bit words (`S_MOVRELD*` register files). -/
-def wordsOut {n : Nat} (name : String) (v : Vector (BitVec 32) n) : Output 0 :=
-  .elems { name, fmt := .int, rep := v.toArray, free := fun _ _ => false }
+def wordsOut (name : String) (v : Array (BitVec 32)) : Output 0 :=
+  .elems { name, fmt := .int, rep := v, free := fun _ _ => false }
 
 /-- Every output of a scalar result built from `Output.mask` and `wordsOut` is exact, so its
 allowed set is the representative alone (`MirrorOut.allowed_exact`). -/
 theorem mask_exact {w : Nat} (name : String) (x : BitVec w) : (Output.mask (n := 0) name x).Exact :=
   fun _ => rfl
 
-theorem wordsOut_exact {n : Nat} (name : String) (v : Vector (BitVec 32) n) :
+theorem wordsOut_exact (name : String) (v : Array (BitVec 32)) :
     (wordsOut name v).Exact :=
   fun _ _ => rfl
 
@@ -95,19 +95,35 @@ theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β
   | error e => cases h
   | ok a => exact ⟨a, rfl, h⟩
 
-/-- `scalar_exact m` proves `∀ f out, m f = .ok out → ∀ o ∈ out.outs, o.Exact` for a scalar
-mirror `m` whose results are `Scalar.out` of `Output.mask` and `Scalar.wordsOut` outputs: it
-peels every successful bind and branch of the mirror and checks each output list. -/
-macro "scalar_exact" m:ident : tactic => `(tactic| (
+/-- `scalar_peel m`: from `∀ f out, m f = .ok out → ∀ o ∈ out.outs, o.Exact`, peel every
+successful bind and branch of mirror `m` down to goals `∀ o ∈ outs, o.Exact` on the output lists
+it returns (`Scalar.out outs`). -/
+macro "scalar_peel " m:ident : tactic => `(tactic| (
   intro f out h
   unfold $m:ident at h
-  repeat (first
+  repeat' (first
     | (obtain ⟨_, _, h⟩ := RjArith.Scalar.bind_eq_ok h)
     | (split at h))
-  all_goals
-    refine RjArith.Scalar.out_exact_of_eq (Except.ok.inj h) ?_
-    simp only [List.forall_mem_cons, List.not_mem_nil, RjArith.Scalar.mask_exact,
-      RjArith.Scalar.wordsOut_exact, true_and, false_implies, implies_true]))
+  all_goals refine RjArith.Scalar.out_exact_of_eq (Except.ok.inj h) ?_))
+
+/-- `scalar_exact m` proves `∀ f out, m f = .ok out → ∀ o ∈ out.outs, o.Exact` for a scalar
+mirror `m` whose results are `Scalar.out` of `Output.mask` and `Scalar.wordsOut` outputs;
+`scalar_exact m using l` also accepts output lists that lemma `l` shows exact (`l _ _`, as
+`Scalar.execOuts_exact` for the EXEC updates). -/
+syntax "scalar_exact " ident (" using " term)? : tactic
+
+macro_rules
+  | `(tactic| scalar_exact $m:ident) => `(tactic| (
+    scalar_peel $m
+    all_goals
+      simp only [List.forall_mem_cons, List.not_mem_nil, RjArith.Scalar.mask_exact,
+        RjArith.Scalar.wordsOut_exact, true_and, false_implies, implies_true]))
+  | `(tactic| scalar_exact $m:ident using $l:term) => `(tactic| (
+    scalar_peel $m
+    all_goals first
+      | exact $l _ _
+      | simp only [List.forall_mem_cons, List.not_mem_nil, RjArith.Scalar.mask_exact,
+          RjArith.Scalar.wordsOut_exact, true_and, false_implies, implies_true]))
 
 /-! ## Lemmas -/
 

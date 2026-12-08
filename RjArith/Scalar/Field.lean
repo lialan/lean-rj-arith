@@ -61,43 +61,43 @@ def bitset1 {w : Nat} (d : BitVec w) (b : BitVec 32) : BitVec w :=
 
 /-! ## Lemmas (all inputs, by `bv_decide`) -/
 
-/-- The field descriptor `offset | width << 16` of an unclipped field. -/
-def field (offset width : BitVec 32) : BitVec 32 := offset ||| (width <<< 16)
+/-! The lemmas pass the field descriptor `offset | width << 16` as `b`: width 8 is `0x80000`,
+width 16 `0x100000`, width 32 `0x200000`. -/
 
-/-- An unclipped unsigned field is `(a >> offset) & ((1 << width) - 1)`, i.e. the slice
-`extractLsb'`. -/
+/-- An unclipped unsigned field is `(a >> offset) & ((1 << width) - 1)`. -/
 theorem bfeU32_slice (a offset width : BitVec 32) (ho : offset < 32) (hw : width < 32)
     (hfit : offset + width ≤ 32) :
-    (bfeU a (field offset width)).1 = (a >>> offset) &&& (((1 : BitVec 32) <<< width) - 1) := by
-  simp only [bfeU, extract, withScc, field]
+    (bfeU a (offset ||| (width <<< 16))).1 =
+      (a >>> offset) &&& (((1 : BitVec 32) <<< width) - 1) := by
+  simp only [bfeU, extract, withScc]
   bv_decide
 
 /-- A signed field at offset 0 of width 8 or 16 is `S_SEXT_I32_I8`/`S_SEXT_I32_I16`. -/
 theorem bfeI32_sext (a : BitVec 32) :
-    (bfeI a (field 0 8)).1 = signExtendWord 8 a ∧ (bfeI a (field 0 16)).1 = signExtendWord 16 a := by
-  simp only [bfeI, extract, withScc, field, signExtendWord]
+    (bfeI a 0x80000).1 = signExtendWord 8 a ∧ (bfeI a 0x100000).1 = signExtendWord 16 a := by
+  simp only [bfeI, extract, withScc, signExtendWord]
   bv_decide
 
 /-- A signed field that reaches the top of the word is an arithmetic shift, an unsigned one a
 logical shift (the width clips to `32 - offset`). -/
 theorem bfe32_top (a offset : BitVec 32) (ho : offset < 32) :
-    (bfeI a (field offset 32)).1 = a.sshiftRight' offset ∧
-      (bfeU a (field offset 32)).1 = a >>> offset := by
-  simp only [bfeI, bfeU, extract, withScc, field]
+    (bfeI a (offset ||| 0x200000)).1 = a.sshiftRight' offset ∧
+      (bfeU a (offset ||| 0x200000)).1 = a >>> offset := by
+  simp only [bfeI, bfeU, extract, withScc]
   bv_decide
 
-/-- A zero-width field is 0 with SCC 0. -/
+/-- A zero-width field (descriptor `offset` alone) is 0 with SCC 0. -/
 theorem bfe_width_zero (a : BitVec 64) (offset : BitVec 32) (ho : offset < 64) :
-    bfeU a (field offset 0) = (0, 0) ∧ bfeI a (field offset 0) = (0, 0) := by
-  simp only [bfeU, bfeI, extract, withScc, field, scc, Prod.mk.injEq]
+    bfeU a offset = (0, 0) ∧ bfeI a offset = (0, 0) := by
+  simp only [bfeU, bfeI, extract, withScc, scc, Prod.mk.injEq]
   bv_decide
 
 /-- An unsigned field is the field of the mask `S_BFM`: `bfe_u32 a (o, w) = (a & bfm(w, o)) >> o`
 for an unclipped field. -/
 theorem bfeU32_bfm (a offset width : BitVec 32) (ho : offset < 32) (hw : width < 32)
     (hfit : offset + width ≤ 32) :
-    (bfeU a (field offset width)).1 = (a &&& bfmB32 width offset) >>> offset := by
-  simp only [bfeU, extract, withScc, field, bfmB32]
+    (bfeU a (offset ||| (width <<< 16))).1 = (a &&& bfmB32 width offset) >>> offset := by
+  simp only [bfeU, extract, withScc, bfmB32]
   bv_decide
 
 /-- `S_BITSET1` then `S_BITSET0` of the same bit clears it; bit `b` of the result is set by

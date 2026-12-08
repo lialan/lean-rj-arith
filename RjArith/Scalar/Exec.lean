@@ -9,8 +9,8 @@ import RjArith.Scalar.Basic
 `new EXEC != 0`. They execute for an empty EXEC too. `NOT0` complements `a`, `NOT1` the incoming
 EXEC; the CDNA spellings `ANDN1`/`ANDN2`/`ORN1`/`ORN2` forward to `AND_NOT0`/`AND_NOT1`/`OR_NOT0`/
 `OR_NOT1`. Each kernel returns the three results; upstream writes them in the order `d`, `exec`,
-`scc` (`ExecResult`), and skips `exec` when its pointer is null (the mirror then leaves it
-unchanged).
+`scc` (`ExecResult`), and skips `exec` when its pointer is null (`execOuts`: the mirror then
+returns no `exec` output).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:1-362 @ e74d2436
 -/
 namespace RjArith.Scalar
@@ -79,6 +79,19 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:172-180,318-32
 def andNot1Wrexec {w : Nat} (a exec : BitVec w) : ExecResult w :=
   let n := a &&& ~~~exec
   storeExec n n
+
+/-- The outputs of an EXEC update in write order: `d`, the new EXEC unless the `exec` pointer is
+null (`if (exec) *exec = new_exec`), SCC.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:25-30 @ e74d2436 -/
+def execOuts {w : Nat} (execNull : Bool) (r : ExecResult w) : List (Output 0) :=
+  .mask "d" r.d :: ((if execNull then [] else [.mask "exec" r.exec]) ++ [.mask "scc" r.scc])
+
+theorem execOuts_exact {w : Nat} (execNull : Bool) (r : ExecResult w) :
+    ∀ o ∈ execOuts execNull r, o.Exact := by
+  cases execNull <;>
+    simp only [execOuts, List.forall_mem_cons, List.cons_append, List.nil_append,
+      List.not_mem_nil, mask_exact, true_and, false_implies, implies_true, ite_true, ite_false,
+      Bool.false_eq_true]
 
 /-! ## Lemmas (all inputs, by `bv_decide`) -/
 

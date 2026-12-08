@@ -24,10 +24,11 @@ outputs as exact integer words (`Output.mask`) or, for `S_MOVRELD*`, an exact re
 freedom. Scalar entry points have no lanes; outputs are listed in C parameter order, which is
 also the documented write order (`d`, `exec`, `scc` for the EXEC updates).
 
-Pointers that may be null (`exec` of the EXEC updates, `mode` of the MODE setters) are left
-unchanged when null: the mirror returns the storage it read, which the test runner supplies as
-stand-in storage for a null pointer. Register files (`S_MOVREL*`) are read as their first
-`Scalar.fileWords count` words, which hold every register the instructions can access.
+Pointers that may be null (`exec` of the EXEC updates, `mode` of the MODE setters) are not
+written when null, as upstream: the mirror reads no storage behind them and returns no output
+for them (`_eq_null` theorems). Register files (`S_MOVREL*`) are read as the frame holds them,
+extended to at least the `Scalar.fileWords count` registers the instructions can reach
+(`Scalar.readFile`); a written file keeps the frame's length.
 Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_scalar.h:17-23 @ e74d2436
 -/
 namespace RjArith.Api
@@ -730,7 +731,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_relative_move.cpp:47-58
 def rj_arith_s_movrels_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let count ← f.word "a_count" 32
-  let a ← f.elems "a" 32 (Scalar.fileWords count)
+  let a ← Scalar.readFile f "a" count
   let r := Scalar.movrelsB32 a count (← f.word "a_base" 32) (← f.word "m0" 32)
   return Scalar.out [.mask "d" r]
 
@@ -740,7 +741,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_relative_move.cpp:62-73
 def rj_arith_s_movrels_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let count ← f.word "a_count" 32
-  let a ← f.elems "a" 32 (Scalar.fileWords count)
+  let a ← Scalar.readFile f "a" count
   let r := Scalar.movrelsB64 a count (← f.word "a_base" 32) (← f.word "m0" 32)
   return Scalar.out [.mask "d" r]
 
@@ -750,7 +751,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_relative_move.cpp:77-90
 def rj_arith_s_movreld_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let count ← f.word "d_count" 32
-  let d ← f.elems "d" 32 (Scalar.fileWords count)
+  let d ← Scalar.readFile f "d" count
   let r := Scalar.movreldB32 d (← f.word "a" 32) count (← f.word "d_base" 32) (← f.word "m0" 32)
   return Scalar.out [Scalar.wordsOut "d" r]
 
@@ -760,7 +761,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_relative_move.cpp:94-10
 def rj_arith_s_movreld_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let count ← f.word "d_count" 32
-  let d ← f.elems "d" 32 (Scalar.fileWords count)
+  let d ← Scalar.readFile f "d" count
   let r := Scalar.movreldB64 d (← f.word "a" 64) count (← f.word "d_base" 32) (← f.word "m0" 32)
   return Scalar.out [Scalar.wordsOut "d" r]
 
@@ -771,8 +772,8 @@ def rj_arith_s_movrelsd_2_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let dCount ← f.word "d_count" 32
   let aCount ← f.word "a_count" 32
-  let d ← f.elems "d" 32 (Scalar.fileWords dCount)
-  let a ← f.elems "a" 32 (Scalar.fileWords aCount)
+  let d ← Scalar.readFile f "d" dCount
+  let a ← Scalar.readFile f "a" aCount
   let r := Scalar.movrelsd2B32 d a dCount aCount (← f.word "d_base" 32) (← f.word "a_base" 32)
     (← f.word "m0" 32)
   return Scalar.out [Scalar.wordsOut "d" r]
@@ -782,192 +783,168 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:38-46 @ e74d24
 def rj_arith_s_and_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andSaveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_AND_SAVEEXEC_B64`: EXEC = `exec & a`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:184-192 @ e74d2436 -/
 def rj_arith_s_and_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andSaveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_OR_SAVEEXEC_B32`: EXEC = `exec | a`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:50-58 @ e74d2436 -/
 def rj_arith_s_or_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.orSaveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_OR_SAVEEXEC_B64`: EXEC = `exec | a`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:196-204 @ e74d2436 -/
 def rj_arith_s_or_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.orSaveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_XOR_SAVEEXEC_B32`: EXEC = `exec ^ a`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:62-70 @ e74d2436 -/
 def rj_arith_s_xor_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.xorSaveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_XOR_SAVEEXEC_B64`: EXEC = `exec ^ a`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:208-216 @ e74d2436 -/
 def rj_arith_s_xor_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.xorSaveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_NAND_SAVEEXEC_B32`: EXEC = `~(exec & a)`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:74-82 @ e74d2436 -/
 def rj_arith_s_nand_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.nandSaveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_NAND_SAVEEXEC_B64`: EXEC = `~(exec & a)`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:220-228 @ e74d2436 -/
 def rj_arith_s_nand_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.nandSaveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_NOR_SAVEEXEC_B32`: EXEC = `~(exec | a)`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:86-94 @ e74d2436 -/
 def rj_arith_s_nor_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.norSaveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_NOR_SAVEEXEC_B64`: EXEC = `~(exec | a)`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:232-240 @ e74d2436 -/
 def rj_arith_s_nor_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.norSaveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_XNOR_SAVEEXEC_B32`: EXEC = `~(exec ^ a)`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:98-106 @ e74d2436 -/
 def rj_arith_s_xnor_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.xnorSaveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_XNOR_SAVEEXEC_B64`: EXEC = `~(exec ^ a)`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:244-252 @ e74d2436 -/
 def rj_arith_s_xnor_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.xnorSaveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_AND_NOT0_SAVEEXEC_B32`: EXEC = `exec & ~a`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:110-119 @ e74d2436 -/
 def rj_arith_s_and_not0_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot0Saveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_AND_NOT0_SAVEEXEC_B64`: EXEC = `exec & ~a`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:256-265 @ e74d2436 -/
 def rj_arith_s_and_not0_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot0Saveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_OR_NOT0_SAVEEXEC_B32`: EXEC = `exec | ~a`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:123-131 @ e74d2436 -/
 def rj_arith_s_or_not0_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.orNot0Saveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_OR_NOT0_SAVEEXEC_B64`: EXEC = `exec | ~a`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:269-277 @ e74d2436 -/
 def rj_arith_s_or_not0_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.orNot0Saveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_AND_NOT1_SAVEEXEC_B32`: EXEC = `a & ~exec`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:135-144 @ e74d2436 -/
 def rj_arith_s_and_not1_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot1Saveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_AND_NOT1_SAVEEXEC_B64`: EXEC = `a & ~exec`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:281-290 @ e74d2436 -/
 def rj_arith_s_and_not1_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot1Saveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_OR_NOT1_SAVEEXEC_B32`: EXEC = `a | ~exec`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:148-156 @ e74d2436 -/
 def rj_arith_s_or_not1_saveexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.orNot1Saveexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_OR_NOT1_SAVEEXEC_B64`: EXEC = `a | ~exec`, `d` = the incoming EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:294-302 @ e74d2436 -/
 def rj_arith_s_or_not1_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.orNot1Saveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_AND_NOT0_WREXEC_B32`: EXEC = `exec & ~a`, `d` = the new EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:160-168 @ e74d2436 -/
 def rj_arith_s_and_not0_wrexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot0Wrexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_AND_NOT0_WREXEC_B64`: EXEC = `exec & ~a`, `d` = the new EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:306-314 @ e74d2436 -/
 def rj_arith_s_and_not0_wrexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot0Wrexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_AND_NOT1_WREXEC_B32`: EXEC = `a & ~exec`, `d` = the new EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:172-180 @ e74d2436 -/
 def rj_arith_s_and_not1_wrexec_b32 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot1Wrexec (← f.word "a" 32) (← f.exec 32)
-  let exec ← if f.isNull "exec" then f.word "exec" 32 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_AND_NOT1_WREXEC_B64`: EXEC = `a & ~exec`, `d` = the new EXEC, SCC is `new EXEC != 0`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:318-326 @ e74d2436 -/
 def rj_arith_s_and_not1_wrexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot1Wrexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_ANDN1_SAVEEXEC_B64` (CDNA spelling): `S_AND_NOT0_SAVEEXEC_B64`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:329-332 @ e74d2436
@@ -975,8 +952,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:256-265 @ e74d
 def rj_arith_s_andn1_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot0Saveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_ANDN2_SAVEEXEC_B64` (CDNA spelling): `S_AND_NOT1_SAVEEXEC_B64`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:335-338 @ e74d2436
@@ -984,8 +960,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:281-290 @ e74d
 def rj_arith_s_andn2_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot1Saveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_ORN1_SAVEEXEC_B64` (CDNA spelling): `S_OR_NOT0_SAVEEXEC_B64`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:341-344 @ e74d2436
@@ -993,8 +968,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:269-277 @ e74d
 def rj_arith_s_orn1_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.orNot0Saveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_ORN2_SAVEEXEC_B64` (CDNA spelling): `S_OR_NOT1_SAVEEXEC_B64`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:347-350 @ e74d2436
@@ -1002,8 +976,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:294-302 @ e74d
 def rj_arith_s_orn2_saveexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.orNot1Saveexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_ANDN1_WREXEC_B64` (CDNA spelling): `S_AND_NOT0_WREXEC_B64`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:353-356 @ e74d2436
@@ -1011,8 +984,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:306-314 @ e74d
 def rj_arith_s_andn1_wrexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot0Wrexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_ANDN2_WREXEC_B64` (CDNA spelling): `S_AND_NOT1_WREXEC_B64`.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:359-362 @ e74d2436
@@ -1020,8 +992,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_exec.cpp:318-326 @ e74d
 def rj_arith_s_andn2_wrexec_b64 : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
   let r := Scalar.andNot1Wrexec (← f.word "a" 64) (← f.exec 64)
-  let exec ← if f.isNull "exec" then f.word "exec" 64 else pure r.exec
-  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]
+  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)
 
 /-- `S_PACK_LL_B32_B16`: `d = {b[15:0], a[15:0]}`. Accepts (and ignores) the input and output flush
 controls of `flags`.
@@ -1110,17 +1081,17 @@ def rj_arith_s_wqm_b64 : Mirror := fun f => do
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/guest_mode.cpp:34-41 @ e74d2436 -/
 def rj_arith_s_round_mode : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
-  let old ← f.word "mode" 32
-  let new := Scalar.roundMode (← f.word "immediate" 16) old
-  return Scalar.out [.mask "mode" (if f.isNull "mode" then old else new)]
+  if f.isNull "mode" then return Scalar.out []
+  let r := Scalar.roundMode (← f.word "immediate" 16) (← f.word "mode" 32)
+  return Scalar.out [.mask "mode" r]
 
 /-- `S_DENORM_MODE`: MODE[7:4] = `immediate[3:0]`, other MODE bits kept; a null `mode` opts out.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/guest_mode.cpp:45-52 @ e74d2436 -/
 def rj_arith_s_denorm_mode : Mirror := fun f => do
   Scalar.prologue f.flags (← f.instructionFlags)
-  let old ← f.word "mode" 32
-  let new := Scalar.denormMode (← f.word "immediate" 16) old
-  return Scalar.out [.mask "mode" (if f.isNull "mode" then old else new)]
+  if f.isNull "mode" then return Scalar.out []
+  let r := Scalar.denormMode (← f.word "immediate" 16) (← f.word "mode" 32)
+  return Scalar.out [.mask "mode" r]
 
 /-! ## Complete frames
 
@@ -1895,55 +1866,58 @@ theorem rj_arith_s_get_pc_i64_eq (flags inst : BitVec 64) (d pc : BitVec 64) :
   frame_simp [rj_arith_s_get_pc_i64]
 
 theorem rj_arith_s_movrels_b32_eq (flags inst : BitVec 64) (d a_count a_base m0 : BitVec 32)
-    (a : Vector (BitVec 32) (Scalar.fileWords a_count)) :
+    {ka : Nat} (a : Vector (BitVec 32) ka) (ha : Scalar.fileWords a_count ≤ ka) :
     rj_arith_s_movrels_b32 (.complete flags (some inst) none
       [("d", .ofWord d), ("a", .ofElems a), ("a_count", .ofWord a_count),
        ("a_base", .ofWord a_base), ("m0", .ofWord m0)]) =
     (do Scalar.prologue flags inst
-        Except.ok (Scalar.out [.mask "d" (Scalar.movrelsB32 a a_count a_base m0)])) := by
-  frame_simp [rj_arith_s_movrels_b32]
+        Except.ok (Scalar.out [.mask "d" (Scalar.movrelsB32 a.toArray a_count a_base m0)])) := by
+  frame_simp [rj_arith_s_movrels_b32, Scalar.readFile, Scalar.fileFrom_ofElems (hk := ha)]
 
 theorem rj_arith_s_movrels_b64_eq (flags inst : BitVec 64) (d : BitVec 64)
-    (a_count a_base m0 : BitVec 32) (a : Vector (BitVec 32) (Scalar.fileWords a_count)) :
+    (a_count a_base m0 : BitVec 32) {ka : Nat} (a : Vector (BitVec 32) ka)
+    (ha : Scalar.fileWords a_count ≤ ka) :
     rj_arith_s_movrels_b64 (.complete flags (some inst) none
       [("d", .ofWord d), ("a", .ofElems a), ("a_count", .ofWord a_count),
        ("a_base", .ofWord a_base), ("m0", .ofWord m0)]) =
     (do Scalar.prologue flags inst
-        Except.ok (Scalar.out [.mask "d" (Scalar.movrelsB64 a a_count a_base m0)])) := by
-  frame_simp [rj_arith_s_movrels_b64]
+        Except.ok (Scalar.out [.mask "d" (Scalar.movrelsB64 a.toArray a_count a_base m0)])) := by
+  frame_simp [rj_arith_s_movrels_b64, Scalar.readFile, Scalar.fileFrom_ofElems (hk := ha)]
 
 theorem rj_arith_s_movreld_b32_eq (flags inst : BitVec 64) (a d_count d_base m0 : BitVec 32)
-    (d : Vector (BitVec 32) (Scalar.fileWords d_count)) :
+    {kd : Nat} (d : Vector (BitVec 32) kd) (hd : Scalar.fileWords d_count ≤ kd) :
     rj_arith_s_movreld_b32 (.complete flags (some inst) none
       [("d", .ofElems d), ("a", .ofWord a), ("d_count", .ofWord d_count),
        ("d_base", .ofWord d_base), ("m0", .ofWord m0)]) =
     (do Scalar.prologue flags inst
         Except.ok (Scalar.out [Scalar.wordsOut "d"
-          (Scalar.movreldB32 d a d_count d_base m0)])) := by
-  frame_simp [rj_arith_s_movreld_b32]
+          (Scalar.movreldB32 d.toArray a d_count d_base m0)])) := by
+  frame_simp [rj_arith_s_movreld_b32, Scalar.readFile, Scalar.fileFrom_ofElems (hk := hd)]
 
 theorem rj_arith_s_movreld_b64_eq (flags inst : BitVec 64) (a : BitVec 64)
-    (d_count d_base m0 : BitVec 32) (d : Vector (BitVec 32) (Scalar.fileWords d_count)) :
+    (d_count d_base m0 : BitVec 32) {kd : Nat} (d : Vector (BitVec 32) kd)
+    (hd : Scalar.fileWords d_count ≤ kd) :
     rj_arith_s_movreld_b64 (.complete flags (some inst) none
       [("d", .ofElems d), ("a", .ofWord a), ("d_count", .ofWord d_count),
        ("d_base", .ofWord d_base), ("m0", .ofWord m0)]) =
     (do Scalar.prologue flags inst
         Except.ok (Scalar.out [Scalar.wordsOut "d"
-          (Scalar.movreldB64 d a d_count d_base m0)])) := by
-  frame_simp [rj_arith_s_movreld_b64]
+          (Scalar.movreldB64 d.toArray a d_count d_base m0)])) := by
+  frame_simp [rj_arith_s_movreld_b64, Scalar.readFile, Scalar.fileFrom_ofElems (hk := hd)]
 
 theorem rj_arith_s_movrelsd_2_b32_eq (flags inst : BitVec 64)
-    (d_count a_count d_base a_base m0 : BitVec 32)
-    (d : Vector (BitVec 32) (Scalar.fileWords d_count))
-    (a : Vector (BitVec 32) (Scalar.fileWords a_count)) :
+    (d_count a_count d_base a_base m0 : BitVec 32) {kd : Nat} (d : Vector (BitVec 32) kd)
+    (hd : Scalar.fileWords d_count ≤ kd) {ka : Nat} (a : Vector (BitVec 32) ka)
+    (ha : Scalar.fileWords a_count ≤ ka) :
     rj_arith_s_movrelsd_2_b32 (.complete flags (some inst) none
       [("d", .ofElems d), ("a", .ofElems a), ("d_count", .ofWord d_count),
        ("a_count", .ofWord a_count), ("d_base", .ofWord d_base), ("a_base", .ofWord a_base),
        ("m0", .ofWord m0)]) =
     (do Scalar.prologue flags inst
         Except.ok (Scalar.out [Scalar.wordsOut "d"
-          (Scalar.movrelsd2B32 d a d_count a_count d_base a_base m0)])) := by
-  frame_simp [rj_arith_s_movrelsd_2_b32]
+          (Scalar.movrelsd2B32 d.toArray a.toArray d_count a_count d_base a_base m0)])) := by
+  frame_simp [rj_arith_s_movrelsd_2_b32, Scalar.readFile, Scalar.fileFrom_ofElems (hk := hd),
+    Scalar.fileFrom_ofElems (hk := ha)]
 
 theorem rj_arith_s_and_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -1952,7 +1926,18 @@ theorem rj_arith_s_and_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : Bit
     (do Scalar.prologue flags inst
         let r := Scalar.andSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_and_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_and_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -1961,7 +1946,18 @@ theorem rj_arith_s_and_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : Bit
     (do Scalar.prologue flags inst
         let r := Scalar.andSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_and_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_or_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -1970,7 +1966,18 @@ theorem rj_arith_s_or_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitV
     (do Scalar.prologue flags inst
         let r := Scalar.orSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_or_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_or_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_or_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_or_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.orSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_or_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_or_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -1979,7 +1986,18 @@ theorem rj_arith_s_or_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitV
     (do Scalar.prologue flags inst
         let r := Scalar.orSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_or_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_or_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_or_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_or_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.orSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_or_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_xor_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -1988,7 +2006,18 @@ theorem rj_arith_s_xor_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : Bit
     (do Scalar.prologue flags inst
         let r := Scalar.xorSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_xor_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_xor_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_xor_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_xor_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.xorSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_xor_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_xor_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -1997,7 +2026,18 @@ theorem rj_arith_s_xor_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : Bit
     (do Scalar.prologue flags inst
         let r := Scalar.xorSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_xor_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_xor_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_xor_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_xor_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.xorSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_xor_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_nand_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -2006,7 +2046,18 @@ theorem rj_arith_s_nand_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : Bi
     (do Scalar.prologue flags inst
         let r := Scalar.nandSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_nand_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_nand_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_nand_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_nand_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.nandSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_nand_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_nand_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2015,7 +2066,18 @@ theorem rj_arith_s_nand_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : Bi
     (do Scalar.prologue flags inst
         let r := Scalar.nandSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_nand_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_nand_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_nand_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_nand_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.nandSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_nand_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_nor_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -2024,7 +2086,18 @@ theorem rj_arith_s_nor_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : Bit
     (do Scalar.prologue flags inst
         let r := Scalar.norSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_nor_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_nor_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_nor_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_nor_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.norSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_nor_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_nor_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2033,7 +2106,18 @@ theorem rj_arith_s_nor_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : Bit
     (do Scalar.prologue flags inst
         let r := Scalar.norSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_nor_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_nor_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_nor_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_nor_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.norSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_nor_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_xnor_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -2042,7 +2126,18 @@ theorem rj_arith_s_xnor_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : Bi
     (do Scalar.prologue flags inst
         let r := Scalar.xnorSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_xnor_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_xnor_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_xnor_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_xnor_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.xnorSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_xnor_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_xnor_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2051,7 +2146,18 @@ theorem rj_arith_s_xnor_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : Bi
     (do Scalar.prologue flags inst
         let r := Scalar.xnorSaveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_xnor_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_xnor_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_xnor_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_xnor_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.xnorSaveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_xnor_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_and_not0_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -2060,7 +2166,18 @@ theorem rj_arith_s_and_not0_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask 
     (do Scalar.prologue flags inst
         let r := Scalar.andNot0Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_not0_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_not0_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_not0_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_and_not0_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot0Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_not0_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_and_not0_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2069,7 +2186,18 @@ theorem rj_arith_s_and_not0_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask 
     (do Scalar.prologue flags inst
         let r := Scalar.andNot0Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_not0_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_not0_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_not0_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_and_not0_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot0Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_not0_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_or_not0_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -2078,7 +2206,18 @@ theorem rj_arith_s_or_not0_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask :
     (do Scalar.prologue flags inst
         let r := Scalar.orNot0Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_or_not0_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_or_not0_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_or_not0_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_or_not0_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.orNot0Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_or_not0_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_or_not0_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2087,7 +2226,18 @@ theorem rj_arith_s_or_not0_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask :
     (do Scalar.prologue flags inst
         let r := Scalar.orNot0Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_or_not0_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_or_not0_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_or_not0_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_or_not0_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.orNot0Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_or_not0_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_and_not1_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -2096,7 +2246,18 @@ theorem rj_arith_s_and_not1_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask 
     (do Scalar.prologue flags inst
         let r := Scalar.andNot1Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_not1_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_not1_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_not1_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_and_not1_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot1Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_not1_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_and_not1_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2105,7 +2266,18 @@ theorem rj_arith_s_and_not1_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask 
     (do Scalar.prologue flags inst
         let r := Scalar.andNot1Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_not1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_not1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_not1_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_and_not1_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot1Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_not1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_or_not1_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -2114,7 +2286,18 @@ theorem rj_arith_s_or_not1_saveexec_b32_eq (flags inst : BitVec 64) (exec_mask :
     (do Scalar.prologue flags inst
         let r := Scalar.orNot1Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_or_not1_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_or_not1_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_or_not1_saveexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_or_not1_saveexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.orNot1Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_or_not1_saveexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_or_not1_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2123,7 +2306,18 @@ theorem rj_arith_s_or_not1_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask :
     (do Scalar.prologue flags inst
         let r := Scalar.orNot1Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_or_not1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_or_not1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_or_not1_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_or_not1_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.orNot1Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_or_not1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_and_not0_wrexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -2132,7 +2326,18 @@ theorem rj_arith_s_and_not0_wrexec_b32_eq (flags inst : BitVec 64) (exec_mask : 
     (do Scalar.prologue flags inst
         let r := Scalar.andNot0Wrexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_not0_wrexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_not0_wrexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_not0_wrexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_and_not0_wrexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot0Wrexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_not0_wrexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_and_not0_wrexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2141,7 +2346,18 @@ theorem rj_arith_s_and_not0_wrexec_b64_eq (flags inst : BitVec 64) (exec_mask : 
     (do Scalar.prologue flags inst
         let r := Scalar.andNot0Wrexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_not0_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_not0_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_not0_wrexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_and_not0_wrexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot0Wrexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_not0_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_and_not1_wrexec_b32_eq (flags inst : BitVec 64) (exec_mask : BitVec 32)
     (d a exec scc : BitVec 32) :
@@ -2150,7 +2366,18 @@ theorem rj_arith_s_and_not1_wrexec_b32_eq (flags inst : BitVec 64) (exec_mask : 
     (do Scalar.prologue flags inst
         let r := Scalar.andNot1Wrexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_not1_wrexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_not1_wrexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_not1_wrexec_b32_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 32)
+    (d a scc : BitVec 32) :
+    rj_arith_s_and_not1_wrexec_b32 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot1Wrexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_not1_wrexec_b32, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_and_not1_wrexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2159,7 +2386,18 @@ theorem rj_arith_s_and_not1_wrexec_b64_eq (flags inst : BitVec 64) (exec_mask : 
     (do Scalar.prologue flags inst
         let r := Scalar.andNot1Wrexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_and_not1_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_and_not1_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_and_not1_wrexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_and_not1_wrexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot1Wrexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_and_not1_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_andn1_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2168,7 +2406,18 @@ theorem rj_arith_s_andn1_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : B
     (do Scalar.prologue flags inst
         let r := Scalar.andNot0Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_andn1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_andn1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_andn1_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_andn1_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot0Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_andn1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_andn2_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2177,7 +2426,18 @@ theorem rj_arith_s_andn2_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : B
     (do Scalar.prologue flags inst
         let r := Scalar.andNot1Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_andn2_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_andn2_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_andn2_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_andn2_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot1Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_andn2_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_orn1_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2186,7 +2446,18 @@ theorem rj_arith_s_orn1_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : Bi
     (do Scalar.prologue flags inst
         let r := Scalar.orNot0Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_orn1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_orn1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_orn1_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_orn1_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.orNot0Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_orn1_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_orn2_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2195,7 +2466,18 @@ theorem rj_arith_s_orn2_saveexec_b64_eq (flags inst : BitVec 64) (exec_mask : Bi
     (do Scalar.prologue flags inst
         let r := Scalar.orNot1Saveexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_orn2_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_orn2_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_orn2_saveexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_orn2_saveexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.orNot1Saveexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_orn2_saveexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_andn1_wrexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2204,7 +2486,18 @@ theorem rj_arith_s_andn1_wrexec_b64_eq (flags inst : BitVec 64) (exec_mask : Bit
     (do Scalar.prologue flags inst
         let r := Scalar.andNot0Wrexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_andn1_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_andn1_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_andn1_wrexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_andn1_wrexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot0Wrexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_andn1_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_andn2_wrexec_b64_eq (flags inst : BitVec 64) (exec_mask : BitVec 64)
     (d a exec : BitVec 64) (scc : BitVec 32) :
@@ -2213,7 +2506,18 @@ theorem rj_arith_s_andn2_wrexec_b64_eq (flags inst : BitVec 64) (exec_mask : Bit
     (do Scalar.prologue flags inst
         let r := Scalar.andNot1Wrexec a exec_mask
         Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, .mask "scc" r.scc])) := by
-  frame_simp [rj_arith_s_andn2_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+  frame_simp [rj_arith_s_andn2_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
+
+theorem rj_arith_s_andn2_wrexec_b64_eq_null (flags inst : BitVec 64) (exec_mask : BitVec 64)
+    (d a : BitVec 64) (scc : BitVec 32) :
+    rj_arith_s_andn2_wrexec_b64 (.complete flags (some inst) (some exec_mask.toNat)
+      [("d", .ofWord d), ("a", .ofWord a), ("exec", .null), ("scc", .ofWord scc)]) =
+    (do Scalar.prologue flags inst
+        let r := Scalar.andNot1Wrexec a exec_mask
+        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])) := by
+  frame_simp [rj_arith_s_andn2_wrexec_b64, Frame.isNull, Operand.ofWord, Scalar.readWord_word,
+    Scalar.execOuts]
 
 theorem rj_arith_s_pack_ll_b32_b16_eq (flags inst : BitVec 64) (d a b : BitVec 32) :
     rj_arith_s_pack_ll_b32_b16 (.complete flags (some inst) none
@@ -2306,6 +2610,12 @@ theorem rj_arith_s_round_mode_eq (flags inst : BitVec 64) (immediate : BitVec 16
         Except.ok (Scalar.out [.mask "mode" (Scalar.roundMode immediate mode)])) := by
   frame_simp [rj_arith_s_round_mode, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
 
+theorem rj_arith_s_round_mode_eq_null (flags inst : BitVec 64) (immediate : BitVec 16) :
+    rj_arith_s_round_mode (.complete flags (some inst) none
+      [("immediate", .ofWord immediate), ("mode", .null)]) =
+    (fun _ => Scalar.out []) <$> Scalar.prologue flags inst := by
+  frame_simp [rj_arith_s_round_mode, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+
 theorem rj_arith_s_denorm_mode_eq (flags inst : BitVec 64) (immediate : BitVec 16)
     (mode : BitVec 32) :
     rj_arith_s_denorm_mode (.complete flags (some inst) none
@@ -2313,6 +2623,44 @@ theorem rj_arith_s_denorm_mode_eq (flags inst : BitVec 64) (immediate : BitVec 1
     (do Scalar.prologue flags inst
         Except.ok (Scalar.out [.mask "mode" (Scalar.denormMode immediate mode)])) := by
   frame_simp [rj_arith_s_denorm_mode, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+
+theorem rj_arith_s_denorm_mode_eq_null (flags inst : BitVec 64) (immediate : BitVec 16) :
+    rj_arith_s_denorm_mode (.complete flags (some inst) none
+      [("immediate", .ofWord immediate), ("mode", .null)]) =
+    (fun _ => Scalar.out []) <$> Scalar.prologue flags inst := by
+  frame_simp [rj_arith_s_denorm_mode, Frame.isNull, Operand.ofWord, Scalar.readWord_word]
+
+/-! ## Whole register files
+
+A complete frame may hold a register file longer than the 124 registers relative moves can
+reach, e.g. 128 words with `a_count = d_count = 128`: the mirrors read it whole and
+`S_MOVRELD*` returns all of it. -/
+
+example (flags inst : BitVec 64) (d a_base m0 : BitVec 32) (a : Vector (BitVec 32) 128) :
+    rj_arith_s_movrels_b32 (.complete flags (some inst) none
+      [("d", .ofWord d), ("a", .ofElems a), ("a_count", .ofWord (128 : BitVec 32)),
+       ("a_base", .ofWord a_base), ("m0", .ofWord m0)]) =
+    (do Scalar.prologue flags inst
+        Except.ok (Scalar.out [.mask "d" (Scalar.movrelsB32 a.toArray 128 a_base m0)])) :=
+  rj_arith_s_movrels_b32_eq flags inst d 128 a_base m0 a (by decide)
+
+example (flags inst : BitVec 64) (a : BitVec 64) (d_base m0 : BitVec 32)
+    (d : Vector (BitVec 32) 128) :
+    rj_arith_s_movreld_b64 (.complete flags (some inst) none
+      [("d", .ofElems d), ("a", .ofWord a), ("d_count", .ofWord (128 : BitVec 32)),
+       ("d_base", .ofWord d_base), ("m0", .ofWord m0)]) =
+    (do Scalar.prologue flags inst
+        Except.ok (Scalar.out [Scalar.wordsOut "d"
+          (Scalar.movreldB64 d.toArray a 128 d_base m0)])) :=
+  rj_arith_s_movreld_b64_eq flags inst a 128 d_base m0 d (by decide)
+
+/-- On a 128-word file holding `i` in register `i`, TTMP15 (register 123) is reachable from
+base 108 but not from base 100, whose region ends at 108 (the read falls back to register 0).
+-/
+example : let file := ((List.range 128).map (BitVec.ofNat 32)).toArray
+    Scalar.movrelsB32 file 128 108 15 = 123 ∧ Scalar.movrelsB32 file 128 100 23 = 0 ∧
+      (Scalar.movreldB32 file 0xdead 128 108 15).size = 128 := by
+  decide +kernel
 
 /-! ## Exactness
 
@@ -2741,123 +3089,123 @@ theorem rj_arith_s_movrelsd_2_b32_exact :
 
 theorem rj_arith_s_and_saveexec_b32_exact :
     ∀ f out, rj_arith_s_and_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_saveexec_b32
+  scalar_exact rj_arith_s_and_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_and_saveexec_b64_exact :
     ∀ f out, rj_arith_s_and_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_saveexec_b64
+  scalar_exact rj_arith_s_and_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_or_saveexec_b32_exact :
     ∀ f out, rj_arith_s_or_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_or_saveexec_b32
+  scalar_exact rj_arith_s_or_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_or_saveexec_b64_exact :
     ∀ f out, rj_arith_s_or_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_or_saveexec_b64
+  scalar_exact rj_arith_s_or_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_xor_saveexec_b32_exact :
     ∀ f out, rj_arith_s_xor_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_xor_saveexec_b32
+  scalar_exact rj_arith_s_xor_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_xor_saveexec_b64_exact :
     ∀ f out, rj_arith_s_xor_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_xor_saveexec_b64
+  scalar_exact rj_arith_s_xor_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_nand_saveexec_b32_exact :
     ∀ f out, rj_arith_s_nand_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_nand_saveexec_b32
+  scalar_exact rj_arith_s_nand_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_nand_saveexec_b64_exact :
     ∀ f out, rj_arith_s_nand_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_nand_saveexec_b64
+  scalar_exact rj_arith_s_nand_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_nor_saveexec_b32_exact :
     ∀ f out, rj_arith_s_nor_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_nor_saveexec_b32
+  scalar_exact rj_arith_s_nor_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_nor_saveexec_b64_exact :
     ∀ f out, rj_arith_s_nor_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_nor_saveexec_b64
+  scalar_exact rj_arith_s_nor_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_xnor_saveexec_b32_exact :
     ∀ f out, rj_arith_s_xnor_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_xnor_saveexec_b32
+  scalar_exact rj_arith_s_xnor_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_xnor_saveexec_b64_exact :
     ∀ f out, rj_arith_s_xnor_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_xnor_saveexec_b64
+  scalar_exact rj_arith_s_xnor_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_and_not0_saveexec_b32_exact :
     ∀ f out, rj_arith_s_and_not0_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_not0_saveexec_b32
+  scalar_exact rj_arith_s_and_not0_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_and_not0_saveexec_b64_exact :
     ∀ f out, rj_arith_s_and_not0_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_not0_saveexec_b64
+  scalar_exact rj_arith_s_and_not0_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_or_not0_saveexec_b32_exact :
     ∀ f out, rj_arith_s_or_not0_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_or_not0_saveexec_b32
+  scalar_exact rj_arith_s_or_not0_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_or_not0_saveexec_b64_exact :
     ∀ f out, rj_arith_s_or_not0_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_or_not0_saveexec_b64
+  scalar_exact rj_arith_s_or_not0_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_and_not1_saveexec_b32_exact :
     ∀ f out, rj_arith_s_and_not1_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_not1_saveexec_b32
+  scalar_exact rj_arith_s_and_not1_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_and_not1_saveexec_b64_exact :
     ∀ f out, rj_arith_s_and_not1_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_not1_saveexec_b64
+  scalar_exact rj_arith_s_and_not1_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_or_not1_saveexec_b32_exact :
     ∀ f out, rj_arith_s_or_not1_saveexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_or_not1_saveexec_b32
+  scalar_exact rj_arith_s_or_not1_saveexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_or_not1_saveexec_b64_exact :
     ∀ f out, rj_arith_s_or_not1_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_or_not1_saveexec_b64
+  scalar_exact rj_arith_s_or_not1_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_and_not0_wrexec_b32_exact :
     ∀ f out, rj_arith_s_and_not0_wrexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_not0_wrexec_b32
+  scalar_exact rj_arith_s_and_not0_wrexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_and_not0_wrexec_b64_exact :
     ∀ f out, rj_arith_s_and_not0_wrexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_not0_wrexec_b64
+  scalar_exact rj_arith_s_and_not0_wrexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_and_not1_wrexec_b32_exact :
     ∀ f out, rj_arith_s_and_not1_wrexec_b32 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_not1_wrexec_b32
+  scalar_exact rj_arith_s_and_not1_wrexec_b32 using Scalar.execOuts_exact
 
 theorem rj_arith_s_and_not1_wrexec_b64_exact :
     ∀ f out, rj_arith_s_and_not1_wrexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_and_not1_wrexec_b64
+  scalar_exact rj_arith_s_and_not1_wrexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_andn1_saveexec_b64_exact :
     ∀ f out, rj_arith_s_andn1_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_andn1_saveexec_b64
+  scalar_exact rj_arith_s_andn1_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_andn2_saveexec_b64_exact :
     ∀ f out, rj_arith_s_andn2_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_andn2_saveexec_b64
+  scalar_exact rj_arith_s_andn2_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_orn1_saveexec_b64_exact :
     ∀ f out, rj_arith_s_orn1_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_orn1_saveexec_b64
+  scalar_exact rj_arith_s_orn1_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_orn2_saveexec_b64_exact :
     ∀ f out, rj_arith_s_orn2_saveexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_orn2_saveexec_b64
+  scalar_exact rj_arith_s_orn2_saveexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_andn1_wrexec_b64_exact :
     ∀ f out, rj_arith_s_andn1_wrexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_andn1_wrexec_b64
+  scalar_exact rj_arith_s_andn1_wrexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_andn2_wrexec_b64_exact :
     ∀ f out, rj_arith_s_andn2_wrexec_b64 f = .ok out → ∀ o ∈ out.outs, o.Exact := by
-  scalar_exact rj_arith_s_andn2_wrexec_b64
+  scalar_exact rj_arith_s_andn2_wrexec_b64 using Scalar.execOuts_exact
 
 theorem rj_arith_s_pack_ll_b32_b16_exact :
     ∀ f out, rj_arith_s_pack_ll_b32_b16 f = .ok out → ∀ o ∈ out.outs, o.Exact := by

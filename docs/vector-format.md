@@ -63,8 +63,10 @@ value with its freedom; for a VGPR output an element layout (format and VGPRs pe
 freedom map per (lane, element), for a scalar word a format and per-element freedom, for status an
 exact word; for a struct output its named fields. Operands are matched by name: `out` must hold
 exactly the mirror's output operands besides `rc`, and a missing or unexpected operand rejects the
-vector; the exception is status storage the record does not hold (modes 0..2), which the mirror
-must leave at its pre-call value.
+vector; the exceptions are status storage the record does not hold (modes 0..2), which the mirror
+must leave at its pre-call value, and a null output pointer (`null` in `out`) that the mirror does
+not return because upstream does not write through it (optional outputs such as `exec` of the
+scalar EXEC updates and `mode` of `S_ROUND_MODE`/`S_DENORM_MODE`).
 
 Mirrors read whole declared operands, while records hold exact extents. When the mirror reads
 storage the record does not hold (`[]`, `null`, a prefix, status storage absent in modes 0..2),

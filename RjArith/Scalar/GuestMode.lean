@@ -27,12 +27,15 @@ def denormMode (imm : BitVec 16) (mode : BitVec 32) : BitVec 32 := setMode 4 imm
 
 /-! ## Lemmas (all inputs, by `bv_decide`) -/
 
-/-- The two setters touch disjoint fields and commute; each is idempotent in its last
-immediate. -/
+/-- The two setters touch disjoint fields and commute; for each, the last write wins; each
+keeps every bit outside its field and writes `immediate[3:0]` into it. -/
 theorem setMode_fields (i j : BitVec 16) (m : BitVec 32) :
     roundMode i (denormMode j m) = denormMode j (roundMode i m) ∧
       roundMode i (roundMode j m) = roundMode i m ∧
-      (roundMode i m) &&& ~~~0xf = m &&& ~~~0xf ∧ (roundMode i m) &&& 0xf = (i &&& 0xf).setWidth 32 := by
+      denormMode i (denormMode j m) = denormMode i m ∧
+      (roundMode i m) &&& ~~~0xf = m &&& ~~~0xf ∧ (roundMode i m) &&& 0xf = (i &&& 0xf).setWidth 32 ∧
+      (denormMode i m) &&& ~~~0xf0 = m &&& ~~~0xf0 ∧
+      (denormMode i m) &&& 0xf0 = (i &&& 0xf).setWidth 32 <<< 4 := by
   simp only [roundMode, denormMode, setMode]
   bv_decide
 

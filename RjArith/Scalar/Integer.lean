@@ -203,9 +203,19 @@ theorem absdiff_zero (a : BitVec 32) : absdiffI32 a 0 = absI32 a := by
   simp only [absdiffI32, absI32, withScc, scc, Prod.mk.injEq]
   bv_decide
 
-/-- `S_MUL_HI_I32` is the high word of the signed 64-bit product. -/
+/-- `extend_integer<32, true>` is sign extension. -/
 theorem extendSigned32_eq (a : BitVec 32) : extendSigned32 a = a.signExtend 64 := by
   unfold extendSigned32
+  bv_decide
+
+/-- `S_MUL_HI_I32` is the high word of the product of the sign-extended operands, and
+`S_MUL_HI_U32` the high word of the product of the zero-extended operands; with `S_MUL_I32` they
+form the full unsigned 64-bit product. -/
+theorem mulHi_eq (a b : BitVec 32) :
+    mulHiI32 a b = ((a.signExtend 64 * b.signExtend 64) >>> 32).setWidth 32 ∧
+      mulHiU32 a b ++ mulI32 a b = a.setWidth 64 * b.setWidth 64 := by
+  refine ⟨by simp only [mulHiI32, extendSigned32_eq], ?_⟩
+  simp only [mulHiU32, mulI32]
   bv_decide
 
 /-- `S_ADDK_CO_I32` is `S_ADD_CO_I32` with the sign-extended immediate, and `S_MULK_I32` is

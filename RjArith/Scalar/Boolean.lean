@@ -91,12 +91,21 @@ theorem bitReverse_eq (x : BitVec 32) (y : BitVec 64) :
   simp only [bitReverse32, bitReverse64]
   bv_decide
 
-/-- SCC of every boolean operation is `d != 0`; `S_NOT` is `S_NAND` and `S_NOR` of a word with
-itself, and `S_XNOR` is `S_XOR` complemented, as values and SCC. -/
+/-- SCC of every boolean operation is `d != 0`. -/
+theorem booleanB_scc {w : Nat} (a b : BitVec w) :
+    (andB a b).2 = scc ((andB a b).1 != 0) ∧ (orB a b).2 = scc ((orB a b).1 != 0) ∧
+      (xorB a b).2 = scc ((xorB a b).1 != 0) ∧ (nandB a b).2 = scc ((nandB a b).1 != 0) ∧
+      (norB a b).2 = scc ((norB a b).1 != 0) ∧ (xnorB a b).2 = scc ((xnorB a b).1 != 0) ∧
+      (andNot1B a b).2 = scc ((andNot1B a b).1 != 0) ∧
+      (orNot1B a b).2 = scc ((orNot1B a b).1 != 0) ∧ (notB a).2 = scc ((notB a).1 != 0) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- `S_NOT` is `S_NAND` and `S_NOR` of a word with itself, value and SCC. -/
 theorem notB_eq_nand_nor (a : BitVec 64) : notB a = nandB a a ∧ notB a = norB a a := by
   simp only [notB, nandB, norB, withScc, scc, Prod.mk.injEq]
   bv_decide
 
+/-- `S_XNOR` is `S_NOT` of the `S_XOR` result, value and SCC. -/
 theorem xnorB_eq (a b : BitVec 32) : xnorB a b = notB (xorB a b).1 := by
   simp only [xnorB, notB, xorB, withScc, scc, Prod.mk.injEq]
   bv_decide

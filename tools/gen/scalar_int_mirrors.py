@@ -371,6 +371,53 @@ def wrap_doc(text):
             textwrap.wrap(protected, width=100, break_on_hyphens=False, break_long_words=False)]
 
 
+def drop_binder(group, name):
+    """A binder group `(a b c : T)` without `name` (None when it becomes empty)."""
+    m = re.fullmatch(r'\((.*) : (.*)\)', group)
+    if not m:
+        return group
+    names = [n for n in m.group(1).split() if n != name]
+    return f'({" ".join(names)} : {m.group(2)})' if names else None
+
+
+def eq_theorem(name, suffix, groups, ops, execw, rpro, rbody, extra, rhs=None):
+    """`theorem <name><suffix>`: the mirror on the complete frame of `ops` is `rpro` then `rbody`
+    (or the single-line right-hand side `rhs`)."""
+    groups = list(groups)
+    groups[-1] += ' :'
+    t = []
+    cur = f'theorem {name}{suffix}'
+    for g in groups:
+        if len(cur) + 1 + len(g) > 100:
+            t.append(cur)
+            cur = '    ' + g
+        else:
+            cur += ' ' + g
+    t.append(cur)
+    execarg = '(some exec_mask.toNat)' if execw else 'none'
+    t.append(f'    {name} (.complete flags (some inst) {execarg}')
+    cur = '      ['
+    for i, (n, v) in enumerate(ops):
+        piece = f'("{n}", {v})' + (', ' if i < len(ops) - 1 else '])')
+        if len(cur) + len(piece.rstrip()) > 100:
+            t.append(cur.rstrip())
+            cur = '       '
+        cur += piece
+    t.append(cur + ' =')
+    if rhs:
+        t.append(f'    {rhs} := by')
+    else:
+        t.append(f'    (do {rpro}')
+        t += rbody[:-1]
+        t.append(rbody[-1] + ') := by')
+    terms = [name]
+    for x in extra.split(','):
+        if x.strip() and x.strip() not in terms:
+            terms.append(x.strip())
+    t += fill('  frame_simp [', terms, ']')
+    return '\n'.join(t)
+
+
 def render(params_of, sha, ranges):
     lines = []
     w = lines.append
@@ -391,10 +438,11 @@ def render(params_of, sha, ranges):
     w('freedom. Scalar entry points have no lanes; outputs are listed in C parameter order, which is')
     w('also the documented write order (`d`, `exec`, `scc` for the EXEC updates).')
     w('')
-    w('Pointers that may be null (`exec` of the EXEC updates, `mode` of the MODE setters) are left')
-    w('unchanged when null: the mirror returns the storage it read, which the test runner supplies as')
-    w('stand-in storage for a null pointer. Register files (`S_MOVREL*`) are read as their first')
-    w('`Scalar.fileWords count` words, which hold every register the instructions can access.')
+    w('Pointers that may be null (`exec` of the EXEC updates, `mode` of the MODE setters) are not')
+    w('written when null, as upstream: the mirror reads no storage behind them and returns no output')
+    w('for them (`_eq_null` theorems). Register files (`S_MOVREL*`) are read as the frame holds them,')
+    w('extended to at least the `Scalar.fileWords count` registers the instructions can reach')
+    w("(`Scalar.readFile`); a written file keeps the frame's length.")
     w(f'Upstream contract: {HEADER_CITE} @ {sha}')
     w('-/')
     w('namespace RjArith.Api')
@@ -416,7 +464,7 @@ def render(params_of, sha, ranges):
         rpro = 'Scalar.prologue flags inst' + fpflags
         kind = x['kind']
         body, rbody = [], []
-        binders, ops = [], []
+        words, files, ops = [], [], []  # word binders, register-file operands, frame operands
         execw = None
         for t, n, r in params:
             if r in ('flags', 'instruction_flags'):
@@ -424,19 +472,19 @@ def render(params_of, sha, ranges):
             if r == 'exec':
                 execw = width(t)
                 continue
-            if kind in ('movrels', 'movrelsd') and n == 'a':
-                binders.append((n, 'Vector (BitVec 32) (Scalar.fileWords a_count)'))
-                ops.append(f'("{n}", .ofElems {n})')
-            elif kind in ('movreld', 'movrelsd') and n == 'd':
-                binders.append((n, 'Vector (BitVec 32) (Scalar.fileWords d_count)'))
-                ops.append(f'("{n}", .ofElems {n})')
+            if (kind in ('movrels', 'movrelsd') and n == 'a') or \
+                    (kind in ('movreld', 'movrelsd') and n == 'd'):
+                files.append(n)
+                ops.append((n, f'.ofElems {n}'))
             else:
-                binders.append((n, f'BitVec {width(t)}'))
-                ops.append(f'("{n}", .ofWord {n})')
+                words.append((n, f'BitVec {width(t)}'))
+                ops.append((n, f'.ofWord {n}'))
 
         def rd(n):
             return f'(← f.word "{n}" {width(ptype(params, n)[0])})'
 
+        extra = ''
+        null_case = None  # (operand, rbody) of the companion theorem for a null pointer
         if kind == 'plain':
             args = ' '.join(rd(n) for n in x['ins'])
             rargs = ' '.join(x['ins'])
@@ -456,43 +504,46 @@ def render(params_of, sha, ranges):
                         body[-2:-1] = [head, '    (←' + last]
                 rbody += [f'        Except.ok (Scalar.out [.mask "d" ({x["k"]} {rargs})])']
         elif kind == 'exec':
-            dw = width(ptype(params, 'd')[0])
             body += [f'  let r := {x["k"]} {rd("a")} (← f.exec {execw})',
-                     f'  let exec ← if f.isNull "exec" then f.word "exec" {dw} else pure r.exec',
-                     '  return Scalar.out [.mask "d" r.d, .mask "exec" exec, .mask "scc" r.scc]']
+                     '  return Scalar.out (Scalar.execOuts (f.isNull "exec") r)']
             rbody += [f'        let r := {x["k"]} a exec_mask',
                       '        Except.ok (Scalar.out [.mask "d" r.d, .mask "exec" r.exec, '
                       '.mask "scc" r.scc])']
+            null_case = ('exec', [f'        let r := {x["k"]} a exec_mask',
+                                  '        Except.ok (Scalar.out [.mask "d" r.d, .mask "scc" r.scc])'])
+            extra = ', Frame.isNull, Operand.ofWord, Scalar.readWord_word, Scalar.execOuts'
         elif kind == 'mode':
-            body += ['  let old ← f.word "mode" 32',
-                     f'  let new := {x["k"]} {rd("immediate")} old',
-                     '  return Scalar.out [.mask "mode" (if f.isNull "mode" then old else new)]']
+            body += ['  if f.isNull "mode" then return Scalar.out []',
+                     f'  let r := {x["k"]} {rd("immediate")} {rd("mode")}',
+                     '  return Scalar.out [.mask "mode" r]']
             rbody += [f'        Except.ok (Scalar.out [.mask "mode" ({x["k"]} immediate mode)])']
+            null_case = ('mode', None)
+            extra = ', Frame.isNull, Operand.ofWord, Scalar.readWord_word'
         elif kind == 'movrels':
             k = 'Scalar.movrelsB32' if x['name'].endswith('b32') else 'Scalar.movrelsB64'
             body += ['  let count ← f.word "a_count" 32',
-                     '  let a ← f.elems "a" 32 (Scalar.fileWords count)',
+                     '  let a ← Scalar.readFile f "a" count',
                      f'  let r := {k} a count {rd("a_base")} {rd("m0")}',
                      '  return Scalar.out [.mask "d" r]']
-            rbody += [f'        Except.ok (Scalar.out [.mask "d" ({k} a a_count a_base m0)])']
+            rbody += [f'        Except.ok (Scalar.out [.mask "d" ({k} a.toArray a_count a_base m0)])']
         elif kind == 'movreld':
             k = 'Scalar.movreldB32' if x['name'].endswith('b32') else 'Scalar.movreldB64'
             body += ['  let count ← f.word "d_count" 32',
-                     '  let d ← f.elems "d" 32 (Scalar.fileWords count)',
+                     '  let d ← Scalar.readFile f "d" count',
                      f'  let r := {k} d {rd("a")} count {rd("d_base")} {rd("m0")}',
                      '  return Scalar.out [Scalar.wordsOut "d" r]']
             rbody += ['        Except.ok (Scalar.out [Scalar.wordsOut "d"',
-                      f'          ({k} d a d_count d_base m0)])']
+                      f'          ({k} d.toArray a d_count d_base m0)])']
         elif kind == 'movrelsd':
             body += ['  let dCount ← f.word "d_count" 32',
                      '  let aCount ← f.word "a_count" 32',
-                     '  let d ← f.elems "d" 32 (Scalar.fileWords dCount)',
-                     '  let a ← f.elems "a" 32 (Scalar.fileWords aCount)',
+                     '  let d ← Scalar.readFile f "d" dCount',
+                     '  let a ← Scalar.readFile f "a" aCount',
                      f'  let r := Scalar.movrelsd2B32 d a dCount aCount {rd("d_base")} {rd("a_base")}',
                      f'    {rd("m0")}',
                      '  return Scalar.out [Scalar.wordsOut "d" r]']
             rbody += ['        Except.ok (Scalar.out [Scalar.wordsOut "d"',
-                      '          (Scalar.movrelsd2B32 d a d_count a_count d_base a_base m0)])']
+                      '          (Scalar.movrelsd2B32 d.toArray a.toArray d_count a_count d_base a_base m0)])']
         else:
             raise Error(f'{name}: unknown kind {kind}')
         w('\n'.join(doc))
@@ -502,45 +553,34 @@ def render(params_of, sha, ranges):
             w(b)
         w('')
 
-        # `_eq`: on a complete frame, the prologue followed by the kernel. Binders are grouped by
-        # type in parameter order, words before register files (whose sizes name the counts).
+        # `_eq`: on a complete frame, the prologue followed by the kernel. Word binders are grouped
+        # by type in parameter order; each register file `x` of a relative move is a vector of
+        # `kx` words holding at least the `fileWords x_count` registers it can reach.
         groups_by_type, order = {}, []
-        binders.sort(key=lambda b: b[1].startswith('Vector'))
-        for n, ty in binders:
+        for n, ty in words:
             if ty not in groups_by_type:
                 groups_by_type[ty] = []
                 order.append(ty)
             groups_by_type[ty].append(n)
-        groups = ['(flags inst : BitVec 64)']
+        base_groups = ['(flags inst : BitVec 64)']
         if execw:
-            groups.append(f'(exec_mask : BitVec {execw})')
-        groups += [f'({" ".join(groups_by_type[ty])} : {ty})' for ty in order]
-        groups[-1] += ' :'
-        t = []
-        cur = f'theorem {name}_eq'
-        for g in groups:
-            if len(cur) + 1 + len(g) > 100:
-                t.append(cur)
-                cur = '    ' + g
-            else:
-                cur += ' ' + g
-        t.append(cur)
-        execarg = '(some exec_mask.toNat)' if execw else 'none'
-        t.append(f'    {name} (.complete flags (some inst) {execarg}')
-        cur = '      ['
-        for i, o in enumerate(ops):
-            piece = o + (', ' if i < len(ops) - 1 else '])')
-            if len(cur) + len(piece.rstrip()) > 100:
-                t.append(cur.rstrip())
-                cur = '       '
-            cur += piece
-        t.append(cur + ' =')
-        t.append(f'    (do {rpro}')
-        t += rbody[:-1]
-        t.append(rbody[-1] + ') := by')
-        extra = ', Frame.isNull, Operand.ofWord, Scalar.readWord_word' if kind in ('exec', 'mode') else ''
-        t.append(f'  frame_simp [{name}{extra}]')
-        thms.append('\n'.join(t))
+            base_groups.append(f'(exec_mask : BitVec {execw})')
+        base_groups += [f'({" ".join(groups_by_type[ty])} : {ty})' for ty in order]
+        file_extra = ''
+        for n in files:
+            base_groups += [f'{{k{n} : Nat}}', f'({n} : Vector (BitVec 32) k{n})',
+                            f'(h{n} : Scalar.fileWords {n}_count ≤ k{n})']
+            file_extra += f', Scalar.readFile, Scalar.fileFrom_ofElems (hk := h{n})'
+        thms.append(eq_theorem(name, '_eq', base_groups, ops, execw, rpro, rbody, extra + file_extra))
+        if null_case:
+            ptr, nbody = null_case
+            nops = [(n, '.null' if n == ptr else v) for n, v in ops]
+            ngroups = [g for g in base_groups]
+            # The null pointer's value is not an operand: drop its binder.
+            ngroups = [drop_binder(g, ptr) for g in ngroups]
+            ngroups = [g for g in ngroups if g]
+            thms.append(eq_theorem(name, '_eq_null', ngroups, nops, execw, rpro, nbody, extra,
+                                   rhs=None if nbody else f'(fun _ => Scalar.out []) <$> {rpro}'))
 
     w('/-! ## Complete frames')
     w('')
@@ -550,6 +590,38 @@ def render(params_of, sha, ranges):
     for t in thms:
         w(t)
         w('')
+    w('/-! ## Whole register files')
+    w('')
+    w('A complete frame may hold a register file longer than the 124 registers relative moves can')
+    w('reach, e.g. 128 words with `a_count = d_count = 128`: the mirrors read it whole and')
+    w('`S_MOVRELD*` returns all of it. -/')
+    w('')
+    w('example (flags inst : BitVec 64) (d a_base m0 : BitVec 32) (a : Vector (BitVec 32) 128) :')
+    w('    rj_arith_s_movrels_b32 (.complete flags (some inst) none')
+    w('      [("d", .ofWord d), ("a", .ofElems a), ("a_count", .ofWord (128 : BitVec 32)),')
+    w('       ("a_base", .ofWord a_base), ("m0", .ofWord m0)]) =')
+    w('    (do Scalar.prologue flags inst')
+    w('        Except.ok (Scalar.out [.mask "d" (Scalar.movrelsB32 a.toArray 128 a_base m0)])) :=')
+    w('  rj_arith_s_movrels_b32_eq flags inst d 128 a_base m0 a (by decide)')
+    w('')
+    w('example (flags inst : BitVec 64) (a : BitVec 64) (d_base m0 : BitVec 32)')
+    w('    (d : Vector (BitVec 32) 128) :')
+    w('    rj_arith_s_movreld_b64 (.complete flags (some inst) none')
+    w('      [("d", .ofElems d), ("a", .ofWord a), ("d_count", .ofWord (128 : BitVec 32)),')
+    w('       ("d_base", .ofWord d_base), ("m0", .ofWord m0)]) =')
+    w('    (do Scalar.prologue flags inst')
+    w('        Except.ok (Scalar.out [Scalar.wordsOut "d"')
+    w('          (Scalar.movreldB64 d.toArray a 128 d_base m0)])) :=')
+    w('  rj_arith_s_movreld_b64_eq flags inst a 128 d_base m0 d (by decide)')
+    w('')
+    w('/-- On a 128-word file holding `i` in register `i`, TTMP15 (register 123) is reachable from')
+    w('base 108 but not from base 100, whose region ends at 108 (the read falls back to register 0).')
+    w('-/')
+    w('example : let file := ((List.range 128).map (BitVec.ofNat 32)).toArray')
+    w('    Scalar.movrelsB32 file 128 108 15 = 123 ∧ Scalar.movrelsB32 file 128 100 23 = 0 ∧')
+    w('      (Scalar.movreldB32 file 0xdead 128 108 15).size = 128 := by')
+    w('  decide +kernel')
+    w('')
     w('/-! ## Exactness')
     w('')
     w('Every output of a scalar integer entry point is an integer word or register file, so every')
@@ -559,7 +631,7 @@ def render(params_of, sha, ranges):
         name = 'rj_arith_' + x['name']
         w(f'theorem {name}_exact :')
         w(f'    ∀ f out, {name} f = .ok out → ∀ o ∈ out.outs, o.Exact := by')
-        w(f'  scalar_exact {name}')
+        w(f'  scalar_exact {name}' + (' using Scalar.execOuts_exact' if x['kind'] == 'exec' else ''))
         w('')
     w('namespace ScalarInt')
     w('')
