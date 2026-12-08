@@ -32,7 +32,7 @@ Compatibility OR the inherited causes.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:26-268 @ e74d2436
 -/
 namespace RjArith.Scalar.Convert
-open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
+open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar.FpCommon
 
 /-! ## FP16 narrowing toward zero -/
 

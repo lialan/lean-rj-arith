@@ -21,7 +21,7 @@ flush controls for arithmetic), reject strict modes and report nothing.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:26-200 @ e74d2436
 -/
 namespace RjArith.Scalar.Fp
-open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
+open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar.FpCommon
 
 /-- The scalar binary operations (`Binary` of `fp/binary.h` restricted to this file).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:49-54 @ e74d2436 -/

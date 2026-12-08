@@ -25,7 +25,7 @@ exact FP16 EXP/LOG narrow a host FP64 `exp2`/`log2` (gap G2, `Amdgpu.Math.correc
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:20-451 @ e74d2436
 -/
 namespace RjArith.Scalar.Pseudo
-open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
+open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar.FpCommon
 
 /-- The five pseudo-scalar operations (`rocjitsu::arith::Unary::{Exp,Log,Rcp,Rsq,Sqrt}`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.h:12 @ e74d2436 -/

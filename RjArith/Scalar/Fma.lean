@@ -21,7 +21,7 @@ report nothing.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:21-169 @ e74d2436
 -/
 namespace RjArith.Scalar.Fma
-open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
+open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar.FpCommon
 
 /-- `run<Half, Accumulate, Legacy, Gfx1150>(flags, mode, d, a, b, c)` with the guest controls
 `g` of `flags` decoded by the caller: validate (flush

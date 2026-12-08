@@ -6,7 +6,8 @@ import RjArith.Scalar.Basic
 /-!
 # Scalar FP16/FP32: shared encodings and status classifiers
 
-Helpers shared by the scalar FP kernels (`RjArith.Scalar.{Fp,FpCompare,Convert,Round,Fma,Pseudo}`):
+Helpers shared by the scalar FP kernels (`RjArith.Scalar.{Fp,FpCompare,Convert,Round,Fma,Pseudo}`),
+in their own namespace (the scalar integer unit owns `RjArith.Scalar`), opened by those files:
 
 - FP16/FP32 encoding constants of a 32-bit scalar word (upstream's `template <bool Half>`
   parameters; an FP16 operand occupies the low half of its word);
@@ -22,7 +23,7 @@ The FP32 cases reuse the shared VALU helpers (`Amdgpu.flushDenormF32`, `Amdgpu.F
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/fp_status.h:20-123 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/gfx1150_policy.h:12-19 @ e74d2436
 -/
-namespace RjArith.Scalar
+namespace RjArith.Scalar.FpCommon
 open RjArith.Float RjArith.Amdgpu
 
 /-! ## Encodings of a scalar word -/
@@ -180,4 +181,4 @@ def scalarFmaCauses (half inherited : Bool) (g : GuestFp) (a b c result : BitVec
     else causes
   if result &&& m > inf then causes &&& ~~~exceptionInputDenorm else causes
 
-end RjArith.Scalar
+end RjArith.Scalar.FpCommon

@@ -20,7 +20,7 @@ FP state), with three entry policies:
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_round.cpp:18-95 @ e74d2436
 -/
 namespace RjArith.Scalar.Round
-open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
+open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar.FpCommon
 
 /-- `run<Op, Half>(flags, mode, d, a, excp_flag_user)` with the guest controls `g` of `flags`
 decoded by the caller: validate (the flush controls are the

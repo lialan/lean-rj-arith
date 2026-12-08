@@ -26,7 +26,7 @@ operand word.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_compare.cpp:17-122 @ e74d2436
 -/
 namespace RjArith.Scalar.FpCompare
-open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
+open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar.FpCommon
 
 /-- The `flags` controls every comparison accepts: input and output flushing. -/
 def compareFpFlags : BitVec 64 := fpFlushInputDenormals ||| fpFlushOutputDenormals
