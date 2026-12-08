@@ -146,11 +146,11 @@ def madHostSum (p z : BitVec 32) : BitVec 32 := Host.addF32 p z
 /-- One lane of `literal_fma_scalar<Operands, Rdna3>`: the literal K and both sources flushed
 under FLUSH_INPUT_DENORMALS (no source modifiers, OMOD or CLAMP); exact modes evaluate
 `fmaValueF32` (`A * K + B` for FMAMK, `A * B + K` for FMAAK), loose mode host `fmaf`
-(`fmamkHostFma`, `fmaakHostFma`) with output flushing.
+(`fmamkHostFma`, `fmaakHostFma`) with output flushing. `g` is the decoded guest controls of
+`flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:157-198 @ e74d2436 -/
-def literalFmaLane (mk : Bool) (t : Fp32Target) (flags : BitVec 64) (x y k : BitVec 32) :
-    BitVec 32 :=
-  let g := GuestFp.ofFlags flags
+def literalFmaLane (mk : Bool) (t : Fp32Target) (flags : BitVec 64) (g : GuestFp)
+    (x y k : BitVec 32) : BitVec 32 :=
   let flush (v : BitVec 32) : BitVec 32 := if g.flushIn then flushDenormF32 v else v
   let k := flush k
   let x := flush x
@@ -163,15 +163,21 @@ def literalFmaLane (mk : Bool) (t : Fp32Target) (flags : BitVec 64) (x y k : Bit
 
 /-- `literal_fma<Operands, Rdna3>`: validate (every instruction control is invalid; guest FP
 controls, DX10_CLAMP_OFF on RDNA3), reject FP-status reporting, keep D for an empty EXEC, then
-`literalFmaLane` on the active lanes.
+`literalFmaLane` on the active lanes. `g` is the decoded guest controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:200-256 @ e74d2436 -/
-def literalFma (mk : Bool) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
+def literalFmaG (mk : Bool) (t : Fp32Target) (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32)
     (inst : BitVec 64) (d a b : Vgpr 32) (k : BitVec 32) : Except RjError (Vgpr 32) := do
   validate flags (inst &&& 0xffffffff)
     (kFmaGuestFpFlags ||| if t.isRdna3 then fpDx10ClampOff else 0)
   if reportsFpStatus flags then throw .unsupportedFpStatus
   if exec == 0 then return d
-  return Vgpr.mapExec exec d fun i => literalFmaLane mk t flags a[i] b[i] k
+  return Vgpr.mapExec exec d fun i => literalFmaLane mk t flags g a[i] b[i] k
+
+/-- `literalFmaG` with the guest controls decoded from `flags`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:200-256 @ e74d2436 -/
+def literalFma (mk : Bool) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b : Vgpr 32) (k : BitVec 32) : Except RjError (Vgpr 32) :=
+  literalFmaG mk t flags (GuestFp.ofFlags flags) exec inst d a b k
 
 /-- The literal FMA entries, Wave32 (`rj_arith_v_fmamk_f32_w32{,_gfx12}`,
 `rj_arith_v_fmaak_f32_w32{,_gfx12}`): resolve Compatibility to strict, reject controls above bit
@@ -194,10 +200,11 @@ def literalFmaEntryWave64 (mk : Bool) (t : Fp32Target) (flags exec inst : BitVec
     (d a b : Vgpr 64) (k : BitVec 32) : Except RjError (Vgpr 64) := do
   let flags := resolveCompatibility flags semStrict
   if inst >>> 32 != 0 then throw .invalidFlags
-  let _ ← literalFma mk t flags 0 inst (d.half 0) (a.half 0) (b.half 0) k
+  let g := GuestFp.ofFlags flags
+  let _ ← literalFmaG mk t flags g 0 inst (d.half 0) (a.half 0) (b.half 0) k
   if exec == 0 then return d
-  let lo ← literalFma mk t flags (execHalf exec 0) inst (d.half 0) (a.half 0) (b.half 0) k
-  let hi ← literalFma mk t flags (execHalf exec 1) inst (d.half 1) (a.half 1) (b.half 1) k
+  let lo ← literalFmaG mk t flags g (execHalf exec 0) inst (d.half 0) (a.half 0) (b.half 0) k
+  let hi ← literalFmaG mk t flags g (execHalf exec 1) inst (d.half 1) (a.half 1) (b.half 1) k
   return Vgpr.ofHalves lo hi
 
 /-! ## Separately rounded MAD (`separately_rounded_mad.cpp`) -/
@@ -217,21 +224,28 @@ def madInputs (legacy : Bool) (a b c : BitVec 32) (modifiers : BitVec 64) :
 /-- One lane of the gfx12 FP32 FMA entry with no instruction controls
 (`rj_arith_v_fma_f32_w32_gfx12(flags, all, 0, ...)` on validated flags): the exact model in exact
 modes, the loose model (host `fmaf`) otherwise; the per-lane form of `fmaCore .gfx12 false`.
+`g` is the decoded guest controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:56-129 @ e74d2436 -/
-def fmaLaneGfx12 (flags : BitVec 64) (x y z : BitVec 32) : BitVec 32 :=
-  let g := GuestFp.ofFlags flags
+def fmaLaneGfx12 (flags : BitVec 64) (g : GuestFp) (x y z : BitVec 32) : BitVec 32 :=
   if isExact flags then fmaInstructionValue x y z g 0 .gfx12 false
   else fmaLooseLane x y z g 0 false
+
+/-- The controls of `fallback<Legacy>`'s FMA steps off the baseline: output-flush, DX10 and
+semantics controls replaced (strict in exact modes, loose otherwise) and input flushing forced.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/separately_rounded_mad.cpp:54-58 @ e74d2436 -/
+def madNumericFlags (flags : BitVec 64) : BitVec 64 :=
+  (flags &&& ~~~(fpDx10ClampOff ||| semanticsMask ||| fpFlushOutputDenormals)) |||
+    (if isExact flags then semStrict else semLoose) ||| fpFlushInputDenormals
 
 /-- One lane of `fallback<Legacy>`: the product rounded and flushed, then the sum rounded and
 flushed, then OMOD (`scale_omod_f32_bits`) and CLAMP when either is set. At the baseline (CPU level
 0 and ROUND 0) both steps are host `float` operations, `x * y` then `p + z` (x86 SSE NaN rule,
 `madHostProduct` and `madHostSum`); otherwise two gfx12 FMA steps, `x * y + (±0)` (the zero has the
-product's sign) and `p * 1 + z`, with output-flush, DX10 and semantics controls replaced (strict in
-exact modes, loose otherwise) and input flushing forced.
+product's sign) and `p * 1 + z`, with the controls `numeric` (`madNumericFlags flags`). `g` and
+`gn` are the decoded guest controls of `flags` and `numeric`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/separately_rounded_mad.cpp:18-108 @ e74d2436 -/
-def madLane (legacy : Bool) (flags modifiers : BitVec 64) (a b c : BitVec 32) : BitVec 32 :=
-  let g := GuestFp.ofFlags flags
+def madLane (legacy : Bool) (flags : BitVec 64) (g : GuestFp) (numeric : BitVec 64)
+    (gn : GuestFp) (modifiers : BitVec 64) (a b c : BitVec 32) : BitVec 32 :=
   let (x, y, z) := madInputs legacy a b c modifiers
   let extra := (x ^^^ y) &&& 0x80000000
   let result :=
@@ -239,10 +253,8 @@ def madLane (legacy : Bool) (flags modifiers : BitVec 64) (a b c : BitVec 32) : 
       let p := flushDenormF32 (madHostProduct x y)
       madHostSum p z
     else
-      let numeric := (flags &&& ~~~(fpDx10ClampOff ||| semanticsMask ||| fpFlushOutputDenormals)) |||
-        (if isExact flags then semStrict else semLoose) ||| fpFlushInputDenormals
-      let p := flushDenormF32 (fmaLaneGfx12 numeric x y extra)
-      fmaLaneGfx12 numeric p 0x3f800000 z
+      let p := flushDenormF32 (fmaLaneGfx12 numeric gn x y extra)
+      fmaLaneGfx12 numeric gn p 0x3f800000 z
   let result := flushDenormF32 result
   if modifiers &&& (aluOmodMask ||| aluClamp) != 0 then
     let result := scaleOmodF32Bits result (omodField modifiers) g.rounding
@@ -259,8 +271,11 @@ def madRun {n : Nat} (legacy : Bool) (flags : BitVec 64) (exec : BitVec n) (inst
   validate flags (inst &&& ~~~kFma32InstructionFlags) (kFmaGuestFpFlags ||| fpDx10ClampOff)
   if reportsFpStatus flags then throw .unsupportedFpStatus
   if exec == 0 then return d
-  let modifiers := rdna3OutputModifiers (GuestFp.ofFlags flags) (inst &&& 0xffffffff)
-  return Vgpr.mapExec exec d fun i => madLane legacy flags modifiers a[i] b[i] c[i]
+  let g := GuestFp.ofFlags flags
+  let numeric := madNumericFlags flags
+  let gn := GuestFp.ofFlags numeric
+  let modifiers := rdna3OutputModifiers g (inst &&& 0xffffffff)
+  return Vgpr.mapExec exec d fun i => madLane legacy flags g numeric gn modifiers a[i] b[i] c[i]
 
 /-- `run_gfx1010<Legacy>`: the `run` prologue; loose mode runs `madRun`; exact modes run two
 RDNA3 FMA steps (`rj_arith_v_fma_f32_w32`) with strict semantics and forced input and output
@@ -291,16 +306,20 @@ def madRunGfx1010 {n : Nat} (legacy : Bool) (flags : BitVec 64) (exec : BitVec n
 `2^-46` here); a NaN product keeps the first NaN multiplier, quieted; the legacy form turns
 `0 * ∞` into `+0`. -/
 theorem madLane_examples :
-    madLane false 0 0 0x3f800001 0x3f800001 0xbf800002 = 0x00000000 ∧
-    madLane false 0 0 0x7f800001 0x7fc00002 0x3f800000 = 0x7fc00001 ∧
-    madLane true 0 0 0x00000000 0x7f800000 0x3f800000 = 0x3f800000 ∧
-    madLane false 0 0 0x00000000 0x7f800000 0x3f800000 = 0xffc00000 := by
+    let n := madNumericFlags 0
+    madLane false 0 (.ofFlags 0) n (.ofFlags n) 0 0x3f800001 0x3f800001 0xbf800002 = 0x00000000 ∧
+    madLane false 0 (.ofFlags 0) n (.ofFlags n) 0 0x7f800001 0x7fc00002 0x3f800000 = 0x7fc00001 ∧
+    madLane true 0 (.ofFlags 0) n (.ofFlags n) 0 0x00000000 0x7f800000 0x3f800000 = 0x3f800000 ∧
+    madLane false 0 (.ofFlags 0) n (.ofFlags n) 0 0x00000000 0x7f800000 0x3f800000 =
+      0xffc00000 := by
   decide +kernel
 
 /-- FMAMK and FMAAK put the literal in the multiplier or the addend. -/
 theorem literalFmaLane_examples :
-    literalFmaLane true .gfx12 semStrict 0x40000000 0x3f800000 0x40400000 = 0x40e00000 ∧
-    literalFmaLane false .gfx12 semStrict 0x40000000 0x3f800000 0x40400000 = 0x40a00000 := by
+    literalFmaLane true .gfx12 semStrict (.ofFlags semStrict) 0x40000000 0x3f800000 0x40400000 =
+      0x40e00000 ∧
+    literalFmaLane false .gfx12 semStrict (.ofFlags semStrict) 0x40000000 0x3f800000 0x40400000 =
+      0x40a00000 := by
   decide +kernel
 
 end RjArith.Amdgpu.Fp.FmaFamily

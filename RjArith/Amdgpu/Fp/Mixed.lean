@@ -198,11 +198,10 @@ def mixedFmaHalfValue (a b c : BitVec 32) (clamp : Bool) (g : GuestFp) : BitVec 
 /-- One lane of `mixed_fma<Dst, Rdna3>` (`flags` with ROUND already cleared in loose mode): decode
 the sources; an FP32 destination takes `fmaValueF32` and `fmaClampF32` in exact modes, host `fmaf`
 (`mixedFmaHostFma`), output flushing and CLAMP (NaN kept under DX10_CLAMP_OFF) in loose mode; a half
-destination takes `mixedFmaHalfValue` in every mode.
+destination takes `mixedFmaHalfValue` in every mode. `g` is the decoded guest controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:109-145 @ e74d2436 -/
-def mixedFmaLane (dst : MixedDst) (t : Fp32Target) (flags inst : BitVec 64) (old a b c : BitVec 32) :
-    BitVec 32 :=
-  let g := GuestFp.ofFlags flags
+def mixedFmaLane (dst : MixedDst) (t : Fp32Target) (flags : BitVec 64) (g : GuestFp)
+    (inst : BitVec 64) (old a b c : BitVec 32) : BitVec 32 :=
   let x := mixedFmaInput a inst (mixedFmaFlushInput g inst)
   let y := mixedFmaInput b (inst >>> 1) (mixedFmaFlushInput g (inst >>> 1))
   let z := mixedFmaInput c (inst >>> 2) (mixedFmaFlushInput g (inst >>> 2))
@@ -218,22 +217,34 @@ def mixedFmaLane (dst : MixedDst) (t : Fp32Target) (flags inst : BitVec 64) (old
       if clamp then clampF32Bits v g.dx10ClampOff else v
   | _ => dst.write old (BitVec.setWidth 32 (mixedFmaHalfValue x y z clamp g))
 
+/-- The arithmetic controls of `mixed_fma<Dst, Rdna3>`: loose mode drops ROUND.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:56-58 @ e74d2436 -/
+def mixedFmaArithmetic (flags : BitVec 64) : BitVec 64 :=
+  if flags &&& semanticsMask == semLoose then flags &&& ~~~fpRoundMask else flags
+
 /-- `mixed_fma<Dst, Rdna3>`: with DPP, `execute_dpp` first (routing A); validate (mixed controls,
 guest FP controls, the FP16 input-denormal policy, DX10_CLAMP_OFF on RDNA3); the reserved FP16
 policy is invalid; FP-status reporting is rejected on RDNA3 and for FP32 destinations (gfx12
-MIXLO/MIXHI compute without writing status); keep D for an empty EXEC; loose mode drops ROUND;
-then `mixedFmaLane` on the active lanes.
+MIXLO/MIXHI compute without writing status); keep D for an empty EXEC; loose mode drops ROUND
+(`mixedFmaArithmetic`); then `mixedFmaLane` on the active lanes. `g` is the decoded guest
+controls of `mixedFmaArithmetic flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:23-152 @ e74d2436 -/
-def mixedFma (dst : MixedDst) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
-    (inst : BitVec 64) (d a b c : Vgpr 32) : Except RjError (Vgpr 32) :=
+def mixedFmaG (dst : MixedDst) (t : Fp32Target) (flags : BitVec 64) (g : GuestFp)
+    (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vgpr 32) : Except RjError (Vgpr 32) :=
   Dpp.dispatch exec inst a fun inst exec a => do
     validate flags (inst &&& ~~~mixedKnown)
       (kFmaGuestFpFlags ||| fpInputDenormalsF16Mask ||| if t.isRdna3 then fpDx10ClampOff else 0)
     if flags &&& fpInputDenormalsF16Mask == fpInputDenormalsF16Mask then throw .invalidFlags
     if (t.isRdna3 || dst == .float) && reportsFpStatus flags then throw .unsupportedFpStatus
     if exec == 0 then return d
-    let flags := if flags &&& semanticsMask == semLoose then flags &&& ~~~fpRoundMask else flags
-    return Vgpr.mapExec exec d fun i => mixedFmaLane dst t flags inst d[i] a[i] b[i] c[i]
+    let flags := mixedFmaArithmetic flags
+    return Vgpr.mapExec exec d fun i => mixedFmaLane dst t flags g inst d[i] a[i] b[i] c[i]
+
+/-- `mixedFmaG` with the guest controls decoded from `mixedFmaArithmetic flags`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:23-152 @ e74d2436 -/
+def mixedFma (dst : MixedDst) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b c : Vgpr 32) : Except RjError (Vgpr 32) :=
+  mixedFmaG dst t flags (GuestFp.ofFlags (mixedFmaArithmetic flags)) exec inst d a b c
 
 /-- The mixed FMA entries, Wave32 (`rj_arith_v_fma_mix{,lo,hi}_*_w32{,_gfx12}`): resolve
 Compatibility to strict, reject reserved semantics, then `mixedFma`.
@@ -253,8 +264,9 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:314-354 @ e74d2436 -
 def mixedFmaEntryWave64 (dst : MixedDst) (t : Fp32Target) (flags exec inst : BitVec 64)
     (d a b c : Vgpr 64) : Except RjError (Vgpr 64) := do
   let flags ← resolveAndValidate flags semStrict
+  let g := GuestFp.ofFlags (mixedFmaArithmetic flags)
   Dpp.wave64Halves exec inst d
-    (fun h mode e => mixedFma dst t flags e mode (d.half h) (a.half h) (b.half h) (c.half h))
+    (fun h mode e => mixedFmaG dst t flags g e mode (d.half h) (a.half h) (b.half h) (c.half h))
     Vgpr.ofHalves
 
 /-! ## Mixed MAD (`mixed_mad.cpp`) -/
@@ -280,9 +292,10 @@ def mixedMadValue (dst : MixedDst) (g : GuestFp) (mode : BitVec 64) (a b c : Bit
 /-- `run<Destination>` of `mixed_mad.cpp` (Wave32 or Wave64): resolve Compatibility to loose;
 validate (mixed controls, guest FP controls, DX10_CLAMP_OFF, FP16 input-denormal policy); the
 reserved FP16 policy is invalid; strict modes are unsupported; keep D for an empty EXEC; then
-`mixedMadValue` on the active lanes.
+`mixedMadValue` on the active lanes. `g` is the decoded guest controls of `flags` (resolving
+keeps them, `GuestFp.ofFlags_resolveCompatibility`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:39-103 @ e74d2436 -/
-def mixedMadRun {n : Nat} (dst : MixedDst) (flags : BitVec 64) (exec : BitVec n)
+def mixedMadRunG {n : Nat} (dst : MixedDst) (flags : BitVec 64) (g : GuestFp) (exec : BitVec n)
     (mode : BitVec 64) (d a b c : Vgpr n) : Except RjError (Vgpr n) := do
   let flags := resolveCompatibility flags semLoose
   validate flags (mode &&& ~~~mixedKnown)
@@ -290,16 +303,25 @@ def mixedMadRun {n : Nat} (dst : MixedDst) (flags : BitVec 64) (exec : BitVec n)
   if flags &&& fpInputDenormalsF16Mask == fpInputDenormalsF16Mask then throw .invalidFlags
   if semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
   if exec == 0 then return d
-  let g := GuestFp.ofFlags flags
   return Vgpr.mapExec exec d fun i => dst.write d[i] (mixedMadValue dst g mode a[i] b[i] c[i])
 
-/-- Whether a gfx950 mixed-MAD call leaves the gfx11 FMA (`run_gfx950`'s `unqualified_mode`):
-IEEE mode off, input and output FP32 flushing differ, or the FP16 input policy differs from the
-FP32 input flushing.
+/-- `mixedMadRunG` with the guest controls decoded from `flags`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:39-103 @ e74d2436 -/
+def mixedMadRun {n : Nat} (dst : MixedDst) (flags : BitVec 64) (exec : BitVec n)
+    (mode : BitVec 64) (d a b c : Vgpr n) : Except RjError (Vgpr n) :=
+  mixedMadRunG dst flags (GuestFp.ofFlags flags) exec mode d a b c
+
+/-- Whether a gfx950 mixed-MAD call with guest controls `g` leaves the gfx11 FMA
+(`run_gfx950`'s `unqualified_mode`): IEEE mode off, input and output FP32 flushing differ, or the
+FP16 input policy differs from the FP32 input flushing.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:172-179 @ e74d2436 -/
+def mixedMadGfx950UnqualifiedG (g : GuestFp) : Bool :=
+  !g.ieee || g.flushIn != g.flushOut || g.flushInF16.getD g.flushIn != g.flushIn
+
+/-- `mixedMadGfx950UnqualifiedG` on the guest controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:172-179 @ e74d2436 -/
 def mixedMadGfx950Unqualified (flags : BitVec 64) : Bool :=
-  let g := GuestFp.ofFlags flags
-  !g.ieee || g.flushIn != g.flushOut || g.flushInF16.getD g.flushIn != g.flushIn
+  mixedMadGfx950UnqualifiedG (GuestFp.ofFlags flags)
 
 /-- `run_gfx950(mad, fma)`: Loose and Compatibility run the MAD entry; DPP controls are
 validated by the FMA entry (EXEC 0) and then invalid; an unqualified guest mode is unsupported in
@@ -312,17 +334,19 @@ def mixedMadGfx950 {n : Nat} (dst : MixedDst)
     (flags : BitVec 64) (exec : BitVec n) (inst : BitVec 64) (d a b c : Vgpr n) :
     Except RjError (Vgpr n) := do
   let semantics := flags &&& semanticsMask
+  -- Changing the semantics keeps the guest controls, so `g` serves every MAD run.
+  let g := GuestFp.ofFlags flags
   if semantics == semCompatibility || semantics == semLoose then
-    return ← mixedMadRun dst flags exec inst d a b c
+    return ← mixedMadRunG dst flags g exec inst d a b c
   if inst >>> 32 != 0 then
     let _ ← fma flags 0 (inst &&& 0xffffffff) d a b c
     throw .invalidFlags
-  if mixedMadGfx950Unqualified flags then
+  if mixedMadGfx950UnqualifiedG g then
     if semantics == semStrict then
       let _ ← fma flags 0 inst d a b c
       throw .unsupportedSemantics
     if semantics == semBestEffort then
-      return ← mixedMadRun dst ((flags &&& ~~~semanticsMask) ||| semLoose) exec inst d a b c
+      return ← mixedMadRunG dst ((flags &&& ~~~semanticsMask) ||| semLoose) g exec inst d a b c
   fma flags exec inst d a b c
 
 /-- Whether a gfx950 mixed-MAD call runs the MAD (loose) model with loose or best-effort
@@ -364,8 +388,9 @@ def mixedFmaGfx908 {n : Nat} (dst : MixedDst) (flags : BitVec 64) (exec : BitVec
   let arithmetic := if arithmetic &&& semanticsMask == semLoose then arithmetic &&& ~~~fpRoundMask
     else arithmetic
   let g := GuestFp.ofFlags flags
+  let ga := GuestFp.ofFlags arithmetic
   return Vgpr.mapExec exec d fun i =>
-    let bits := mixedFmaLane .float .gfx11 arithmetic mode 0 a[i] b[i] c[i]
+    let bits := mixedFmaLane .float .gfx11 arithmetic ga mode 0 a[i] b[i] c[i]
     match dst with
     | .float => bits
     | _ =>
@@ -396,9 +421,10 @@ special sources or non-Compatibility semantics take host `fmaf` and CLAMP (NaN t
 narrows a NaN by truncation with a sticky LSB and anything else by `float_to_bf16`. Compatibility
 half results of finite sources round the exact `a * b + c` once (upstream's TwoSum round-to-odd
 intermediate) after CLAMP on that value, in the guest rounding mode with gradual underflow.
-`bf16C` (source C is BF16) selects the host operand order (`mixedBf16HostFma`).
+`bf16C` (source C is BF16) selects the host operand order (`mixedBf16HostFma`). `g` is the
+decoded guest controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:120-169 @ e74d2436 -/
-def mixedBf16Value (dst : MixedDst) (flags : BitVec 64) (clamp bf16C : Bool)
+def mixedBf16Value (dst : MixedDst) (flags : BitVec 64) (g : GuestFp) (clamp bf16C : Bool)
     (a b c : BitVec 32) : BitVec 32 :=
   let special := a &&& 0x7fffffff ≥ 0x7f800000 || b &&& 0x7fffffff ≥ 0x7f800000 ||
     c &&& 0x7fffffff ≥ 0x7f800000
@@ -410,7 +436,6 @@ def mixedBf16Value (dst : MixedDst) (flags : BitVec 64) (clamp bf16C : Bool)
     else if v &&& 0x7fffffff > 0x7f800000 then (v >>> 16) ||| (if v &&& 0xffff != 0 then 1 else 0)
     else BitVec.setWidth 32 (floatToBf16 v)
   else
-    let g := GuestFp.ofFlags flags
     let x := Exact.fma g.rounding (Format.f32.finiteValue a) (Format.f32.finiteValue b)
       (Format.f32.finiteValue c)
     if clamp && (x.sig == 0 || x.neg) then 0
@@ -433,10 +458,11 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:83-115 @ e74d2436 -
 def mixedBf16Lanes (dst : MixedDst) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 64)
     (d a b c : Vgpr 32) : Vgpr 32 :=
   if exec == 0 then d
-  else Vgpr.mapExec exec d fun i =>
-    dst.write d[i] (mixedBf16Value dst flags (mode &&& aluClamp != 0) (mode &&& mixBf16C != 0)
-      (bf16Input a[i] mode)
-      (bf16Input b[i] (mode >>> 1)) (bf16Input c[i] (mode >>> 2)))
+  else
+    let g := GuestFp.ofFlags flags
+    Vgpr.mapExec exec d fun i =>
+      dst.write d[i] (mixedBf16Value dst flags g (mode &&& aluClamp != 0) (mode &&& mixBf16C != 0)
+        (bf16Input a[i] mode) (bf16Input b[i] (mode >>> 1)) (bf16Input c[i] (mode >>> 2)))
 
 /-- `run` of `mixed_bf16.cpp` (`rj_arith_v_fma_mix{_f32,lo,hi}_bf16_w32`): validate, then with
 DPP `execute_dpp` (the routed call validates again with the low 32 control bits), else the

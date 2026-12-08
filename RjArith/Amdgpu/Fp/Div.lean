@@ -93,8 +93,7 @@ is kept unquieted when `quietNaN` is clear, otherwise A is scaled with gradual u
 truncates (FP32, or FP64 with OMOD); then output flushing, DX10_CLAMP_OFF and `float_output`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale_impl.h:26-116 @ e74d2436 -/
 def divisionScale (f : Format) (a b c : Nat) (mode : BitVec 64) (quietNaN : Bool)
-    (flags : BitVec 64) (rdnaScaleDown : Bool) : Nat × Bool :=
-  let g := GuestFp.ofFlags flags
+    (g : GuestFp) (rdnaScaleDown : Bool) : Nat × Bool :=
   let narrow := f.width == 32
   let threshold : Int := if narrow then 96 else 768
   let scale : Int := if narrow then 64 else 128
@@ -149,8 +148,8 @@ def divisionScale (f : Format) (a b c : Nat) (mode : BitVec 64) (quietNaN : Bool
 with IEEE clear; NEG A–C, OMOD and CLAMP with the rounding, denormal and IEEE controls
 (DX10_CLAMP_OFF on gfx11) are accepted. Returns the effective modifiers (low 32 bits).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:19-40 @ e74d2436 -/
-def divScaleControls (rdna3 : Bool) (flags inst : BitVec 64) : Except RjError (BitVec 64) := do
-  let g := GuestFp.ofFlags flags
+def divScaleControls (rdna3 : Bool) (flags : BitVec 64) (g : GuestFp) (inst : BitVec 64) :
+    Except RjError (BitVec 64) := do
   let mode := inst &&& 0xffffffff
   let mode := if rdna3 && (!g.flushOut || g.ieee) then mode &&& ~~~aluOmodMask else mode
   validate flags (mode &&& ~~~(aluNegA ||| aluNegB ||| aluNegC ||| aluOmodMask ||| aluClamp))
@@ -162,25 +161,26 @@ def divScaleControls (rdna3 : Bool) (flags inst : BitVec 64) : Except RjError (B
 `divisionScale` on every lane (NaN A unquieted on gfx11, RDNA scale-down unless CDNA); returns
 the written D and the condition mask restricted to EXEC (zero for an empty EXEC).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:17-83 @ e74d2436 -/
-def divScaleRun {r : Nat} (f : Format) (rdna3 cdna : Bool) (flags : BitVec 64)
+def divScaleRun {r : Nat} (f : Format) (rdna3 cdna : Bool) (flags : BitVec 64) (g : GuestFp)
     (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
-  let mode ← divScaleControls rdna3 flags inst
+  let mode ← divScaleControls rdna3 flags g inst
   if exec == 0 then return (d, 0)
   let lane (i : Fin 32) : Nat × Bool :=
-    divisionScale f (divLane a i) (divLane b i) (divLane c i) mode (!rdna3) flags (!cdna)
+    divisionScale f (divLane a i) (divLane b i) (divLane c i) mode (!rdna3) g (!cdna)
   return (divWrite exec d fun i => (lane i).1, laneMask (fun i => (lane i).2) &&& exec)
 
 /-- `run_wave64<Width, Rdna3, Cdna>`: the controls (an EXEC-0 run), then each half; the
 condition mask is the two halves' masks (zero for an empty EXEC).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:85-119 @ e74d2436 -/
-def divScaleWave64 {r : Nat} (f : Format) (rdna3 cdna : Bool) (flags exec inst : BitVec 64)
-    (d a b c : Vector (Vgpr 64) r) : Except RjError (Vector (Vgpr 64) r × BitVec 64) := do
-  let _ ← divScaleControls rdna3 flags inst
+def divScaleWave64 {r : Nat} (f : Format) (rdna3 cdna : Bool) (flags : BitVec 64) (g : GuestFp)
+    (exec inst : BitVec 64) (d a b c : Vector (Vgpr 64) r) :
+    Except RjError (Vector (Vgpr 64) r × BitVec 64) := do
+  let _ ← divScaleControls rdna3 flags g inst
   if exec == 0 then return (d, 0)
-  let (lo, cl) ← divScaleRun f rdna3 cdna flags (execHalf exec 0) inst (divHalf d 0)
+  let (lo, cl) ← divScaleRun f rdna3 cdna flags g (execHalf exec 0) inst (divHalf d 0)
     (divHalf a 0) (divHalf b 0) (divHalf c 0)
-  let (hi, ch) ← divScaleRun f rdna3 cdna flags (execHalf exec 1) inst (divHalf d 1)
+  let (hi, ch) ← divScaleRun f rdna3 cdna flags g (execHalf exec 1) inst (divHalf d 1)
     (divHalf a 1) (divHalf b 1) (divHalf c 1)
   return (divOfHalves lo hi, ch ++ cl)
 
@@ -193,7 +193,7 @@ def divScaleEntry {r : Nat} (f : Format) (rdna3 : Bool) (flags : BitVec 64) (exe
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
   let flags ← resolveAndValidate flags semStrict
   if inst >>> 32 != 0 then throw .invalidFlags
-  divScaleRun f rdna3 false flags exec inst d a b c
+  divScaleRun f rdna3 false flags (GuestFp.ofFlags flags) exec inst d a b c
 
 /-- The gfx11 and gfx12 DIV_SCALE entries, Wave64.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:184-214 @ e74d2436
@@ -202,7 +202,7 @@ def divScaleEntryWave64 {r : Nat} (f : Format) (rdna3 : Bool) (flags exec inst :
     (d a b c : Vector (Vgpr 64) r) : Except RjError (Vector (Vgpr 64) r × BitVec 64) := do
   let flags ← resolveAndValidate flags semStrict
   if inst >>> 32 != 0 then throw .invalidFlags
-  divScaleWave64 f rdna3 false flags exec inst d a b c
+  divScaleWave64 f rdna3 false flags (GuestFp.ofFlags flags) exec inst d a b c
 
 /-- `run_cdna`'s prologue: resolve Compatibility to loose, validate (all 64 control bits) with
 DX10_CLAMP_OFF accepted, reject strict modes, then drop OMOD, CLAMP and DX10_CLAMP_OFF. Returns
@@ -220,11 +220,12 @@ def divScaleCdna (flags inst : BitVec 64) : Except RjError (BitVec 64 × BitVec 
 validate as gfx11 with EXEC 0, reject OMOD or CLAMP in the strict modes 2 and 3, then drop them.
 Returns the flags and modifiers of the run (`run<Width, true, false>`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:306-339 @ e74d2436 -/
-def divScaleGfx950 (flags inst : BitVec 64) : Except RjError (BitVec 64 × BitVec 64) := do
+def divScaleGfx950 (flags : BitVec 64) (g : GuestFp) (inst : BitVec 64) :
+    Except RjError (BitVec 64 × BitVec 64) := do
   let semantics := flags &&& semanticsMask
   let flags ← resolveAndValidate flags semStrict
   if inst >>> 32 != 0 then throw .invalidFlags
-  let _ ← divScaleControls true flags inst
+  let _ ← divScaleControls true flags g inst
   if inst &&& (aluOmodMask ||| aluClamp) != 0 &&
       (semantics == semStrict || semantics == semStrictWithFpStatus) then
     throw .unsupportedSemantics
@@ -437,9 +438,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_impl.h:42-48 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_impl.h:104-114 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_impl.h:133-169 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64_round.h:150-153 @ e74d2436 -/
-def divFma64Lane (rdna3 : Bool) (flags inst : BitVec 64) (a b c : Nat) : Nat :=
+def divFma64Lane (rdna3 : Bool) (g : GuestFp) (inst : BitVec 64) (a b c : Nat) : Nat :=
   let f := Format.f64
-  let g := GuestFp.ofFlags flags
   let quietSnan := !rdna3 || g.ieee
   let flush (v : Nat) : Nat := if ieeeMag f v < f.hidden then ieeeSign f (ieeeNeg f v) else v
   let x := divSource f inst 0 a
@@ -477,19 +477,19 @@ def divNativeFma64 (rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (inst :
     (fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpIeeeMode ||| fpRoundMask |||
       (if rdna3 then fpDx10ClampOff else 0))
   if reportsFpStatus flags then throw .unsupportedFpStatus
-  let inst := if rdna3 then rdna3OutputModifiers (GuestFp.ofFlags flags) inst else inst
+  let g := GuestFp.ofFlags flags
+  let inst := if rdna3 then rdna3OutputModifiers g inst else inst
   if exec == 0 then return d
   return divWrite exec d fun i =>
-    divFma64Lane rdna3 flags inst (divLane a i) (divLane b i) (divLane c i)
+    divFma64Lane rdna3 g inst (divLane a i) (divLane b i) (divLane c i)
 
 /-- `ldexp_bits<Width>`: scale by `2^adjustment` (clamped to ±4096) with guest rounding; NaNs
 quieted when `quietSnan`, infinities kept; zeros and (input-flushed) subnormals become signed
 zeros; overflow to infinity or the largest finite value; a subnormal result is rounded, then
 zero under output flushing.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:20-70 @ e74d2436 -/
-def ldexpBits (f : Format) (bits : Nat) (adjustment : Int) (flags : BitVec 64)
-    (quietSnan : Bool) : Nat :=
-  let g := GuestFp.ofFlags flags
+def ldexpBits (f : Format) (bits : Nat) (adjustment : Int) (g : GuestFp) (quietSnan : Bool) :
+    Nat :=
   let inf := ieeeInf f
   let mag := ieeeMag f bits
   let neg := ieeeNeg f bits
@@ -524,12 +524,11 @@ def ldexpBits (f : Format) (bits : Nat) (adjustment : Int) (flags : BitVec 64)
 then `ldexp_output` (DX10_CLAMP_OFF keeps a NaN through CLAMP; `float_output` with the guest
 overflow).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:72-107 @ e74d2436 -/
-def ldexpValue (f : Format) (input : Nat) (adjustment : Int) (flags inst : BitVec 64)
+def ldexpValue (f : Format) (input : Nat) (adjustment : Int) (g : GuestFp) (inst : BitVec 64)
     (quietSnan : Bool) : Nat :=
-  let g := GuestFp.ofFlags flags
   let input := divSource f inst 0 input
   let value := ldexpBits f input adjustment
-    (if inst &&& aluOmodMask != 0 then flags ||| fpFlushOutputDenormals else flags) quietSnan
+    (if inst &&& aluOmodMask != 0 then { g with flushOut := true } else g) quietSnan
   let inst := if g.dx10ClampOff && ieeeMag f value > ieeeInf f then inst &&& ~~~aluClamp else inst
   floatOutputNat f value inst (divisionOverflow f (ieeeNeg f value) g.rounding)
 
@@ -555,7 +554,7 @@ def divNativeLdexp {r : Nat} (f : Format) (rdna3 : Bool) (flags : BitVec 64) (ex
   let inst := if rdna3 then rdna3OutputModifiers g inst else inst
   if exec == 0 then return d
   let quietSnan := !rdna3 || g.ieee || !isExact flags
-  return divWrite exec d fun i => ldexpValue f (divLane a i) exponent[i].toInt flags inst quietSnan
+  return divWrite exec d fun i => ldexpValue f (divLane a i) exponent[i].toInt g inst quietSnan
 
 /-- The FMA and LDEXP entries of the Loose DIV_FMAS path for one format and architecture. -/
 structure DivNative (r : Nat) where
@@ -602,10 +601,9 @@ any condition bit is set); otherwise `divFmasScalar` (NaNs quieted on CDNA, gfx1
 Returns D and the reported causes.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:90-167 @ e74d2436 -/
 def divFmasRun {r : Nat} (f : Format) (rdna3 cdna : Bool) (native : DivNative r)
-    (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r)
-    (condition : BitVec 32) (preserveCompat : Bool) :
+    (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32) (inst : BitVec 64)
+    (d a b c : Vector (Vgpr 32) r) (condition : BitVec 32) (preserveCompat : Bool) :
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
-  let g := GuestFp.ofFlags flags
   let mode := inst &&& 0xffffffff
   let mode := if rdna3 && (!g.flushOut || g.ieee) then mode &&& ~~~aluOmodMask else mode
   if reportsFpStatus flags &&
@@ -629,14 +627,15 @@ def divFmasRun {r : Nat} (f : Format) (rdna3 cdna : Bool) (native : DivNative r)
 then each half with its condition bits; the causes of both halves.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:169-206 @ e74d2436 -/
 def divFmasWave64 {r : Nat} (f : Format) (rdna3 cdna : Bool) (native : DivNative r)
-    (flags exec inst : BitVec 64) (d a b c : Vector (Vgpr 64) r) (condition : BitVec 64)
-    (preserveCompat : Bool) : Except RjError (Vector (Vgpr 64) r × BitVec 32) := do
-  let _ ← divFmasRun f rdna3 cdna native flags 0 inst (divHalf d 0) (divHalf a 0) (divHalf b 0)
-    (divHalf c 0) 0 preserveCompat
+    (flags : BitVec 64) (g : GuestFp) (exec inst : BitVec 64) (d a b c : Vector (Vgpr 64) r)
+    (condition : BitVec 64) (preserveCompat : Bool) :
+    Except RjError (Vector (Vgpr 64) r × BitVec 32) := do
+  let _ ← divFmasRun f rdna3 cdna native flags g 0 inst (divHalf d 0) (divHalf a 0)
+    (divHalf b 0) (divHalf c 0) 0 preserveCompat
   if exec == 0 then return (d, 0)
-  let (lo, el) ← divFmasRun f rdna3 cdna native flags (execHalf exec 0) inst (divHalf d 0)
+  let (lo, el) ← divFmasRun f rdna3 cdna native flags g (execHalf exec 0) inst (divHalf d 0)
     (divHalf a 0) (divHalf b 0) (divHalf c 0) (condition.extractLsb' 0 32) preserveCompat
-  let (hi, eh) ← divFmasRun f rdna3 cdna native flags (execHalf exec 1) inst (divHalf d 1)
+  let (hi, eh) ← divFmasRun f rdna3 cdna native flags g (execHalf exec 1) inst (divHalf d 1)
     (divHalf a 1) (divHalf b 1) (divHalf c 1) (condition.extractLsb' 32 32) preserveCompat
   return (divOfHalves lo hi, el ||| eh)
 
@@ -666,14 +665,13 @@ semantics and DPP, validate as gfx11 strict with EXEC 0, reject mode 3; with an 
 (flushed outputs, IEEE clear) strict is unsupported and best-effort runs loose. `check` is the
 EXEC-0 gfx11 run.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:480-521 @ e74d2436 -/
-def divFmasGfx950 (check : BitVec 64 → Except RjError Unit) (flags inst : BitVec 64) :
-    Except RjError (BitVec 64) := do
+def divFmasGfx950 (check : BitVec 64 → Except RjError Unit) (flags : BitVec 64) (g : GuestFp)
+    (inst : BitVec 64) : Except RjError (BitVec 64) := do
   let semantics := flags &&& semanticsMask
   let flags ← resolveAndValidate flags semStrict
   if inst >>> 32 != 0 then throw .invalidFlags
   check ((flags &&& ~~~semanticsMask) ||| semStrict)
   if semantics == semStrictWithFpStatus then throw .unsupportedFpStatus
-  let g := GuestFp.ofFlags flags
   if inst &&& aluOmodMask != 0 && g.flushOut && !g.ieee then
     if semantics == semStrict then throw .unsupportedSemantics
     if semantics == semBestEffort then return (flags &&& ~~~semanticsMask) ||| semLoose
@@ -737,8 +735,8 @@ invalid (signaling NaN, `0/0`, `∞/∞`) or division by zero, the extreme-under
 causes of finite operands; OMOD drops underflow and inexact, and ×2/×4 adds overflow when the
 unscaled fixup result (gfx11 model) would overflow.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup_impl.h:103-143 @ e74d2436 -/
-def fixupLegacyExceptions (f : Format) (p b c : Nat) (mode flags : BitVec 64) : BitVec 32 :=
-  let g := GuestFp.ofFlags flags
+def fixupLegacyExceptions (f : Format) (p b c : Nat) (mode : BitVec 64) (g : GuestFp) :
+    BitVec 32 :=
   let inf := ieeeInf f
   let d := ieeeMag f b
   let n := ieeeMag f c
@@ -817,7 +815,7 @@ quiets NaNs and keeps its FP16 OMOD); FP16 results go to the HIGH_D half. Return
 reported causes.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:25-67 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:83-222 @ e74d2436 -/
-def fixupRun {r : Nat} (f : Format) (rdna3 cdna gfx950 : Bool) (flags : BitVec 64)
+def fixupRun {r : Nat} (f : Format) (rdna3 cdna gfx950 : Bool) (flags : BitVec 64) (g : GuestFp)
     (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
   let mode := inst &&& 0xffffffff
@@ -827,7 +825,6 @@ def fixupRun {r : Nat} (f : Format) (rdna3 cdna gfx950 : Bool) (flags : BitVec 6
   if half && flags &&& fpRoundMask != 0 && report && isExact flags then
     throw .unsupportedFpStatus
   if exec == 0 then return (d, 0)
-  let g := GuestFp.ofFlags flags
   let cdnaNumeric := cdna && !gfx950
   let select (v : Vector (Vgpr 32) r) (i : Fin 32) (high : Bool) : Nat :=
     if half then (divLane v i / (if high then 2 ^ 16 else 1)) % 2 ^ 16 else divLane v i
@@ -846,8 +843,8 @@ def fixupRun {r : Nat} (f : Format) (rdna3 cdna gfx950 : Bool) (flags : BitVec 6
       active fun i =>
         if cdna then
           fixupLegacyExceptions f (divSource f mode 0 (av i)) (divSource f mode 1 (bv i))
-            (divSource f mode 2 (cv i)) (mode &&& ~~~sourceModifiers) flags
-        else if g.dx10ClampOff then fixupLegacyExceptions f (av i) (bv i) (cv i) mode flags
+            (divSource f mode 2 (cv i)) (mode &&& ~~~sourceModifiers) g
+        else if g.dx10ClampOff then fixupLegacyExceptions f (av i) (bv i) (cv i) mode g
         else 0
     else 0
   let value (i : Fin 32) : Nat :=
@@ -882,8 +879,9 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:309-322 @ e74d2436 -
 def fixupGfx12Half (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
     (d a b c : Vector (Vgpr 32) 1) : Except RjError (Vector (Vgpr 32) 1 × BitVec 32) := do
   let flags ← resolveAndValidate flags semStrict
+  let g := GuestFp.ofFlags flags
   Dpp.dispatch exec inst a[0] fun inst e src =>
-    fixupRun .f16 false false false flags e inst d #v[src] b c
+    fixupRun .f16 false false false flags g e inst d #v[src] b c
 
 /-- The gfx12 FP32/FP64 DIV_FIXUP entries (Wave32): resolve Compatibility to strict with status,
 reject reserved semantics and DPP, then `run<Width, false>`.
@@ -893,7 +891,7 @@ def fixupGfx12Wide {r : Nat} (f : Format) (flags : BitVec 64) (exec : BitVec 32)
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
   let flags ← resolveAndValidate flags semStrictWithFpStatus
   if inst >>> 32 != 0 then throw .invalidFlags
-  fixupRun f false false false flags exec inst d a b c
+  fixupRun f false false false flags (GuestFp.ofFlags flags) exec inst d a b c
 
 /-- The gfx12 DIV_FIXUP entries, Wave64: resolve Compatibility (strict for FP16, strict with
 status otherwise), reject reserved semantics, then `run_wave64` over the Wave32 entry `entry`.
@@ -915,37 +913,46 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:456-488 @ e74d2436 -
 def fixupGfx11Wide {r : Nat} (f : Format) (flags : BitVec 64) (exec : BitVec 32)
     (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
+  -- Resolving keeps the guest controls (`GuestFp.ofFlags_resolveCompatibility`).
+  let g := GuestFp.ofFlags flags
   if flags &&& semanticsMask == semStrictWithFpStatus && flags &&& fpDx10ClampOff != 0 then
     if inst >>> 32 != 0 then throw .invalidFlags
-    let _ ← fixupRun f true false false flags 0 inst d a b c
+    let _ ← fixupRun f true false false flags g 0 inst d a b c
     throw .unsupportedFpStatus
   let flags ← resolveAndValidate flags semStrictWithFpStatus
   if inst >>> 32 != 0 then throw .invalidFlags
-  let g := GuestFp.ofFlags flags
   let inst := if !g.flushOut || g.ieee then inst &&& ~~~aluOmodMask else inst
-  fixupRun f true false false flags exec inst d a b c
+  fixupRun f true false false flags g exec inst d a b c
 
 /-- The gfx11 FP16 DIV_FIXUP entry (Wave32): resolve Compatibility to strict, reject reserved
 semantics, validate the controls and the DPP word, reject status reporting, gfx11's OMOD gate,
-then `run<16, true>` (through `execute_dpp` with DPP) without status.
+then `run<16, true>` (through `execute_dpp` with DPP) without status. `g` is the decoded guest
+controls of `flags` (resolving keeps them, `GuestFp.ofFlags_resolveCompatibility`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:501-535 @ e74d2436 -/
-def fixupGfx11Half (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
+def fixupGfx11HalfG (flags : BitVec 64) (g : GuestFp) (exec : BitVec 32) (inst : BitVec 64)
     (d a b c : Vector (Vgpr 32) 1) : Except RjError (Vector (Vgpr 32) 1 × BitVec 32) := do
   let flags ← resolveAndValidate flags semStrict
   fixupControls .f16 true flags (inst &&& 0xffffffff)
   if !Dpp.valid inst then throw .invalidFlags
   if reportsFpStatus flags then throw .unsupportedFpStatus
-  let g := GuestFp.ofFlags flags
   let inst := if !g.flushOut || g.ieee then inst &&& ~~~aluOmodMask else inst
-  Dpp.dispatch exec inst a[0] fun inst e src => fixupRun .f16 true false false flags e inst d #v[src] b c
+  Dpp.dispatch exec inst a[0] fun inst e src =>
+    fixupRun .f16 true false false flags g e inst d #v[src] b c
+
+/-- `fixupGfx11HalfG` with the guest controls decoded from `flags`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:501-535 @ e74d2436 -/
+def fixupGfx11Half (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
+    (d a b c : Vector (Vgpr 32) 1) : Except RjError (Vector (Vgpr 32) 1 × BitVec 32) :=
+  fixupGfx11HalfG flags (GuestFp.ofFlags flags) exec inst d a b c
 
 /-- `run_cdna<Width, Older>` (gfx942 `older`, gfx1250): remember the semantics, resolve
 Compatibility (loose for FP16, strict with status otherwise), reject reserved semantics and DPP,
 validate (DX10_CLAMP_OFF on gfx942), reject strict modes, gfx942's OMOD gate, then
-`run<Width, true, true>`.
+`run<Width, true, true>`. `g` is the decoded guest controls of `flags` (resolving keeps them,
+`GuestFp.ofFlags_resolveCompatibility`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:278-305 @ e74d2436 -/
-def fixupCdna {r : Nat} (f : Format) (older : Bool) (flags : BitVec 64) (exec : BitVec 32)
-    (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
+def fixupCdnaG {r : Nat} (f : Format) (older : Bool) (flags : BitVec 64) (g : GuestFp)
+    (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
   let semantics := flags &&& semanticsMask
   let flags ← resolveAndValidate flags
@@ -954,26 +961,33 @@ def fixupCdna {r : Nat} (f : Format) (older : Bool) (flags : BitVec 64) (exec : 
   fixupControls f older flags inst
   if semantics == semStrict || semantics == semStrictWithFpStatus then
     throw .unsupportedSemantics
-  let g := GuestFp.ofFlags flags
   let inst := if older && (!g.flushOut || g.ieee) then inst &&& ~~~aluOmodMask else inst
-  fixupRun f true true false flags exec inst d a b c
+  fixupRun f true true false flags g exec inst d a b c
+
+/-- `fixupCdnaG` with the guest controls decoded from `flags`.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:278-305 @ e74d2436 -/
+def fixupCdna {r : Nat} (f : Format) (older : Bool) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
+    Except RjError (Vector (Vgpr 32) r × BitVec 32) :=
+  fixupCdnaG f older flags (GuestFp.ofFlags flags) exec inst d a b c
 
 /-- `gfx950_fixup_f16`: with an active OMOD (flushed outputs, IEEE clear) validate through
 `call` with EXEC 0, reject strict, run best-effort as loose, then DPP calls `call` and the rest
-`fallback` (the gfx942 entry); without it, `call` (the gfx11 entry).
+`fallback` (the gfx942 entry); without it, `call` (the gfx11 entry). Both get the guest controls
+decoded once (`g`; the semantics change keeps them).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:638-664 @ e74d2436 -/
 def fixupGfx950Half {n : Nat} {α : Type}
-    (call fallback : BitVec 64 → BitVec n → BitVec 64 → Except RjError α)
+    (call fallback : BitVec 64 → GuestFp → BitVec n → BitVec 64 → Except RjError α)
     (flags : BitVec 64) (exec : BitVec n) (inst : BitVec 64) : Except RjError α := do
   let semantics := flags &&& semanticsMask
   let g := GuestFp.ofFlags flags
   if inst &&& aluOmodMask != 0 && g.flushOut && !g.ieee then
-    let _ ← call flags 0 inst
+    let _ ← call flags g 0 inst
     if semantics == semStrict then throw .unsupportedSemantics
     let flags :=
       if semantics == semBestEffort then (flags &&& ~~~semanticsMask) ||| semLoose else flags
-    if inst >>> 32 != 0 then call flags exec inst else fallback flags exec inst
-  else call flags exec inst
+    if inst >>> 32 != 0 then call flags g exec inst else fallback flags g exec inst
+  else call flags g exec inst
 
 /-- `run_gfx950_wide<Width>`: resolve Compatibility to strict with status, reject reserved
 semantics and DPP, validate as gfx11, reject mode 3; an active OMOD is unsupported in strict and
@@ -987,6 +1001,7 @@ def fixupGfx950Wide {r : Nat} (f : Format) (flags : BitVec 64) (exec : BitVec 32
   if inst >>> 32 != 0 then throw .invalidFlags
   fixupControls f true resolved inst
   if semantics == semStrictWithFpStatus then throw .unsupportedFpStatus
+  -- `resolved` and the loose rerun keep the guest controls of `flags`.
   let g := GuestFp.ofFlags flags
   let (resolved, inst) ←
     if inst &&& aluOmodMask != 0 && g.flushOut && !g.ieee then do
@@ -994,7 +1009,7 @@ def fixupGfx950Wide {r : Nat} (f : Format) (flags : BitVec 64) (exec : BitVec 32
       pure (if semantics == semBestEffort then (flags &&& ~~~semanticsMask) ||| semLoose
         else resolved, inst)
     else pure (resolved, inst &&& ~~~aluOmodMask)
-  fixupRun f true true true resolved exec inst d a b c
+  fixupRun f true true true resolved g exec inst d a b c
 
 /-! ## Entry points -/
 
@@ -1005,7 +1020,7 @@ def divScaleCdnaEntry {r : Nat} (f : Format) (flags : BitVec 64) (exec : BitVec 
     (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
   let (flags, inst) ← divScaleCdna flags inst
-  divScaleRun f false true flags exec inst d a b c
+  divScaleRun f false true flags (GuestFp.ofFlags flags) exec inst d a b c
 
 /-- The CDNA (gfx942) DIV_SCALE entries, Wave64: `run_cdna<Width, 64>`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:121-146 @ e74d2436
@@ -1013,7 +1028,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:283-305 @ e74d2436 -
 def divScaleCdnaEntryWave64 {r : Nat} (f : Format) (flags exec inst : BitVec 64)
     (d a b c : Vector (Vgpr 64) r) : Except RjError (Vector (Vgpr 64) r × BitVec 64) := do
   let (flags, inst) ← divScaleCdna flags inst
-  divScaleWave64 f false true flags exec inst d a b c
+  divScaleWave64 f false true flags (GuestFp.ofFlags flags) exec inst d a b c
 
 /-- The gfx950 DIV_SCALE entries, Wave32: `run_gfx950<Width, 32>`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:306-339 @ e74d2436
@@ -1021,16 +1036,20 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:343-362 @ e74d2436 -
 def divScaleGfx950Entry {r : Nat} (f : Format) (flags : BitVec 64) (exec : BitVec 32)
     (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
-  let (flags, inst) ← divScaleGfx950 flags inst
-  divScaleRun f true false flags exec inst d a b c
+  -- Resolving keeps the guest controls (`GuestFp.ofFlags_resolveStrict`), so `g` stays valid.
+  let g := GuestFp.ofFlags flags
+  let (flags, inst) ← divScaleGfx950 flags g inst
+  divScaleRun f true false flags g exec inst d a b c
 
 /-- The gfx950 DIV_SCALE entries, Wave64: `run_gfx950<Width, 64>`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:306-339 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:350-369 @ e74d2436 -/
 def divScaleGfx950EntryWave64 {r : Nat} (f : Format) (flags exec inst : BitVec 64)
     (d a b c : Vector (Vgpr 64) r) : Except RjError (Vector (Vgpr 64) r × BitVec 64) := do
-  let (flags, inst) ← divScaleGfx950 flags inst
-  divScaleWave64 f true false flags exec inst d a b c
+  -- Resolving keeps the guest controls (`GuestFp.ofFlags_resolveStrict`), so `g` stays valid.
+  let g := GuestFp.ofFlags flags
+  let (flags, inst) ← divScaleGfx950 flags g inst
+  divScaleWave64 f true false flags g exec inst d a b c
 
 /-- The gfx11 (`rdna3`) and gfx12 DIV_FMAS entries, Wave32: the prologue, then
 `run<Width, rdna3>` with the matching FMA/LDEXP entries.
@@ -1040,7 +1059,7 @@ def divFmasEntry {r : Nat} (f : Format) (rdna3 : Bool) (native : DivNative r) (f
     (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) (condition : BitVec 32) :
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
   let flags ← divFmasPrologue flags inst
-  divFmasRun f rdna3 false native flags exec inst d a b c condition false
+  divFmasRun f rdna3 false native flags (GuestFp.ofFlags flags) exec inst d a b c condition false
 
 /-- The gfx11 (`rdna3`) and gfx12 DIV_FMAS entries, Wave64: the prologue, then `run_wave64`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:247-280 @ e74d2436
@@ -1049,7 +1068,8 @@ def divFmasEntryWave64 {r : Nat} (f : Format) (rdna3 : Bool) (native : DivNative
     (flags exec inst : BitVec 64) (d a b c : Vector (Vgpr 64) r) (condition : BitVec 64) :
     Except RjError (Vector (Vgpr 64) r × BitVec 32) := do
   let flags ← divFmasPrologue flags inst
-  divFmasWave64 f rdna3 false native flags exec inst d a b c condition false
+  divFmasWave64 f rdna3 false native flags (GuestFp.ofFlags flags) exec inst d a b c condition
+    false
 
 /-- The CDNA DIV_FMAS entries, Wave32 (gfx942 `rdna3`, gfx1250): the CDNA prologue, then
 `run<Width, rdna3, true>` (Compatibility keeps the integer model).
@@ -1060,7 +1080,8 @@ def divFmasCdnaEntry {r : Nat} (f : Format) (rdna3 : Bool) (native : DivNative r
     (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r)
     (condition : BitVec 32) : Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
   let (flags, compatibility) ← divFmasCdnaPrologue flags inst
-  divFmasRun f rdna3 true native flags exec inst d a b c condition compatibility
+  divFmasRun f rdna3 true native flags (GuestFp.ofFlags flags) exec inst d a b c condition
+    compatibility
 
 /-- The gfx942 DIV_FMAS entries, Wave64: the CDNA prologue, then `run_wave64<Width, true, true>`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:374-394 @ e74d2436
@@ -1069,7 +1090,8 @@ def divFmasCdnaEntryWave64 {r : Nat} (f : Format) (rdna3 : Bool) (native : DivNa
     (flags exec inst : BitVec 64) (d a b c : Vector (Vgpr 64) r) (condition : BitVec 64) :
     Except RjError (Vector (Vgpr 64) r × BitVec 32) := do
   let (flags, compatibility) ← divFmasCdnaPrologue flags inst
-  divFmasWave64 f rdna3 true native flags exec inst d a b c condition compatibility
+  divFmasWave64 f rdna3 true native flags (GuestFp.ofFlags flags) exec inst d a b c condition
+    compatibility
 
 /-- The gfx950 DIV_FMAS entries, Wave32: `run_gfx950<Width, 32>` (gfx11 model and FMA/LDEXP
 entries).
@@ -1078,10 +1100,12 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:541-547 @ e74d2436 -/
 def divFmasGfx950Entry {r : Nat} (f : Format) (native : DivNative r) (flags : BitVec 64)
     (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) (condition : BitVec 32) :
     Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
+  -- Resolving keeps the guest controls (`GuestFp.ofFlags_resolveStrict`), so `g` stays valid.
+  let g := GuestFp.ofFlags flags
   let check (flags : BitVec 64) : Except RjError Unit := do
-    let _ ← divFmasRun f true false native flags 0 inst d a b c 0 false
-  let flags ← divFmasGfx950 check flags inst
-  divFmasRun f true false native flags exec inst d a b c condition false
+    let _ ← divFmasRun f true false native flags g 0 inst d a b c 0 false
+  let flags ← divFmasGfx950 check flags g inst
+  divFmasRun f true false native flags g exec inst d a b c condition false
 
 /-- The gfx950 DIV_FMAS entries, Wave64: `run_gfx950<Width, 64>`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:480-523 @ e74d2436
@@ -1090,11 +1114,13 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fmas.cpp:549-555 @ e74d2436 -/
 def divFmasGfx950EntryWave64 {r : Nat} (f : Format) (native : DivNative r)
     (flags exec inst : BitVec 64) (d a b c : Vector (Vgpr 64) r) (condition : BitVec 64) :
     Except RjError (Vector (Vgpr 64) r × BitVec 32) := do
+  -- Resolving keeps the guest controls (`GuestFp.ofFlags_resolveStrict`), so `g` stays valid.
+  let g := GuestFp.ofFlags flags
   let check (flags : BitVec 64) : Except RjError Unit := do
-    let _ ← divFmasRun f true false native flags 0 inst (divHalf d 0) (divHalf a 0) (divHalf b 0)
-      (divHalf c 0) 0 false
-  let flags ← divFmasGfx950 check flags inst
-  divFmasWave64 f true false native flags exec inst d a b c condition false
+    let _ ← divFmasRun f true false native flags g 0 inst (divHalf d 0) (divHalf a 0)
+      (divHalf b 0) (divHalf c 0) 0 false
+  let flags ← divFmasGfx950 check flags g inst
+  divFmasWave64 f true false native flags g exec inst d a b c condition false
 
 /-- The gfx950 FP16 DIV_FIXUP entries (and their legacy forms), Wave32: `gfx950_fixup_f16` over
 the gfx11 entry with the gfx942 entry as fallback.
@@ -1102,8 +1128,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:737-743 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:753-759 @ e74d2436 -/
 def fixupGfx950HalfEntry (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
     (d a b c : Vector (Vgpr 32) 1) : Except RjError (Vector (Vgpr 32) 1 × BitVec 32) :=
-  fixupGfx950Half (fun fl e i => fixupGfx11Half fl e i d a b c)
-    (fun fl e i => fixupCdna .f16 true fl e i d a b c) flags exec inst
+  fixupGfx950Half (fun fl g e i => fixupGfx11HalfG fl g e i d a b c)
+    (fun fl g e i => fixupCdnaG .f16 true fl g e i d a b c) flags exec inst
 
 /-- The gfx950 FP16 DIV_FIXUP entries (and their legacy forms), Wave64: `gfx950_fixup_f16` over
 the gfx11 Wave64 entry with the gfx942 Wave64 entry as fallback.
@@ -1111,7 +1137,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:745-751 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:761-767 @ e74d2436 -/
 def fixupGfx950HalfEntryWave64 (flags exec inst : BitVec 64) (d a b c : Vector (Vgpr 64) 1) :
     Except RjError (Vector (Vgpr 64) 1 × BitVec 32) :=
-  fixupGfx950Half (fun fl e i => fixupWave64 fixupGfx11Half fl e i d a b c)
-    (fun fl e i => fixupWave64 (fixupCdna .f16 true) fl e i d a b c) flags exec inst
+  fixupGfx950Half (fun fl g e i => fixupWave64 (fun fl => fixupGfx11HalfG fl g) fl e i d a b c)
+    (fun fl g e i => fixupWave64 (fun fl => fixupCdnaG .f16 true fl g) fl e i d a b c) flags exec
+    inst
 
 end RjArith.Amdgpu.Fp.Div
