@@ -186,12 +186,20 @@ def unaryExact (op : UnaryOp) (quietNan rdna3 : Bool) (flags : BitVec 64) (g : G
 
 /-! ## Loose host arithmetic -/
 
-/-- Host `floorf` of FP32 bits (glibc rounds to an integral value, quieting NaNs). -/
-def floorF32 (x : BitVec 32) : BitVec 32 := roundIntegralBits .floor false x false
+/-- `__builtin_truncf`, `__builtin_ceilf` or `__builtin_floorf` of FP32 bits at CPU level 0: the
+integral rounding, with every NaN, signaling ones included, returned unchanged (the pinned
+baseline build expands them inline and passes NaNs through without an FP operation: a signaling
+NaN input of loose gfx12 TRUNC, CEIL or FLOOR comes back as is, while RNDNE and FRACT quiet it).
+Upstream: emulation/rocjitsu/lib/arith/src/math/unary_impl.h:58-69 @ e74d2436 -/
+def hostIntegralF32 (r : IntegralRound) (x : BitVec 32) : BitVec 32 :=
+  if isNaN32 x then x else roundIntegralBits r false x false
+
+/-- Host `floorf` of FP32 bits at CPU level 0 (`hostIntegralF32 .floor`). -/
+def floorF32 (x : BitVec 32) : BitVec 32 := hostIntegralF32 .floor x
 
 /-- The loose value of one operation (`unary_value<Op>`): negative SQRT, RSQ and LOG inputs give
-the default NaN and zero LOG inputs `-∞`; integral rounding (host `truncf`, `ceilf`, `floorf`,
-or the integer nearest-even rounding), FREXP_MANT, host SQRT, `1.0f / x`, `1.0f / sqrtf(x)`,
+the default NaN and zero LOG inputs `-∞`; integral rounding (`hostIntegralF32`, NaNs unchanged,
+or the integer nearest-even rounding, which quiets them), FREXP_MANT, host SQRT, `1.0f / x`, `1.0f / sqrtf(x)`,
 `x - floorf(x)` capped below one; EXP and LOG call glibc `exp2f`/`log2f` (gap G3,
 `notTranslated`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary_impl.h:43-89 @ e74d2436 -/
@@ -200,8 +208,8 @@ def looseValue (op : UnaryOp) (value : BitVec 32) : Except RjError (BitVec 32) :
   else if op == .log && Host.eq .f32 value 0 then pure 0xff800000
   else match op with
     | .frexpMant => pure (frexpMantF32Bits value false)
-    | .trunc => pure (roundIntegralBits .trunc false value false)
-    | .ceil => pure (roundIntegralBits .ceil false value false)
+    | .trunc => pure (hostIntegralF32 .trunc value)
+    | .ceil => pure (hostIntegralF32 .ceil value)
     | .floor => pure (floorF32 value)
     | .rndne => pure (roundIntegralBits .nearest false value false)
     | .sqrt => pure (Host.sqrt .f32 value)
@@ -403,5 +411,17 @@ def unaryEntryWave64 (entry : UnaryEntry) (op : UnaryOp) (flags inst exec : BitV
     (d a : Vgpr 64) : Except RjError (MathResult 64) :=
   unaryEntryCore entry op flags inst exec fun cfg flags g mode =>
     unaryWave64 op cfg flags g exec mode d a
+
+/-! ## Examples -/
+
+/-- Loose TRUNC, CEIL and FLOOR return signaling NaNs unchanged at CPU level 0, while RNDNE and
+FRACT quiet them (pinned binary, gfx12 mode 0: `0x7f800001` and `0xff812345`). -/
+theorem looseNaN_examples :
+    hostIntegralF32 .floor 0x7f800001 = 0x7f800001 ∧
+    hostIntegralF32 .trunc 0xff812345 = 0xff812345 ∧
+    hostIntegralF32 .ceil 0xbf000000 = 0x80000000 ∧
+    (looseValue .rndne 0x7f800001).toOption = some 0x7fc00001 ∧
+    (looseValue .fract 0xff812345).toOption = some 0xffc12345 := by
+  decide +kernel
 
 end RjArith.Amdgpu.Math
