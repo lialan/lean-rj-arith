@@ -152,8 +152,80 @@ def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
         | some a, some b, some c => roundRne f (Exact.fma .nearestEven a b c)
         | _, _, _ => defaultNaN f
 
-/-- `fma` as compiled (`fma_csimp`): the sum through `Exact.addR`. -/
+/-- `fma .f32` on the encodings' bits (`fma_f32_eq`): each operand's class is one mask and
+compare, its value `Format.finiteValueF32`. -/
+def fmaF32 (x y z : BitVec Format.f32.width) : BitVec Format.f32.width :=
+  let xm := x.toNat &&& (2 ^ 31 - 1)
+  let ym := y.toNat &&& (2 ^ 31 - 1)
+  let zm := z.toNat &&& (2 ^ 31 - 1)
+  if ym > 0x7f800000 then y ||| 0x400000
+  else if xm > 0x7f800000 then x ||| 0x400000
+  else if zm > 0x7f800000 then z ||| 0x400000
+  else if (xm == 0x7f800000 && ym == 0) || (xm == 0 && ym == 0x7f800000) then 0xffc00000
+  else
+    let pNeg := decide (2 ^ 31 ≤ x.toNat) != decide (2 ^ 31 ≤ y.toNat)
+    if xm == 0x7f800000 || ym == 0x7f800000 then
+      (if zm == 0x7f800000 && decide (2 ^ 31 ≤ z.toNat) != pNeg then 0xffc00000
+       else if pNeg then 0xff800000 else 0x7f800000)
+    else if zm == 0x7f800000 then z
+    else
+      roundRne .f32 (Exact.addR (Format.f32.manBits + 1) .nearestEven
+        ((Format.finiteValueF32 x.toNat).mul (Format.finiteValueF32 y.toNat))
+        (Format.finiteValueF32 z.toNat))
+
+theorem quiet_f32 (w : BitVec Format.f32.width) :
+    Format.f32.quiet w = if Format.f32.isNaN w then w ||| 0x400000 else w := by
+  simp only [Format.quiet, Format.f32]; rfl
+
+theorem neg_f32 (w : BitVec Format.f32.width) :
+    Format.f32.neg w = decide (2 ^ 31 ≤ w.toNat) := by
+  simp only [Format.neg, Format.f32, Nat.reduceAdd, Bool.true_and, ge_iff_le]
+
+theorem toExact?_f32 (w : BitVec Format.f32.width) (hn : Format.f32.isNaN w = false)
+    (hi : Format.f32.isInf w = false) :
+    Format.f32.toExact? w = some (Format.finiteValueF32 w.toNat) := by
+  simp only [Format.toExact?, Format.isFinite, hn, hi, Bool.not_false, Bool.and_self, ↓reduceIte,
+    Format.finiteValue_f32]
+
+theorem fma_f32_eq (x y z : BitVec Format.f32.width) : fma .f32 x y z = fmaF32 x y z := by
+  have hd : defaultNaN .f32 = 0xffc00000 := rfl
+  have hinf : ∀ b, Format.f32.infBits b = if b then 0xff800000 else 0x7f800000 := by
+    intro b; cases b <;> rfl
+  unfold fma fmaF32
+  simp only [sse, NaNRule.select, List.find?, quiet_f32, neg_f32, hd, hinf, roundRne,
+    round_fma_addR, Format.isNaN_f32, Format.isInf_f32, Format.isZero_f32, Bool.decide_eq_true]
+  by_cases hy : y.toNat &&& (2 ^ 31 - 1) > 0x7f800000
+  · simp [hy]
+  by_cases hx : x.toNat &&& (2 ^ 31 - 1) > 0x7f800000
+  · simp [hy, hx]
+  by_cases hz : z.toNat &&& (2 ^ 31 - 1) > 0x7f800000
+  · simp [hy, hx, hz]
+  simp only [hy, hx, hz, decide_false, ↓reduceIte]
+  have hnan : ∀ w : BitVec Format.f32.width, ¬w.toNat &&& (2 ^ 31 - 1) > 0x7f800000 →
+      Format.f32.isNaN w = false := by
+    intro w h; rw [Format.isNaN_f32]; simpa using h
+  split
+  · rfl
+  split
+  · rfl
+  next h2 =>
+  split
+  · rfl
+  next h3 =>
+  simp only [Bool.or_eq_true, beq_iff_eq, not_or] at h2 h3
+  rw [toExact?_f32 x (hnan x hx) (by rw [Format.isInf_f32]; simpa using h2.1),
+    toExact?_f32 y (hnan y hy) (by rw [Format.isInf_f32]; simpa using h2.2),
+    toExact?_f32 z (hnan z hz) (by rw [Format.isInf_f32]; simpa using h3)]
+
+theorem width_eq_f32 {f : Format} (h : f.isIeee 8 23 127 = true) :
+    f.width = Format.f32.width := by
+  rw [Format.eq_of_isIeee h]; rfl
+
+/-- `fma` as compiled (`fma_csimp`): `fmaF32` for FP32, else the sum through `Exact.addR`. -/
 def fmaImpl (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
+  if h : f.isIeee 8 23 127 then
+    (width_eq_f32 h).symm ▸ fmaF32 (width_eq_f32 h ▸ x) (width_eq_f32 h ▸ y) (width_eq_f32 h ▸ z)
+  else
   match (sse f).select [y, x, z] with
   | some r => r
   | none =>
@@ -172,7 +244,12 @@ def fmaImpl (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
 
 @[csimp] theorem fma_csimp : @fma = @fmaImpl := by
   funext f x y z
-  simp only [fma, fmaImpl, roundRne, round_fma_addR]
+  unfold fmaImpl
+  split
+  · next h =>
+    cases Format.eq_of_isIeee h
+    exact fma_f32_eq x y z
+  · simp only [fma, roundRne, round_fma_addR]
 
 /-- `ldexpf(x, e)`/`ldexp(x, e)` (`__builtin_ldexpf`/`__builtin_ldexp`, glibc `scalbnf`/`scalbn`
 on the oracle host): a NaN gives its quiet copy (glibc returns `x + x`), infinities and zeros are
