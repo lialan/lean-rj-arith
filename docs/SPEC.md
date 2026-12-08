@@ -156,7 +156,7 @@ when FMA is usable, which glibc decides from the CPU `fma` bit alone (no AVX2
 check: `GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2` keeps it), else FMA4, else the
 SSE2 software path (also chosen by `GLIBC_TUNABLES=glibc.cpu.hwcaps=-FMA`).
 Every implementation is correctly rounded, but the NaN results differ: the fma3
-path returns the first NaN of x, y, z, quieted, while the software path can
+path returns the first NaN of y, x, z, quieted, while the software path can
 return another NaN operand and, for double `fma`, the default NaN for
 0 × ∞ + NaN. The reference is defined on the fma3 path;
 `inventory/upstream.lock.json` (`host.libm_dispatch`) records the glibc
