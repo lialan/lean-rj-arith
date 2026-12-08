@@ -83,8 +83,8 @@ Every mirror returns `d` (binary32, or the binary16 half `ALU_HIGH_D` selects) a
 ORed with the call's causes (only FP32 SQRT reports, in FP-status semantics). NaN freedom follows
 docs/SPEC.md §3 and the inventory's `nan_freedom` per entry and mode (`unaryMirror`): mode 0 is
 loose for every entry; mode 1 and mode 7 are NaN-free where the inventory says so, gfx950 mode 1
-per call (when the same call in strict semantics is rejected); every other mode is bit-exact. For
-FP16 only the written half is free.
+per call (when the same call in strict semantics is rejected); every other mode is bit-exact
+(`UnaryFreedom.nanFreeCall`). For 16-bit formats only the written half is free.
 
 The gfx908 FP16 RCP, RSQ, SQRT, EXP and LOG entries (Wave32 and Wave64) are bit-exact in mode 1,
 overriding the inventory's `unknown` (`MODE1_EXACT` in `tools/gen/math_unary_mirrors.py`):
@@ -123,10 +123,28 @@ structure UnaryFreedom where
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-30 @ @SHA@ -/
 def unaryStrictFlags (flags : BitVec 64) : BitVec 64 := (flags &&& ~~~semanticsMask) ||| semStrict
 
+/-- Whether a call with `flags` is NaN-free under `rule`: loose semantics always; best effort per
+`rule.mode1` (`perCall`: when `strictRejects ()`, that is, the same call in strict semantics is
+rejected); Compatibility per `rule.mode7`; every other mode is bit-exact.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-30 @ @SHA@
+Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
+def UnaryFreedom.nanFreeCall (rule : UnaryFreedom) (flags : BitVec 64)
+    (strictRejects : Unit → Bool) : Bool :=
+  let semantics := flags &&& semanticsMask
+  if semantics == semLoose then true
+  else if semantics == semBestEffort then
+    match rule.mode1 with
+    | .loose => true
+    | .perCall => strictRejects ()
+    | .exact => false
+  else if semantics == semCompatibility then rule.mode7 == .loose
+  else false
+
 /-- A unary math mirror: read the status word, the controls, EXEC, `d` and `a`, run the kernel
-`run flags inst exec d a`, and return `d` (elements of `fmt`; for FP16 only the half `ALU_HIGH_D`
-selects is written) with the written lanes free on NaN-free calls (mode 0; modes 1 and 7 per
-`rule`), and the status word ORed with the call's causes.
+`run flags inst exec d a`, and return `d` (elements of `fmt`; for 16-bit formats only the half
+`ALU_HIGH_D` selects is written) with the written lanes (16-bit: the written half) free on
+NaN-free calls (`UnaryFreedom.nanFreeCall`: mode 0; modes 1 and 7 per `rule`), and the status
+word ORed with the call's causes.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:140-191 @ @SHA@
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
 def unaryMirror {n : Nat} (fmt : ElemFormat) (status : String) (rule : UnaryFreedom)
@@ -138,22 +156,14 @@ def unaryMirror {n : Nat} (fmt : ElemFormat) (status : String) (rule : UnaryFree
   let d ← f.vgpr "d" n
   let a ← f.vgpr "a" n
   let r ← run f.flags inst exec d a
-  let semantics := f.flags &&& semanticsMask
-  let looseCall :=
-    if semantics == semLoose then true
-    else if semantics == semBestEffort then
-      match rule.mode1 with
-      | .loose => true
-      | .perCall =>
-        match run (unaryStrictFlags f.flags) inst exec d a with
-        | .error _ => true
-        | .ok _ => false
-      | .exact => false
-    else if semantics == semCompatibility then rule.mode7 == .loose
-    else false
-  let element : Nat := if fmt == .f16 && inst &&& aluHighD != 0 then 1 else 0
+  let nanFree := rule.nanFreeCall f.flags fun _ =>
+    match run (unaryStrictFlags f.flags) inst exec d a with
+    | .error _ => true
+    | .ok _ => false
+  let half := fmt.width == 16
+  let element : Nat := if half && inst &&& aluHighD != 0 then 1 else 0
   let free : Freedom n :=
-    if looseCall then Freedom.written r.written fun e => fmt != .f16 || e == element
+    if nanFree then Freedom.written r.written fun e => !half || e == element
     else Freedom.exact
   let out : OutOperand n := { name := "d", layout := ⟨fmt, 1⟩, rep := #v[r.d], free }
   return ⟨n, [.vgprs out, .status status (old ||| r.causes)]⟩
