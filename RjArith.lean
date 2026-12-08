@@ -14,6 +14,7 @@ import RjArith.Float.Status
 import RjArith.Float.Exact
 import RjArith.Float.Unpacked
 import RjArith.Float.Round
+import RjArith.Float.RoundTheory
 import RjArith.Float.Host
 import RjArith.Float.Narrow
 import RjArith.Float.Convert
