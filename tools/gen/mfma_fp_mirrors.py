@@ -275,7 +275,7 @@ def nanFree (flags : BitVec 64) (compatLoose : Bool) : Bool :=
 
 /-- The result `d` of `r` VGPRs of `fmt` elements: every element is free in every lane (matrix
 forms ignore EXEC) when the loose model produced it and `nanFree` holds, otherwise all are exact.
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_mfma.h:88-92 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_mfma.h:370-385 @ e74d2436 -/
 def out {r : Nat} (fmt : ElemFormat) (flags : BitVec 64) (compatLoose : Bool) (o : Mfma.Out r) :
     MirrorOut :=
   let free : Freedom 64 :=
