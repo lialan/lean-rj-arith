@@ -6,14 +6,16 @@ import RjArith.Core.Basic
 
 The coefficient and correction tables of `math/{rcp,rsq,sqrt,exp,log}_model.h`, copied verbatim
 (docs/SPEC.md §5, requirement 3) as flat literal vectors: two-dimensional arrays and arrays of
-structures keep their C element order. `tools/check_lean_tables.py` checks every table against
-the pinned upstream array. These are the canonical copies: `RjArith.Amdgpu.Math.Models`
-evaluates the models from them.
+structures keep their C element order. The constants written inline in the LOG near-one paths
+(`near_one_negative`'s `c1`..`c3` as `{upper, lower}` pairs, `near_one_positive`'s per-row
+arrays) are tables here too. `tools/check_lean_tables.py` checks every table against the pinned
+upstream source. These are the canonical copies: `RjArith.Amdgpu.Math.Models` evaluates the
+models from them.
 Upstream: emulation/rocjitsu/lib/arith/src/math/rcp_model.h:26-339 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/rsq_model.h:27-350 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/sqrt_model.h:34-111 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/exp_model.h:23-39 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:26-44 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:26-96 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Math.Tables
 
@@ -710,5 +712,33 @@ def logCoefficients : Vector Nat 132 := #v[
   1024560488, 6246298, 3223482, 270890, 1049346329, 6147160, 3121894, 258238, 47667912, 11735350,
   11363743, 1719989
 ]
+
+/-- `near_one_negative`'s `c1` (`upper ? 12102221 : 12102203`): `{upper, lower}`.
+Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:61 @ e74d2436 -/
+def logNearOneNegativeC1 : Vector Nat 2 := #v[12102221, 12102203]
+
+/-- `near_one_negative`'s `c2` (`upper ? 12097323 : 12101979`): `{upper, lower}`.
+Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:62 @ e74d2436 -/
+def logNearOneNegativeC2 : Vector Nat 2 := #v[12097323, 12101979]
+
+/-- `near_one_negative`'s `c3` (`upper ? 2088428 : 2035248`): `{upper, lower}`.
+Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:63 @ e74d2436 -/
+def logNearOneNegativeC3 : Vector Nat 2 := #v[2088428, 2035248]
+
+/-- `near_one_positive`'s `constants[]`, per row (Q35).
+Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:93 @ e74d2436 -/
+def logNearOnePositiveConstants : Vector Nat 3 := #v[0, 192, 2856]
+
+/-- `near_one_positive`'s `linears[]`, per row.
+Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:94 @ e74d2436 -/
+def logNearOnePositiveLinears : Vector Nat 3 := #v[12102203, 12102186, 12102072]
+
+/-- `near_one_positive`'s `quadratics[]`, per row.
+Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:95 @ e74d2436 -/
+def logNearOnePositiveQuadratics : Vector Nat 3 := #v[12102094, 12097614, 12084310]
+
+/-- `near_one_positive`'s `cubics[]`, per row.
+Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:96 @ e74d2436 -/
+def logNearOnePositiveCubics : Vector Nat 3 := #v[1999052, 1948887, 1883467]
 
 end RjArith.Amdgpu.Math.Tables

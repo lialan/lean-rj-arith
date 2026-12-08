@@ -10,8 +10,8 @@ bit-exact modes, translated over `Nat`/`Int` with the upstream integer widths ma
 
 - the empirical RDNA3/4 EXP, LOG, RCP, RSQ and SQRT models (`math/{exp,log,rcp,rsq,sqrt}_model.h`):
   staged fixed-point polynomials plus sparse one-ULP correction tables. The coefficient and
-  correction tables are the verbatim copies of `RjArith.Amdgpu.Math.Tables`; the binary searches
-  are the upstream lower bounds.
+  correction tables and the LOG near-one constants are the verbatim copies of
+  `RjArith.Amdgpu.Math.Tables`; the binary searches are the upstream lower bounds.
 - integral rounding (`common/round_integral.h`) and FREXP_MANT (`math/unary_impl.h`).
 - the FP16 encodings used by the FP16 paths: `f16_to_float`, `float_to_f16`
   (`common/float_encoding.h`) and `half_fma_narrow` (`fp/half_fma_scalar.h`).
@@ -107,9 +107,10 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:58-84 @ e74d2436 -/
 def logNearOneNegative (bits : BitVec 32) : BitVec 32 :=
   let k := (0x3f800000 - bits).toNat
   let upper := k ≥ 0x20000
-  let c1 := if upper then 12102221 else 12102203
-  let c2 := if upper then 12097323 else 12101979
-  let c3 := if upper then 2088428 else 2035248
+  let pick (t : Vector Nat 2) : Nat := t.getD (if upper then 0 else 1) 0
+  let c1 := pick Tables.logNearOneNegativeC1
+  let c2 := pick Tables.logNearOneNegativeC2
+  let c3 := pick Tables.logNearOneNegativeC3
   let width := bitLen k
   let normalization := if width < 18 then 4 * ((18 - width) / 4) else 0
   let linearShift := 14 - normalization
@@ -134,10 +135,10 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/log_model.h:90-117 @ e74d2436 -/
 def logNearOnePositive (bits : BitVec 32) : BitVec 32 :=
   let i := (bits - 0x3f800000).toNat
   let row := if i < 0x10000 then 0 else if i < 0x20000 then 1 else 2
-  let constant := [0, 192, 2856].getD row 0
-  let linearC := [12102203, 12102186, 12102072].getD row 0
-  let quadraticC := [12102094, 12097614, 12084310].getD row 0
-  let cubicC := [1999052, 1948887, 1883467].getD row 0
+  let constant := Tables.logNearOnePositiveConstants.getD row 0
+  let linearC := Tables.logNearOnePositiveLinears.getD row 0
+  let quadraticC := Tables.logNearOnePositiveQuadratics.getD row 0
+  let cubicC := Tables.logNearOnePositiveCubics.getD row 0
   let width := bitLen i
   let normalization := if row = 0 then 4 * ((18 - width) / 4) else 0
   let normalized := i * 2 ^ normalization
