@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: MIT
-import RjArith.Amdgpu.Fp.Fma
+import RjArith.Amdgpu.Fp.Mixed
+import RjArith.Float.Half
 
 /-!
 # Graphics rounding helpers
 
-The FP16 encoding helpers of `common/float_encoding.h` (`f16_to_float`, `float_to_f16`) and
-`half_fma_clamp`, and the inherited compensated rounding of `graphics/rounding.h` that gfx10
-interpolation and the BVH kernel use, in specification form:
+The inherited compensated rounding of `graphics/rounding.h` that gfx10 interpolation and the
+BVH kernel use, in specification form:
 
 - upstream's FP64 TwoSum with a round-to-odd residual (`add_exact`, `round_to_odd`, which uses
   libm `nextafter`) followed by `narrow_f32_bits` is the FP64 round-to-odd value of the exact
@@ -20,42 +20,12 @@ interpolation and the BVH kernel use, in specification form:
   `RjArith.Float.Host`.
 
 These primitives are not in the shared Float layer; they live here, owned by the graphics unit.
+FP16 encodings are the shared ones: `RjArith.Float.Half.floatToF16`,
+`RjArith.Amdgpu.Fp.Mixed.f16ToF32Bits` and `RjArith.Amdgpu.Fp.Mixed.halfFmaClamp`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/rounding.h:1-289 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-77 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Graphics
 open RjArith.Float
-
-/-! ## FP16 encodings -/
-
-/-- Widen FP16 bits to FP32 exactly (`f16_to_float`): NaN payloads move up 13 bits without
-quieting.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-41 @ e74d2436 -/
-def f16ToF32 (h : BitVec 16) : BitVec 32 :=
-  if h &&& 0x7c00 == 0x7c00 then
-    ((h &&& 0x8000).setWidth 32 <<< 16) ||| 0x7f800000 ||| ((h &&& 0x3ff).setWidth 32 <<< 13)
-  else (round .f32 {} (Format.f16.finiteValue h)).bits
-
-/-- FP32 to FP16, nearest even (`float_to_f16`): finite overflow gives infinity, or the largest
-finite value when `saturate`; NaNs keep the top ten payload bits without quieting (a payload
-that truncates to zero becomes 1).
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:43-77 @ e74d2436 -/
-def floatToF16 (v : BitVec 32) (saturate : Bool := false) : BitVec 16 :=
-  if v &&& 0x7f800000 == 0x7f800000 then
-    let sign : BitVec 16 := (v >>> 16).setWidth 16 &&& 0x8000
-    let fraction := v &&& 0x7fffff
-    let payload : BitVec 16 := (fraction >>> 13).setWidth 16
-    sign ||| 0x7c00 ||| (if fraction == 0 then 0 else if payload == 0 then 1 else payload)
-  else
-    (round .f16 { overflow := if saturate then .saturate else .ieee }
-      (Format.f32.finiteValue v)).bits
-
-/-- Clamp FP16 bits to [0, 1], NaNs to `+0` (`half_fma_clamp`).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:74-77 @ e74d2436 -/
-def halfFmaClamp (v : BitVec 16) : BitVec 16 :=
-  if v &&& 0x8000 != 0 || v &&& 0x7fff > 0x7c00 then 0
-  else if v > 0x3c00 then 0x3c00
-  else v
 
 /-- Whether FP32 bits are infinite or NaN. -/
 def nonfiniteF32 (v : BitVec 32) : Bool := v &&& 0x7fffffff ≥ 0x7f800000
@@ -150,18 +120,13 @@ def fmaF32ToF16Nearest (a b c : BitVec 32) (rounding : RoundingMode)
          else if Host.gt .f64 value 0x3ff0000000000000 then 0x3ff0000000000000 else value)
       else value
     if Format.f64.isFinite value then roundF16 (Format.f64.finiteValue value) rounding fp16Ovfl
-    else floatToF16 (Host.f64ToF32 value)
+    else Half.floatToF16 (Host.f64ToF32 value)
 
 /-! ## Examples -/
 
-/-- FP16 widening and narrowing (subnormals, ties, saturation, NaN payloads), the graphics
-rounding helpers' directed rounding and zero signs. -/
+/-- The graphics rounding helpers' directed rounding and zero signs, and the FP16 FMA's
+saturation and NaN narrowing. -/
 theorem rounding_examples :
-    f16ToF32 0x0001 = 0x33800000 ∧ f16ToF32 0x7c01 = 0x7f802000 ∧ f16ToF32 0xbc00 = 0xbf800000 ∧
-    floatToF16 0x3f800000 = 0x3c00 ∧ floatToF16 0x477ff000 = 0x7c00 ∧
-    floatToF16 0x477ff000 true = 0x7bff ∧ floatToF16 0x7f800001 = 0x7c01 ∧
-    floatToF16 0xff802000 = 0xfc01 ∧ floatToF16 0x33000000 = 0x0000 ∧
-    floatToF16 0x33000001 = 0x0001 ∧
     addF32 .nearestEven 0x3f800000 0xbf800000 = 0 ∧ addF32 .towardNeg 0x3f800000 0xbf800000 =
       0x80000000 ∧ addF32 .towardZero 0x3f800000 0x33800000 = 0x3f800000 ∧
     addF32 .towardPos 0x3f800000 0x33800000 = 0x3f800001 ∧

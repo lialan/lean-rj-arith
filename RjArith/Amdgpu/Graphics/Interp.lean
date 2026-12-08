@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
-import RjArith.Amdgpu.Graphics.MixedFma
+import RjArith.Amdgpu.Graphics.Rounding
 
 /-!
 # Parameter interpolation
@@ -16,9 +16,9 @@ import RjArith.Amdgpu.Graphics.MixedFma
 
 The RDNA3/RDNA4 forms evaluate host `fmaf` per lane at CPU level 0 and hand guest-controlled
 calls (any guest rounding or denormal control) and, in the exact modes, a Wave32 block with a NaN
-result (FP32) or a nonfinite source (FP16) to the mixed FMA entries (`interpGuest`,
-`RjArith.Amdgpu.Graphics.mixedFmaEntry`). gfx10 calls the mixed FMA entries for loose
-nearest-even work and for exact `P2_F16`, and the compensated FP64 models of
+result (FP32) or a nonfinite source (FP16) to the gfx11 mixed FMA entries (`interpGuest`,
+`RjArith.Amdgpu.Fp.Mixed.mixedFmaEntry`). gfx10 calls the gfx11 mixed FMA lane for loose
+nearest-even work and the entries for exact `P2_F16`, and the compensated FP64 models of
 `graphics/rounding.h` (`RjArith.Amdgpu.Graphics.fmaF32`, `fmaF32ToF16Nearest`) otherwise.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp32.cpp:1-165 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:1-340 @ e74d2436
@@ -56,9 +56,9 @@ def interpGuest (p2 half rtz : Bool) (flags mode : BitVec 64) (exec : BitVec 32)
   let flags := if rtz then (flags &&& ~~~fpRoundMask) ||| fpRoundZero else flags
   let mode := if half then mode ||| mixF16A ||| (if p2 then 0 else mixF16C) else mode
   if half && p2 then
-    let dst : MixDst := if mode &&& aluHighD != 0 then .high else .low
-    mixedFmaEntry dst flags (mode &&& ~~~aluHighD) exec d av b cv
-  else mixedFmaEntry .float flags mode exec d av b cv
+    let dst : Fp.Mixed.MixedDst := if mode &&& aluHighD != 0 then .high else .low
+    Fp.Mixed.mixedFmaEntry dst .gfx11 flags exec (mode &&& ~~~aluHighD) d av b cv
+  else Fp.Mixed.mixedFmaEntry .float .gfx11 flags exec mode d av b cv
 
 /-! ## RDNA3/RDNA4 FP32 interpolation (`interp32.cpp`) -/
 
@@ -129,17 +129,17 @@ def interp16RtzFloat (a b c : BitVec 32) : BitVec 32 :=
     (round .f32 { mode := .towardZero } (Exact.fma .towardZero (Format.f32.finiteValue a)
       (Format.f32.finiteValue b) (Format.f32.finiteValue c))).bits
 
-/-- `interp16_rtz_half`: `mixedFmaSpecial` for nonfinite sources, else the exact `a * b + c`
-rounded toward zero to binary16 (overflow gives the largest finite value); CLAMP maps NaNs to
-`+0`.
+/-- `interp16_rtz_half`: `Fp.Mixed.mixedFmaSpecial` for nonfinite sources, else the exact
+`a * b + c` rounded toward zero to binary16 (overflow gives the largest finite value); CLAMP maps
+NaNs to `+0`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:50-72 @ e74d2436 -/
 def interp16RtzHalf (a b c : BitVec 32) (clamp : Bool) : BitVec 16 :=
   let result : BitVec 16 :=
-    if nonfiniteF32 a || nonfiniteF32 b || nonfiniteF32 c then mixedFmaSpecial a b c
+    if nonfiniteF32 a || nonfiniteF32 b || nonfiniteF32 c then Fp.Mixed.mixedFmaSpecial a b c
     else
       (round .f16 { mode := .towardZero } (Exact.fma .towardZero (Format.f32.finiteValue a)
         (Format.f32.finiteValue b) (Format.f32.finiteValue c))).bits
-  if clamp then halfFmaClamp result else result
+  if clamp then Fp.Mixed.halfFmaClamp result else result
 
 /-- Replace the FP16 half of `old` at bit `shift` (0 or 16) by `h`. -/
 def writeHalf (old : BitVec 32) (h : BitVec 16) (shift : Nat) : BitVec 32 :=
@@ -170,9 +170,9 @@ def interp16Lane (p2 rtz exact : Bool) (flags mode : BitVec 64) (old x y z : Bit
         let v := clampOut v
         if rtz && Format.f32.isFinite v then
           (round .f16 { mode := .towardZero } (Format.f32.finiteValue v)).bits
-        else floatToF16 v g.fp16Ovfl
+        else Half.floatToF16 v g.fp16Ovfl
       else if rtz then interp16RtzHalf x y z clamp
-      else mixedFmaHalfValue x y z clamp (GuestFp.ofFlags (flags &&& fp16Ovfl))
+      else Fp.Mixed.mixedFmaHalfValue x y z clamp (GuestFp.ofFlags (flags &&& fp16Ovfl))
     writeHalf old h (if mode &&& aluHighD != 0 then 16 else 0)
   else clampOut (if rtz && exact then interp16RtzFloat x y z else Host.fma .f32 x y z)
 
@@ -195,8 +195,8 @@ def interp16 (p2 rtz : Bool) (flags mode : BitVec 64) (exec : BitVec 32) (d a b 
     if mode &&& bit != 0 then v ^^^ 0x80000000 else v
   let sources := Vector.ofFn fun i : Fin 32 =>
     let quad := quadBase i.val
-    let x := f16ToF32 ((a.lane (quad + if p2 then 2 else 1) >>> sa).setWidth 16)
-    let z := if p2 then c[i] else f16ToF32 ((c.lane quad >>> sc).setWidth 16)
+    let x := Fp.Mixed.f16ToF32Bits ((a.lane (quad + if p2 then 2 else 1) >>> sa).setWidth 16)
+    let z := if p2 then c[i] else Fp.Mixed.f16ToF32Bits ((c.lane quad >>> sc).setWidth 16)
     (neg x aluNegA, neg b[i] aluNegB, neg z aluNegC)
   let nonfinite := laneMask fun i : Fin 32 =>
     let (x, y, z) := sources[i]
@@ -297,10 +297,11 @@ def unfusedMadF32Gfx1010 (a b c : BitVec 32) (rounding : RoundingMode) (ieee : B
       if sum.sig == 0 then (if rounding == .towardNeg then 0x80000000 else 0)
       else flushDenormF32 (narrowF32 sum false rounding)
 
-/-- The mixed FMA entry family a gfx10 wave calls for exact `P2_F16` (MIXLO/MIXHI of the wave's
-width): `mixedFmaEntry` (Wave32) or `mixedFmaEntryWave64`. -/
+/-- The gfx11 mixed FMA entry family a gfx10 wave calls for exact `P2_F16` (MIXLO/MIXHI of the
+wave's width): `Fp.Mixed.mixedFmaEntry` (Wave32) or `Fp.Mixed.mixedFmaEntryWave64`, taking
+the destination, the guest flags, EXEC and the instruction controls. -/
 abbrev MixEntry (n : Nat) :=
-  MixDst → BitVec 64 → BitVec 64 → BitVec n → Vgpr n → Vgpr n → Vgpr n → Vgpr n →
+  Fp.Mixed.MixedDst → BitVec 64 → BitVec n → BitVec 64 → Vgpr n → Vgpr n → Vgpr n → Vgpr n →
     Except RjError (Vgpr n)
 
 /-- `interpolate<Op, Lanes, Qualified, Unfused>` at CPU level 0 for a wave of `n` lanes.
@@ -309,7 +310,7 @@ entries are loose-only (`loose_only`), loose unless Compatibility was requested.
 controls (source-2 modifiers are ignored except for `P1LV` and `P2_F16`), FP16 input-denormal
 encoding 3, FP-status semantics (qualified, fused) are rejected; an empty EXEC changes nothing.
 Exact qualified `P2_F16` is the mixed FMA entry (`mix`) on the stage's mixed controls. Otherwise,
-per active lane: loose nearest-even work is the mixed FMA lane (`mixedFmaLane`, FP16 into a
+per active lane: loose nearest-even work is the gfx11 mixed FMA lane (`mixedFmaLane`, FP16 into a
 zeroed low half, without CLAMP for FP32) with the arithmetic flags (no output flushing for
 `P2_F16`); `MOV` copies A; directed or exact work is `fmaF32ToF16Nearest` (`P2_F16`),
 `unfusedMadF32Gfx1010` (exact gfx1010) or `fmaF32` on the stage's sources (FP16 coefficients
@@ -344,7 +345,7 @@ def interpGfx10 {n : Nat} (stage : InterpStage) (qualified unfused : Bool) (mix 
     (if half then mixF16A else 0) ||| (if halfC then mixF16C else 0) |||
     (if halfC && highA then aluHighC else 0)
   if halfOut && qualified && !loose then
-    return ← mix (if mode &&& aluHighD != 0 then .high else .low) flags mixedMode exec d a b c
+    return ← mix (if mode &&& aluHighD != 0 then .high else .low) flags exec mixedMode d a b c
   let g := GuestFp.ofFlags flags
   -- `native`: the mixed FMA entries with the arithmetic flags (Loose has no guest rounding).
   let native := stage != .mov && loose && flags &&& fpRoundMask == 0
@@ -354,7 +355,7 @@ def interpGfx10 {n : Nat} (stage : InterpStage) (qualified unfused : Bool) (mix 
   let halfInput (bits : BitVec 32) : BitVec 32 :=
     let v : BitVec 16 := (bits >>> (if highA then 16 else 0)).setWidth 16
     let v := if g.flushInF16.getD false && v &&& 0x7c00 == 0 then v &&& 0x8000 else v
-    f16ToF32 v
+    Fp.Mixed.f16ToF32Bits v
   let clamp := mode &&& aluClamp != 0
   let outputFlags := if unfused then flags ||| fpFlushOutputDenormals else flags
   let omod := omodField (rdna3OutputModifiers (GuestFp.ofFlags outputFlags) mode)
@@ -366,8 +367,8 @@ def interpGfx10 {n : Nat} (stage : InterpStage) (qualified unfused : Bool) (mix 
       let z := aluInputBits (if halfC then halfInput c[i] else c[i]) (mode >>> 2)
       let value : BitVec 32 :=
         if native then
-          mixedFmaLane (if halfOut then .low else .float) (isExact arithmetic) ga nativeMode 0
-            a[i] b[i] c[i]
+          Fp.Mixed.mixedFmaLane (if halfOut then .low else .float) .gfx11 arithmetic ga
+            nativeMode 0 a[i] b[i] c[i]
         else if halfOut then
           (fmaF32ToF16Nearest x (aluInputBits y 0 g.flushIn) (aluInputBits z 0 g.flushIn)
             g.rounding clamp g.fp16Ovfl (!g.dx10ClampOff)).setWidth 32
@@ -380,17 +381,19 @@ def interpGfx10 {n : Nat} (stage : InterpStage) (qualified unfused : Bool) (mix 
         let value := scaleOmodF32Bits value omod g.rounding
         if clamp then clampF32Bits value g.dx10ClampOff else value
 
-/-- The gfx10 Wave32 entries: `interpGfx10` with the Wave32 mixed FMA entries.
+/-- The gfx10 Wave32 entries: `interpGfx10` with the gfx11 Wave32 mixed FMA entries.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:331-337 @ e74d2436 -/
 def interpGfx10Entry (stage : InterpStage) (qualified unfused : Bool) (flags mode : BitVec 64)
     (exec : BitVec 32) (d a b c : Vgpr 32) : Except RjError (Vgpr 32) :=
-  interpGfx10 stage qualified unfused mixedFmaEntry flags mode exec d a b c
+  interpGfx10 stage qualified unfused (fun dst => Fp.Mixed.mixedFmaEntry dst .gfx11) flags mode
+    exec d a b c
 
-/-- The gfx10 Wave64 entries: `interpGfx10` with the Wave64 mixed FMA entries.
+/-- The gfx10 Wave64 entries: `interpGfx10` with the gfx11 Wave64 mixed FMA entries.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:339-345 @ e74d2436 -/
 def interpGfx10EntryWave64 (stage : InterpStage) (qualified unfused : Bool)
     (flags mode exec : BitVec 64) (d a b c : Vgpr 64) : Except RjError (Vgpr 64) :=
-  interpGfx10 stage qualified unfused mixedFmaEntryWave64 flags mode exec d a b c
+  interpGfx10 stage qualified unfused (fun dst => Fp.Mixed.mixedFmaEntryWave64 dst .gfx11) flags
+    mode exec d a b c
 
 /-! ## Examples -/
 
