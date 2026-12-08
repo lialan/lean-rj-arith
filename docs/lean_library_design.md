@@ -366,8 +366,9 @@ decodes it (`extend8`, an FP decoder).
   `exactProductFactor?`) and run a step with finite operands as one exact operation and one
   rounding: `fmaChainDec_eq` and `nanFmaChainDec_eq` prove the fused chains equal to
   `fmaChain`/`nanFmaChain`; the unfused `MulAddOrder.stepDec` is valid because
-  `exactProductFactor?` admits only factors whose products are exact in binary32, which is not
-  proved but checked by `check_wmma1250_fastpath`.
+  `exactProductFactor?` admits only factors whose products are exact in binary32
+  (`roundRne_mul_exactProductFactor`), and `MulAddOrder.stepDec_eq`/`mulAddChainDec_eq` prove it
+  equal to `mulAddChain`; `check_wmma1250_fastpath` remains as a compiled smoke test.
 - **CDNA dense MFMA (Wave64, `src/mfma/layout.h`).** `MfmaShape` (`m`, `k`, `batch`) with
   `multirows`, `blocksPerReg`, `perLane`, `outRegs`; `mfmaOutput` and its inverse
   `mfmaOutputCoord`; `mfmaSourceLane`/`mfmaSourceLocal`/`mfmaInputIndex` (`mfma_input_index`) for

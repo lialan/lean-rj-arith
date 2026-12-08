@@ -79,8 +79,8 @@ scripts/run_exhaustive.sh build/oracle/conversion_basic rj_arith_v_cvt_off_f32_i
   rj_arith_v_sat_pk4_i4_i8_w32 rj_arith_v_cvt_norm_i16_f16_w64
 # FP16 LOG/EXP (gap G2) against the upstream FNV digests of hardware captures.
 lake exe check_half_log_exp_digests
-# The decode-once multiply-add step of the gfx1250 WMMA kernels (unproved) against the reference
-# step.
+# The decode-once multiply-add step of the gfx1250 WMMA kernels against the reference step in
+# compiled code (proved equal: MulAddOrder.stepDec_eq).
 lake exe check_wmma1250_fastpath
 python3 -I tools/tests/test_check_lean_tables.py
 python3 -I tools/check_lean_tables.py "$RJ"
