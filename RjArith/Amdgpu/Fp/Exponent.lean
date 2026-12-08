@@ -20,6 +20,17 @@ V_LDEXP_F32/F64/F16 and V_FREXP_EXP_I32_F32/I32_F64/I16_F16 for gfx11 (`rdna3`, 
   turns DX10 clamping off.
 - FREXP_EXP is the exponent of `frexp`: zero for zeros, infinities, NaNs and flushed subnormals.
 
+The FP16 FREXP_EXP entries (`frexp_exp_i16_f16`, Wave32 and Wave64, gfx11 and gfx12) are checked
+exhaustively by `oracle/exhaustive/frexp_exp_i16_f16.c`: all 65,536 inputs per semantics mode,
+input flushing and HIGH_A/HIGH_D selection (202,752 records). From the repository root, with `RJ`
+and `BUILD` as for `scripts/ci.sh`:
+```
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/exhaustive/frexp_exp_i16_f16.c "$BUILD/lib/arith/src/librj_arith.a" \
+  "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/frexp_exp_i16_f16
+build/oracle/frexp_exp_i16_f16 | lake exe rjtest -
+```
+
 Upstream also selects SIMD paths by the CPU level in `flags`; the CPU-level-0 model ignores them
 (upstream's loose FP16 LDEXP at levels ≥ V4 uses `ldexp_rounded`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:18-306 @ e74d2436
