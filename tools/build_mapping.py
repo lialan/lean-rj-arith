@@ -1223,6 +1223,7 @@ def nan_freedom_mode1(db, src, e):
 # ---------------------------------------------------------------- upstream source scans
 EXACT_SEM = {'BIT_EXACT_STRICT', 'BIT_EXACT_STRICT_WITH_FP_STATUS'}
 RESOLVER_CALL = re.compile(r'\b(resolve_compatibility|loose_only)\s*\(')
+STATUS_ONLY = re.compile(r'\breports_fp_status\s*\(\s*(?:rocjitsu::arith::)?\Z')
 SEM_LITERAL = re.compile(r'RJ_ARITH_SEMANTICS_(\w+)')
 NAN_TERM = re.compile(r'\b-?[sq]?NaNs?\b|\bquiet')
 NAN_PIECE_SPLIT = re.compile(r';\s*|\.\s+|,\s+(?=(?:and|whereas|while)\b)')
@@ -1295,7 +1296,9 @@ class SourceIndex:
 
     def resolver_sites(self, fids):
         """[(file:line, frozenset of semantics literals or {'?'})] of resolve_compatibility and
-        loose_only calls in the given functions (validation.h, which defines them, excluded)."""
+        loose_only calls in the given functions (validation.h, which defines them, excluded).
+        A call that is the argument of reports_fp_status only decides FP-status reporting, not
+        the arithmetic path (div_fixup.cpp:246, :712), and is skipped."""
         sites = []
         for fid in sorted(fids):
             if self.functions[fid]['defined_file'].endswith('common/validation.h'):
@@ -1306,6 +1309,8 @@ class SourceIndex:
                 starts.append((len(text), line))
                 text += code + '\n'
             for m in RESOLVER_CALL.finditer(text):
+                if STATUS_ONLY.search(text, max(0, m.start() - 80), m.start()):
+                    continue
                 depth, k = 1, m.end()
                 while k < len(text) and depth:
                     depth += {'(': 1, ')': -1}.get(text[k], 0)

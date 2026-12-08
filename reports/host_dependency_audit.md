@@ -101,7 +101,7 @@ A call is NaN-free when it executes the loose model; its written floating-point 
 | 1 | 675 / 4,064 (16.6%) | 151 / 4,064 (3.7%) | 3,151 / 4,064 (77.5%) | 87 / 4,064 (2.1%) |
 | 2 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 3 | - | - | 4,064 / 4,064 (100.0%) | - |
-| 7 | 504 / 4,064 (12.4%) | - | 3,457 / 4,064 (85.1%) | 103 / 4,064 (2.5%) |
+| 7 | 506 / 4,064 (12.5%) | - | 3,457 / 4,064 (85.1%) | 101 / 4,064 (2.5%) |
 
 Rules behind the written mode-1 and mode-7 values (none is written only with a rule):
 
@@ -112,7 +112,7 @@ Rules behind the written mode-1 and mode-7 values (none is written only with a r
 | 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
 | 1 | per-call | `strict-fallback` | 40 / 4,064 (1.0%) |
 | 1 | unknown | `closure-differs` | 87 / 4,064 (2.1%) |
-| 7 | loose | `probe-loose` | 59 / 4,064 (1.5%) |
+| 7 | loose | `probe-loose` | 61 / 4,064 (1.5%) |
 | 7 | loose | `static-best-effort` | 22 / 4,064 (0.5%) |
 | 7 | loose | `static-loose` | 423 / 4,064 (10.4%) |
 | 7 | none | `helper-strict` | 329 / 4,064 (8.1%) |
@@ -120,7 +120,6 @@ Rules behind the written mode-1 and mode-7 values (none is written only with a r
 | 7 | unknown | `best-effort-only` | 4 / 4,064 (0.1%) |
 | 7 | unknown | `closure-differs` | 15 / 4,064 (0.4%) |
 | 7 | unknown | `dedicated` | 30 / 4,064 (0.7%) |
-| 7 | unknown | `helper-mixed` | 2 / 4,064 (0.0%) |
 | 7 | unknown | `static-best-effort-differs` | 6 / 4,064 (0.1%) |
 | 7 | unknown | `static-loose-differs` | 46 / 4,064 (1.1%) |
 

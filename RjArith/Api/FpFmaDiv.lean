@@ -1024,10 +1024,10 @@ def rj_arith_v_div_fixup_f16_w32_gfx942 : Mirror :=
   fixupHalfMirror32 "fp_status" [0, 1, 7] [] (Fp.Div.fixupCdna .f16 true)
 
 /-- `V_DIV_FIXUP_F16`, gfx942, Wave64: `Fp.Div.fixupWave64 (Fp.Div.fixupCdna .f16 true)`; NaN-free:
-loose in modes 0, 1.
+loose in modes 0, 1, 7.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:557-562 @ e74d2436 -/
 def rj_arith_v_div_fixup_f16_w64_gfx942 : Mirror :=
-  fixupHalfMirror64 "fp_status" [0, 1] [] (Fp.Div.fixupWave64 (Fp.Div.fixupCdna .f16 true))
+  fixupHalfMirror64 "fp_status" [0, 1, 7] [] (Fp.Div.fixupWave64 (Fp.Div.fixupCdna .f16 true))
 
 /-- `V_DIV_FIXUP_F16`, gfx1250, Wave32: `Fp.Div.fixupCdna .f16 false`; NaN-free: loose in modes 0,
 1, 7.
@@ -1076,10 +1076,10 @@ def rj_arith_v_div_fixup_legacy_f16_w32 : Mirror :=
   fixupHalfMirror32 "trapsts" [0, 1, 7] [] (Fp.Div.fixupCdna .f16 true)
 
 /-- `V_DIV_FIXUP_LEGACY_F16`, Wave64: `Fp.Div.fixupWave64 (Fp.Div.fixupCdna .f16 true)`; NaN-free:
-loose in modes 0, 1.
+loose in modes 0, 1, 7.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_fixup.cpp:630-636 @ e74d2436 -/
 def rj_arith_v_div_fixup_legacy_f16_w64 : Mirror :=
-  fixupHalfMirror64 "trapsts" [0, 1] [] (Fp.Div.fixupWave64 (Fp.Div.fixupCdna .f16 true))
+  fixupHalfMirror64 "trapsts" [0, 1, 7] [] (Fp.Div.fixupWave64 (Fp.Div.fixupCdna .f16 true))
 
 /-- `V_DIV_FIXUP_F16`, gfx950, Wave32: `Fp.Div.fixupGfx950HalfEntry`; NaN-free: loose in mode 0; per
 call in mode 1.

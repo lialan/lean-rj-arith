@@ -3352,7 +3352,7 @@
   {
    "name": "host_dependency_audit:free.m7.loose",
    "report": "host_dependency_audit",
-   "numerator": 504,
+   "numerator": 506,
    "denominator": 4064
   },
   {
@@ -3364,7 +3364,7 @@
   {
    "name": "host_dependency_audit:free.m7.unknown",
    "report": "host_dependency_audit",
-   "numerator": 103,
+   "numerator": 101,
    "denominator": 4064
   },
   {
@@ -3400,7 +3400,7 @@
   {
    "name": "host_dependency_audit:free.rule.m7.loose.probe-loose",
    "report": "host_dependency_audit",
-   "numerator": 59,
+   "numerator": 61,
    "denominator": 4064
   },
   {
@@ -3443,12 +3443,6 @@
    "name": "host_dependency_audit:free.rule.m7.unknown.dedicated",
    "report": "host_dependency_audit",
    "numerator": 30,
-   "denominator": 4064
-  },
-  {
-   "name": "host_dependency_audit:free.rule.m7.unknown.helper-mixed",
-   "report": "host_dependency_audit",
-   "numerator": 2,
    "denominator": 4064
   },
   {
