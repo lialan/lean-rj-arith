@@ -14,7 +14,8 @@ test-only entries), one per line, and exits 0. `--per-entry` first prints one JS
 
 Entry declarations come from `inventory/db/entry_points.jsonl`: `$RJTEST_INVENTORY` if set,
 else relative to the working directory, else relative to the executable
-(`.lake/build/bin/rjtest`).
+(`.lake/build/bin/rjtest`). The file is read and indexed by entry name at start; a declaration is
+parsed when a record first names its entry (`Inventory`), so a malformed line is reported then.
 -/
 open RjArithTest
 
@@ -70,8 +71,9 @@ def main (args : List String) : IO UInt32 := do
     return 0
   let perEntry := opts.perEntry
   let files := opts.files.toList
-  let sigs ← if files.isEmpty then pure {} else loadSigs (← findInventory)
-  let ctx : Ctx := { registry := Std.HashMap.ofList testRegistry, sigs, testOnly }
+  let inv ← if files.isEmpty then pure none else some <$> Inventory.load (← findInventory)
+  let sigs ← IO.mkRef ({} : Std.HashMap String Sig)
+  let base : Ctx := { registry := Std.HashMap.ofList testRegistry, sigs := {}, testOnly }
   let total ← IO.mkRef ({} : Counts)
   let byEntry ← IO.mkRef ({} : Std.HashMap String Counts)
   let shown ← IO.mkRef 0
@@ -89,6 +91,9 @@ def main (args : List String) : IO UInt32 := do
           | some (.str n) => n
           | _ => "<unknown>"
         | .error _ => "<unknown>"
+      if let some inv := inv then
+        if let .ok j := j? then inv.require sigs j
+      let ctx := { base with sigs := ← sigs.get }
       match j? >>= runRecord ctx with
       | .ok .pass => record entry fun c => { c with pass := c.pass + 1 }
       | .ok (.notTranslated _) => record entry fun c => { c with notTranslated := c.notTranslated + 1 }
