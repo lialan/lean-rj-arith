@@ -29,14 +29,11 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:1-274 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Fp.HalfFma
 open RjArith.Float RjArith.Amdgpu.Fp.Half
+open RjArith.Amdgpu.Math (f16ToF32 f32ToF16 halfFmaNarrow)
+open RjArith.Amdgpu.Fp.Select (halfOf writeHalf)
+open RjArith.Amdgpu.Fp.Exponent (halfFmaClamp)
 
 /-! ## Shared helpers -/
-
-/-- Replace the half of `word` that `high` selects by `h`, keeping the other half
-(`(d & ~(0xffff << shift)) | (h << shift)`). -/
-def writeHalf (word : BitVec 32) (high : Bool) (h : BitVec 16) : BitVec 32 :=
-  let shift : Nat := if high then 16 else 0
-  (word &&& ~~~((0xffff : BitVec 32) <<< shift)) ||| (h.setWidth 32 <<< shift)
 
 /-- A Wave32 of zero words (upstream's zero-initialized staging arrays). -/
 def zeroVgpr32 : Vgpr 32 := Vector.replicate 32 0
