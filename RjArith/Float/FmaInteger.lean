@@ -19,7 +19,7 @@ difference with an even term at the coarser quantum commutes with the sticky shi
 term (`jam_add_mul`, `jam_mul_sub`, `jam_sub_mul`). `jam_of_near` is the residual step of the mixed
 BF16 FMA, which forms its round-to-odd intermediate with host binary64 arithmetic instead.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_integer.h:15-87 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:146-158 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:143-152 @ e74d2436
 -/
 namespace RjArith.Float
 
@@ -948,7 +948,7 @@ At a fixed quantum this step is round to odd (`jam_of_near`). -/
 rounding of the sum to the quantum `2^t`, to nearest in particular), moving an even `m` one unit
 toward a nonzero residual `V - m * 2^t` gives the sticky shift `jam V t`, round to odd at quantum
 `2^t`.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:149-158 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:149-152 @ e74d2436 -/
 theorem jam_of_near {V m t : Nat} (h1 : V < (m + 1) * 2 ^ t) (h2 : m * 2 ^ t < V + 2 ^ t) :
     jam V t = if V = m * 2 ^ t then m
       else if m % 2 = 0 then (if m * 2 ^ t < V then m + 1 else m - 1) else m := by
