@@ -21,10 +21,9 @@ as an `Amdgpu.Math.UnaryFreedom` rule: mode 0 is NaN-free; mode 1 is NaN-free (`
 effort never runs an exact model, NaN-free when strict semantics rejects the call (`per-call`:
 gfx942 exact modes, gfx950 FP32 and FP64, block-scaled mixed-format) where it runs one for some
 calls, and bit-exact (absent) where it always runs one (unscaled mixed-format, gfx942 SMFMAC);
-mode 7 is NaN-free where the entry's Compatibility is loose (`loose`), and bit-exact for the
-gfx950 FP32 and FP64 forms (`unknown`, hardware-captured evidence; the binary-observed NaN orders
-`Mfma.gfx950F32FmaOrder` and `Mfma.mfmaF64FmaOrder`) and for every SMFMAC (`none`; the inherited
-`matrixNanFma` priority); modes 2 and 3 are bit-exact. Operands are read with their inventory
+mode 7 is NaN-free where the entry's Compatibility is loose (`loose`: every dense MFMA, whose
+`evaluate` resolves Compatibility to loose first, so mode 7 runs the mode-0 path) and bit-exact
+for every SMFMAC (`none`; the inherited `matrixNanFma` priority); modes 2 and 3 are bit-exact. Operands are read with their inventory
 extents (checked against the kernel shapes by the generator). Each mirror has an `_eq` theorem: on
 a complete frame it is its kernel.
 -/
@@ -301,69 +300,69 @@ theorem rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx90a_eq (flags ctl : BitVec 64) (a
       MfmaFp.out .f32 flags ⟨.loose, .loose⟩ <$> Mfma.f32 ⟨16, 4, 1⟩ false false .gfx90a flags ctl a b c := by
   frame_simp [rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx90a]
 
-/-- `V_MFMA_F32_32X32X1_2B_F32`, Wave64, gfx950: `evaluate_gfx950<32, 1, 2>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 bit-exact (binary-observed `Mfma.gfx950F32FmaOrder`).
+/-- `V_MFMA_F32_32X32X1_2B_F32`, Wave64, gfx950: `evaluate_gfx950<32, 1, 2>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 loose (NaN-free).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f32.cpp:441-446 @ e74d2436 -/
 def rj_arith_v_mfma_f32_32x32x1_2b_f32_w64_gfx950 : Mirror := fun f => do
   let ctl ← f.word "controls" 64
-  MfmaFp.out .f32 f.flags ⟨.perCall, .exact⟩ <$>
+  MfmaFp.out .f32 f.flags ⟨.perCall, .loose⟩ <$>
     Mfma.f32Gfx950 ⟨32, 1, 2⟩ f.flags ctl (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 32)
 
 theorem rj_arith_v_mfma_f32_32x32x1_2b_f32_w64_gfx950_eq (flags ctl : BitVec 64) (a : Vector (Vgpr 64) 1) (b : Vector (Vgpr 64) 1) (c : Vector (Vgpr 64) 32) :
     rj_arith_v_mfma_f32_32x32x1_2b_f32_w64_gfx950 (.complete flags none none
       [("controls", .ofWord ctl), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      MfmaFp.out .f32 flags ⟨.perCall, .exact⟩ <$> Mfma.f32Gfx950 ⟨32, 1, 2⟩ flags ctl a b c := by
+      MfmaFp.out .f32 flags ⟨.perCall, .loose⟩ <$> Mfma.f32Gfx950 ⟨32, 1, 2⟩ flags ctl a b c := by
   frame_simp [rj_arith_v_mfma_f32_32x32x1_2b_f32_w64_gfx950]
 
-/-- `V_MFMA_F32_16X16X1_4B_F32`, Wave64, gfx950: `evaluate_gfx950<16, 1, 4>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 bit-exact (binary-observed `Mfma.gfx950F32FmaOrder`).
+/-- `V_MFMA_F32_16X16X1_4B_F32`, Wave64, gfx950: `evaluate_gfx950<16, 1, 4>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 loose (NaN-free).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f32.cpp:448-453 @ e74d2436 -/
 def rj_arith_v_mfma_f32_16x16x1_4b_f32_w64_gfx950 : Mirror := fun f => do
   let ctl ← f.word "controls" 64
-  MfmaFp.out .f32 f.flags ⟨.perCall, .exact⟩ <$>
+  MfmaFp.out .f32 f.flags ⟨.perCall, .loose⟩ <$>
     Mfma.f32Gfx950 ⟨16, 1, 4⟩ f.flags ctl (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_f32_16x16x1_4b_f32_w64_gfx950_eq (flags ctl : BitVec 64) (a : Vector (Vgpr 64) 1) (b : Vector (Vgpr 64) 1) (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_f32_16x16x1_4b_f32_w64_gfx950 (.complete flags none none
       [("controls", .ofWord ctl), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      MfmaFp.out .f32 flags ⟨.perCall, .exact⟩ <$> Mfma.f32Gfx950 ⟨16, 1, 4⟩ flags ctl a b c := by
+      MfmaFp.out .f32 flags ⟨.perCall, .loose⟩ <$> Mfma.f32Gfx950 ⟨16, 1, 4⟩ flags ctl a b c := by
   frame_simp [rj_arith_v_mfma_f32_16x16x1_4b_f32_w64_gfx950]
 
-/-- `V_MFMA_F32_4X4X1_16B_F32`, Wave64, gfx950: `evaluate_gfx950<4, 1, 16>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 bit-exact (binary-observed `Mfma.gfx950F32FmaOrder`).
+/-- `V_MFMA_F32_4X4X1_16B_F32`, Wave64, gfx950: `evaluate_gfx950<4, 1, 16>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 loose (NaN-free).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f32.cpp:455-460 @ e74d2436 -/
 def rj_arith_v_mfma_f32_4x4x1_16b_f32_w64_gfx950 : Mirror := fun f => do
   let ctl ← f.word "controls" 64
-  MfmaFp.out .f32 f.flags ⟨.perCall, .exact⟩ <$>
+  MfmaFp.out .f32 f.flags ⟨.perCall, .loose⟩ <$>
     Mfma.f32Gfx950 ⟨4, 1, 16⟩ f.flags ctl (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_f32_4x4x1_16b_f32_w64_gfx950_eq (flags ctl : BitVec 64) (a : Vector (Vgpr 64) 1) (b : Vector (Vgpr 64) 1) (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_f32_4x4x1_16b_f32_w64_gfx950 (.complete flags none none
       [("controls", .ofWord ctl), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      MfmaFp.out .f32 flags ⟨.perCall, .exact⟩ <$> Mfma.f32Gfx950 ⟨4, 1, 16⟩ flags ctl a b c := by
+      MfmaFp.out .f32 flags ⟨.perCall, .loose⟩ <$> Mfma.f32Gfx950 ⟨4, 1, 16⟩ flags ctl a b c := by
   frame_simp [rj_arith_v_mfma_f32_4x4x1_16b_f32_w64_gfx950]
 
-/-- `V_MFMA_F32_32X32X2_F32`, Wave64, gfx950: `evaluate_gfx950<32, 2, 1>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 bit-exact (binary-observed `Mfma.gfx950F32FmaOrder`).
+/-- `V_MFMA_F32_32X32X2_F32`, Wave64, gfx950: `evaluate_gfx950<32, 2, 1>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 loose (NaN-free).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f32.cpp:462-466 @ e74d2436 -/
 def rj_arith_v_mfma_f32_32x32x2_f32_w64_gfx950 : Mirror := fun f => do
   let ctl ← f.word "controls" 64
-  MfmaFp.out .f32 f.flags ⟨.perCall, .exact⟩ <$>
+  MfmaFp.out .f32 f.flags ⟨.perCall, .loose⟩ <$>
     Mfma.f32Gfx950 ⟨32, 2, 1⟩ f.flags ctl (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 16)
 
 theorem rj_arith_v_mfma_f32_32x32x2_f32_w64_gfx950_eq (flags ctl : BitVec 64) (a : Vector (Vgpr 64) 1) (b : Vector (Vgpr 64) 1) (c : Vector (Vgpr 64) 16) :
     rj_arith_v_mfma_f32_32x32x2_f32_w64_gfx950 (.complete flags none none
       [("controls", .ofWord ctl), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      MfmaFp.out .f32 flags ⟨.perCall, .exact⟩ <$> Mfma.f32Gfx950 ⟨32, 2, 1⟩ flags ctl a b c := by
+      MfmaFp.out .f32 flags ⟨.perCall, .loose⟩ <$> Mfma.f32Gfx950 ⟨32, 2, 1⟩ flags ctl a b c := by
   frame_simp [rj_arith_v_mfma_f32_32x32x2_f32_w64_gfx950]
 
-/-- `V_MFMA_F32_16X16X4_F32`, Wave64, gfx950: `evaluate_gfx950<16, 4, 1>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 bit-exact (binary-observed `Mfma.gfx950F32FmaOrder`).
+/-- `V_MFMA_F32_16X16X4_F32`, Wave64, gfx950: `evaluate_gfx950<16, 4, 1>`: FP32 inputs, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 loose (NaN-free).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f32.cpp:468-472 @ e74d2436 -/
 def rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx950 : Mirror := fun f => do
   let ctl ← f.word "controls" 64
-  MfmaFp.out .f32 f.flags ⟨.perCall, .exact⟩ <$>
+  MfmaFp.out .f32 f.flags ⟨.perCall, .loose⟩ <$>
     Mfma.f32Gfx950 ⟨16, 4, 1⟩ f.flags ctl (← f.vgprs "a" 64 1) (← f.vgprs "b" 64 1) (← f.vgprs "c" 64 4)
 
 theorem rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx950_eq (flags ctl : BitVec 64) (a : Vector (Vgpr 64) 1) (b : Vector (Vgpr 64) 1) (c : Vector (Vgpr 64) 4) :
     rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx950 (.complete flags none none
       [("controls", .ofWord ctl), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      MfmaFp.out .f32 flags ⟨.perCall, .exact⟩ <$> Mfma.f32Gfx950 ⟨16, 4, 1⟩ flags ctl a b c := by
+      MfmaFp.out .f32 flags ⟨.perCall, .loose⟩ <$> Mfma.f32Gfx950 ⟨16, 4, 1⟩ flags ctl a b c := by
   frame_simp [rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx950]
 
 /-- `V_MFMA_F64_16X16X4_F64`, Wave64: `evaluate<16, 1>`: FP64, NEG controls; mode 1 loose (NaN-free); mode 7 loose (NaN-free).
@@ -392,30 +391,30 @@ theorem rj_arith_v_mfma_f64_4x4x4_4b_f64_w64_eq (flags ctl : BitVec 64) (a : Vec
       MfmaFp.out .f64 flags ⟨.loose, .loose⟩ <$> Mfma.f64 ⟨4, 4, 4⟩ flags ctl a b c := by
   frame_simp [rj_arith_v_mfma_f64_4x4x4_4b_f64_w64]
 
-/-- `V_MFMA_F64_16X16X4_F64`, Wave64, gfx950: `evaluate_gfx950<16, 1>`: FP64, NEG/ABS controls, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 bit-exact (binary-observed `Mfma.mfmaF64FmaOrder`).
+/-- `V_MFMA_F64_16X16X4_F64`, Wave64, gfx950: `evaluate_gfx950<16, 1>`: FP64, NEG/ABS controls, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 loose (NaN-free).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f64.cpp:246-250 @ e74d2436 -/
 def rj_arith_v_mfma_f64_16x16x4_f64_w64_gfx950 : Mirror := fun f => do
   let ctl ← f.word "controls" 64
-  MfmaFp.out .f64 f.flags ⟨.perCall, .exact⟩ <$>
+  MfmaFp.out .f64 f.flags ⟨.perCall, .loose⟩ <$>
     Mfma.f64Gfx950 ⟨16, 4, 1⟩ f.flags ctl (← f.vgprs "a" 64 2) (← f.vgprs "b" 64 2) (← f.vgprs "c" 64 8)
 
 theorem rj_arith_v_mfma_f64_16x16x4_f64_w64_gfx950_eq (flags ctl : BitVec 64) (a : Vector (Vgpr 64) 2) (b : Vector (Vgpr 64) 2) (c : Vector (Vgpr 64) 8) :
     rj_arith_v_mfma_f64_16x16x4_f64_w64_gfx950 (.complete flags none none
       [("controls", .ofWord ctl), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      MfmaFp.out .f64 flags ⟨.perCall, .exact⟩ <$> Mfma.f64Gfx950 ⟨16, 4, 1⟩ flags ctl a b c := by
+      MfmaFp.out .f64 flags ⟨.perCall, .loose⟩ <$> Mfma.f64Gfx950 ⟨16, 4, 1⟩ flags ctl a b c := by
   frame_simp [rj_arith_v_mfma_f64_16x16x4_f64_w64_gfx950]
 
-/-- `V_MFMA_F64_4X4X4_4B_F64`, Wave64, gfx950: `evaluate_gfx950<4, 4>`: FP64, NEG/ABS controls, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 bit-exact (binary-observed `Mfma.mfmaF64FmaOrder`).
+/-- `V_MFMA_F64_4X4X4_4B_F64`, Wave64, gfx950: `evaluate_gfx950<4, 4>`: FP64, NEG/ABS controls, gfx950 exact per-step model; mode 1 NaN-free when strict rejects the call; mode 7 loose (NaN-free).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f64.cpp:252-257 @ e74d2436 -/
 def rj_arith_v_mfma_f64_4x4x4_4b_f64_w64_gfx950 : Mirror := fun f => do
   let ctl ← f.word "controls" 64
-  MfmaFp.out .f64 f.flags ⟨.perCall, .exact⟩ <$>
+  MfmaFp.out .f64 f.flags ⟨.perCall, .loose⟩ <$>
     Mfma.f64Gfx950 ⟨4, 4, 4⟩ f.flags ctl (← f.vgprs "a" 64 2) (← f.vgprs "b" 64 2) (← f.vgprs "c" 64 2)
 
 theorem rj_arith_v_mfma_f64_4x4x4_4b_f64_w64_gfx950_eq (flags ctl : BitVec 64) (a : Vector (Vgpr 64) 2) (b : Vector (Vgpr 64) 2) (c : Vector (Vgpr 64) 2) :
     rj_arith_v_mfma_f64_4x4x4_4b_f64_w64_gfx950 (.complete flags none none
       [("controls", .ofWord ctl), ("a", .ofVgprs a), ("b", .ofVgprs b), ("c", .ofVgprs c)]) =
-      MfmaFp.out .f64 flags ⟨.perCall, .exact⟩ <$> Mfma.f64Gfx950 ⟨4, 4, 4⟩ flags ctl a b c := by
+      MfmaFp.out .f64 flags ⟨.perCall, .loose⟩ <$> Mfma.f64Gfx950 ⟨4, 4, 4⟩ flags ctl a b c := by
   frame_simp [rj_arith_v_mfma_f64_4x4x4_4b_f64_w64_gfx950]
 
 /-- `V_MFMA_F32_32X32X4_2B_F16`, Wave64: `mfma<32, 4, 2, false, true>`: FP16 inputs, `Default` model, gfx942 exact modes; mode 1 NaN-free when strict rejects the call; mode 7 loose (NaN-free).

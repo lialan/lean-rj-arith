@@ -91,7 +91,7 @@ except gen.GenError as err:
     assert 'a extent 2' in str(err), err
 
 # A doctored inventory exits with status 2 through the CLI.
-F32 = 'rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx950'    # mode 1 per-call, mode 7 unknown
+F32 = 'rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx950'    # mode 1 per-call, mode 7 loose
 HALF = 'rj_arith_v_mfma_f32_32x32x2_2b_bf16_w64_gfx908'  # mode 1 loose, mode 7 loose
 SPARSE = 'rj_arith_v_smfmac_f32_16x16x32_f16_w64'       # mode 1 absent, mode 7 none
 
@@ -131,7 +131,7 @@ CASES = [
     (set_mode(F32, '2', 'loose'), f'{F32}: mode 2 nan_freedom loose, expected absent'),
     (set_mode(HALF, '3', 'none'), f'{HALF}: mode 3 nan_freedom none, expected absent'),
     (set_mode(SPARSE, '7', 'loose'), f'{SPARSE}: mode 7 nan_freedom loose, the kernel gives none'),
-    (set_mode(F32, '7', 'loose'), f'{F32}: mode 7 nan_freedom loose, the kernel gives unknown'),
+    (set_mode(F32, '7', 'unknown'), f'{F32}: mode 7 nan_freedom unknown, the kernel gives loose'),
     (set_mode(HALF, '7', None), f'{HALF}: mode 7 nan_freedom absent, the kernel gives loose'),
     # Malformed records.
     (set_field(F32, lambda r: r.update(defined_at=r['defined_at'].rsplit(':', 1)[0] + ':x')),
