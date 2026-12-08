@@ -34,6 +34,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_fp8_integer.cpp:17-415 @ e7
 -/
 namespace RjArith.Amdgpu.Matrix.Rdna
 open RjArith RjArith.Float RjArith.Matrix RjArith.Amdgpu.Dot
+open RjArith.Float.Half (fp8ToF32 floatToF16)
 
 /-! ## Controls and layouts -/
 
@@ -89,7 +90,7 @@ def accumulator16 (x : Nat) (inst : BitVec 64) : Nat :=
 with `float_to_f16` (FP16_OVFL saturates finite overflow).
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma.cpp:93-95 @ e74d2436 -/
 def narrowLoose (bf16 : Bool) (x : BitVec 32) (ovfl : Bool) : Nat :=
-  if bf16 then (x >>> 16).toNat else (f32ToF16 x ovfl).toNat
+  if bf16 then (x >>> 16).toNat else (floatToF16 x ovfl).toNat
 
 /-! ## gfx11 FP16/BF16 (`wmma_replicated.cpp`) -/
 

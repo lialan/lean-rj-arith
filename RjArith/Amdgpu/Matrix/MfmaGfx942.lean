@@ -28,6 +28,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/mfma/fp8_formats.h:1-29 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Matrix.Mfma
 open RjArith RjArith.Float RjArith.Matrix RjArith.Amdgpu.Matrix
+open RjArith.Float.Half (bf16ToF32 f16ToF32 fp8ToF32)
 
 /-- `mfma_decode_fp8<Bf8, Fnuz>`: OCP FP8/BF8 (`fnuz = false`, `fp8ToF32`) or the gfx942 FNUZ
 encodings: `0x80` is the NaN `0xffc00000`, there are no infinities or negative zero, the biases

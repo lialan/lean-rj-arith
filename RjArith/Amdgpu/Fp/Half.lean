@@ -10,9 +10,9 @@ The kernels of `src/fp/half_binary.cpp`: FP16 ADD, SUB, SUBREV and MUL, the FP16
 gfx1030), gfx11 (`rdna3`), gfx12, CDNA (gfx908, gfx942, gfx950) and gfx1250, Wave32 and Wave64,
 at CPU level 0, with the FP16 helpers they share (`common/packed_alu.h`, `fp/half_fma_scalar.h`)
 and the inherited Compatibility FP-status classifiers (`fp/gfx942_half_status.h`,
-`fp/gfx10_half_status.h`). The FP16 encodings and narrowing (`f16ToF32`, `f32ToF16`,
-`halfFmaNarrow`) are `RjArith.Amdgpu.Math`'s, `halfOf` is `RjArith.Amdgpu.Fp.Select`'s and
-`halfFmaClamp` is `RjArith.Amdgpu.Fp.Exponent`'s.
+`fp/gfx10_half_status.h`). The FP16 encodings (`f16ToF32`, `floatToF16`) are
+`RjArith.Float.Half`'s, the narrowing `halfFmaNarrow` is `RjArith.Amdgpu.Math`'s, `halfOf` is
+`RjArith.Amdgpu.Fp.Select`'s and `halfFmaClamp` is `RjArith.Amdgpu.Fp.Exponent`'s.
 
 - `halfBinary` is the `half_binary<Op, Packed, Rdna3, ExactCapable>` template: DPP routing of A
   (ordinary forms), validation, the strict-semantics opt-out, the RDNA3 OMOD gate, then one of
@@ -34,7 +34,8 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:59-72 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Fp.Half
 open RjArith.Float
-open RjArith.Amdgpu.Math (f16ToF32 f32ToF16 halfFmaNarrow)
+open RjArith.Float.Half (f16ToF32 floatToF16)
+open RjArith.Amdgpu.Math (halfFmaNarrow)
 open RjArith.Amdgpu.Fp.Select (halfOf)
 open RjArith.Amdgpu.Fp.Exponent (halfFmaClamp)
 
@@ -234,7 +235,7 @@ def arithmeticModesLane (op : BinaryOp) (g : GuestFp) (inst : BitVec 64)
       (if !Host.gt .f64 value 0 then 0 else if Host.gt .f64 value f64One then f64One else value)
     else value
   let encoded :=
-    if value &&& 0x7fffffffffffffff ≥ f64Inf then f32ToF16 (Host.f64ToF32 value) g.fp16Ovfl
+    if value &&& 0x7fffffffffffffff ≥ f64Inf then floatToF16 (Host.f64ToF32 value) g.fp16Ovfl
     else narrow value
   let encoded :=
     if g.flushOut && (if out.roundedTininess then encoded &&& 0x7fff < 0x400 else tiny) then
@@ -283,13 +284,13 @@ def halfBinaryScalarHalf (op : BinaryOp) (packed guestDenormals rdna3 : Bool) (g
       | .mul => (x, y, Host.mulF32 x y)
       | _ => (x, y, Host.addF32 x y)
   let tiny := arithmetic &&
-    (if out.roundedTininess then f32ToF16 value g.fp16Ovfl &&& 0x7fff < 0x400
+    (if out.roundedTininess then floatToF16 value g.fp16Ovfl &&& 0x7fff < 0x400
      else halfRoundsBelow (Host.f32ToF64 value) (-14) .nearestEven)
   let value := if arithmetic && exact then
       (if isNaNF32 x then x else if isNaNF32 y then y else value)
     else value
   let value := if arithmetic && !packed && !out.scaleBeforeRounding && m &&& aluOmodMask != 0 then
-      (if tiny then 0 else if exact then f16ToF32 (f32ToF16 value g.fp16Ovfl) else value)
+      (if tiny then 0 else if exact then f16ToF32 (floatToF16 value g.fp16Ovfl) else value)
     else value
   let value := if arithmetic && exact && isNaNF32 value then
       (if out.negativeInvalidQNaN && !isNaNF32 x && !isNaNF32 y then 0xffc00000
@@ -298,12 +299,12 @@ def halfBinaryScalarHalf (op : BinaryOp) (packed guestDenormals rdna3 : Bool) (g
   let m := if g.dx10ClampOff && isNaNF32 value then m &&& ~~~aluClamp else m
   let encoded : BitVec 16 :=
     if arithmetic then
-      f32ToF16 (if out.scaleBeforeRounding then aluOutput value m else aluOutputF16 true value m)
+      floatToF16 (if out.scaleBeforeRounding then aluOutput value m else aluOutputF16 true value m)
         g.fp16Ovfl
-    else selectionOutput .f16 (f32ToF16 value) m g
+    else selectionOutput .f16 (floatToF16 value) m g
   let encoded :=
     if rdna3 && arithmetic && preserveInputSnan && m &&& aluClamp == 0 then
-      (if isNaNF32 x then f32ToF16 x else if isNaNF32 y then f32ToF16 y else encoded)
+      (if isNaNF32 x then floatToF16 x else if isNaNF32 y then floatToF16 y else encoded)
     else encoded
   let encoded :=
     if guestDenormals && arithmetic && g.flushOut &&
@@ -799,16 +800,6 @@ def pkSelectionGfx1250Wave64 (op : BinaryOp) (flags exec inst : BitVec 64) (d a 
   return ⟨← cdnaPackedSelection call flags exec inst a b, exec, 0⟩
 
 /-! ## Examples -/
-
-/-- Encoding boundaries: subnormal widening, NaN payloads, ties to even, overflow with and
-without saturation. -/
-theorem halfEncoding_examples :
-    f16ToF32 0x0001 = 0x33800000 ∧ f16ToF32 0x03ff = 0x387fc000 ∧ f16ToF32 0x7c01 = 0x7f802000 ∧
-    f16ToF32 0xbc00 = 0xbf800000 ∧ f32ToF16 0x33800000 = 0x0001 ∧ f32ToF16 0x33000000 = 0x0000 ∧
-    f32ToF16 0x33000001 = 0x0001 ∧ f32ToF16 0x477ff000 = 0x7c00 ∧
-    f32ToF16 0x477ff000 true = 0x7bff ∧ f32ToF16 0x7f800001 = 0x7c01 ∧
-    f32ToF16 0xffc00000 = 0xfe00 ∧ f32ToF16 0x3f801000 = 0x3c00 := by
-  decide +kernel
 
 /-- `halfFmaNarrow` (`RjArith.Amdgpu.Math`): ties to even, the smallest subnormal, directed
 rounding and overflow. -/

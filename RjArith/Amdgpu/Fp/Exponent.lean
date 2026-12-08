@@ -39,6 +39,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:19-273 @ e74d243
 -/
 namespace RjArith.Amdgpu.Fp
 open RjArith.Float
+open RjArith.Float.Half (f16ToF32 floatToF16)
 
 /-! ## Results -/
 
@@ -460,14 +461,14 @@ def ldexpLooseF16 (g : GuestFp) (guest : Bool) (inst : BitVec 64) (a b : BitVec 
   let bits := Select.halfOf a (inst &&& aluHighA != 0)
   let bits := if guest then Select.flushF16 g.flushIn bits else bits
   let exponent := max (-64) (min 64 (Select.halfOf b (inst &&& aluHighB != 0)).toInt)
-  let value := Host.ldexp .f32 (aluInputBits (Select.f16ToF32 bits) inst) exponent
+  let value := Host.ldexp .f32 (aluInputBits (f16ToF32 bits) inst) exponent
   let tinyBefore := value &&& 0x7fffffff < 0x38800000
   let value :=
     if inst &&& aluOmodHalf != 0 then
-      (if tinyBefore then 0 else Select.f16ToF32 (Select.floatToF16 value g.fp16Ovfl))
+      (if tinyBefore then 0 else f16ToF32 (floatToF16 value g.fp16Ovfl))
     else value
   let modifiers := if g.dx10ClampOff && isNaNF32 value then inst &&& ~~~aluClamp else inst
-  let result := Select.floatToF16 (aluOutputF16 false value modifiers) g.fp16Ovfl
+  let result := floatToF16 (aluOutputF16 false value modifiers) g.fp16Ovfl
   if guest && g.flushOut && tinyBefore then result &&& 0x8000 else result
 
 /-- The FP16 frexp exponent: `field - 14` for normals, `-24 + bitLength(fraction)` for preserved

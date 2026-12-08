@@ -25,6 +25,7 @@ mismatch.
 -/
 namespace RjArithTest.Wmma1250FastPath
 open RjArith RjArith.Float RjArith.Amdgpu.Matrix
+open RjArith.Float.Half (bf16ToF32 f16ToF32 fp8ToF32)
 
 /-- xorshift64. -/
 def next (s : UInt64) : UInt64 :=

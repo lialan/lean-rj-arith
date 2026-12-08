@@ -14,6 +14,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/tanh_gfx1250.cpp:1-117 @ e74d243
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
+open RjArith.Float.Half (f16ToF32 floatToF16)
 open UnaryLane HalfLane
 
 /-- `tanh_bits`: a NaN input is quieted; any other input calls glibc `tanhf` (gap G1).
@@ -45,7 +46,7 @@ def tanhRun (half : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 
     let bits := if mode &&& aluNegA != 0 then bits ^^^ 0x80000000 else bits
     let bits ← tanhBits bits
     if half then
-      let h := f32ToF16 bits g.fp16Ovfl
+      let h := floatToF16 bits g.fp16Ovfl
       pure (writeHalf mode d[i] (selectionOutput .f16 h mode g))
     else pure (selectionOutput .f32 bits mode g)
   return ⟨d, exec, 0⟩

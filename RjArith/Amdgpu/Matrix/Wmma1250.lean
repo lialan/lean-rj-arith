@@ -28,6 +28,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/wmma/wmma_gfx1250_mixed.cpp:11-80 @ e
 -/
 namespace RjArith.Amdgpu.Matrix
 open RjArith RjArith.Float RjArith.Matrix
+open RjArith.Float.Half (bf16ToF32 f16ToF32 fp8ToF32 floatToF16)
 
 /-! ## Controls -/
 
@@ -262,7 +263,7 @@ def halfElem (form : HalfForm) (compat : Bool) (x y : Nat → BitVec 32)
 finite overflow and infinities become the largest finite value of their sign.
 Upstream: emulation/rocjitsu/lib/arith/src/wmma/gfx1250_half.h:73-81 @ e74d2436 -/
 def narrowF16 (x : BitVec 32) (saturate : Bool) : BitVec 16 :=
-  let v := f32ToF16 x saturate
+  let v := floatToF16 x saturate
   if saturate && v &&& 0x7fff == 0x7c00 then v &&& 0x8000 ||| 0x7bff else v
 
 /-- The packed BF16 narrowing of `gfx1250_write_result<Bf16/Bf16F32>`: truncation (the high half),

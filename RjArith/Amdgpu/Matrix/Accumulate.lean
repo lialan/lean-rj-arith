@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MIT
+import RjArith.Float.Half
 import RjArith.Amdgpu.Fp.Binary
 import RjArith.Float.Host
 import RjArith.Matrix.Layout
@@ -9,9 +10,10 @@ import RjArith.Matrix.Layout
 Format-generic pieces of the floating-point matrix kernels (gfx1250 WMMA/SWMMAC here; meant for
 reuse by the MFMA, older WMMA and FP DOT kernels):
 
-* element widening to FP32 as upstream's `float_encoding.h` and `mixed_formats.h` do it, NaNs
-  included (`bf16ToF32`, `f16ToF32`, `fp8ToF32`, `matrixDecodeSubbyte`, `matrixDecode`), and the
-  final FP32 → FP16 narrowing (`f32ToF16`);
+* element widening to FP32 as upstream's `mixed_formats.h` does it, NaNs included
+  (`matrixDecodeSubbyte`, `matrixDecode`), over the `float_encoding.h` widenings and the final
+  FP32 → FP16 narrowing of `RjArith.Float.Half` (`bf16ToF32`, `f16ToF32`, `fp8ToF32`,
+  `floatToF16`);
 * `matrixNanFma`, the inherited deterministic NaN priority of the compatibility reductions;
 * ordered reductions over `k = 0, 1, …, n - 1` with the host operations of `RjArith.Float.Host`
   (`fmaChain`, `mulAddChain`, `nanFmaChain`, `Nat.fold` loops), and their decode-once forms on
@@ -28,100 +30,13 @@ the pinned CPU-level-0 objects. On NaN-free calls (docs/SPEC.md §3) the choice 
 the bit-exact compatibility paths. Every rule must be re-read on a
 re-pin.
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)", §10 G4
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:18-125 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/nan_fma.h:10-26 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Matrix
 open RjArith RjArith.Float
+open RjArith.Float.Half (fp8ToF32)
 
-/-! ## Element widening and narrowing -/
-
-/-- The subnormal normalisation loop of upstream's widenings (`exponent = 1; while (!(fraction &
-(1 << bits))) { fraction <<= 1; --exponent; }`), with `fuel` bounding the iterations: returns the
-shifted fraction and the exponent. A nonzero `bits`-bit fraction needs at most `bits` steps.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:33-37,116-120 @ e74d2436 -/
-def normalizeSubnormal (bits : Nat) : Nat → Nat → Int → Nat × Int
-  | 0, f, e => (f, e)
-  | fuel + 1, f, e =>
-    if f &&& 2 ^ bits != 0 then (f, e) else normalizeSubnormal bits fuel (f <<< 1) (e - 1)
-
-/-- `bf16_to_float`: the BF16 encoding in the high half (sign, payload and subnormals kept).
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:18-19 @ e74d2436 -/
-def bf16ToF32 (x : BitVec 16) : BitVec 32 := BitVec.ofNat 32 (x.toNat <<< 16)
-
-/-- `f16_to_float`: exact widening; NaNs keep sign and payload (signaling NaNs are not quieted).
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-41 @ e74d2436 -/
-def f16ToF32 (x : BitVec 16) : BitVec 32 :=
-  let b := x.toNat
-  let sign := (b &&& 0x8000) <<< 16
-  let exponent := b >>> 10 &&& 31
-  let fraction := b &&& 1023
-  BitVec.ofNat 32 <|
-    if exponent = 31 then sign ||| 0x7f800000 ||| fraction <<< 13
-    else if exponent = 0 then
-      if fraction = 0 then sign
-      else
-        let (f, e) := normalizeSubnormal 10 11 fraction 1
-        sign ||| (e + 112).toNat <<< 23 ||| (f &&& 1023) <<< 13
-    else sign ||| (exponent + 112) <<< 23 ||| fraction <<< 13
-
-/-- `fp8_to_float<Bf8>` (OCP, `Fnuz = false`): OCP E4M3 (`bf8 = false`; NaN `S.1111.111`, no
-infinities) or BF8 E5M2 (`bf8 = true`); NaNs become `sign | 0x7fc00000`; finite values widen
-exactly.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:88-125 @ e74d2436 -/
-def fp8ToF32 (bf8 : Bool) (x : BitVec 8) : BitVec 32 :=
-  let b := x.toNat
-  let fractionBits := if bf8 then 2 else 3
-  let bias := if bf8 then 15 else 7
-  let maxExponent := if bf8 then 31 else 15
-  let sign := (b &&& 0x80) <<< 24
-  let exponent := (b &&& 0x7f) >>> fractionBits
-  let fraction := b &&& (2 ^ fractionBits - 1)
-  BitVec.ofNat 32 <|
-    if exponent = maxExponent ∧ ((bf8 ∧ fraction ≠ 0) ∨ (!bf8 ∧ fraction = 7)) then
-      sign ||| 0x7fc00000
-    else if exponent = maxExponent ∧ bf8 then sign ||| 0x7f800000
-    else if exponent = 0 then
-      if fraction = 0 then sign
-      else
-        let (f, e) := normalizeSubnormal fractionBits (fractionBits + 1) fraction 1
-        sign ||| (e + 127 - bias).toNat <<< 23 ||| (f &&& (2 ^ fractionBits - 1)) <<< (23 - fractionBits)
-    else sign ||| (exponent + 127 - bias) <<< 23 ||| fraction <<< (23 - fractionBits)
-
-/-- `float_to_f16(value, saturate)`: nearest-even FP32 → FP16; NaNs keep sign and the top
-payload bits (a payload that vanishes becomes 1); overflow gives infinity, or the largest finite
-value when `saturate` (finite overflow only; infinities stay infinite).
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:43-77 @ e74d2436 -/
-def f32ToF16 (x : BitVec 32) (saturate : Bool) : BitVec 16 :=
-  let bits := x.toNat
-  let sign := bits >>> 16 &&& 0x8000
-  let exponent := bits >>> 23 &&& 255
-  let fraction := bits &&& 0x7fffff
-  let overflow := sign ||| (if saturate then 0x7bff else 0x7c00)
-  BitVec.ofNat 16 <|
-    if exponent = 255 then
-      let payload := fraction >>> 13
-      sign ||| 0x7c00 ||| (if fraction ≠ 0 then (if payload ≠ 0 then payload else 1) else 0)
-    else
-      let adjusted : Int := exponent - 112
-      if adjusted ≤ 0 then
-        if adjusted < -10 then sign
-        else
-          let significand := fraction ||| 0x800000
-          let shift := (14 - adjusted).toNat
-          let rounded := significand >>> shift
-          let tail := significand &&& (2 ^ shift - 1)
-          let half := 2 ^ (shift - 1)
-          let up := decide (tail > half) || (decide (tail = half) && rounded % 2 == 1)
-          sign ||| (rounded + if up then 1 else 0)
-      else if adjusted ≥ 31 then overflow
-      else
-        let rounded := fraction >>> 13
-        let tail := fraction &&& 8191
-        let up := decide (tail > 4096) || (decide (tail = 4096) && rounded % 2 == 1)
-        let rounded := rounded + if up then 1 else 0
-        let (rounded, adjusted) := if rounded = 1024 then (0, adjusted + 1) else (rounded, adjusted)
-        if adjusted ≥ 31 then overflow else sign ||| adjusted.toNat <<< 10 ||| rounded
+/-! ## Element widening -/
 
 /-- The FP32 encoding of `fraction * 2^-shift` for a small `fraction` (`float(fraction) *
 0x1p-<shift>f`, an exact product).
@@ -484,24 +399,11 @@ def mulAddChainDec (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec 32)
 
 /-! ## Checks -/
 
-/-- Widening examples: FP16 1.0, the smallest FP16 subnormal `2^-24`, a signaling FP16 NaN (kept
-signaling), FP8 E4M3 448 and NaN, BF8 infinity and NaN (payload dropped), the smallest E4M3
-subnormal `2^-9`, FP6 E2M3 subnormal 0.875 and FP4 E2M1 −0.5. -/
+/-- Widening examples (the `float_encoding.h` ones are `RjArith.Float.Half`'s): FP8 E4M3 448 and
+BF8 NaN through `matrixDecode`, FP6 E2M3 subnormal 0.875 and FP4 E2M1 −0.5. -/
 theorem widen_examples :
-    f16ToF32 0x3c00 = 0x3f800000 ∧ f16ToF32 0x0001 = 0x33800000 ∧
-    f16ToF32 0x7c01 = 0x7f802000 ∧ fp8ToF32 false 0x7e = 0x43e00000 ∧
-    fp8ToF32 false 0xff = 0xffc00000 ∧ fp8ToF32 true 0x7c = 0x7f800000 ∧
-    fp8ToF32 true 0x7d = 0x7fc00000 ∧ fp8ToF32 false 0x01 = 0x3b000000 ∧
+    matrixDecode 0x7e 0 = 0x43e00000 ∧ matrixDecode 0x7d 1 = 0x7fc00000 ∧
     matrixDecode 0x07 2 = 0x3f600000 ∧ matrixDecode 0x9 4 = 0xbf000000 := by
-  decide +kernel
-
-/-- Narrowing examples: 1.0, 65520 overflows (or saturates to 65504), a NaN keeps its top payload
-bits, `2^-25` ties to zero and `3 * 2^-26` rounds up to the smallest subnormal. -/
-theorem f32ToF16_examples :
-    f32ToF16 0x3f800000 false = 0x3c00 ∧ f32ToF16 0x477ff000 false = 0x7c00 ∧
-    f32ToF16 0x477ff000 true = 0x7bff ∧ f32ToF16 0x7fc02000 false = 0x7e01 ∧
-    f32ToF16 0x7f800001 false = 0x7c01 ∧ f32ToF16 0x33000000 false = 0x0000 ∧
-    f32ToF16 0x33400000 false = 0x0001 := by
   decide +kernel
 
 /-- Two NaN factors in an FMA step: the compiled `fmaf(x, y, acc)` (`ab`, the BF16 WMMA order)

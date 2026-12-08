@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Math.Unary
 import RjArith.Amdgpu.Math.CorrectExp2Log2
+import RjArith.Float.Half
 
 /-!
 # FP16 unary math
@@ -23,6 +24,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1-1626 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
+open RjArith.Float.Half (f16ToF32 floatToF16)
 open UnaryLane
 
 /-! ## Exact models -/
@@ -34,7 +36,7 @@ def UnaryOp.halfTiny (op : UnaryOp) : Bool :=
 
 /-- One FP16 lane of the inherited models (`half_unary_exact_value<Op, Rdna3, PreserveClampNan>`):
 ABS, then NEG; EXP/LOG specials, input flushing, `correctExp2F16`/`correctLog2F16` (G2) and
-output flushing; RCP/RSQ/SQRT through the FP32 models and `f32ToF16` (FP16_OVFL saturating, also
+output flushing; RCP/RSQ/SQRT through the FP32 models and `floatToF16` (FP16_OVFL saturating, also
 for an infinite FP32 result of a finite input); FRACT through the exact FP64 difference and `halfFmaNarrow` in the
 guest rounding, capped below one; FREXP_MANT; integral rounding. RDNA3 without IEEE mode returns a
 NaN input. Then OMOD (zero and tiny results `+0`, halving, overflow per FP16_OVFL and the guest
@@ -78,7 +80,7 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (g : Gues
         | .rcp => rcpF32Bits wide quiet
         | .rsq => rsqF32Bits wide quiet
         | _ => sqrtF32Bits wide quiet
-      let v := (f32ToF16 wideResult ovfl).setWidth 32
+      let v := (floatToF16 wideResult ovfl).setWidth 32
       let v := if ovfl && wideResult &&& 0x7fffffff == 0x7f800000 && magnitude < 0x7c00 then
           (v &&& 0x8000) ||| 0x7bff
         else v
@@ -176,7 +178,7 @@ take the loose value (`looseValue`), RCP/RSQ of zero saturating to ±65504 under
 rounded to FP16 first under OMOD without CLAMP; FRACT of a finite input narrows the exact FP64
 difference in the guest rounding and stays below one; output flushing; CLAMP off for NaNs under
 `preserveClampNan`; `aluOutputF16`; narrowing in the guest rounding (`halfFmaNarrow`) or nearest
-(`f32ToF16`); FRACT returns a NaN input outside IEEE mode unless CLAMP applies.
+(`floatToF16`); FRACT returns a NaN input outside IEEE mode unless CLAMP applies.
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:190-302 @ e74d2436 -/
 def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool) (g : GuestFp)
     (modifiers : BitVec 64) (word : BitVec 32) : Except RjError (BitVec 16) := do
@@ -200,7 +202,7 @@ def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool) (g : G
       (value &&& 0x80000000) ||| 0x477fe000
     else value
   let value := if root && modifiers &&& aluOmodMask != 0 && modifiers &&& aluClamp == 0 then
-      f16ToF32 (f32ToF16 value g.fp16Ovfl)
+      f16ToF32 (floatToF16 value g.fp16Ovfl)
     else value
   let value :=
     if op == .fract then
@@ -217,7 +219,7 @@ def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool) (g : G
   let output := aluOutputF16 false value outputMode
   let result := if g.rounding != .nearestEven && Host.isFinite .f32 output then
       halfFmaNarrow (Host.convert .f32 .f64 output) g.fp16Ovfl g.rounding
-    else f32ToF16 output g.fp16Ovfl
+    else floatToF16 output g.fp16Ovfl
   if op == .fract then
     let r := if modifiers &&& aluAbsA != 0 then raw &&& 0x7fff else raw
     let r := if modifiers &&& aluNegA != 0 then r ^^^ 0x8000 else r

@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.Binary
+import RjArith.Float.Half
 
 /-!
 # FP32 and FP16 three-input selection
@@ -14,8 +15,8 @@ MIN3_NUM/MAX3_NUM of gfx1250 and gfx950, at CPU level 0.
   `RjArith.Amdgpu.Fp.Binary` (`minmax`, `minmaxLegacy`).
 - `minmax3F32`/`minmax3F16` are the `minmax3` templates: DPP routing of A, validation, the RDNA3
   OMOD gate for legacy output, then per lane source modifiers, input flushing, the selection and
-  `selectionOutput`; FP16 selects in FP32 (`Select.f16ToF32`, exact) and narrows back
-  (`Select.floatToF16`, exact for every selected value), reading and writing the halves that
+  `selectionOutput`; FP16 selects in FP32 (`Float.Half.f16ToF32`, exact) and narrows back
+  (`Float.Half.floatToF16`, exact for every selected value), reading and writing the halves that
   `ALU_HIGH_*` name.
 - `packedSelection` is `packed_selection<Lanes, Maximum, Propagate, Gfx950>`: per result half the
   packed selectors and negations (`packedHalfFlags`) drive the FP16 `minmax3`, then the inherited
@@ -23,72 +24,18 @@ MIN3_NUM/MAX3_NUM of gfx1250 and gfx950, at CPU level 0.
   semantics reject an active selected NaN operand (`packedHasNaN`, the data-dependent strict
   rejection of `rj_arith_fp.h`).
 
-The FP16 encodings `Select.f16ToF32` and `Select.floatToF16` translate `common/float_encoding.h`
-bit for bit; the Float layer has no FP16 ↔ FP32 encoding conversion with upstream's NaN-payload
-rule. The FP16 helpers live in `Select` (unit-local names) so they do not clash with other units'
-FP16 helpers in `RjArith.Amdgpu.Fp`.
+The FP16 register-half helpers live in `Select` (unit-local names) so they do not clash with other
+units' FP16 helpers in `RjArith.Amdgpu.Fp`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/minmax.cpp:19-127 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_minmax.cpp:20-215 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Fp
 open RjArith.Float
+open RjArith.Float.Half (f16ToF32 floatToF16)
 
-/-! ## FP16 encodings (`common/float_encoding.h`) -/
+/-! ## FP16 halves of a register word -/
 
 namespace Select
-
-/-- Widen an FP16 encoding to FP32 (`f16_to_float`): exact for every value; subnormals are
-normalized; infinities and NaNs keep sign and payload (`fraction << 13`), so a signaling NaN stays
-signaling.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-41 @ e74d2436 -/
-def f16ToF32 (bits : BitVec 16) : BitVec 32 :=
-  let b := bits.toNat
-  let sign := (b &&& 0x8000) <<< 16
-  let exponent := (b >>> 10) &&& 31
-  let fraction := b &&& 1023
-  BitVec.ofNat 32 <|
-    if exponent = 31 then sign ||| 0x7f800000 ||| (fraction <<< 13)
-    else if exponent = 0 then
-      if fraction = 0 then sign
-      else
-        -- The loop shifts the leading fraction bit into the implicit position.
-        let shift := 11 - bitLen fraction
-        sign ||| ((113 - shift) <<< 23) ||| (((fraction <<< shift) &&& 1023) <<< 13)
-    else sign ||| ((exponent + 112) <<< 23) ||| (fraction <<< 13)
-
-/-- Narrow FP32 bits to FP16 with nearest-even rounding (`float_to_f16`): a NaN keeps the top ten
-payload bits (a zero payload becomes 1); finite overflow gives infinity, or the largest finite
-value when `saturate`; FP32 subnormals become signed zeros.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:43-77 @ e74d2436 -/
-def floatToF16 (value : BitVec 32) (saturate : Bool) : BitVec 16 :=
-  let bits := value.toNat
-  let sign := (bits >>> 16) &&& 0x8000
-  let exponent := (bits >>> 23) &&& 255
-  let fraction := bits &&& 0x7fffff
-  let overflow := sign ||| (if saturate then 0x7bff else 0x7c00)
-  BitVec.ofNat 16 <|
-    if exponent = 255 then
-      let payload := fraction >>> 13
-      sign ||| 0x7c00 ||| (if fraction ≠ 0 then (if payload ≠ 0 then payload else 1) else 0)
-    else if exponent ≤ 112 then
-      -- `adjusted = exponent - 112 ≤ 0`: an FP16 subnormal, or a signed zero below `-10`.
-      if exponent < 102 then sign
-      else
-        let significand := fraction ||| 0x800000
-        let shift := 14 + (112 - exponent)
-        let rounded := significand >>> shift
-        let tail := significand % 2 ^ shift
-        let half := 2 ^ (shift - 1)
-        sign ||| (rounded + if tail > half || (tail == half && rounded % 2 == 1) then 1 else 0)
-    else
-      let adjusted := exponent - 112
-      if adjusted ≥ 31 then overflow
-      else
-        let rounded := fraction >>> 13
-        let tail := fraction &&& 8191
-        let rounded := rounded + if tail > 4096 || (tail == 4096 && rounded % 2 == 1) then 1 else 0
-        let (rounded, adjusted) := if rounded = 1024 then (0, adjusted + 1) else (rounded, adjusted)
-        if adjusted ≥ 31 then overflow else sign ||| (adjusted <<< 10) ||| rounded
 
 /-- The FP16 half of a word that `high` selects (`uint16_t(word >> shift)`). -/
 def halfOf (w : BitVec 32) (high : Bool) : BitVec 16 := (if high then w >>> 16 else w).setWidth 16
@@ -292,10 +239,10 @@ def minmax3LaneF16 (op : Minmax3) (g : GuestFp) (mode : BitVec 64) (a b c : BitV
   let ab := Select.flushF16 g.flushIn (Select.halfOf a (mode &&& aluHighA != 0))
   let bb := Select.flushF16 g.flushIn (Select.halfOf b (mode &&& aluHighB != 0))
   let cb := Select.flushF16 g.flushIn (Select.halfOf c (mode &&& aluHighC != 0))
-  let x := aluInputBits (Select.f16ToF32 ab) mode
-  let y := aluInputBits (Select.f16ToF32 bb) (mode >>> 1)
-  let z := aluInputBits (Select.f16ToF32 cb) (mode >>> 2)
-  selectionOutput .f16 (Select.floatToF16 (op.select g.ieee x y z) false) mode g
+  let x := aluInputBits (f16ToF32 ab) mode
+  let y := aluInputBits (f16ToF32 bb) (mode >>> 1)
+  let z := aluInputBits (f16ToF32 cb) (mode >>> 2)
+  selectionOutput .f16 (floatToF16 (op.select g.ieee x y z) false) mode g
 
 /-- `minmax3<Op>` on FP16: as `minmax3F32` (validation also accepts `ALU_HIGH_*`; DX10_CLAMP_OFF
 and the RDNA3 OMOD gate for legacy operations), writing the half of D that `ALU_HIGH_D` selects.
@@ -441,20 +388,6 @@ def packedSelectionWave64 (maximum propagate gfx950 : Bool) (flags inst exec : B
   return ⟨Vgpr.mapExec exec d fun i => r[i], exec, 0⟩
 
 /-! ## Examples -/
-
-/-- FP16 widening and narrowing: one, the smallest subnormal, a signaling NaN (payload kept),
-infinity; rounding ties to even, overflow with and without saturation, a NaN whose top payload
-bits are zero. -/
-theorem f16_encoding_examples :
-    Select.f16ToF32 0x3c00 = 0x3f800000 ∧ Select.f16ToF32 0x0001 = 0x33800000 ∧
-    Select.f16ToF32 0x7d00 = 0x7fa00000 ∧ Select.f16ToF32 0xfc00 = 0xff800000 ∧
-    Select.f16ToF32 0x83ff = 0xb87fc000 ∧
-    Select.floatToF16 0x3f800000 false = 0x3c00 ∧ Select.floatToF16 0x33800000 false = 0x0001 ∧
-    Select.floatToF16 0x3f801000 false = 0x3c00 ∧ Select.floatToF16 0x3f803000 false = 0x3c02 ∧
-    Select.floatToF16 0x47800000 false = 0x7c00 ∧ Select.floatToF16 0x47800000 true = 0x7bff ∧
-    Select.floatToF16 0x7f800001 false = 0x7c01 ∧ Select.floatToF16 0x33000000 false = 0x0000 ∧
-    Select.floatToF16 0x33000001 false = 0x0001 := by
-  decide +kernel
 
 /-- Ternary selections: number rule medians, propagation, CDNA median with signed zeros, legacy
 two-NaN choices. -/

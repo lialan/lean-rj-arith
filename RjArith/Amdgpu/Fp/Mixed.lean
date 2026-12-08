@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MIT
+import RjArith.Float.Half
 import RjArith.Amdgpu.Fp.FmaFamily
 
 /-!
@@ -17,9 +18,8 @@ which equals rounding the exact value, `RjArith.Float.Exact.roundOdd`) or narrow
 intermediate (`halfNarrowF32`, `half_fma_narrow` of a widened `float`). The written half of `d`
 is selected by the destination (`MixedDst`); the other half is preserved.
 
-Helpers missing from the shared Float layer, defined here: `f16ToF32Bits` (`f16_to_float`, NaN
-bits kept), `floatToF16Special` (`float_to_f16` of an infinity or NaN), `floatToBf16`
-(`float_to_bf16` of a non-NaN), `halfFmaClamp`.
+The FP16/BF16 encodings (`f16_to_float`, `float_to_f16`, `float_to_bf16`) are
+`RjArith.Float.Half`'s; `halfFmaClamp` is defined here.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:1-354 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma_scalar.h:1-100 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:1-244 @ e74d2436
@@ -28,6 +28,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:1-195 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Fp.Mixed
 open RjArith.Float
+open RjArith.Float.Half (f16ToF32 floatToF16 floatToBf16)
 
 /-- Destination of a mixed FMA (`rocjitsu::arith::MixedFma`): the FP32 word, or the low or high
 FP16/BF16 half (the other half is preserved).
@@ -58,29 +59,6 @@ def MixedDst.written (dst : MixedDst) (e : Nat) : Bool :=
   | .high => e == 1
 
 /-! ## Format helpers -/
-
-/-- `f16_to_float`: widen FP16 bits to FP32 exactly; infinities and NaNs keep sign and payload
-(`fraction << 13`, a signaling NaN stays signaling).
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-41 @ e74d2436 -/
-def f16ToF32Bits (h : BitVec 16) : BitVec 32 :=
-  if h &&& 0x7c00 == 0x7c00 then
-    ((h.setWidth 32 &&& 0x8000) <<< 16) ||| 0x7f800000 ||| ((h.setWidth 32 &&& 0x3ff) <<< 13)
-  else Host.convert .f16 .f32 h
-
-/-- `float_to_f16` of an FP32 infinity or NaN: the sign, the FP16 infinity exponent and the top
-ten fraction bits (1 when they are zero but the fraction is not); no quieting.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:43-51 @ e74d2436 -/
-def floatToF16Special (bits : BitVec 32) : BitVec 16 :=
-  let sign := (bits >>> 16) &&& 0x8000
-  let fraction := bits &&& 0x7fffff
-  let payload := fraction >>> 13
-  (sign ||| 0x7c00 ||| (if fraction == 0 then 0 else if payload == 0 then 1 else payload)).setWidth 16
-
-/-- `float_to_bf16` of a non-NaN FP32 value: round to nearest even by adding `0x7fff` plus the
-kept LSB (infinities stay infinite).
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:80-86 @ e74d2436 -/
-def floatToBf16 (bits : BitVec 32) : BitVec 16 :=
-  ((bits + 0x7fff + ((bits >>> 16) &&& 1)) >>> 16).setWidth 16
 
 /-- `half_fma_narrow` of a finite FP32 value widened to FP64: round to FP16 in `rounding` with
 gradual underflow; overflow gives infinity, or the largest finite value when rounding toward zero
@@ -153,7 +131,7 @@ def mixedFmaInput (raw : BitVec 32) (mode : BitVec 64) (flush : Bool := false) :
       if half then (if (raw >>> shift) &&& 0x7c00 == 0 then raw &&& ~~~((0x7fff : BitVec 32) <<< shift) else raw)
       else if raw &&& 0x7f800000 == 0 then raw &&& 0x80000000 else raw
     else raw
-  let raw := if half then f16ToF32Bits ((raw >>> shift).setWidth 16) else raw
+  let raw := if half then f16ToF32 ((raw >>> shift).setWidth 16) else raw
   let raw := if mode &&& aluAbsA != 0 then raw &&& 0x7fffffff else raw
   if mode &&& aluNegA != 0 then raw ^^^ 0x80000000 else raw
 
@@ -273,7 +251,7 @@ def mixedFmaEntryWave64 (dst : MixedDst) (t : Fp32Target) (flags exec inst : Bit
 
 /-- `mixed_mad_value`: unflushed mixed sources, host `fmaf` (`mixedMadHostFma`), CLAMP on the FP32
 value (NaN kept under DX10_CLAMP_OFF); an FP32 destination returns it, a half destination narrows it
-(`floatToF16Special` for infinities and NaNs, else `halfNarrowF32` with FP16_OVFL and ROUND), in the
+(`floatToF16` for infinities and NaNs, else `halfNarrowF32` with FP16_OVFL and ROUND), in the
 low 16 bits.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:15-35 @ e74d2436 -/
 def mixedMadValue (dst : MixedDst) (g : GuestFp) (mode : BitVec 64) (a b c : BitVec 32) :
@@ -286,7 +264,7 @@ def mixedMadValue (dst : MixedDst) (g : GuestFp) (mode : BitVec 64) (a b c : Bit
   match dst with
   | .float => bits
   | _ =>
-    BitVec.setWidth 32 (if bits &&& 0x7fffffff ≥ 0x7f800000 then floatToF16Special bits
+    BitVec.setWidth 32 (if bits &&& 0x7fffffff ≥ 0x7f800000 then floatToF16 bits
       else halfNarrowF32 bits g.fp16Ovfl g.rounding)
 
 /-- `run<Destination>` of `mixed_mad.cpp` (Wave32 or Wave64): resolve Compatibility to loose;
@@ -352,7 +330,7 @@ destinations); strict modes are unsupported; keep D for an empty EXEC. Each 32-l
 active lanes runs the gfx11 FP32 mixed FMA entry with FP16 input denormals preserved and without
 FP16_OVFL and ROUND_INTERMEDIATE_F32 (a half destination rounds the FP32 step with
 ROUND_INTERMEDIATE_F32); a half destination then narrows the FP32 intermediate: infinities and
-NaNs (quieted first) by `floatToF16Special`, finite values by `halfNarrowF32` with the call's
+NaNs (quieted first) by `floatToF16`, finite values by `halfNarrowF32` with the call's
 FP16_OVFL and ROUND.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma_gfx908.cpp:15-92 @ e74d2436 -/
 def mixedFmaGfx908 {n : Nat} (dst : MixedDst) (flags : BitVec 64) (exec : BitVec n)
@@ -382,7 +360,7 @@ def mixedFmaGfx908 {n : Nat} (dst : MixedDst) (flags : BitVec 64) (exec : BitVec
     | _ =>
       let q := if bits &&& 0x7fffff != 0 then bits ||| 0x00400000 else bits
       dst.write d[i] (BitVec.setWidth 32 (if bits &&& 0x7fffffff ≥ 0x7f800000 then
-        floatToF16Special q else halfNarrowF32 bits g.fp16Ovfl g.rounding))
+        floatToF16 q else halfNarrowF32 bits g.fp16Ovfl g.rounding))
 
 /-! ## BF16 mixed FMA (`mixed_bf16.cpp`) -/
 
@@ -480,9 +458,8 @@ theorem mixedFmaHalfValue_examples :
     mixedFmaHalfValue 0x00000000 0x7f800000 0x7fc00001 false (.ofFlags 0) = 0xfe00 := by
   decide +kernel
 
-/-- `f16ToF32Bits` keeps a signaling NaN; `mixedFmaInput` selects the high FP16 half. -/
+/-- `mixedFmaInput` selects the high FP16 half. -/
 theorem mixedFmaInput_examples :
-    f16ToF32Bits 0x7c01 = 0x7f802000 ∧ f16ToF32Bits 0x0001 = 0x33800000 ∧
     mixedFmaInput 0x3c000000 (mixF16A ||| aluHighA) = 0x3f800000 ∧
     mixedFmaInput 0x00000001 mixF16A true = 0x00000000 := by
   decide +kernel

@@ -35,6 +35,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/mfma/reduction.h:1-74 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Matrix.Mfma
 open RjArith RjArith.Float RjArith.Matrix RjArith.Amdgpu.Matrix
+open RjArith.Float.Half (bf16ToF32 f16ToF32)
 
 /-! ## Prologue and results -/
 
