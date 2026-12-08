@@ -9202,26 +9202,26 @@
   {
    "name": "translation_progress:vec.oracle.pass",
    "report": "translation_progress",
-   "numerator": 143509,
-   "denominator": 143509
+   "numerator": 144567,
+   "denominator": 144567
   },
   {
    "name": "translation_progress:vec.oracle.fail",
    "report": "translation_progress",
    "numerator": 0,
-   "denominator": 143509
+   "denominator": 144567
   },
   {
    "name": "translation_progress:vec.oracle.notTranslated",
    "report": "translation_progress",
    "numerator": 0,
-   "denominator": 143509
+   "denominator": 144567
   },
   {
    "name": "translation_progress:vec.oracle.notTranslatedDecided",
    "report": "translation_progress",
    "numerator": 0,
-   "denominator": 143509
+   "denominator": 144567
   }
  ]
 }
