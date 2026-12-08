@@ -810,7 +810,8 @@ theorem halfEncoding_examples :
     f32ToF16 0xffc00000 = 0xfe00 ∧ f32ToF16 0x3f801000 = 0x3c00 := by
   decide +kernel
 
-/-- `halfFmaNarrow` (`RjArith.Amdgpu.Math`): ties to even, the smallest subnormal, directed rounding and overflow. -/
+/-- `halfFmaNarrow` (`RjArith.Amdgpu.Math`): ties to even, the smallest subnormal, directed
+rounding and overflow. -/
 theorem halfFmaNarrow_examples :
     halfFmaNarrow 0x3ff0000000000000 false = 0x3c00 ∧
     halfFmaNarrow 0x3ff0020000000000 false = 0x3c00 ∧
