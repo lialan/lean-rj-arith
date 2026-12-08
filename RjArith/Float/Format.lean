@@ -25,10 +25,17 @@ that carries floating-point data has a `Format` (`Format.ofElem?`), and the gene
 | `fp4E2M1` | 1.2.1 | 1 | none | OCP FP4 |
 | `e8m0` | 0.8.0 | 127 | NaN = `0xff`, no zero | OCP scale |
 
+IEEE binary16/32/64 come from upstream's `IeeeFormat` and `fp_format::Format`; the OCP FP8/BF8
+(E4M3FN/E5M2), FNUZ (bias 8/16, sole NaN `0x80`), FP4 E2M1, FP6/BF6 and E8M0 encodings are
+defined by the conversion and matrix headers and the narrowing code cited below.
 Unsigned and extended-exponent variants are `Format` values with `signed := false`,
 `specials := .nanAllOnes` (the all-ones exponent holds normals) or `subnormals := false`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/float_output.h:19-26 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/fp_format.h:16-38 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:109,680,2124,2232,2674-2677 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_mfma.h:454-457 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/finite_narrow.h:4-14 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow_impl.h:23-37 @ e74d2436
 -/
 namespace RjArith.Float
 

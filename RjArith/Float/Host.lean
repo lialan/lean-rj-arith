@@ -22,12 +22,20 @@ The operand order of a commutative operation is the compiler's choice (gap G4); 
 reach a bit-exact output through these models, the rule must be checked against the pinned binary.
 On NaN-free calls (docs/SPEC.md §3) the NaN chosen is irrelevant. `fma` models glibc 2.35's
 `fmaf`/`fma` (the C++ `__builtin_fmaf`/`fma` at the x86-64 baseline) as the oracle host executes
-it: a correctly rounded value, NaNs as the x86 FMA instructions choose them.
+it: a correctly rounded value, NaNs as the x86 FMA instructions choose them. glibc selects that
+implementation at run time (CPU features and `GLIBC_TUNABLES`), so `fma`'s NaN results are part of
+the reference host (docs/SPEC.md §3, `inventory/upstream.lock.json` `host.libm_dispatch`;
+`oracle/host_ieee` refuses to run on another path).
 
 Every operation is generic over IEEE formats (`Format.specials = .ieee`); `f32`/`f64` instances
-are the C++ `float`/`double`.
+are the C++ `float`/`double`. The cited upstream lines are representative uses: the scalar loop of
+`binary.cpp`, the TwoSum of the inherited status classifier, the loose FMA, and the build flag
+that keeps `x * y + z` unfused.
 Spec: docs/SPEC.md §5.2 (host floating point), §10 G4
-Upstream: emulation/rocjitsu/lib/arith/src/common/validation.h:33-42 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:217-240 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/compatibility_binary_status.h:56-59 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:111 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/CMakeLists.txt:173 @ e74d2436
 -/
 namespace RjArith.Float.Host
 
@@ -101,8 +109,12 @@ def sqrt (f : Format) (x : BitVec f.width) : BitVec f.width :=
 FMA instructions): the correctly rounded `x * y + z`; a NaN operand gives a quiet copy of the
 first NaN of `x`, `y`, `z`; otherwise an invalid product (0 × ∞) or ∞ − ∞ gives the default NaN.
 The NaN choice was observed on the oracle host (all combinations of quiet, signaling, infinite,
-zero and finite operands); glibc's software `fmaf` would instead return the default NaN for
-0 × ∞ + NaN. -/
+zero and finite operands). glibc's software paths, selected without FMA/AVX2 (or with
+`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA`), choose differently: software `fmaf` evaluates in
+`double` and can return another NaN operand (`fmaf(1, qNaN 0x7fc00009, sNaN 0x7f800005)` gives
+`0x7fc00005`, not `0x7fc00009`; `fmaf(sNaN, 1, qNaN)` swaps likewise) while still returning a NaN
+addend for 0 × ∞ + qNaN; software `fma` returns the default NaN for 0 × ∞ + qNaN. Values agree
+on every path (correctly rounded). -/
 def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
   match (sse f).select [x, y, z] with
   | some r => r
