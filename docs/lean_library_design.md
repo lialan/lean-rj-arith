@@ -519,7 +519,7 @@ on the subnormal, overflow, cancellation and tie boundaries with every rounding 
 IEEE mode, OMOD, CLAMP, SDWA and DPP. Two reference checks test the layer below the entry points:
 `oracle/host_ieee` compares `Float/Host` with the C compiler and glibc on the oracle host (float
 and double `+ - * / sqrt fma`, conversions, comparisons, NaN operands; it refuses to run unless
-glibc is on the FMA-instruction `fmaf`/`fma` path the reference requires, docs/SPEC.md §3), and `oracle/fp_helpers`
+its NaN probe shows glibc on the fma3 `fmaf`/`fma` path the reference requires, docs/SPEC.md §3), and `oracle/fp_helpers`
 compiles the upstream headers themselves (`fma_value_f32` with any addend, `fma_narrow_f32`,
 `rounding_causes`, the status classifiers, selections, `alu.h`, `float_output.h` for FP16/32/64,
 `output_modifier.h`, SDWA scaling, and every narrowing of `Float/Narrow` with both rounding forms,

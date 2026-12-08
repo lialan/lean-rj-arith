@@ -43,18 +43,20 @@ static float F(uint32_t x) { float f; memcpy(&f, &x, 4); return f; }
 static uint32_t U(float f) { uint32_t x; memcpy(&x, &f, 4); return x; }
 static double D(uint64_t x) { double f; memcpy(&f, &x, 8); return f; }
 static uint64_t V(double f) { uint64_t x; memcpy(&x, &f, 8); return x; }
-// The reference host runs glibc's FMA-instruction fmaf/fma (docs/SPEC.md section 3): refuse to
-// produce cases on any other libm path, whose NaN results differ (RjArith.Float.Host.fma).
+// The reference host runs glibc's fma3 fmaf/fma (__fmaf_fma3/__fma_fma3, FMA usable: glibc 2.35
+// tests the CPU fma bit alone, no AVX2; docs/SPEC.md section 3): refuse to produce cases on any
+// other libm path, whose NaN results differ (RjArith.Float.Host.fma). The NaN probe below decides
+// (tools/pin_upstream.py records the same probe in inventory/upstream.lock.json).
 static void require_fma_path(void) {
   const char *tunables = getenv("GLIBC_TUNABLES");
   volatile float one = F(0x3f800000), qnan = F(0x7fc00009), snan = F(0x7f800005);
   volatile double zero = D(0), inf = D(0x7ff0000000000000ull), dqnan = D(0x7ff8000000000009ull);
   uint32_t f = U(fmaf(one, qnan, snan));
   uint64_t d = V(fma(zero, inf, dqnan));
-  int cpu = __builtin_cpu_supports("fma") && __builtin_cpu_supports("avx2");
+  int cpu = __builtin_cpu_supports("fma") != 0;
   if (!cpu || f != 0x7fc00009u || d != 0x7ff8000000000009ull) {
     fprintf(stderr,
-            "host_ieee: glibc is not on its FMA-instruction fmaf/fma path (cpu fma+avx2 %d, "
+            "host_ieee: glibc is not on its fma3 fmaf/fma path (cpu fma %d, "
             "GLIBC_TUNABLES=%s, fmaf(1, qNaN9, sNaN5) = %08x, fma(0, inf, qNaN9) = %016llx); "
             "the reference host needs it (docs/SPEC.md section 3)\n",
             cpu, tunables ? tunables : "(unset)", f, (unsigned long long)d);
