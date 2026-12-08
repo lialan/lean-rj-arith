@@ -137,4 +137,12 @@ import RjArith.Amdgpu.Matrix.Mfma
 import RjArith.Amdgpu.Matrix.MfmaMixed
 import RjArith.Amdgpu.Matrix.Smfmac
 import RjArith.Api.MfmaFp
+import RjArith.Scalar.FpCommon
+import RjArith.Scalar.FpCompare
+import RjArith.Scalar.Round
+import RjArith.Scalar.Fp
+import RjArith.Scalar.Fma
+import RjArith.Scalar.Convert
+import RjArith.Scalar.Pseudo
+import RjArith.Api.ScalarFp
 import RjArith.Api.Registry
