@@ -6,13 +6,13 @@ Lean status of every arithmetic entry: `lean.status` of `semantic_mapping.jsonl`
 
 | Set | Entries | passing | partial | failing | not-started |
 |---|---|---|---|---|---|
-| All arithmetic entries | 4,064 | 1,215 / 4,064 (29.9%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 2,849 / 4,064 (70.1%) |
+| All arithmetic entries | 4,064 | 1,887 / 4,064 (46.4%) | 0 / 4,064 (0.0%) | 0 / 4,064 (0.0%) | 2,177 / 4,064 (53.6%) |
 
 ## By family
 
 | Family | Entries | passing | partial | failing | not-started |
 |---|---|---|---|---|---|
-| compare | 1,248 | 576 / 1,248 (46.2%) | 0 / 1,248 (0.0%) | 0 / 1,248 (0.0%) | 672 / 1,248 (53.8%) |
+| compare | 1,248 | 1,248 / 1,248 (100.0%) | 0 / 1,248 (0.0%) | 0 / 1,248 (0.0%) | 0 / 1,248 (0.0%) |
 | conversion | 667 | 0 / 667 (0.0%) | 0 / 667 (0.0%) | 0 / 667 (0.0%) | 667 / 667 (100.0%) |
 | dot | 64 | 26 / 64 (40.6%) | 0 / 64 (0.0%) | 0 / 64 (0.0%) | 38 / 64 (59.4%) |
 | dual | 58 | 0 / 58 (0.0%) | 0 / 58 (0.0%) | 0 / 58 (0.0%) | 58 / 58 (100.0%) |
@@ -39,9 +39,9 @@ Batches as defined in `reports/batch_candidates.md` (gfx1250-reachable wave32 en
 
 ## Vectors of registered entries
 
-Registered mirrors: 1,215 / 4,064 (29.9%).
+Registered mirrors: 1,887 / 4,064 (46.4%).
 
 | Source | Vectors | Pass | Fail | notTranslated | notTranslated in decided gaps |
 |---|---|---|---|---|---|
-| upstream | 423,126 | 423,126 / 423,126 (100.0%) | 0 / 423,126 (0.0%) | 0 / 423,126 (0.0%) | 0 / 423,126 (0.0%) |
-| oracle | 478,440 | 478,440 / 478,440 (100.0%) | 0 / 478,440 (0.0%) | 0 / 478,440 (0.0%) | 0 / 478,440 (0.0%) |
+| upstream | 526,751 | 526,751 / 526,751 (100.0%) | 0 / 526,751 (0.0%) | 0 / 526,751 (0.0%) | 0 / 526,751 (0.0%) |
+| oracle | 747,214 | 747,214 / 747,214 (100.0%) | 0 / 747,214 (0.0%) | 0 / 747,214 (0.0%) | 0 / 747,214 (0.0%) |

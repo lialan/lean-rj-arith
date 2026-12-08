@@ -20,6 +20,9 @@ import RjArith.Amdgpu.Policy
 import RjArith.Amdgpu.Modifiers
 import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.Binary
+import RjArith.Amdgpu.Fp.Select
+import RjArith.Amdgpu.Fp.Exponent
+import RjArith.Amdgpu.Fp.Legacy
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
@@ -37,7 +40,9 @@ import RjArith.Api.CompareInt
 import RjArith.Amdgpu.Compare.Float
 import RjArith.Amdgpu.Compare.Class
 import RjArith.Amdgpu.Compare.Constant
+import RjArith.Amdgpu.Compare.Arch
 import RjArith.Api.CompareFp
+import RjArith.Api.CompareFpArch
 import RjArith.Int.ArithBits
 import RjArith.Int.Add
 import RjArith.Int.Int16
@@ -86,4 +91,5 @@ import RjArith.Amdgpu.Math.CorrectExp2Log2
 import RjArith.Amdgpu.Math.Unary
 import RjArith.Amdgpu.Math.HalfUnary
 import RjArith.Api.MathUnary
+import RjArith.Api.FpMisc
 import RjArith.Api.Registry
