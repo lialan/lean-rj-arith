@@ -339,9 +339,14 @@ decodes it (`extend8`, an FP decoder).
 - **Controls.** `mfmaCbszMask`, `mfmaAbidShift`, `mfmaBlgpShift`, `wmmaSignedA`, `wmmaSignedB`,
   `wmmaClamp`, `swmmacIndexKey1`/`2` and `matrixIgnoredFpFlags` (`kMatrixIgnoredFpFlags`).
 
-Not here yet, because no integer entry reaches them: the gfx1250 mixed-format layouts
-(`src/wmma/gfx1250_mixed.h`), FP8 WMMA decoders, scale operands, and `mfma_clamp_overflow`; FP units
-add them beside the existing definitions.
+A layout fixes where an element is, never the order in which a kernel combines elements:
+accumulation order and grouping (the gfx942-exact even/odd grouping, `sparse_float_row`'s order,
+the two CLAMP stages of gfx12 integer SWMMAC) stay in the kernels.
+
+Not covered yet (FP units add them beside the existing definitions): the gfx950 FP32 MFMA lane
+rules (`a_lane_f32_gfx950`, `b_lane_perm_gfx950`), 64-bit elements spread over two VGPRs (MFMA
+F64, gfx1251 WMMA F64), the gfx1250 mixed-format layouts (`src/wmma/gfx1250_mixed.h`), FP8/FP6/FP4
+decoders, scale operands, and `mfma_clamp_overflow`.
 
 The integer kernels state each output element over logical matrices (`MatrixI8.aElem`/`bElem`):
 `matrixI8Kernel_wrap` (`D[i][j] = C[i][j] + Σ_k A[i][k] * B[k][j]` modulo 2^32 for any output

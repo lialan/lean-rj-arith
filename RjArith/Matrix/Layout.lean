@@ -5,24 +5,32 @@ import RjArith.Core.Wave
 /-!
 # Matrix register layouts
 
-Where the elements of matrix operands live in VGPRs, for every MFMA, SMFMAC, WMMA and SWMMAC
-kernel, integer and floating point alike. Nothing here depends on the element format: a layout
-maps a logical coordinate (batch, row, column, reduction index `k`, compressed position) to a word
-of a multi-VGPR operand (`Word`), or to a packed field of such a word (`Field`). Kernels read
-elements with `Field.bits` and sign- or zero-extend or decode them themselves.
+Where the elements of matrix operands live in VGPRs, for the families below. A layout maps a
+logical coordinate (batch, row, column, reduction index `k`, compressed position) to a word of a
+multi-VGPR operand (`Word`) or to a packed field of such a word (`Field`); it does not depend on
+the element format, and kernels read elements with `Field.bits` and decode them themselves.
 
-* Operand addressing: `Word`, `Field`, `word`, `Field.read`, `flatIndex`/`Field.ofFlat` (the
-  flattened `(local / PerWord * Lanes + lane) * PerWord + local % PerWord` index every upstream
-  decoder uses), and `gather` with `Bijection` (an output layout with its inverse, so that a
-  kernel defined per output word equals upstream's scatter loop over logical elements;
-  `word_gather`).
+A layout fixes where an element is, never the order in which a kernel combines elements:
+accumulation order and grouping (the gfx942-exact even/odd grouping, the order of
+`sparse_float_row`, the two CLAMP stages of gfx12 integer SWMMAC) belong to the kernels.
+`wmmaGfx12W32K` and `wmmaGfx12IntegerStageK` only name the K coordinate of a kernel's step.
+
+Covered:
+
+* Operand addressing: `Word`, `Field`, `word`, `Field.read`, `Field.bits`, `flatIndex`/
+  `Field.ofFlat` (the flattened `(local / PerWord * Lanes + lane) * PerWord + local % PerWord`
+  index of the upstream decoders, elements of at most 32 bits inside one word), and `gather` with
+  `Bijection` (an output layout with its inverse, so that a kernel defined per output word equals
+  upstream's store loop over logical elements; `word_gather`); `tabulate2`/`tabulate3`.
 * CDNA dense MFMA (Wave64, `src/mfma/layout.h`): `MfmaShape`, `mfmaOutput` and its inverse
-  `mfmaOutputCoord`, `mfmaInputIndex`, the CBSZ/ABID A broadcast `mfmaASourceLane`/`mfmaALane`,
-  the BLGP B permutation `mfmaBLane`, `mfmaPermuteInput`.
+  `mfmaOutputCoord`, `mfmaInputIndex`, the A broadcast of `rj_arith_mfma_a_source_lane`
+  (`mfmaASourceLane`, `mfmaALane`), the BLGP B permutation of `mfma_b_lane` (`mfmaBLane`) and
+  `mfmaPermuteInput`. Which broadcast group width and controls a target uses is decided by each
+  binding (the signed-byte table is `RjArith.Int.MfmaI8.binding`).
 * CDNA sparse SMFMAC (Wave64, `src/mfma/sparse_layout.h`, `src/mfma/sparse_integer.h`):
   `SmfmacLayout`, `smfmacSparseLoc`, `smfmacDenseLoc`, `smfmacIndexShift`.
-* gfx1250 WMMA/SWMMAC (Wave32): `gfx1250Input`, `gfx1250Output`, `gfx1250PackedOutput`,
-  `gfx1250SparseSelected`.
+* gfx1250 WMMA/SWMMAC (Wave32): `gfx1250Input` (`swmmac1250_input_index`), `gfx1250Output`,
+  `gfx1250PackedOutput`, `gfx1250SparseSelected`.
 * gfx11/gfx12 WMMA (`src/wmma/layout.h`): `wmmaHalfInput`, `wmmaHalfOutput`, `wmmaGfx12W32K`,
   `wmmaGfx12PackedLocal`, `wmmaGfx12IntegerStageK`.
 * gfx12 SWMMAC (`src/wmma/sparse_layout.h`): `SwmmacIndex`, `swmmacAField`, `swmmacIndexSlot`,
@@ -30,9 +38,16 @@ elements with `Field.bits` and sign- or zero-extend or decode them themselves.
   `swmmac4BField`, and the destination layout `swmmacDest` (equal to `wmmaHalfOutput`,
   `swmmacDest_eq_wmmaHalfOutput`).
 
-Everything is `Nat` arithmetic on indices, total for all arguments; the `Bijection` lemmas state
-for the shapes in use that output layouts are bijections onto the operand words, proved by `omega`
-per shape.
+Not covered (FP units add them): the gfx950 FP32 MFMA lane rules (`a_lane_f32_gfx950`,
+`b_lane_perm_gfx950` in `src/mfma/mfma_f32.cpp`: `M`-lane A blocks on single-batch shapes and a
+`lane % 16` fallback); 64-bit elements spread over two VGPRs (MFMA F64, gfx1251 WMMA F64); the
+gfx1250 mixed-format layouts (`src/wmma/gfx1250_mixed.h`), FP8/FP6/FP4 decoders and scale operands;
+`mfma_clamp_overflow`.
+
+Everything is `Nat` arithmetic on indices, total for all arguments. The `Bijection` lemmas state,
+for each output shape in use, that the output layout is a bijection onto the operand words; each
+is checked by `decide +kernel` over all words and elements of that shape
+(`Bijection.ofTriples`, `Bijection.ofPairs`).
 Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_mfma.h:59-73 @ e74d2436
 Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_wmma.h:81-84,275-280 @ e74d2436
 -/
