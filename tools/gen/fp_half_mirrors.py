@@ -5,19 +5,24 @@
 
 The entries are every entry of inventory/db/semantic_mapping.jsonl defined in src/fp/
 half_binary.cpp, half_fma.cpp, half_mad.cpp, packed_fma.cpp, packed_bf16.cpp or packed_f32.cpp.
-Per entry the generator takes the NaN-freedom modes (`modes[m].nan_freedom`: `loose`, `per-call`),
-the status operand, the mnemonic and the wave width from the inventory, the definition's line
-range from the pinned upstream source (from `defined_at` to the closing brace), and the kernel
-from the entry name (operation, packed form, wave, target suffix), and emits one mirror per entry
-and the family registry.
+Per entry the generator takes the NaN freedom (`modes[m].nan_freedom`), the status operand, the
+mnemonic and the wave width from the inventory, the definition's line range from the pinned
+upstream source (from `defined_at` to the closing brace), and the kernel from the entry name
+(operation, packed form, wave, target suffix), and emits one mirror per entry and the family
+registry.
+
+The NaN freedom of every entry must be one the mirrors model (`Math.UnaryFreedom`, docs/SPEC.md
+§3), else the generator fails (exit 2): mode 0 `loose`; mode 1 `loose`, `per-call`, `none`,
+`unknown` or absent; modes 2 and 3 `none` or absent; mode 7 `loose`, `none`, `unknown` or absent;
+no other mode. Anything but `loose` and `per-call` is bit-exact; packed FP32 has no per-call mode.
 
 Usage: fp_half_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/FpHalf.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
-  --root   repository root of the output file (default: this repository; the inventory is
-           always read from this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+  --root   repository root (default: this repository); the inventory is read from it
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
+errors.
 """
 import difflib
 import json
@@ -38,11 +43,43 @@ class GenError(Exception):
     pass
 
 
-def load_entries(rj):
-    """The in-scope entries: file, definition span, NaN-freedom modes, status operand, mnemonic
-    and wave width."""
+# The `nan_freedom` values the mirrors model, per semantics mode (None: absent).
+NAN_FREEDOM = {
+    0: ('loose',),
+    1: ('loose', 'per-call', 'none', 'unknown', None),
+    2: ('none', None),
+    3: ('none', None),
+    7: ('loose', 'none', 'unknown', None),
+}
+
+
+def nan_freedom(entry, modes):
+    """The `Math.UnaryFreedom` rule (`mode1`, `mode7`: `loose`, `perCall` or `exact`) of an
+    entry's inventory modes; a mode or value outside NAN_FREEDOM is a GenError."""
+    if not isinstance(modes, dict):
+        raise GenError(f'{entry}: modes is not an object')
+    values = {}
+    for m, v in modes.items():
+        if not (isinstance(m, str) and m.isdigit() and int(m) in NAN_FREEDOM):
+            raise GenError(f'{entry}: unexpected semantics mode {m!r}')
+        if not isinstance(v, dict):
+            raise GenError(f'{entry}: mode {m} is not an object')
+        values[int(m)] = v.get('nan_freedom')
+    for m, allowed in NAN_FREEDOM.items():
+        v = values.get(m)
+        if v not in allowed:
+            got = 'absent' if v is None else repr(v)
+            expected = ', '.join('absent' if a is None else a for a in allowed)
+            raise GenError(f'{entry}: mode {m} nan_freedom {got} (expected {expected})')
+    rule = {'loose': 'loose', 'per-call': 'perCall'}
+    return rule.get(values.get(1), 'exact'), rule.get(values.get(7), 'exact')
+
+
+def load_entries(rj, root):
+    """The in-scope entries of `root`'s inventory: file, definition span, NaN-freedom rule,
+    status operand, mnemonic and wave width."""
     out = {}
-    with open(os.path.join(ROOT, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
+    with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
             path, _, at = r.get('defined_at', '').rpartition(':')
@@ -59,15 +96,14 @@ def load_entries(rj):
                 k += 1
             if k == len(lines):
                 raise GenError(f'{r["entry"]}: no closing brace after {path}:{s}')
-            modes = {int(m): v.get('nan_freedom') for m, v in r['modes'].items()}
+            mode1, mode7 = nan_freedom(r['entry'], r['modes'])
             status = [p[1] for p in r['signature']['params']
                       if p[1] in ('trapsts', 'excp_flag_user')]
             if len(status) != 1:
                 raise GenError(f'{r["entry"]}: expected one status operand')
             out[r['entry']] = {
                 'file': fn, 'span': [s, k + 1],
-                'loose': sorted(m for m, v in modes.items() if v == 'loose'),
-                'perCall': sorted(m for m, v in modes.items() if v == 'per-call'),
+                'mode1': mode1, 'mode7': mode7,
                 'status': status[0], 'mnemonic': r['mnemonic'], 'wave': r['wave']}
     return out
 
@@ -75,6 +111,7 @@ def load_entries(rj):
 HEADER = '''-- SPDX-License-Identifier: MIT
 -- Generated by tools/gen/fp_half_mirrors.py; do not edit (check with --check).
 import RjArith.Core.Frame
+import RjArith.Api.MathUnary
 import RjArith.Amdgpu.Fp.Half
 import RjArith.Amdgpu.Fp.HalfFma
 import RjArith.Amdgpu.Fp.Packed
@@ -98,27 +135,15 @@ module).
 Every mirror returns `d` (FP16 or BF16 elements in one VGPR, or FP32 elements in two VGPRs for
 packed FP32) and its status word (`trapsts` or `excp_flag_user`), ORed with the causes the call
 reports. NaN freedom follows the inventory (`inventory/db/semantic_mapping.jsonl`,
-`modes[m].nan_freedom`, docs/SPEC.md §3): the written elements of active lanes are free in the
-entry's loose modes, and in its per-call modes when strict semantics (mode 2) reject the call;
-every other call is bit-exact.
+`modes[m].nan_freedom`, docs/SPEC.md §3) as a `Math.UnaryFreedom` rule
+(`UnaryFreedom.nanFreeCall`): the written elements of active lanes are free in mode 0, and in
+modes 1 and 7 where the inventory says loose (or, in mode 1, per call when strict semantics
+reject the call); every other call is bit-exact.
 -/
 namespace RjArith.Api
 open RjArith RjArith.Amdgpu
 
 namespace FpHalf
-
-/-- Whether a call is NaN-free (docs/SPEC.md §3): its requested mode is one of the entry's `loose`
-modes, or one of its `perCall` modes and strict semantics would reject the call
-(`strictRejects`, which reruns the entry in mode 2: the best-effort fallback).
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:17-23 @ e74d2436
-Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
-def nanFree (loose perCall : List Nat) (flags : BitVec 64) (strictRejects : Unit → Bool) : Bool :=
-  let mode := semanticsField flags
-  loose.contains mode || (perCall.contains mode && strictRejects ())
-
-/-- `flags` with its semantics replaced by bit-exact strict (mode 2).
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:17-23 @ e74d2436 -/
-def strictFlags (flags : BitVec 64) : BitVec 64 := (flags &&& ~~~semanticsMask) ||| semStrict
 
 /-- The result of an FP16 (or BF16, `fmt`) entry: `d` as 16-bit elements (element 0 the low half),
 the elements
@@ -138,10 +163,11 @@ def halfWritten (packed : Bool) (inst : BitVec 64) (e : Nat) : Bool :=
   packed || e == (if inst &&& aluHighD != 0 then 1 else 0)
 
 /-- A two-source 16-bit entry on `n` lanes (`d`, `a`, `b` and the status word `statusName`;
-FMAC forms read `d` as the accumulator): run `kernel` on the frame, then `halfOut` with the entry's
-NaN-freedom modes.
+FMAC forms read `d` as the accumulator): run `kernel` on the frame, then `halfOut`, NaN-free per
+`rule` (`Math.UnaryFreedom.nanFreeCall`; a per-call mode reruns the kernel in strict semantics).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:784-798 @ e74d2436 -/
-def halfMirror2 (n : Nat) (statusName : String) (packed : Bool) (loose perCall : List Nat)
+def halfMirror2 (n : Nat) (statusName : String) (packed : Bool)
+    (rule : Amdgpu.Math.UnaryFreedom)
     (kernel : BitVec 64 → BitVec n → BitVec 64 → Vgpr n → Vgpr n → Vgpr n →
       Except RjError (Amdgpu.Fp.BinaryResult n)) (fmt : ElemFormat := .f16) : Mirror := fun f => do
   let status ← f.word statusName 32
@@ -151,14 +177,15 @@ def halfMirror2 (n : Nat) (statusName : String) (packed : Bool) (loose perCall :
   let a ← f.vgpr "a" n
   let b ← f.vgpr "b" n
   let r ← kernel f.flags exec inst d a b
-  let free := nanFree loose perCall f.flags fun _ =>
-    kernel (strictFlags f.flags) exec inst d a b matches .error _
+  let free := rule.nanFreeCall f.flags fun _ =>
+    kernel (Amdgpu.Math.unaryStrictFlags f.flags) exec inst d a b matches .error _
   return halfOut free (halfWritten packed inst) statusName status r fmt
 
 /-- A three-source 16-bit entry on `n` lanes (`d`, `a`, `b`, `c` and the status word): as
 `halfMirror2`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:204-213 @ e74d2436 -/
-def halfMirror3 (n : Nat) (statusName : String) (packed : Bool) (loose perCall : List Nat)
+def halfMirror3 (n : Nat) (statusName : String) (packed : Bool)
+    (rule : Amdgpu.Math.UnaryFreedom)
     (kernel : BitVec 64 → BitVec n → BitVec 64 → Vgpr n → Vgpr n → Vgpr n → Vgpr n →
       Except RjError (Amdgpu.Fp.BinaryResult n)) (fmt : ElemFormat := .f16) : Mirror := fun f => do
   let status ← f.word statusName 32
@@ -169,14 +196,14 @@ def halfMirror3 (n : Nat) (statusName : String) (packed : Bool) (loose perCall :
   let b ← f.vgpr "b" n
   let c ← f.vgpr "c" n
   let r ← kernel f.flags exec inst d a b c
-  let free := nanFree loose perCall f.flags fun _ =>
-    kernel (strictFlags f.flags) exec inst d a b c matches .error _
+  let free := rule.nanFreeCall f.flags fun _ =>
+    kernel (Amdgpu.Math.unaryStrictFlags f.flags) exec inst d a b c matches .error _
   return halfOut free (halfWritten packed inst) statusName status r fmt
 
 /-- An FP16 FMAMK/FMAAK entry on `n` lanes (`d`, `a`, `b`, the 16-bit `literal` and the status
 word): as `halfMirror2`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma.cpp:245-272 @ e74d2436 -/
-def halfMirrorLiteral (n : Nat) (statusName : String) (loose perCall : List Nat)
+def halfMirrorLiteral (n : Nat) (statusName : String) (rule : Amdgpu.Math.UnaryFreedom)
     (kernel : BitVec 64 → BitVec n → BitVec 64 → Vgpr n → Vgpr n → Vgpr n → BitVec 16 →
       Except RjError (Amdgpu.Fp.BinaryResult n)) : Mirror := fun f => do
   let status ← f.word statusName 32
@@ -187,16 +214,17 @@ def halfMirrorLiteral (n : Nat) (statusName : String) (loose perCall : List Nat)
   let b ← f.vgpr "b" n
   let literal ← f.word "literal" 16
   let r ← kernel f.flags exec inst d a b literal
-  let free := nanFree loose perCall f.flags fun _ =>
-    kernel (strictFlags f.flags) exec inst d a b literal matches .error _
+  let free := rule.nanFreeCall f.flags fun _ =>
+    kernel (Amdgpu.Math.unaryStrictFlags f.flags) exec inst d a b literal matches .error _
   return halfOut free (halfWritten false inst) statusName status r
 
 /-- A packed FP32 entry on `n` lanes: `d`, `a`, `b` (and `c` when `three`) are two VGPRs; run
 `kernel` (a two-source kernel gets `d` as its unused C), then return `d` as FP32 elements with
-both elements of active lanes free when the call is NaN-free, and the unchanged status word
-(packed FP32 entries never write it).
+both elements of active lanes free when the call is NaN-free per `rule` (no per-call modes), and
+the unchanged status word (packed FP32 entries never write it).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/packed_f32.cpp:141-166 @ e74d2436 -/
-def f32PairMirror (n : Nat) (statusName : String) (three : Bool) (loose : List Nat)
+def f32PairMirror (n : Nat) (statusName : String) (three : Bool)
+    (rule : Amdgpu.Math.UnaryFreedom)
     (kernel : BitVec 64 → BitVec n → BitVec 64 → Vector (Vgpr n) 2 → Vector (Vgpr n) 2 →
       Vector (Vgpr n) 2 → Vector (Vgpr n) 2 → Except RjError (Vector (Vgpr n) 2)) :
     Mirror := fun f => do
@@ -208,7 +236,7 @@ def f32PairMirror (n : Nat) (statusName : String) (three : Bool) (loose : List N
   let b ← f.vgprs "b" n 2
   let c ← if three then f.vgprs "c" n 2 else pure d
   let r ← kernel f.flags exec inst d a b c
-  let fr : Freedom n := if nanFree loose [] f.flags (fun _ => false) then
+  let fr : Freedom n := if rule.nanFreeCall f.flags (fun _ => false) then
       Freedom.written exec fun _ => true
     else Freedom.exact
   let out : OutOperand n := { name := "d", layout := ⟨.f32, 2⟩, rep := r, free := fr }
@@ -385,10 +413,6 @@ def kernel_lines(k):
     return f'    ({head}\n      {rest})'
 
 
-def lean_list(xs):
-    return '[' + ', '.join(str(x) for x in xs) + ']'
-
-
 def emit(name, info):
     fmt = ''
     f = info['file']
@@ -419,35 +443,30 @@ def emit(name, info):
     tgt = 'gfx1250' if f == 'packed_bf16.cpp' else \
         target(re.search(r'_w(?:32|64)(?:_(gfx\w+))?$', name).group(1) or '', status)
     s, e = info['span']
-    rules = []
-    if info['loose']:
-        ms = info['loose']
-        rules.append(('loose in mode ' if len(ms) == 1 else 'loose in modes ') +
-                     ', '.join(map(str, ms)))
-    if info['perCall']:
-        rules.append('per call in mode ' + ', '.join(map(str, info['perCall'])))
-    free = '; NaN-free: ' + '; '.join(rules) if rules else ''
+    loose = [0] + [m for m in (1, 7) if info[f'mode{m}'] == 'loose']
+    rules = [('loose in mode ' if len(loose) == 1 else 'loose in modes ') +
+             ', '.join(map(str, loose))]
+    if info['mode1'] == 'perCall':
+        rules.append('per call in mode 1')
+    free = '; NaN-free: ' + '; '.join(rules)
     text = textwrap.fill(f'/-- `{mnemonic(info)}`, {tgt}, Wave{wave}: {what}{free}.', 100,
                          break_on_hyphens=False)
     doc = text + f'\nUpstream: {SRC}{info["file"]}:{s}-{e} @ e74d2436 -/'
+    rule = f'⟨.{info["mode1"]}, .{info["mode7"]}⟩'
     if builder == 'f32PairMirror':
-        if info['perCall']:
+        if info['mode1'] == 'perCall':
             raise GenError(name + ': packed FP32 mirrors have no per-call modes')
-        head = (f'  {builder} {wave} "{status}" {"true" if three else "false"} '
-                f'{lean_list(info["loose"])}')
+        head = f'  {builder} {wave} "{status}" {"true" if three else "false"} {rule}'
     elif builder == 'halfMirrorLiteral':
-        head = (f'  {builder} {wave} "{status}" {lean_list(info["loose"])} '
-                f'{lean_list(info["perCall"])}')
+        head = f'  {builder} {wave} "{status}" {rule}'
     else:
-        head = (f'  {builder} {wave} "{status}" {"true" if pk else "false"} '
-                f'{lean_list(info["loose"])} '
-                f'{lean_list(info["perCall"])}')
+        head = f'  {builder} {wave} "{status}" {"true" if pk else "false"} {rule}'
     body = f'def {name} : Mirror :=\n' + head + '\n' + kernel_lines(k) + fmt
     return doc + '\n' + body + '\n'
 
 
-def generate(rj):
-    entries = load_entries(rj)
+def generate(rj, root):
+    entries = load_entries(rj, root)
     order = sorted(entries, key=lambda n: (FILES.index(entries[n]['file']), entries[n]['span'][0]))
     out = [emit(n, entries[n]) for n in order]
     parts = [HEADER, '\n'.join(out)]
@@ -492,7 +511,7 @@ def main(argv):
     if not os.path.isdir(os.path.join(rj, 'lib', 'arith')):
         usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
     try:
-        text, count = generate(rj)
+        text, count = generate(rj, root)
     except (OSError, KeyError, AttributeError, GenError) as e:
         print(f'fp_half_mirrors: {e!r}', file=sys.stderr)
         sys.exit(2)
