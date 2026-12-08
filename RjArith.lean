@@ -37,6 +37,7 @@ import RjArith.Amdgpu.Fp.Exponent
 import RjArith.Amdgpu.Fp.Legacy
 import RjArith.Amdgpu.Fp.FmaFamily
 import RjArith.Amdgpu.Fp.Mixed
+import RjArith.Amdgpu.Fp.MixedBf16Compat
 import RjArith.Amdgpu.Fp.Div
 import RjArith.Amdgpu.Conversion.Basic
 import RjArith.Amdgpu.Conversion.Normalized

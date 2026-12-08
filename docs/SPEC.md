@@ -636,6 +636,16 @@ copying it. The empirical correction tables in `src/math/{rcp,rsq,sqrt}_model.h`
 (about 2.8K and 2.5K entries) are part of the reference model and are copied
 verbatim with hashes.
 
+One TwoSum construction is taken as a named premise rather than proved: the
+Compatibility BF16 mixed FMA (`src/fp/mixed_bf16.cpp:143-152`) builds its
+round-to-odd FP64 intermediate from the host-double sum, TwoSum and a one-step
+nudge. `MixedBf16CompatRoundOdd` (`RjArith/Amdgpu/Fp/MixedBf16Compat.lean`, P37)
+states that this is the exact `a * b + c` rounded to odd at 53 bits; given it,
+`mixedBf16Value_compat` proves the mirror (one `round .bf16` of the exact sum,
+CLAMP on the exact value) equal to a transliteration of `mixed_bf16_value` for
+finite sources. The exact product, the host round-to-nearest sum, the zero
+sign, CLAMP and the BF16 narrowing are proved.
+
 ## 11. Decisions (made 2026-12-07)
 
 1. Hosting: GitHub `lialan/lean-rj-arith` (private for now), pushed from nod

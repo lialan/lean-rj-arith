@@ -21,7 +21,7 @@ Gaps G1-G6 come from `docs/SPEC.md` section 10. Generated rows are (entry, mode)
 - Where: `src/math/tanh_gfx1250.cpp:25,33,49,55`; `src/math/bf16_gfx1250.cpp:44,122`
 - Affects: gfx1250 `V_TANH_{F32,F16,BF16}` in loose **and compatibility** (rocjitsu default); strict is rejected, no hardware model exists
 - Resolution path: F16/BF16: test whether correctly-rounded tanh matches all 65,536 oracle outputs; if so define it mathematically. F32: `notTranslated` (decision 3 in §11)
-- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:645`)
+- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:655`)
 
 ### G1 libm-noncr
 
@@ -58,7 +58,7 @@ Other entries: `rj_arith_v_exp_f16_w32` (1 exp2; 2 exp2; 7 exp2), `rj_arith_v_ex
 - Where: `src/math/unary_impl.h:71-87`; `src/scalar/pseudo_scalar.cpp:99-113`
 - Affects: loose `V_EXP/LOG_F32` and pseudo-scalar `S_EXP/S_LOG` (modes 0 and 1 only; Phase 0 found no compatibility-mode call: gfx1250 compatibility uses `unary_exact_value`)
 - Resolution path: `notTranslated` (decision 3 in §11; glibc 2.35 is not correctly rounded for these)
-- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:645`)
+- Decision: 3. Host-libm-dependent loose/compatibility behavior (G1, G3): the affected (entry, mode) pairs return `RjError.notTranslated`; exact-mode semantics are provided where upstream has an integer model. Translating glibc algorithms is not planned. (`docs/SPEC.md:655`)
 
 ### G3 libm-noncr
 
