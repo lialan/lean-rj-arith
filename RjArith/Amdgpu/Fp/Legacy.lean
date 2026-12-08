@@ -9,7 +9,8 @@ CPU level 0.
 
 - V_MUL_LEGACY_F32 (gfx942 rules, unsuffixed) and V_MUL_DX9_ZERO_F32 on gfx1250 (`legacyMulRun`):
   Compatibility resolves to loose, strict modes are unsupported; a zero (or flushed) operand gives
-  `+0` even against an infinity or NaN; infinite and NaN operands use host `float` multiplication;
+  `+0` even against an infinity or NaN; infinite and NaN operands use host `float` multiplication
+  in the binary's operand order (`legacyHostMul`, G4 binary-observed);
   finite products round once in the guest mode; then output flushing, bitwise OMOD and CLAMP.
   The gfx950 V_MUL_LEGACY_F32 is the gfx11 V_MUL_DX9_ZERO_F32 entry behind the gfx950 prologue.
 - gfx1150 ADD/SUB/SUBREV/MUL/FMA and gfx908 ADD/MUL (`compatRun`): the numerical result is the
@@ -23,17 +24,28 @@ The FP32 FMA Wave64 entry `rj_arith_v_fma_f32_w64` belongs to the FMA family; `f
 models it here for the gfx1150 FMA (flagged in the unit report).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:1-198 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:1-285 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:1-209 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:1-208 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Fp
 open RjArith.Float
 
 /-! ## Legacy multiply -/
 
+/-- The host `float` product `a * b` of the legacy multiply's infinite or NaN operands, with the
+operand order of the pinned binary at CPU level 0 (gap G4, binary-observed in
+`librj_arith.a` `legacy_mul.cpp.o`, rule re-probed on every re-pin): GCC unswitches the lane loops
+of `run<false>` and `run<true>` on `ALU_ABS_A`; the copy with ABS_A computes `mulss` with first
+source `a`, the other with first source `b`. When both operands are NaN the first source's NaN
+wins (`Host.mulF32`), so `b`'s quieted NaN is the result unless ABS_A is set.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:27 @ e74d2436 -/
+def legacyHostMul (mode : BitVec 64) (a b : BitVec 32) : BitVec 32 :=
+  if mode &&& aluAbsA != 0 then Host.mulF32 a b else Host.mulF32 b a
+
 /-- One lane of the legacy multiply (`legacy_mul_value`): modified, flushed operands; a zero
-operand gives `+0`; an infinite or NaN operand uses host `float` multiplication; finite products
-round once in the guest mode with gradual underflow; then output flushing of a zero exponent
-field, bitwise OMOD (`scaleOmodF32Bits`) and CLAMP (`fma_clamp_f32`).
+operand gives `+0`; an infinite or NaN operand uses host `float` multiplication
+(`legacyHostMul`); finite products round once in the guest mode with gradual underflow; then
+output flushing of a zero exponent field, bitwise OMOD (`scaleOmodF32Bits`) and CLAMP
+(`fma_clamp_f32`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:18-40 @ e74d2436 -/
 def legacyMulValue (g : GuestFp) (mode : BitVec 64) (a b : BitVec 32) : BitVec 32 :=
   let a := aluInputBits a mode g.flushIn
@@ -42,7 +54,7 @@ def legacyMulValue (g : GuestFp) (mode : BitVec 64) (a b : BitVec 32) : BitVec 3
   let mb := b &&& 0x7fffffff
   let value : BitVec 32 :=
     if ma == 0 || mb == 0 then 0
-    else if ma ≥ 0x7f800000 || mb ≥ 0x7f800000 then Host.mulF32 a b
+    else if ma ≥ 0x7f800000 || mb ≥ 0x7f800000 then legacyHostMul mode a b
     else
       (round .f32 { mode := g.rounding }
         (Exact.mul (Format.f32.finiteValue a) (Format.f32.finiteValue b))).bits
@@ -54,7 +66,7 @@ def legacyMulValue (g : GuestFp) (mode : BitVec 64) (a b : BitVec 32) : BitVec 3
 to loose; validation (ABS/NEG of A and B, OMOD, CLAMP; FMA guest controls, DX10_CLAMP_OFF when
 `older`); strict modes are unsupported; DPP routing of A; the RDNA3 OMOD gate when `older`; an
 empty EXEC changes nothing; then `legacyMulValue` per active lane.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:44-104 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:44-101 @ e74d2436 -/
 def legacyMulCore (older : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 64)
     (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
   let flags := resolveCompatibility flags semLoose
@@ -73,7 +85,7 @@ def legacyMulCore (older : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : 
 
 /-- `run<Older>`: the older form (V_MUL_LEGACY_F32) defers SDWA output processing
 (`withSdwaOutput`, F32 guest-mode scaling) after the RDNA3 OMOD gate; then `legacyMulCore`.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:44-104 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:44-101 @ e74d2436 -/
 def legacyMulRun (older : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 64)
     (d a b : Vgpr 32) : Except RjError (BinaryResult 32) :=
   if older && mode &&& aluSdwa != 0 then
@@ -83,7 +95,7 @@ def legacyMulRun (older : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : B
   else legacyMulCore older flags exec mode d a b
 
 /-- `wave64<Older>` (`Dpp.wave64Halves` over `legacyMulRun`).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:106-128 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:103-124 @ e74d2436 -/
 def legacyMulWave64 (older : Bool) (flags exec mode : BitVec 64) (d a b : Vgpr 64) :
     Except RjError (BinaryResult 64) :=
   Dpp.wave64Halves exec mode (.unchanged d)
@@ -93,7 +105,7 @@ def legacyMulWave64 (older : Bool) (flags exec mode : BitVec 64) (d a b : Vgpr 6
 /-- The prologue of `run_gfx950`: requested strict semantics, resolution to strict, reserved
 semantics, the entry's validation with strict semantics (`validation`), FP-status reporting
 unsupported, and requested strict semantics with DPP unsupported. Returns the resolved flags.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:130-151 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp:126-148 @ e74d2436 -/
 def gfx950LegacyPrologue (flags inst : BitVec 64) (validation : BitVec 64 → Except RjError Unit) :
     Except RjError (BitVec 64) := do
   let requestedMode2 := flags &&& semanticsMask == semStrict
@@ -128,7 +140,7 @@ def mulLegacyGfx950Wave64 (flags inst exec : BitVec 64) (d a b : Vgpr 64) :
 the round-to-odd FP64 intermediate `exact` equals the FP32 result; otherwise INEXACT with OVERFLOW
 past the guest rounding's threshold (nearest: `2^128 - 2^103`; outward: above `2^128 - 2^104`;
 else `2^128`), or UNDERFLOW for a result below the smallest normal.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/compatibility_fma_status.h:36-56 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/compatibility_fma_status.h:37-57 @ e74d2436 -/
 def compatibilityResultCauses (rm : RoundingMode) (exact : Exact) (result : BitVec 32) :
     BitVec 32 :=
   let rmag := result &&& 0x7fffffff
@@ -146,7 +158,7 @@ causes (`binaryInputCausesF32`), INVALID for `0 × ∞` and for an infinite prod
 opposite infinite C (NaN operands excluded); for finite operands the round-to-odd FP64 sum (the
 host-double TwoSum with its sticky nudge) classified against `result`
 (`compatibilityResultCauses`).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/compatibility_fma_status.h:58-95 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/compatibility_fma_status.h:59-103 @ e74d2436 -/
 def compatibilityFmaCauses (g : GuestFp) (a b c result : BitVec 32) : BitVec 32 :=
   let flush (x : BitVec 32) : BitVec 32 :=
     if g.flushIn && x &&& 0x7fffffff < 0x800000 then x &&& 0x80000000 else x
@@ -191,8 +203,8 @@ inductive CompatTarget where
 
 /-- Whether the call reports inherited causes: Compatibility, on gfx1150 only with
 DX10_CLAMP_OFF.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:62-66 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:107-108 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:64-68 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:103-103 @ e74d2436 -/
 def CompatTarget.reporting (t : CompatTarget) (flags : BitVec 64) : Bool :=
   flags &&& semanticsMask == semCompatibility &&
     (t == .gfx908 || flags &&& fpDx10ClampOff != 0)
@@ -207,7 +219,7 @@ def dppWritten (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) : BitVec 32 :
 /-- `rj_arith_v_fma_f32_w64` (`fma_wave64<true, false>`): Compatibility resolves to strict, then
 `fmaWithDpp` (gfx11) validates on EXEC 0 and runs each half with its DPP16 rows. Defined here for
 the gfx1150 FMA; the FMA family owns the public entry.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:254-277 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:258-283 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:445-450 @ e74d2436 -/
 def fmaWave64Gfx11 (flags exec inst : BitVec 64) (d a b c : Vgpr 64) :
     Except RjError (BinaryResult 64) :=
@@ -221,7 +233,7 @@ def fmaWave64Gfx11 (flags exec inst : BitVec 64) (d a b c : Vgpr 64) :
 /-- The numerical model of one Wave32 (`numeric<Op, 32>`): the gfx11 entries
 `rj_arith_v_{add,sub,subrev}_f32_w32` (`binaryEntry`, SDWA output), `rj_arith_v_mul_f32_w32`
 (`binaryPolicy`) and `rj_arith_v_fma_f32_w32` (`fmaEntry`), called without a status word.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:24-59 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:25-62 @ e74d2436 -/
 def compatNumeric32 (op : CompatOp) (flags : BitVec 64) (exec : BitVec 32) (mods : BitVec 64)
     (d a b c : Vgpr 32) : Except RjError (BinaryResult 32) := do
   let r ← match op with
@@ -235,7 +247,7 @@ def compatNumeric32 (op : CompatOp) (flags : BitVec 64) (exec : BitVec 32) (mods
   return { r with causes := 0 }
 
 /-- The numerical model of one Wave64 (`numeric<Op, 64>`): the gfx11 Wave64 entries.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:24-59 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:25-62 @ e74d2436 -/
 def compatNumeric64 (op : CompatOp) (flags exec mods : BitVec 64) (d a b c : Vgpr 64) :
     Except RjError (BinaryResult 64) := do
   let r ← match op with
@@ -250,7 +262,7 @@ def compatNumeric64 (op : CompatOp) (flags exec mods : BitVec 64) (d a b c : Vgp
 triple (ADD `a * 1 + b`, SUB `a * 1 - b`, SUBREV `-a * 1 + b`, MUL `a * b ± 0`) against the
 intermediate result, then with OMOD the scaling step `result * scale + ±0` evaluated by
 `fmaInstructionValue` with output flushing.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:68-100 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:70-105 @ e74d2436 -/
 def gfx1150Causes (op : CompatOp) (g : GuestFp) (exec : BitVec 32) (mods : BitVec 64)
     (a b c results : Vgpr 32) : BitVec 32 :=
   let omod := omodField mods
@@ -279,7 +291,7 @@ def gfx1150Causes (op : CompatOp) (g : GuestFp) (exec : BitVec 32) (mods : BitVe
 inexact result at the smallest normal that flushes when rounded with output flushing is also
 UNDERFLOW; with output flushing a subnormal result is UNDERFLOW and INEXACT and becomes the zero of
 its sign. Returns the causes and the (flushed) result.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:36-56 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:37-57 @ e74d2436 -/
 def gfx908IeeeCauses (g : GuestFp) (a b c result : BitVec 32) : BitVec 32 × BitVec 32 :=
   let causes := compatibilityFmaCauses g a b c result
   let magnitude := result &&& 0x7fffffff
@@ -300,7 +312,7 @@ def gfx908IeeeCauses (g : GuestFp) (a b c result : BitVec 32) : BitVec 32 × Bit
 operands; the modified, flushed operands as ADD `a * 1 + b` or MUL `a * b ± 0` against the IEEE
 intermediate (`gfx908IeeeCauses`); then with OMOD the scaling step of the flushed result
 (`fmaValueF32` without output flushing).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:58-83 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:59-87 @ e74d2436 -/
 def gfx908Causes (multiply : Bool) (g : GuestFp) (exec : BitVec 32) (mods : BitVec 64)
     (a b results : Vgpr 32) : BitVec 32 :=
   let omod := omodField mods
@@ -331,8 +343,8 @@ validates on EXEC 0; an empty EXEC changes nothing; the RDNA3 OMOD gate; the int
 without OMOD and CLAMP (gfx1150: output flushing forced by OMOD; gfx908: without output
 flushing) is classified (`gfx1150Causes`, `gfx908Causes`); then the gfx11 entry writes D and the
 causes are reported.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:102-145 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:85-129 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:107-154 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:89-135 @ e74d2436 -/
 def compatRun (t : CompatTarget) (op : CompatOp) (flags : BitVec 64) (exec : BitVec 32)
     (mods : BitVec 64) (d a b c : Vgpr 32) : Except RjError (BinaryResult 32) :=
   Dpp.dispatch exec mods a fun mods exec a => do
@@ -359,8 +371,8 @@ def compatRun (t : CompatTarget) (op : CompatOp) (flags : BitVec 64) (exec : Bit
 when reporting, `compatRun` validates on EXEC 0 with the full controls, an empty EXEC changes
 nothing, and each half with a nonempty EXEC runs `compatRun` with its DPP16 rows; D and the ORed
 causes are published together.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:147-187 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:131-170 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx1150_fp32.cpp:156-199 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/gfx908_fp32.cpp:137-176 @ e74d2436 -/
 def compatRunWave64 (t : CompatTarget) (op : CompatOp) (flags exec mods : BitVec 64)
     (d a b c : Vgpr 64) : Except RjError (BinaryResult 64) := do
   let numericFlags := resolveCompatibility flags semStrict
@@ -378,7 +390,8 @@ def compatRunWave64 (t : CompatTarget) (op : CompatOp) (flags exec mods : BitVec
 /-! ## Examples -/
 
 /-- Legacy multiply: a zero beats infinity and NaN; finite products round in the guest mode;
-infinite products; output flushing; OMOD; CLAMP. -/
+infinite products; two NaNs give `b`'s, quieted, unless ABS_A (the binary's operand order);
+output flushing; OMOD; CLAMP. -/
 theorem legacyMulValue_examples :
     legacyMulValue (.ofFlags 0) 0 0x00000000 0x7f800000 = 0 ∧
     legacyMulValue (.ofFlags 0) 0 0x80000000 0x7fc00000 = 0 ∧
@@ -386,6 +399,9 @@ theorem legacyMulValue_examples :
     legacyMulValue (.ofFlags 0) 0 0x3f800001 0x3f800001 = 0x3f800002 ∧
     legacyMulValue (.ofFlags fpRoundUp) 0 0x3f800001 0x3f800001 = 0x3f800003 ∧
     legacyMulValue (.ofFlags 0) 0 0xbf800000 0x7f800000 = 0xff800000 ∧
+    legacyMulValue (.ofFlags 0) 0 0xffc00000 0x7fbfffff = 0x7fffffff ∧
+    legacyMulValue (.ofFlags 0) aluAbsA 0xffc00000 0x7fbfffff = 0x7fc00000 ∧
+    legacyMulValue (.ofFlags 0) 0 0x3f800000 0x7fa5a5a5 = 0x7fe5a5a5 ∧
     legacyMulValue (.ofFlags fpFlushOutputDenormals) 0 0x00800000 0x3f000000 = 0 ∧
     legacyMulValue (.ofFlags 0) 0 0x00800000 0x3f000000 = 0x00400000 ∧
     legacyMulValue (.ofFlags 0) aluOmod2 0x3f800000 0x3f800000 = 0x40000000 ∧

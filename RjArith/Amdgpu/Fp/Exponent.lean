@@ -196,7 +196,7 @@ def ldexpF32Entry (t : LdexpTarget) (flags inst : BitVec 64) (exec : BitVec 32) 
 prologue; then `ldexpF64`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:344-359 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:428-443 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:502-517 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:502-519 @ e74d2436 -/
 def ldexpF64Entry (t : LdexpTarget) (flags inst : BitVec 64) (exec : BitVec 32)
     (d a : Vector (Vgpr 32) 2) (b : Vgpr 32) : Except RjError (PairResult 32) := do
   if t == .gfx942 then
@@ -235,7 +235,7 @@ empty EXEC changes nothing; then `ldexpF64` per half with resolved flags and the
 controls.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:260-306 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:377-385 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:448-458 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:448-457 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/ldexp.cpp:522-541 @ e74d2436 -/
 def ldexpF64Wave64Entry (t : LdexpTarget) (flags inst exec : BitVec 64) (d a : Vector (Vgpr 64) 2)
     (b : Vgpr 64) : Except RjError (PairResult 64) := do
@@ -272,7 +272,7 @@ def ldexpF32Gfx950Wave64 (flags inst exec : BitVec 64) (d a b : Vgpr 64) :
 
 /-- The FP32 frexp exponent: `field - 126` for normals, `-117 - clz(magnitude)` for preserved
 subnormals, else 0.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/frexp_exp.cpp:62-71 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/frexp_exp.cpp:63-71 @ e74d2436 -/
 def frexpExpF32 (bits : BitVec 32) (flushIn : Bool) : BitVec 32 :=
   let mag := (bits &&& 0x7fffffff).toNat
   let field := mag >>> 23
@@ -283,7 +283,7 @@ def frexpExpF32 (bits : BitVec 32) (flushIn : Bool) : BitVec 32 :=
 
 /-- The FP64 frexp exponent: `field - 1022` for normals, `-1010 - clz64(magnitude)` for preserved
 subnormals, else 0.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/frexp_exp.cpp:52-61 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/frexp_exp.cpp:52-62 @ e74d2436 -/
 def frexpExpF64 (bits : BitVec 64) (flushIn : Bool) : BitVec 32 :=
   let mag := (bits &&& 0x7fffffffffffffff).toNat
   let field := mag >>> 52
@@ -392,7 +392,7 @@ infinity pass (signaling NaNs quieted when `quiet`) with CLAMP unless DX10_CLAMP
 otherwise input flushing, the exact `a * 2^clamp(b, -64, 64)` with B the selected signed half,
 tininess before rounding, `half_fma_narrow`, output flushing of tiny results, OMOD on the rounded
 result (a tiny result becomes `+0`, results below 2^-14 after scaling signed zeros) and CLAMP.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:24-80 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:20-86 @ e74d2436 -/
 def ldexpRoundedF16 (g : GuestFp) (inst : BitVec 64) (quiet : Bool) (a b : BitVec 32) :
     BitVec 16 :=
   let bits := halfOf a (inst &&& aluHighA != 0)
@@ -426,7 +426,7 @@ def ldexpRoundedF16 (g : GuestFp) (inst : BitVec 64) (quiet : Bool) (a b : BitVe
 /-- Host `ldexpf` of FP32 bits: a NaN quieted (glibc returns `x + x`), infinities and zeros
 unchanged, finite values `x * 2^e` correctly rounded to nearest even (gradual underflow, overflow
 to infinity). Missing from `RjArith.Float.Host`; defined here for the loose FP16 LDEXP.
-Upstream: emulation/rocjitsu/lib/arith/src/common/math.h:30-33 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/common/math.h:10-12 @ e74d2436 -/
 def hostLdexpF32 (x : BitVec 32) (e : Int) : BitVec 32 :=
   if Format.f32.isNaN x then x ||| 0x400000
   else if Format.f32.isInf x || x &&& 0x7fffffff == 0 then x
@@ -437,7 +437,7 @@ guest input flushing when `guest`; host `ldexpf` of the widened, modified A by t
 with OMOD a value below 2^-14 becomes `+0`, else it is rounded to FP16 first; `alu_output_f16`
 (CLAMP keeps a NaN under DX10_CLAMP_OFF) and `float_to_f16` (saturating under FP16_OVFL); output
 flushing of values tiny before rounding when `guest`.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:176-206 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:179-210 @ e74d2436 -/
 def ldexpLooseF16 (g : GuestFp) (guest : Bool) (inst : BitVec 64) (a b : BitVec 32) : BitVec 16 :=
   let bits := halfOf a (inst &&& aluHighA != 0)
   let bits := if guest then flushF16 g.flushIn bits else bits
@@ -454,7 +454,7 @@ def ldexpLooseF16 (g : GuestFp) (guest : Bool) (inst : BitVec 64) (a b : BitVec 
 
 /-- The FP16 frexp exponent: `field - 14` for normals, `-24 + bitLength(fraction)` for preserved
 subnormals, else 0.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:207-221 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:211-226 @ e74d2436 -/
 def frexpExpF16 (bits : BitVec 16) (flushIn : Bool) : BitVec 16 :=
   let field := ((bits >>> 10) &&& 31).toNat
   let fraction := (bits &&& 1023).toNat
@@ -513,7 +513,7 @@ def ldexpF16Prologue (t : LdexpTarget) (flags : BitVec 64) : Except RjError (Bit
 gfx11 and gfx942; gfx942 always quiets signaling NaNs).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:280-292 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:348-360 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:410-427 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:410-426 @ e74d2436 -/
 def ldexpF16Entry (t : LdexpTarget) (flags inst : BitVec 64) (exec : BitVec 32) (d a b : Vgpr 32) :
     Except RjError (BinaryResult 32) := do
   halfExponent true t.isRdna3 t.isCdna (← ldexpF16Prologue t flags) exec inst d a b
@@ -562,7 +562,7 @@ def frexpF16Entry (gfx12 : Bool) (flags inst : BitVec 64) (exec : BitVec 32) (d 
 
 /-- The FP16 FREXP_EXP Wave64 entry: as `frexpF16Entry`, then `half_exponent_wave64<false>`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:331-343 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:398-408 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_exponent.cpp:398-407 @ e74d2436 -/
 def frexpF16Wave64Entry (gfx12 : Bool) (flags inst exec : BitVec 64) (d a : Vgpr 64) :
     Except RjError (BinaryResult 64) := do
   let flags ←
