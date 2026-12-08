@@ -256,9 +256,15 @@ compat_resolution):
              only under an active OMOD, SDWA with OMOD and FLUSH_OUTPUT, conversion16.cpp:806);
              else none. The per-call rows that record nan_freedom_controls (strict-controls,
              strict-data) also record their nan_freedom_control_exceptions.
-  mode 7     (SPEC 3: "mode 7 when the entry's compatibility resolves to the loose model (its
-             probe match set contains mode 0, or its static resolution is LOOSE through
-             resolve_compatibility(..., LOOSE) or loose_only)".) Decision table in the
+  mode 7     (SPEC 3: "mode 7 when the code that runs in mode 7 is the loose model's (its probe
+             match set contains mode 0, or its static resolution is LOOSE through
+             resolve_compatibility(..., LOOSE) or loose_only and nothing on the path reads the
+             semantics before that resolution)"; the resolution that counts is the one the code
+             executes.) A LOOSE resolution frees mode 7 only with probe evidence and equal
+             closures of modes 7 and 0 (static-loose, probe-loose): the unqualified gfx10
+             V_INTERP_P1/P2_F32 compute `loose` before loose_only resolves Compatibility
+             (interp_gfx10.cpp:92-93) and run the deterministic fma_f32 path in mode 7 (P = [1]:
+             unknown, best-effort-only). Decision table in the
              nan_freedom_mode7 docstring. Inputs: the M4 static resolution of the entry body
              (strict wins over the probe, e.g. gfx942 V_CEIL_F32 runs its exact path in mode 7);
              helper-level resolution, which M4 leaves unresolved: the resolve_compatibility and
