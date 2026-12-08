@@ -35,6 +35,10 @@ matrices `A` and `B` (`MatrixI8.aElem`, `MatrixI8.bElem`):
   `swmmacKernel_word` with `swmmacElem_wrap` (old D plus every selected product of both stages,
   modulo 2^32) on `swmmacDest_bijection_32`/`_64`.
 
+The integer index paths are the shared layout helpers: `MatrixI8.index_eq_permuteInput`
+(`matrix_i8_index` is `mfmaInputIndex` then `mfmaPermuteInput`), `SparseI8.pair_selected_wmma`
+(the gfx1250 IU8 selectors are `gfx1250SparseSelected`) and `smfmacIndexShift_integer`.
+
 Accumulation wraps or saturates as upstream: dense MFMA saturates under FP16_OVFL (gfx908/gfx90a
 ignore it; gfx950 single-batch forms with K > 16 saturate after every 16-element pass); SMFMAC
 under FP16_OVFL (gfx950 forms with K > 32 after every 32-element pass); gfx1250 WMMA/SWMMAC under
@@ -704,5 +708,56 @@ theorem swmmacElem_wrap {n r : Nat} (cfg : Swmmac) (aVals : Nat → Nat → Int)
   simp only [swmmacElem, Bool.false_eq_true, ite_false]
   rw [ofInt_foldl_stages, BitVec.ofInt_toInt]
   simp only [BitVec.ofInt_mul]
+
+/-! ### The integer paths through the shared layout helpers
+
+The vector-tested integer kernels transcribe `matrix_i8_index` and the gfx1250 SWMMAC selector
+reads; these lemmas show they are the shared helpers that FP units reuse. -/
+
+/-- On CDNA, `matrix_i8_index` is `mfma_input_index` followed by `mfma_permute_input` (with four
+bytes per word), for every element whose unpermuted source lane is in the wave. -/
+theorem MatrixI8.index_eq_permuteInput (cfg : MatrixI8) (hw : cfg.wmma = false)
+    (index k batch : Nat) (controls : BitVec 64) (a : Bool)
+    (hl : mfmaSourceLane cfg.shape index k batch < 64) :
+    cfg.index index k batch controls a =
+      mfmaPermuteInput 4 cfg.aBlockLanes (mfmaInputIndex cfg.shape 4 index k batch) controls a := by
+  simp only [MatrixI8.index, hw, Bool.false_eq_true, ite_false, mfmaPermuteInput, mfmaInputIndex]
+  generalize mfmaSourceLane cfg.shape index k batch = lane at hl ⊢
+  generalize mfmaSourceLocal cfg.shape k = e
+  have hlane : flatIndex 64 4 lane e / 4 % 64 = lane := by
+    unfold flatIndex
+    omega
+  rw [hlane]
+  generalize (if a = true then mfmaALane lane controls cfg.aBlockLanes else mfmaBLane lane controls) = m
+  unfold flatIndex
+  omega
+
+private theorem shift_two_mod (w : BitVec 32) (s : Nat) :
+    ((w >>> s).toNat % 16) / 4 = (w >>> (s + 2)).toNat % 4 := by
+  simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [Nat.pow_add, ← Nat.div_div_eq_div_mul]
+  generalize w.toNat / 2 ^ s = x
+  show x % 16 / 4 = x / 4 % 4
+  omega
+
+/-- The gfx1250 IU8 SWMMAC selectors: the two dense K of 4-group `group` are the selections of
+compressed positions `2 group` and `2 group + 1` (`gfx1250SparseSelected` with `K / 4 = 32` entries
+per lane group, as the FP SWMMAC reads them). -/
+theorem SparseI8.pair_selected_wmma {ar ir : Nat} (cfg : SparseI8) (hw : cfg.wmma = true)
+    (controls : BitVec 64) (a : Vector (Vgpr 32) ar) (index : Vector (Vgpr 32) ir) (row group : Nat) :
+    (cfg.pair controls a index row group).2.2.1 = gfx1250SparseSelected index 32 row (2 * group) ∧
+    (cfg.pair controls a index row group).2.2.2 = gfx1250SparseSelected index 32 row (2 * group + 1) := by
+  simp only [SparseI8.pair, hw, ite_true, gfx1250SparseSelected]
+  have e1 : 2 * group / 2 = group := by omega
+  have e2 : (2 * group + 1) / 2 = group := by omega
+  have e3 : 2 * group / 32 = group / 16 := by omega
+  have e4 : (2 * group + 1) / 32 = group / 16 := by omega
+  have e5 : 2 * group % 32 / 16 = group % 16 / 8 := by omega
+  have e6 : (2 * group + 1) % 32 / 16 = group % 16 / 8 := by omega
+  have e7 : 2 * (2 * group % 32 % 16) = 4 * (group % 8) := by omega
+  have e8 : 2 * ((2 * group + 1) % 32 % 16) = 4 * (group % 8) + 2 := by omega
+  rw [e1, e2, e3, e4, e5, e6, e7, e8, shift_two_mod]
+  refine ⟨?_, rfl⟩
+  rw [Nat.mod_mod_of_dvd _ (by decide : 4 ∣ 16)]
 
 end RjArith.Int

@@ -353,7 +353,10 @@ The integer kernels state each output element over logical matrices (`MatrixI8.a
 bijection), `matrixI8Elem_sat` (saturated once) and `matrixI8Elem_perPass` (gfx950, per
 16-element K pass); for whole calls `mfmaI8_gfx908_32x32x8_wrap` and `mfmaI8_wmma_wrap`; sparse
 `sparseI8Kernel_word`/`sparseI8Elem_wrap` and gfx12 `swmmacKernel_word`/`swmmacElem_wrap`; DOT
-lanes `dotLane_wrap` and `dotLane_clamp_signed`.
+lanes `dotLane_wrap` and `dotLane_clamp_signed`. The vector-tested integer paths are tied to the
+helpers FP units reuse: `MatrixI8.index_eq_permuteInput` (`mfmaInputIndex` then
+`mfmaPermuteInput`), `SparseI8.pair_selected_wmma` (`gfx1250SparseSelected`) and
+`smfmacIndexShift_integer` (`smfmacIndexShift`).
 
 ## Semantics modes
 
