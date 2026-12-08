@@ -4,7 +4,8 @@
 
 Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failure):
   cardinality       4,067 M1 declarations (4,064 arithmetic); impl/closure/semantic_mapping one
-                    record per declaration; entry_probe one per arithmetic entry; entry_modes and
+                    record per declaration; entry_probe and control_combinations one per
+                    arithmetic entry; entry_modes and
                     dynamic_closure 4,064 x 8; gfx1250_coverage one per gfx1250_instructions record,
                     instruction names unique
   commit            every record's upstream_commit (and stats.json's, and when present the V1
@@ -24,8 +25,9 @@ Checks (each printed as "ok"/"FAIL" with its numbers; exit status 1 on any failu
   nan-freedom       (SPEC 3) per arithmetic (entry, mode) nan_freedom is absent (none) or loose,
                     per-call or unknown, with a rule for modes 1 and 7, or none with a rule
                     (exact-closure, helper-strict, upstream-nan-priority) and evidence; mode 0 is
-                    loose, modes 2 and 3 are none, per-call only in mode 1; utility entries have
-                    none; every output operand has a nan_layout {format, width} of a known format
+                    loose, modes 2 and 3 are none, per-call only in mode 1; control exceptions
+                    are {controls [two masks], strict rejects|accepts}, and a strict-combinations
+                    row has one strict rejects; utility entries have none; every output operand has a nan_layout {format, width} of a known format
                     (why when format or width is unknown; a clamp format, fp8_e5m3, only with its
                     at/quote); evidence and layout at/quote are cited upstream lines (checked with
                     the citations)
@@ -197,8 +199,8 @@ def main():
     C = Checker()
     commit = json.load(open(os.path.join(inv, 'upstream.lock.json')))['rocm_systems']['commit']
     names = ['entry_points', 'impl', 'functions', 'closure', 'entry_modes', 'entry_probe',
-             'dynamic_closure', 'gfx1250_instructions', 'semantic_mapping', 'primitives', 'gaps',
-             'gfx1250_coverage']
+             'control_combinations', 'dynamic_closure', 'gfx1250_instructions',
+             'semantic_mapping', 'primitives', 'gaps', 'gfx1250_coverage']
     t = {n: jsonl(os.path.join(db, n + '.jsonl')) for n in names}
     eps = [r['entry'] for r in t['entry_points']]
     arith = [r['entry'] for r in t['entry_points'] if r['category'] == 'arithmetic']
@@ -210,6 +212,7 @@ def main():
         'impl': (len(t['impl']), len(eps)), 'closure': (len(t['closure']), len(eps)),
         'semantic_mapping': (len(t['semantic_mapping']), len(eps)),
         'entry_probe': (len(t['entry_probe']), len(arith)),
+        'control_combinations': (len(t['control_combinations']), len(arith)),
         'entry_modes': (len(t['entry_modes']), len(arith) * 8),
         'dynamic_closure': (len(t['dynamic_closure']), len(arith) * 8),
         'gfx1250_coverage': (len(t['gfx1250_coverage']), len(gfx_names)),
@@ -261,6 +264,7 @@ def main():
     want_mode = collections.Counter((e, m) for e in arith for m in range(8))
     for n, want, mode in (('impl', want_all, False), ('closure', want_all, False),
                           ('semantic_mapping', want_all, False), ('entry_probe', want_ar, False),
+                          ('control_combinations', want_ar, False),
                           ('entry_modes', want_mode, True), ('dynamic_closure', want_mode, True)):
         got = keyset(t[n], mode)
         C.check(f'entry-coverage {n}', got == want,
@@ -361,6 +365,13 @@ def main():
             else:
                 ok = f is None or (f in FREEDOM and mm.get('nan_freedom_rule')
                                    and (f != 'per-call' or m == '1'))
+            exc = mm.get('nan_freedom_control_exceptions', [])
+            if exc and not all(x.get('strict') in ('rejects', 'accepts') and
+                               len(x.get('controls', [])) == 2 for x in exc):
+                ok = False
+            if mm.get('nan_freedom_rule') == 'strict-combinations' and \
+                    not any(x['strict'] == 'rejects' for x in exc):
+                ok = False
             if not ok:
                 problems.append((e, m, f))
     C.check('nan-freedom', not problems, f'{len(mapping):,} records, {outputs:,} output operands; '

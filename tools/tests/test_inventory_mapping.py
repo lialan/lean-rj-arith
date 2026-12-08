@@ -280,6 +280,41 @@ m1 = mapping['rj_arith_v_mad_mix_f32_w32_gfx950']['modes']['1']
 assert (m1['nan_freedom'], m1['nan_freedom_rule']) == ('per-call', 'strict-fallback'), m1
 assert [x['at'].split('arith/')[1] for x in m1['nan_freedom_evidence']] == \
     ['src/fp/mixed_mad.cpp:186', 'src/fp/mixed_mad.cpp:189']
+# Control combinations (M8 control_combinations.jsonl). mfma_f32.cpp:412: gfx950 MFMA F32 strict
+# rejects CBSZ > 4 and flush_in != flush_out, so the single-bit mask (both flush flags) misses
+# CBSZ 5 and 6 and wrongly covers both flush flags set; mfma_f64.cpp:23: F64 strict rejects ABS
+# 5..7, which no single ABS bit reaches.
+def rejects(*masks):
+    return [{'controls': [hex(i), hex(f)], 'strict': 'rejects'} for i, f in masks]
+
+
+x = mapping['rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx950']['modes']['1']
+assert x['nan_freedom_rule'] == 'strict-controls', x
+assert x['nan_freedom_controls'] == ['0x0', '0x300000'], x
+assert x['nan_freedom_control_exceptions'] == rejects((5, 0), (6, 0)) + [
+    {'controls': ['0x0', '0x300000'], 'strict': 'accepts'}], x
+x = mapping['rj_arith_v_mfma_f64_16x16x4_f64_w64_gfx950']['modes']['1']
+assert x['nan_freedom_controls'] == ['0x7', '0x0'], x
+assert x['nan_freedom_control_exceptions'] == rejects((0x28, 0), (0x30, 0)), x
+# conversion16.cpp:806, minmax.cpp:786: gfx950 V_CVT_F16_F32 and V_MAXIMUM3_F32 reject strict
+# only under an active OMOD (OMOD with FLUSH_OUTPUT; the conversion also needs SDWA), which no
+# single control bit gives: per-call by combination, without a mask.
+for e, inst in (('rj_arith_v_cvt_f16_f32_w32_gfx950', 0x10000),
+                ('rj_arith_v_maximum3_f32_w64_gfx950', 0)):
+    x = mapping[e]['modes']['1']
+    assert (free(e, 1), x['nan_freedom_rule']) == ('per-call', 'strict-combinations'), e
+    assert 'nan_freedom_controls' not in x, x
+    assert x['nan_freedom_control_exceptions'] == rejects((inst | 0x40, 1 << 21),
+                                                          (inst | 0x80, 1 << 21)), x
+# conversion16.cpp:721: gfx942 V_CVT_F16_F32 resolves Compatibility to LOOSE only under SDWA, so
+# mode 7 is not exact for every call; packed_conversion.cpp:441: gfx942 V_CVT_PK_RTZ_F16_F32
+# rejects SDWA before reaching its conditional resolution (packed_conversion.cpp:266).
+x = mapping['rj_arith_v_cvt_f16_f32_w32_gfx942']['modes']['7']
+assert (x['nan_freedom'], x['nan_freedom_rule']) == ('unknown', 'compat-conditional'), x
+assert [y['at'].split('arith/')[1] for y in x['nan_freedom_evidence']] == \
+    ['src/conversion/conversion16.cpp:721'], x
+assert free('rj_arith_v_cvt_pk_rtz_f16_f32_w32_gfx942', 7) == 'none'
+assert free('rj_arith_v_cvt_pk_rtz_f16_f32_w32', 7) == 'unknown'
 # div_fixup.cpp:246: the Wave64 CDNA FP16 DIV_FIXUP resolves Compatibility only to decide status
 # reporting, so it is as loose in mode 7 as its Wave32 half.
 for e in ('rj_arith_v_div_fixup_legacy_f16_w32', 'rj_arith_v_div_fixup_legacy_f16_w64',

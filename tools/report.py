@@ -147,8 +147,8 @@ class Inv:
 
     def tables(self):
         names = ['entry_points', 'impl', 'functions', 'closure', 'entry_modes', 'entry_probe',
-                 'dynamic_closure', 'gfx1250_instructions', 'semantic_mapping', 'primitives',
-                 'gaps', 'gfx1250_coverage']
+                 'control_combinations', 'dynamic_closure', 'gfx1250_instructions',
+                 'semantic_mapping', 'primitives', 'gaps', 'gfx1250_coverage']
         return [(n, jsonl(os.path.join(self.db, n + '.jsonl'))) for n in names]
 
 
@@ -192,6 +192,8 @@ def upstream_source_audit(inv, S):
               'closure': 'M5 per-entry static closure (`tools/ir_callgraph.py`)',
               'entry_modes': 'M8 oracle probe, per (entry, mode) (`tools/run_probe.py`)',
               'entry_probe': 'M8 oracle probe, per entry (`tools/run_probe.py`)',
+              'control_combinations': 'M8 control combinations (`tools/run_probe.py '
+                                      '--combinations`)',
               'dynamic_closure': 'M5b dynamic closure (`tools/dynamic_closure.py`)',
               'gfx1250_instructions': 'M7 VM bindings (`tools/gfx1250_join.py`)',
               'semantic_mapping': 'join (`tools/build_mapping.py`)',
@@ -201,6 +203,7 @@ def upstream_source_audit(inv, S):
     rows = []
     unit = {'entry_points': 'declaration', 'impl': 'declaration', 'functions': 'M5 function',
             'closure': 'declaration', 'entry_modes': '(entry, mode)', 'entry_probe': 'arithmetic entry',
+            'control_combinations': 'arithmetic entry',
             'dynamic_closure': '(entry, mode)', 'gfx1250_instructions': 'instruction',
             'semantic_mapping': 'declaration', 'primitives': 'primitive group',
             'gaps': 'gap or (entry, mode) gap row', 'gfx1250_coverage': 'instruction'}

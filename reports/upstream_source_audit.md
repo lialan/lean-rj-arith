@@ -57,6 +57,7 @@ Compile flag sets of the arith translation units (from compile_commands.json):
 | `inventory/db/closure.jsonl` | M5 per-entry static closure (`tools/ir_callgraph.py`) | declaration |
 | `inventory/db/entry_modes.jsonl` | M8 oracle probe, per (entry, mode) (`tools/run_probe.py`) | (entry, mode) |
 | `inventory/db/entry_probe.jsonl` | M8 oracle probe, per entry (`tools/run_probe.py`) | arithmetic entry |
+| `inventory/db/control_combinations.jsonl` | M8 control combinations (`tools/run_probe.py --combinations`) | arithmetic entry |
 | `inventory/db/dynamic_closure.jsonl` | M5b dynamic closure (`tools/dynamic_closure.py`) | (entry, mode) |
 | `inventory/db/gfx1250_instructions.jsonl` | M7 VM bindings (`tools/gfx1250_join.py`) | instruction |
 | `inventory/db/semantic_mapping.jsonl` | join (`tools/build_mapping.py`) | declaration |

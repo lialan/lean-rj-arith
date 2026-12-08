@@ -71,4 +71,24 @@ cmp = 'rj_arith_v_cmp_lt_f32_w32_gfx12'
 assert modes[(cmp, 0)]['write_extent']['d'] == 1 and modes[(cmp, 0)]['scalar_written']
 assert not modes[(cmp, 0)]['status_written']
 
+# Control combinations (run_probe.py --combinations). mfma_f32.cpp:412: gfx950 MFMA F32 is exact
+# only for CBSZ <= 4 and flush_in == flush_out, so strict rejects CBSZ 5 and 6 (bits 0+2, 1+2)
+# and accepts both flush flags (bits 20+21) although it rejects each alone.
+combos = {}
+for line in open(f'{db}/control_combinations.jsonl'):
+    r = json.loads(line)
+    combos[r['entry']] = r
+assert len(combos) == 4064 and not any(r['crash'] for r in combos.values())
+exc = {tuple(x['controls']): x['rc'] for x in
+       combos['rj_arith_v_mfma_f32_16x16x4_f32_w64_gfx950']['exceptions']}
+assert exc == {('0x5', '0x0'): {'1': 0, '2': 1}, ('0x6', '0x0'): {'1': 0, '2': 1},
+               ('0x0', '0x300000'): {'1': 0, '2': 0}}, exc
+# conversion16.cpp:806: gfx950 V_CVT_F16_F32 keeps SDWA (bit 16), which strict rejects
+# (conversion16.cpp:50), only when an output modifier is in effect (OMOD bit 6 or 7 with
+# FLUSH_OUTPUT, flags bit 21): three-bit combinations only.
+exc = combos['rj_arith_v_cvt_f16_f32_w32_gfx950']['exceptions']
+assert [x['controls'] for x in exc] == [['0x10040', '0x200000'], ['0x10080', '0x200000']], exc
+assert combos['rj_arith_v_bitop3_b32_w32']['exceptions'] == []
+assert combos[add]['exceptions'] is None  # mode 2 rejects with default controls
+
 print('test_probe: ok')

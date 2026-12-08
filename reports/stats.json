@@ -2926,13 +2926,13 @@
   {
    "name": "host_dependency_audit:free.m1.per-call",
    "report": "host_dependency_audit",
-   "numerator": 157,
+   "numerator": 167,
    "denominator": 4064
   },
   {
    "name": "host_dependency_audit:free.m1.none",
    "report": "host_dependency_audit",
-   "numerator": 3207,
+   "numerator": 3197,
    "denominator": 4064
   },
   {
@@ -2962,13 +2962,13 @@
   {
    "name": "host_dependency_audit:free.m7.none",
    "report": "host_dependency_audit",
-   "numerator": 3447,
+   "numerator": 3423,
    "denominator": 4064
   },
   {
    "name": "host_dependency_audit:free.m7.unknown",
    "report": "host_dependency_audit",
-   "numerator": 105,
+   "numerator": 129,
    "denominator": 4064
   },
   {
@@ -2981,6 +2981,12 @@
    "name": "host_dependency_audit:free.rule.m1.none.exact-closure",
    "report": "host_dependency_audit",
    "numerator": 56,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m1.per-call.strict-combinations",
+   "report": "host_dependency_audit",
+   "numerator": 10,
    "denominator": 4064
   },
   {
@@ -3047,6 +3053,12 @@
    "name": "host_dependency_audit:free.rule.m7.unknown.closure-differs",
    "report": "host_dependency_audit",
    "numerator": 15,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m7.unknown.compat-conditional",
+   "report": "host_dependency_audit",
+   "numerator": 24,
    "denominator": 4064
   },
   {

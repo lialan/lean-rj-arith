@@ -79,7 +79,7 @@ Entries (modes): `rj_arith_v_mfma_f32_16x16x16_bf16_w64_gfx90a` (0,1,7), `rj_ari
 
 ## SPEC 10 G4 sites and their rows (lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0)
 
-Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:581`).
+Sites cited in `docs/SPEC.md` G4 (`docs/SPEC.md:582`).
 
 | Site | Enclosing M5 function(s) | (entry, mode) pairs executing it | Mode-7 pairs | Mode-7 G4 observed | Mode-7 G4 candidate |
 |---|---|---|---|---|---|
@@ -98,10 +98,10 @@ A call is NaN-free when it executes the loose model; its written floating-point 
 | Mode | loose | per-call | none | unknown |
 |---|---|---|---|---|
 | 0 | 4,064 / 4,064 (100.0%) | - | - | - |
-| 1 | 669 / 4,064 (16.5%) | 157 / 4,064 (3.9%) | 3,207 / 4,064 (78.9%) | 31 / 4,064 (0.8%) |
+| 1 | 669 / 4,064 (16.5%) | 167 / 4,064 (4.1%) | 3,197 / 4,064 (78.7%) | 31 / 4,064 (0.8%) |
 | 2 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 3 | - | - | 4,064 / 4,064 (100.0%) | - |
-| 7 | 512 / 4,064 (12.6%) | - | 3,447 / 4,064 (84.8%) | 105 / 4,064 (2.6%) |
+| 7 | 512 / 4,064 (12.6%) | - | 3,423 / 4,064 (84.2%) | 129 / 4,064 (3.2%) |
 
 Rules behind the written mode-1 and mode-7 values (none is written only with a rule):
 
@@ -109,6 +109,7 @@ Rules behind the written mode-1 and mode-7 values (none is written only with a r
 |---|---|---|---|
 | 1 | loose | `strict-rejects` | 669 / 4,064 (16.5%) |
 | 1 | none | `exact-closure` | 56 / 4,064 (1.4%) |
+| 1 | per-call | `strict-combinations` | 10 / 4,064 (0.2%) |
 | 1 | per-call | `strict-controls` | 103 / 4,064 (2.5%) |
 | 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
 | 1 | per-call | `strict-fallback` | 46 / 4,064 (1.1%) |
@@ -120,6 +121,7 @@ Rules behind the written mode-1 and mode-7 values (none is written only with a r
 | 7 | none | `upstream-nan-priority` | 103 / 4,064 (2.5%) |
 | 7 | unknown | `best-effort-only` | 4 / 4,064 (0.1%) |
 | 7 | unknown | `closure-differs` | 15 / 4,064 (0.4%) |
+| 7 | unknown | `compat-conditional` | 24 / 4,064 (0.6%) |
 | 7 | unknown | `dedicated` | 30 / 4,064 (0.7%) |
 | 7 | unknown | `reaches-loose` | 4 / 4,064 (0.1%) |
 | 7 | unknown | `static-best-effort-differs` | 6 / 4,064 (0.1%) |

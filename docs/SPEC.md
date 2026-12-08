@@ -417,6 +417,7 @@ inventory/
   db/m5b_nan_only.jsonl          M5b: (entry, mode, input) triples whose outputs differ only in NaN words between builds
   db/entry_modes.jsonl           M8: per (entry, mode) rc, output hashes, extents
   db/entry_probe.jsonl           M8: per entry mode support, mode-7 matches, accepted controls, in/out operands
+  db/control_combinations.jsonl  M8: per entry two- and three-bit control combinations where strict disagrees with the single-bit rule
   db/gfx1250_instructions.jsonl  M7: per gfx1250 instruction handler join
   db/gfx1250_coverage.jsonl      per gfx1250 instruction final class and flags
   db/semantic_mapping.jsonl      the joined per-entry record below

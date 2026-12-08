@@ -4,7 +4,7 @@
 
 Reads only committed data: the per-method tables in inventory/db (M1 entry_points, M4 impl, M5
 functions/closure, M5b dynamic_closure and m5b_nan_only, M7 gfx1250_instructions, M8
-entry_modes/entry_probe, discrepancies/*), the optional V1 manifest
+entry_modes/entry_probe/control_combinations, discrepancies/*), the optional V1 manifest
 (inventory/upstream_vectors.manifest.json), the optional translation status
 (inventory/lean_status.json, tools/lean_status.py), docs/SPEC.md, RjArith/Api/*.lean and upstream text
 (header contracts and COVERAGE.md under $RJ/lib/arith), and writes
@@ -46,8 +46,8 @@ together with a rule):
                   contains 3 -> strict+status; [1] -> best-effort; else contains 0 -> loose),
                   matches (numeric_matches only where they differ), static (M4 compat_resolution as
                   a label) and consistent (the static mode is in the match set; "unknown" without
-                  an M4 value). nan_freedom, nan_freedom_rule and nan_freedom_controls: NaN
-                  freedom (below). The reserved modes 4..6 are summarized in reserved_modes.
+                  an M4 value). nan_freedom, nan_freedom_rule, nan_freedom_controls and
+                  nan_freedom_control_exceptions: NaN freedom (below). The reserved modes 4..6 are summarized in reserved_modes.
   operands        inputs/outputs by M1 role with M8 extents: read_extent(_elems) of mode 0 (plus
                   the mode-7 value where it differs), write_extent (or write_extent_by_mode where
                   successful modes differ), output_read/value_extent, reads_output(_by_mode);
@@ -206,7 +206,12 @@ free (a NaN may be any NaN of the element's format), everything else stays exact
   none       bit-exact; the field is omitted (absence means "none") unless a rule decided it
              (exact-closure, helper-strict, upstream-nan-priority). Utility entries: n/a.
 nan_freedom_rule names the rule behind a written value; nan_freedom_controls is the [control-word
-mask, flags mask] of control bits M8 accepts alone in mode 0 and not in mode 2;
+mask, flags mask] of control bits M8 accepts alone in mode 0 and not in mode 2 (a single-bit
+summary); nan_freedom_control_exceptions lists the two- and three-bit combinations (M8
+control_combinations, mode 1 accepting them) on which that summary is wrong, as {controls (the
+same mask form), strict: "rejects" (no bit is rejected alone) or "accepts" (one is)}, e.g. gfx950
+V_MFMA_F32 strict accepts FLUSH_INPUT with FLUSH_OUTPUT and rejects CBSZ 5 and 6
+(mfma_f32.cpp:412);
 nan_freedom_evidence lists {at, quote} upstream citations (helper or exact resolver sites, NaN
 promises, best-effort fallbacks).
 Conservative reading of SPEC 3 (fewer calls free; closures are the M5b dynamic closures over the
@@ -239,7 +244,12 @@ compat_resolution):
              (SourceIndex.fallback_sites: under one guard, strict returns
              RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS and best effort reruns the call with
              RJ_ARITH_SEMANTICS_LOOSE; e.g. gfx950_trans_f64 under an active OMOD, fp64.cpp:1603,
-             which the default-control probe never activates); else none.
+             which the default-control probe never activates); else per-call
+             (strict-combinations) when strict rejects a two- or three-bit combination that mode
+             1 accepts although it accepts each bit alone (e.g. gfx950 V_CVT_F16_F32 keeps SDWA
+             only under an active OMOD, SDWA with OMOD and FLUSH_OUTPUT, conversion16.cpp:806);
+             else none. The per-call rows that record nan_freedom_controls (strict-controls,
+             strict-data) also record their nan_freedom_control_exceptions.
   mode 7     (SPEC 3: "mode 7 when the entry's compatibility resolves to the loose model (its
              probe match set contains mode 0, or its static resolution is LOOSE through
              resolve_compatibility(..., LOOSE) or loose_only)".) Decision table in the
@@ -603,6 +613,7 @@ class Db:
         for i, r in enumerate(jsonl(os.path.join(db, 'entry_probe.jsonl')), 1):
             self.probe[r['entry']] = r
             self.probe_line[r['entry']] = i
+        self.combos = {r['entry']: r for r in jsonl(os.path.join(db, 'control_combinations.jsonl'))}
         self.dyn, self.dyn_line = {}, {}
         for i, r in enumerate(jsonl(os.path.join(db, 'dynamic_closure.jsonl')), 1):
             self.dyn[(r['entry'], r['mode'])] = r
@@ -1194,6 +1205,23 @@ def strict_only_controls(db, e):
     return masks if masks != ['0x0', '0x0'] else None
 
 
+def control_exceptions(db, e):
+    """[{controls, strict}] of the two- and three-bit control combinations of the M8 combination
+    pass (control_combinations.jsonl) on which the single-bit summary is wrong and mode 1
+    succeeds: strict rejects although no bit is rejected alone (strict "rejects"), or accepts
+    although one is (strict "accepts")."""
+    return [{'controls': x['controls'], 'strict': 'rejects' if x['rc']['2'] else 'accepts'}
+            for x in db.combos[e]['exceptions'] or [] if x['rc']['1'] == 0]
+
+
+def control_fields(mask, exceptions):
+    """The nan_freedom_controls and nan_freedom_control_exceptions fields of a per-call mode."""
+    out = {'nan_freedom_controls': mask} if mask else {}
+    if exceptions:
+        out['nan_freedom_control_exceptions'] = exceptions
+    return out or None
+
+
 def exact_mode7_sites(db, src, e):
     """[{at, quote}] of the exact resolver sites of the mode-7 closure when mode 7 is exact by
     code: M4 static strict or strict+status, or unresolved with only exact literals at the sites
@@ -1223,7 +1251,8 @@ def nan_freedom_mode1(db, src, e):
                 return 'none', 'exact-closure', None, sites
         return 'unknown', 'closure-differs', None, None
     r0, r1, r2 = (db.modes[(e, m)] for m in (0, 1, 2))
-    ctrl = strict_only_controls(db, e)
+    mask, exceptions = strict_only_controls(db, e), control_exceptions(db, e)
+    ctrl = control_fields(mask, exceptions)
     if r2['data_dependent_rc']:
         def out(r, s):
             return r['rc_by_input'][s], (r['outputs_hash_by_input'] or {}).get(s)
@@ -1233,12 +1262,14 @@ def nan_freedom_mode1(db, src, e):
                 else ('unknown', 'data-split', None, None))
     if not same_outputs(db, e, 1, 2):
         return 'unknown', 'not-strict', None, None
-    if ctrl:
+    if mask:
         return 'per-call', 'strict-controls', ctrl, None
     if dyn_functions(db, e, 1) == dyn_functions(db, e, 2):
         sites = src.fallback_sites(db.dyn[(e, 1)]['functions'])
         if sites:
             return 'per-call', 'strict-fallback', None, sites
+    if any(x['strict'] == 'rejects' for x in exceptions):
+        return 'per-call', 'strict-combinations', ctrl, None
     return 'none', None, None, None
 
 
@@ -1251,6 +1282,8 @@ LOOSE_FIRST = re.compile(
     r'RJ_ARITH_SEMANTICS_LOOSE\s*\)\s*;|if\s*\(\s*int\s+error\s*=\s*(?:rocjitsu::arith::)?'
     r'loose_only\s*\(\s*flags\b)')
 SEM_LITERAL = re.compile(r'RJ_ARITH_SEMANTICS_(\w+)')
+CONST_BIT = re.compile(r'\s*constexpr\s+uint(?:32|64)_t\s+(RJ_ARITH_\w+)\s*=\s*1U?L*L*\s*<<\s*'
+                       r'(\d+)\s*;')
 NAN_TERM = re.compile(r'\b-?[sq]?NaNs?\b|\bquiet')
 NAN_PIECE_SPLIT = re.compile(r';\s*|\.\s+|,\s+(?=(?:and|whereas|while)\b)')
 FALLBACK_STRICT = re.compile(
@@ -1323,12 +1356,34 @@ class SourceIndex:
         self.cache[fid] = out
         return out
 
-    def resolver_sites(self, fids):
-        """[(file:line, frozenset of semantics literals or {'?'})] of resolve_compatibility and
-        loose_only calls in the given functions (validation.h, which defines them, excluded).
-        A call that is the argument of reports_fp_status only decides FP-status reporting, not
-        the arithmetic path (div_fixup.cpp:246, :712), and is skipped."""
-        sites = []
+    def params(self, fid):
+        """Parameter names of a function (from its signature)."""
+        _, body, _ = self.function(fid)
+        text = ''.join(code + '\n' for _, code, _ in body)
+        a = text.find('(')
+        depth, k = 1, a + 1
+        while a >= 0 and k < len(text) and depth:
+            depth += {'(': 1, ')': -1}.get(text[k], 0)
+            k += 1
+        names, level, piece = set(), 0, ''
+        for ch in text[a + 1:k - 1] + ',':
+            level += {'(': 1, ')': -1, '<': 1, '>': -1}.get(ch, 0)
+            if ch == ',' and level == 0:
+                m = re.search(r'(\w+)\s*(?:\[[^\]]*\])?\s*(?:=.*)?$', piece.strip(), re.S)
+                if m:
+                    names.add(m.group(1))
+                piece = ''
+            else:
+                piece += ch
+        return names
+
+    def resolver_calls(self, fids):
+        """[(file:line, callee, semantics argument text, function id)] of the
+        resolve_compatibility and loose_only calls in the given functions (validation.h, which
+        defines them, excluded; the argument text is empty for loose_only). A call that is the
+        argument of reports_fp_status only decides FP-status reporting, not the arithmetic path
+        (div_fixup.cpp:246, :712), and is skipped."""
+        calls = []
         for fid in sorted(fids):
             if self.functions[fid]['defined_file'].endswith('common/validation.h'):
                 continue
@@ -1344,20 +1399,61 @@ class SourceIndex:
                 while k < len(text) and depth:
                     depth += {'(': 1, ')': -1}.get(text[k], 0)
                     k += 1
-                args = text[m.end():k - 1]
-                if m.group(1) == 'loose_only':
-                    modes = {'LOOSE'}
-                else:
-                    level, cut = 0, None
+                args, arg = text[m.end():k - 1], ''
+                if m.group(1) == 'resolve_compatibility':
+                    level = 0
                     for q, ch in enumerate(args):
                         level += {'(': 1, ')': -1}.get(ch, 0)
                         if ch == ',' and level == 0:
-                            cut = q
+                            arg = args[q + 1:]
                             break
-                    modes = set(SEM_LITERAL.findall(args[cut + 1:] if cut is not None else '')) or {'?'}
                 line = max(ln for off, ln in starts if off <= m.start())
-                sites.append((f'{at}:{line}', m.group(1), frozenset(modes)))
-        return sorted(set(sites))
+                calls.append((f'{at}:{line}', m.group(1), arg, fid))
+        return calls
+
+    def resolver_sites(self, fids):
+        """[(file:line, callee, frozenset of semantics literals or {'?'})] of resolver_calls."""
+        return sorted({(at, name, frozenset({'LOOSE'} if name == 'loose_only' else
+                                            set(SEM_LITERAL.findall(arg)) or {'?'}))
+                       for at, name, arg, _ in self.resolver_calls(fids)})
+
+    def constant_bit(self, name):
+        """Bit number of a single-bit RJ_ARITH_* constant of the public headers, or None."""
+        if not hasattr(self, 'bits'):
+            self.bits = {}
+            inc = os.path.join(self.rj, 'lib', 'arith', 'include')
+            for root, _, names in os.walk(inc):
+                for n in sorted(names):
+                    for line in read_lines(os.path.join(root, n)):
+                        m = CONST_BIT.match(line)
+                        if m:
+                            self.bits[m.group(1)] = int(m.group(2))
+        return self.bits.get(name)
+
+    def runtime_loose_sites(self, fids):
+        """[(site {at, quote}, parameter is flags, bits)] of the resolve_compatibility calls
+        whose semantics argument chooses between LOOSE and another semantics by a condition on a
+        parameter of the calling function, e.g. gfx942 V_CVT_F16_F32 resolves LOOSE only under
+        SDWA (conversion16.cpp:721). bits: the bit numbers of the single-bit RJ_ARITH_*
+        constants the condition names (None when it names none, e.g. `instruction_flags ?`).
+        Conditions on template parameters (fixed per entry) or on locals are not followed."""
+        out = []
+        for at, name, arg, fid in self.resolver_calls(fids):
+            level, cond = 0, None
+            for q, ch in enumerate(arg):
+                level += {'(': 1, ')': -1}.get(ch, 0)
+                if ch == '?' and level == 0:
+                    cond, rest = arg[:q], arg[q + 1:]
+                    break
+            if cond is None:
+                continue
+            lits = set(SEM_LITERAL.findall(rest))
+            words = set(re.findall(r'\w+', cond))
+            on = words & self.params(fid)
+            if 'LOOSE' in lits and lits - {'LOOSE'} and on:
+                bits = {self.constant_bit(w) for w in words if w.startswith('RJ_ARITH_')} - {None}
+                out.append(({'at': at, 'quote': name}, on == {'flags'}, frozenset(bits) or None))
+        return sorted(out, key=lambda x: x[0]['at'])
 
     def fallback_sites(self, fids):
         """[{at, quote}] of the best-effort fallbacks in the given functions (validation.h
@@ -1501,7 +1597,12 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs_of):
     """(freedom, rule, evidence) of mode 7 given mode 1's freedom. Decision table (first row that
     applies; S = M4 compat_resolution of the entry body or its public forwards, H = the semantics
     arguments of the resolve_compatibility/loose_only sites in the functions of the mode-7 closure,
-    P = entry_probe.mode7_matches, C7 = C0: the mode-7 and mode-0 M5b closures are equal):
+    P = entry_probe.mode7_matches, C7 = C0: the mode-7 and mode-0 M5b closures are equal, R = the
+    sites of H whose semantics argument picks LOOSE or another semantics by a condition on a
+    parameter of the calling function (SourceIndex.runtime_loose_sites) and whose condition can
+    hold: one of the bits it names, or any bit when it names none, is accepted alone in mode 0;
+    e.g. gfx942 V_CVT_F16_F32 resolves LOOSE only under SDWA, conversion16.cpp:721, so the
+    default-control probe sees only its exact path):
       mode 7 never succeeds                                    none
       S strict or strict+status                                none
       S unresolved, H only strict or strict+status literals    none     helper-strict (sites)
@@ -1511,9 +1612,11 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs_of):
         mode 1 none (strict accepts every call)                none
         mode 1 loose, 0 in P and C7 = C0                       loose    static-best-effort
         otherwise                                              unknown  static-best-effort-differs
-      S unresolved, P has 2 or 3 and (0 not in P, or C7 equals a successful mode-2/3 closure)
-                                                               none
+      S unresolved, P has 2 or 3 and (0 not in P, or C7 equals a successful mode-2/3 closure):
+        R nonempty                                             unknown  compat-conditional (R)
+        otherwise                                              none
       S unresolved, 0 in P, neither 2 nor 3, C7 = C0:
+        R nonempty                                             unknown  compat-conditional (R)
         H has an unconditional strict, strict+status or best-effort site and another site that
         may resolve to LOOSE or is not a literal              unknown  helper-mixed (sites)
         otherwise                                              loose    probe-loose
@@ -1538,8 +1641,14 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs_of):
     exact = p & {2, 3}
     if static in (2, 3):
         return 'none', None, None
-    sites, cite, prefix = [], None, 'static'
+    sites, cite, prefix, runtime = [], None, 'static', []
     if static is None:
+        acc = (db.probe[e]['accepted_controls'] or {}).get('0') or {}
+        for site, on_flags, bits in src.runtime_loose_sites(db.dyn[(e, 7)]['functions']):
+            accepted = set((acc.get('flags' if on_flags else 'instruction_flags') or {})
+                           .get('accepted', []))
+            if accepted & bits if bits else accepted:
+                runtime.append(site)
         sites = src.resolver_sites(db.dyn[(e, 7)]['functions'])
         cite = [{'at': at, 'quote': name} for at, name, _ in sites] or None
         union = set().union(*(m for _, _, m in sites))
@@ -1557,10 +1666,14 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs_of):
                 else ('unknown', f'{prefix}-best-effort-differs')))
     elif exact and (0 not in p or any(m in p and success(db, e, m)
                                       and f7 == dyn_functions(db, e, m) for m in (2, 3))):
-        return 'none', None, None
+        if not runtime:
+            return 'none', None, None
+        out, evidence = ('unknown', 'compat-conditional'), runtime
     elif as_loose and not exact:
         fixed = [x for x in sites if x[2] <= EXACT_SEM | {'BIT_EXACT_BEST_EFFORT'}]
-        if fixed and len(fixed) < len(sites):
+        if runtime:
+            out, evidence = ('unknown', 'compat-conditional'), runtime
+        elif fixed and len(fixed) < len(sites):
             out, evidence = ('unknown', 'helper-mixed'), cite
         else:
             out = ('loose', 'probe-loose')
@@ -2168,7 +2281,7 @@ def build(db, text, gaps_rows, prim_ids, freedom):
                     if rule:
                         mm['nan_freedom_rule'] = rule
                     if ctrl:
-                        mm['nan_freedom_controls'] = ctrl
+                        mm.update(ctrl)
                     if evidence:
                         mm['nan_freedom_evidence'] = evidence
                 modes[str(m)] = mm

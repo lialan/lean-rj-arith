@@ -75,7 +75,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert rc == 1 and '+  ConversionBasic.out f exec .f16 [] false' in out, out
 
     # NaN freedom the mirrors cannot state is an input error: loose freedom in a strict mode, a
-    # per-call freedom outside mode 1, and any value other than loose, per-call or none.
+    # per-call freedom outside mode 1, and any value other than loose, per-call or none (mode 7
+    # also accepts unknown, as exact).
     entry = 'rj_arith_v_cvt_f16_f32_w32_gfx12'
     for mode, value, msg in (('2', 'loose', 'loose NaN freedom in strict mode 2'),
                              ('3', 'loose', 'loose NaN freedom in strict mode 3'),
