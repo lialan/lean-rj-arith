@@ -206,7 +206,12 @@ def mirror_modules(root):
         if not name.endswith('.lean') or name == 'Dual.lean':
             continue
         module = 'RjArith.Api.' + name[:-len('.lean')]
-        for line in open(os.path.join(api, name)):
+        path = os.path.join(api, name)
+        try:
+            lines = open(path).read().split('\n')
+        except (OSError, ValueError) as err:
+            raise Error(f'cannot read {path}: {err}')
+        for line in lines:
             m = re.match(r'def (rj_arith_\w+) : Mirror\b', line)
             if m:
                 out[m.group(1)] = module
@@ -215,7 +220,15 @@ def mirror_modules(root):
 
 def load(root, rj):
     """The entries in upstream order with their file, line range, shape and bindings, the
-    `execute` line range, the parameters of every entry, and the pinned commit."""
+    `execute` line range, the parameters of every entry, and the pinned commit. A malformed
+    inventory row (a missing field, a parameter list of the wrong shape) is an input error."""
+    try:
+        return load_rows(root, rj)
+    except (KeyError, IndexError, TypeError, AttributeError) as err:
+        raise Error(f'malformed inventory: {type(err).__name__}: {err}') from None
+
+
+def load_rows(root, rj):
     db = os.path.join(root, 'inventory', 'db')
     try:
         sha = json.load(open(os.path.join(root, 'inventory', 'upstream.lock.json')))
@@ -585,8 +598,12 @@ def main(argv):
                                                    f'{OUT} (committed)', f'{OUT} (generated)'))
         print(f'dual_mirrors: {OUT} differs from the generated file', file=sys.stderr)
         return 1
-    with open(path, 'w') as f:
-        f.write(text)
+    try:
+        with open(path, 'w') as f:
+            f.write(text)
+    except OSError as err:
+        print(f'dual_mirrors: {err}', file=sys.stderr)
+        return 2
     print(f'dual_mirrors: wrote {OUT} ({count})')
     return 0
 

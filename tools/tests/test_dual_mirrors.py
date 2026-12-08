@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Test of tools/gen/dual_mirrors.py: the committed RjArith/Api/Dual.lean is exactly what the
 generator produces (--check); --check reports a difference and a write restores the file; and
-the generator fails closed (exit 2) when the inventory disagrees with the upstream definitions,
-when an ordinary entry point has no mirror, and when an upstream body leaves the shapes it
+the generator fails closed (exit 2) when the inventory disagrees with the upstream definitions
+or is malformed, when an ordinary entry point has no mirror, and when an upstream body leaves the shapes it
 translates (an unknown modifier mask, a changed forwarding prologue, a changed inline body, a
 changed `execute` template, an operand that is not passed on).
 
@@ -10,6 +10,7 @@ Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout).
 Usage: test_dual_mirrors.py   (from anywhere)
 """
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -102,6 +103,34 @@ with tempfile.TemporaryDirectory() as tmp:
            'an entry missing from the inventory', out)
     with open(sm, 'w') as f:
         f.writelines(rows)
+
+    def edited(name, entry, change, message, what):
+        """Run --check with the inventory row of `entry` in inventory/db/`name` changed by
+        `change` (in place on the parsed row), then restore the file."""
+        path = os.path.join(root, 'inventory', 'db', name)
+        text = open(path).read()
+        lines, found = [], False
+        for line in text.splitlines(True):
+            row = json.loads(line) if line.strip() else None
+            if row and row.get('entry') == entry:
+                change(row)
+                line, found = json.dumps(row) + '\n', True
+            lines.append(line)
+        if not found:
+            fail(f'{name} has no row for {entry}')
+        with open(path, 'w') as f:
+            f.writelines(lines)
+        rc, out = run(RJ, '--check', '--root', root)
+        with open(path, 'w') as f:
+            f.write(text)
+        expect(rc == 2 and message in out, what, out)
+
+    # A malformed inventory row is an input error, not a crash.
+    edited('entry_points.jsonl', 'rj_arith_v_dual_bitop2_b32_w32', lambda r: r.pop('mnemonic'),
+           "malformed inventory: KeyError: 'mnemonic'", 'a row without its mnemonic')
+    edited('entry_points.jsonl', 'rj_arith_v_bitop3_b32_w32',
+           lambda r: r.update(params=r['params'][:2]), 'malformed inventory: IndexError',
+           'a parameter list without controls')
 
     # Upstream bodies outside the translated shapes are input errors.
     rj = os.path.join(tmp, 'rocjitsu')
