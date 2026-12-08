@@ -59,7 +59,8 @@ def halfFmaReportingUnsupported (flags : BitVec 64) (rdna3 : Bool) : Bool :=
 (`fma_finite_round_odd` of the widened sources): the exact value rounded to odd at 53 bits (all
 values lie in FP64's normal range); exact zeros follow IEEE 754 in `rm` (matching zero terms keep
 their sign, cancellation gives `-0` only toward −∞), which is upstream's integer zero rule followed
-by its `rounding == 2` correction.
+by its `rounding == 2` correction. Narrowing its value in any mode equals rounding the exact value
+(`RjArith.Float.round_f64_roundOdd_fma_f16`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_integer.h:26-87 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:142-151 @ e74d2436 -/
 def halfFmaIntermediate (rm : RoundingMode) (a b c : BitVec 16) : BitVec 64 :=

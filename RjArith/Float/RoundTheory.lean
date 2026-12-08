@@ -369,6 +369,29 @@ theorem roundShift_jam (mode : RoundingMode) (neg : Bool) (sig t u : Nat) (hu : 
       (r + T * R != 0) := Bool.eq_iff_iff.2 (by simp only [bne_iff_ne, ne_eq]; exact not_congr hz2)
   rw [hb]
 
+/-- Truncating `t` bits of a `p + t`-bit significand (`p ≥ 1`) and setting a sticky bit leaves
+`p` bits. -/
+theorem bitLen_jam {sig p t : Nat} (hlen : bitLen sig = p + t) (hp : 1 ≤ p) :
+    bitLen (sig / 2 ^ t ||| (if (sig % 2 ^ t != 0) = true then 1 else 0)) = p := by
+  have hsig := lt_two_pow_bitLen sig
+  have hx : sig ≠ 0 := fun h => by rw [h] at hlen; simp [bitLen] at hlen; omega
+  have hsig' := two_pow_bitLen_le hx
+  rw [hlen] at hsig hsig'
+  have hT := Nat.two_pow_pos t
+  have hK1 : sig / 2 ^ t < 2 ^ p := by
+    apply Nat.div_lt_of_lt_mul; rw [← Nat.pow_add, Nat.add_comm]; exact hsig
+  have hK2 : 2 ^ (p - 1) ≤ sig / 2 ^ t := by
+    rw [Nat.le_div_iff_mul_le hT, ← Nat.pow_add]
+    exact Nat.le_trans (Nat.pow_le_pow_right (by decide) (by omega)) hsig'
+  have hp2 : 2 ^ p = 2 * 2 ^ (p - 1) := by rw [← Nat.pow_succ']; congr 1; omega
+  have hM : 2 ^ (p - 1) ≤ sig / 2 ^ t ||| (if (sig % 2 ^ t != 0) = true then 1 else 0) ∧
+      sig / 2 ^ t ||| (if (sig % 2 ^ t != 0) = true then 1 else 0) < 2 ^ (p - 1 + 1) := by
+    rw [show p - 1 + 1 = p by omega]
+    split
+    · rw [or_one_eq]; omega
+    · rw [Nat.or_zero]; omega
+  rw [bitLen_eq_of hM.1 hM.2]; omega
+
 namespace Exact
 
 theorem roundOdd_zero {p : Nat} {x : Exact} (hx : x.sig = 0) : x.roundOdd p = x := by
@@ -391,6 +414,22 @@ theorem roundOdd_of_lt {p : Nat} {x : Exact} (hx : x.sig ≠ 0) (h : x.exp < x.t
 theorem roundOdd_neg (p : Nat) (x : Exact) : (x.roundOdd p).neg = x.neg := by
   unfold roundOdd; split <;> rfl
 
+/-- A nonzero value rounded to odd at `p ≥ 1` bits has `p` significant bits at exponent
+`top - p`, its sign and its leading-bit position. -/
+theorem roundOdd_spec {p : Nat} (hp : 1 ≤ p) {x : Exact} (hx : x.sig ≠ 0) :
+    (x.roundOdd p).exp = x.top - p ∧ bitLen (x.roundOdd p).sig = p ∧ (x.roundOdd p).top = x.top := by
+  have h2 : (x.roundOdd p).exp = x.top - p ∧ bitLen (x.roundOdd p).sig = p := by
+    by_cases hA : x.top - p ≤ x.exp
+    · rw [roundOdd_of_le hx hA]
+      simp only [rescale, bitLen_mul_two_pow hx, true_and]
+      unfold top at *; omega
+    · rw [roundOdd_of_lt hx (by omega)]
+      refine ⟨rfl, bitLen_jam ?_ hp⟩
+      unfold top at *; omega
+  refine ⟨h2.1, h2.2, ?_⟩
+  show (x.roundOdd p).exp + (bitLen (x.roundOdd p).sig : Int) = x.top
+  rw [h2.1, h2.2]; omega
+
 end Exact
 
 /-- Round to odd at `p` bits, then rounding to a format of at most `p - 2` significant bits
@@ -409,30 +448,11 @@ theorem round_roundOdd (f : Format) (o : RoundOpts) {p : Nat} (hp : f.manBits + 
   have hB : x.exp < x.top - p := by omega
   rw [Exact.roundOdd_of_lt hx hB]
   have hlen : bitLen x.sig = p + (x.top - p - x.exp).toNat := by unfold Exact.top at *; omega
-  have hsig := lt_two_pow_bitLen x.sig
-  have hsig' := two_pow_bitLen_le hx
-  have htop : x.top = x.exp + bitLen x.sig := rfl
   generalize ht : (x.top - p - x.exp).toNat = t at hlen ⊢
-  have htq : x.top - p = x.exp + t := by omega
-  rw [hlen] at hsig hsig'
-  -- The truncated significand `K` has exactly `p` bits; so has the jammed one.
-  have hT := Nat.two_pow_pos t
-  have hK1 : x.sig / 2 ^ t < 2 ^ p := by
-    apply Nat.div_lt_of_lt_mul; rw [← Nat.pow_add, Nat.add_comm]; exact hsig
-  have hK2 : 2 ^ (p - 1) ≤ x.sig / 2 ^ t := by
-    rw [Nat.le_div_iff_mul_le hT, ← Nat.pow_add]
-    exact Nat.le_trans (Nat.pow_le_pow_right (by decide) (by omega)) hsig'
-  have hp2 : 2 ^ p = 2 * 2 ^ (p - 1) := by rw [← Nat.pow_succ']; congr 1; omega
-  have hM : 2 ^ (p - 1) ≤ x.sig / 2 ^ t ||| (if (x.sig % 2 ^ t != 0) = true then 1 else 0) ∧
-      x.sig / 2 ^ t ||| (if (x.sig % 2 ^ t != 0) = true then 1 else 0) < 2 ^ (p - 1 + 1) := by
-    rw [show p - 1 + 1 = p by omega]
-    split
-    · rw [or_one_eq]; omega
-    · rw [Nat.or_zero]; omega
-  have hMlen := bitLen_eq_of hM.1 hM.2
+  have hMlen := bitLen_jam hlen (by omega)
   refine round_congr f o (x := x) rfl ?_ ?_ ?_
   · constructor
-    · intro h; dsimp only at h; rw [h] at hM; have := Nat.two_pow_pos (p - 1); omega
+    · intro h; dsimp only at h; rw [h] at hMlen; simp [bitLen] at hMlen; omega
     · intro h; exact absurd h hx
   · intro _
     simp only [Exact.top, hMlen]; omega
@@ -739,5 +759,167 @@ theorem IsIeee.decode_round_zero {f : Format} (hf : f.IsIeee) (o : RoundOpts) {y
   simp
 
 end Format
+
+/-! ## Round-to-odd FP64 intermediates -/
+
+theorem bitLen_mul_le (m n : Nat) : bitLen (m * n) ≤ bitLen m + bitLen n := by
+  apply bitLen_le_iff.2
+  rw [Nat.pow_add]
+  by_cases hn : n = 0
+  · subst hn; simp [Nat.two_pow_pos]
+  · exact Nat.mul_lt_mul_of_lt_of_le (lt_two_pow_bitLen m) (Nat.le_of_lt (lt_two_pow_bitLen n))
+      (Nat.two_pow_pos _)
+
+namespace Exact
+
+theorem exp_le_top (x : Exact) : x.exp ≤ x.top := by unfold top; omega
+
+theorem exp_lt_top {x : Exact} (hx : x.sig ≠ 0) : x.exp < x.top := by
+  have := bitLen_pos hx; unfold top; omega
+
+theorem top_mul_le (x y : Exact) : (x.mul y).top ≤ x.top + y.top := by
+  have := bitLen_mul_le x.sig y.sig
+  simp only [top, mul]; omega
+
+theorem shiftLeft_lt_two_pow_top (x : Exact) {e : Int} (he : e ≤ x.exp) :
+    x.sig <<< (x.exp - e).toNat < 2 ^ (x.top - e).toNat := by
+  rw [Nat.shiftLeft_eq]
+  by_cases h : x.sig = 0
+  · simp [h, Nat.two_pow_pos]
+  · rw [← bitLen_le_iff, bitLen_mul_two_pow h]; unfold top; omega
+
+theorem top_add_le (rm : RoundingMode) (x y : Exact) :
+    (add rm x y).top ≤ max x.top y.top + 1 := by
+  have hx := x.shiftLeft_lt_two_pow_top (Int.min_le_left x.exp y.exp)
+  have hy := y.shiftLeft_lt_two_pow_top (Int.min_le_right x.exp y.exp)
+  have hm1 : 2 ^ (x.top - min x.exp y.exp).toNat ≤ 2 ^ (max x.top y.top - min x.exp y.exp).toNat :=
+    Nat.pow_le_pow_right (by decide) (by omega)
+  have hm2 : 2 ^ (y.top - min x.exp y.exp).toNat ≤ 2 ^ (max x.top y.top - min x.exp y.exp).toNat :=
+    Nat.pow_le_pow_right (by decide) (by omega)
+  have hs : 2 ^ ((max x.top y.top - min x.exp y.exp).toNat + 1) =
+      2 * 2 ^ (max x.top y.top - min x.exp y.exp).toNat := by rw [Nat.pow_succ]; omega
+  have hxe := x.exp_le_top
+  have hye := y.exp_le_top
+  unfold add align
+  dsimp only
+  generalize x.sig <<< (x.exp - min x.exp y.exp).toNat = A at hx ⊢
+  generalize y.sig <<< (y.exp - min x.exp y.exp).toNat = B at hy ⊢
+  have hbound : ∀ n, n ≤ A + B → min x.exp y.exp + (bitLen n : Int) ≤ max x.top y.top + 1 := by
+    intro n hn
+    have h1 : n < 2 ^ ((max x.top y.top - min x.exp y.exp).toNat + 1) := by rw [hs]; omega
+    have := bitLen_le_iff.2 h1
+    omega
+  split
+  · exact hbound (A + B) (Nat.le_refl _)
+  · split
+    · exact hbound (A - B) (by omega)
+    · split
+      · exact hbound (B - A) (by omega)
+      · exact hbound 0 (by omega)
+
+/-- Range of an exact FMA: exponents at least `2L` (with `L ≤ 0`) and leading bits at most `2U + 1`
+(with `U ≥ 0`) for operands with exponents at least `L` and leading bits at most `U`. -/
+theorem fma_range (rm : RoundingMode) {a b c : Exact} {L U : Int} (hL : L ≤ 0) (hU : 0 ≤ U)
+    (ha : L ≤ a.exp ∧ a.top ≤ U) (hb : L ≤ b.exp ∧ b.top ≤ U) (hc : L ≤ c.exp ∧ c.top ≤ U) :
+    2 * L ≤ (fma rm a b c).exp ∧ (fma rm a b c).top ≤ 2 * U + 1 := by
+  unfold fma
+  have h1 := top_mul_le a b
+  have h2 := top_add_le rm (a.mul b) c
+  rw [add_exp, mul_exp]
+  omega
+
+end Exact
+
+/-- Rounding an FP64 round-to-odd intermediate (`x.roundOdd 53` encoded in binary64, within its
+normal range) to any format of at most 50 significant bits (binary32, binary16, bfloat16) equals
+rounding the exact value: the encoding is exact (`Format.IsIeee.decode_round_fits`) and
+`round_roundOdd` applies. -/
+theorem round_f64_roundOdd (f : Format) (o : RoundOpts) (hp : f.manBits + 3 ≤ 53) (x : Exact)
+    (hlo : x.sig ≠ 0 → -1021 ≤ x.top) (hhi : x.top ≤ 1024) :
+    round f o (Format.f64.finiteValue (round .f64 {} (x.roundOdd 53)).bits) = round f o x := by
+  have hf := Format.isIeee_f64
+  by_cases hx : x.sig = 0
+  · rw [Exact.roundOdd_zero hx, Format.finiteValue_of_decode (hf.decode_round_zero {} hx)]
+    exact round_congr_equiv f o (Exact.equiv_of_zero rfl hx rfl)
+  obtain ⟨hexp, hlen, htop⟩ := Exact.roundOdd_spec (p := 53) (by decide) hx
+  have hy0 : (x.roundOdd 53).sig ≠ 0 := fun h => by rw [h] at hlen; simp [bitLen] at hlen
+  have hlo' := hlo hx
+  have hd := hf.decode_round_fits {} rfl hy0 (by rw [hlen]; decide)
+    (by simp only [Format.emin, Format.f64, Bool.cond_true]; omega)
+    (by simp only [Format.expAllOnes, Format.f64]; omega)
+  rw [Format.finiteValue_of_decode hd, round_rescale f o
+    (by simp only [Format.emin, Format.f64, Bool.cond_true]; omega), round_roundOdd f o hp x]
+
+/-- Exponent and leading-bit range of the finite value of an encoding: the exponent is at least
+the subnormal quantum, the leading bit at most `2^expBits - bias`. -/
+theorem Format.finiteValue_range (f : Format) (x : BitVec f.width) :
+    f.emin - f.manBits ≤ (f.finiteValue x).exp ∧
+      (f.finiteValue x).top ≤ (2 ^ f.expBits : Nat) - (f.bias : Int) := by
+  have hm : f.mag x < 2 ^ (f.expBits + f.manBits) := Nat.mod_lt _ (Nat.two_pow_pos _)
+  have he : f.expField x < 2 ^ f.expBits := by
+    unfold expField
+    apply Nat.div_lt_of_lt_mul; rw [← Nat.pow_add, Nat.add_comm]; exact hm
+  have hfr : f.fracField x < 2 ^ f.manBits := Nat.mod_lt _ (Nat.two_pow_pos _)
+  have hl1 : bitLen (f.fracField x) ≤ f.manBits := bitLen_le_iff.2 hfr
+  have hl2 : bitLen (f.hidden + f.fracField x) ≤ f.manBits + 1 := by
+    apply bitLen_le_iff.2; rw [Nat.pow_succ]; unfold hidden; omega
+  unfold finiteValue Exact.top emin
+  dsimp only
+  by_cases h : (f.subnormals && decide (f.expField x = 0)) = true
+  · simp only [h, ↓reduceIte]
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [h.1, Bool.cond_true]
+    have : 1 ≤ 2 ^ f.expBits := Nat.one_le_two_pow
+    omega
+  · simp only [h, Bool.false_eq_true, ↓reduceIte]
+    constructor
+    · cases hs : f.subnormals
+      · simp only [Bool.cond_false]; omega
+      · simp only [hs, Bool.true_and, decide_eq_true_eq] at h; simp only [Bool.cond_true]; omega
+    · omega
+
+/-- P11, FP32 sources: upstream's FMA kernels round the exact `a * b + c` of binary32 values to odd
+at 53 bits as binary64 bits (`fma_finite_round_odd`) and narrow that value (`fma_narrow_f32` to
+binary32, `half_fma_narrow` to binary16); rounding the exact value once in the same mode and
+options gives the same encoding and flags, for every narrow format of at most 50 significant bits.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_integer.h:26-87 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_scalar.h:18-59 @ e74d2436 -/
+theorem round_f64_roundOdd_fma_f32 (f : Format) (o : RoundOpts) (hp : f.manBits + 3 ≤ 53)
+    (rm : RoundingMode) (a b c : BitVec 32) :
+    let x := Exact.fma rm (Format.f32.finiteValue a) (Format.f32.finiteValue b)
+      (Format.f32.finiteValue c)
+    round f o (Format.f64.finiteValue (round .f64 {} (x.roundOdd 53)).bits) = round f o x := by
+  dsimp only
+  have hE : Format.f32.emin - Format.f32.manBits = -149 := by decide
+  have hT : ((2 ^ Format.f32.expBits : Nat) : Int) - Format.f32.bias = 129 := by decide
+  have ha := Format.finiteValue_range .f32 a
+  have hb := Format.finiteValue_range .f32 b
+  have hc := Format.finiteValue_range .f32 c
+  rw [hE, hT] at ha hb hc
+  have hr := Exact.fma_range rm (L := -149) (U := 129) (by decide) (by decide) ha hb hc
+  apply round_f64_roundOdd f o hp
+  · intro hx; have := Exact.exp_lt_top hx; omega
+  · omega
+
+/-- P11/P37, FP16 sources: the round-to-odd binary64 intermediate of the FP16 FMA
+(`half_fma_value` widens the sources and calls `fma_finite_round_odd`) narrowed to any format of
+at most 50 significant bits is the exact `a * b + c` rounded once.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:142-151 @ e74d2436 -/
+theorem round_f64_roundOdd_fma_f16 (f : Format) (o : RoundOpts) (hp : f.manBits + 3 ≤ 53)
+    (rm : RoundingMode) (a b c : BitVec 16) :
+    let x := Exact.fma rm (Format.f16.finiteValue a) (Format.f16.finiteValue b)
+      (Format.f16.finiteValue c)
+    round f o (Format.f64.finiteValue (round .f64 {} (x.roundOdd 53)).bits) = round f o x := by
+  dsimp only
+  have hE : Format.f16.emin - Format.f16.manBits = -24 := by decide
+  have hT : ((2 ^ Format.f16.expBits : Nat) : Int) - Format.f16.bias = 17 := by decide
+  have ha := Format.finiteValue_range .f16 a
+  have hb := Format.finiteValue_range .f16 b
+  have hc := Format.finiteValue_range .f16 c
+  rw [hE, hT] at ha hb hc
+  have hr := Exact.fma_range rm (L := -24) (U := 17) (by decide) (by decide) ha hb hc
+  apply round_f64_roundOdd f o hp
+  · intro hx; have := Exact.exp_lt_top hx; omega
+  · omega
 
 end RjArith.Float

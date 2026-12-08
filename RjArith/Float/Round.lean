@@ -157,7 +157,8 @@ def roundPrec (mode : RoundingMode) (p : Nat) (x : Exact) : Exact × Bool :=
 
 /-- Round to odd at `p ≥ 2` significant bits with an unbounded exponent range: truncate, then
 set the last kept bit when anything was discarded. Rounding the result again to at most `p - 2`
-bits, in any mode, equals rounding `x` directly; upstream's integer FMA model
+bits, in any mode, equals rounding `x` directly (`RjArith.Float.round_roundOdd`); upstream's
+integer FMA model
 (`fma_finite_round_odd`, `fma_shift_jam`) produces this value as FP64 bits.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_integer.h:14-89 @ e74d2436 -/
 def roundOdd (p : Nat) (x : Exact) : Exact :=
