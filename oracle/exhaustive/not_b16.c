@@ -5,8 +5,10 @@
 // and each HIGH_A x HIGH_D selection, the selected 16-bit half of A runs through all 65,536
 // values (lane-major across consecutive calls, full EXEC); the other half of A, the pre-call D and
 // CLAMP are pseudo-random (std::minstd_rand high bits). Every record is followed by nothing else;
-// replay with `build/oracle/not_b16 | lake exe rjtest -`.
-// Usage: not_b16 [w32|w64|all]
+// replay with `build/oracle/not_b16 | lake exe rjtest -`, or entry by entry with
+// scripts/run_exhaustive.sh: `not_b16 ENTRY` prints the records the full run prints for ENTRY
+// (`w32` and `w64` instead run one wave size from a fresh generator).
+// Usage: not_b16 list | ENTRY | all | w32 | w64
 #include "rj_arith/rj_arith.h"
 
 #include <inttypes.h>
@@ -27,11 +29,13 @@ static void words(const char *name, const uint32_t *w, int lanes, int last) {
 }
 
 static long index_ = 0;
+static const char *only;  // the one entry printed, or NULL
 
 static void run(int lanes) {
   static const uint64_t modes[] = {0, 1, 2, 3, 7};
   const char *entry = lanes == 32 ? "rj_arith_v_not_b16_w32" : "rj_arith_v_not_b16_w64";
   const uint64_t exec = lanes == 32 ? UINT32_MAX : UINT64_MAX;
+  const int show = !only || strcmp(only, entry) == 0;
   for (int m = 0; m < 5; ++m) {
     for (int sel = 0; sel < 4; ++sel) {
       const int high_a = sel & 1, high_d = sel >> 1;
@@ -45,6 +49,10 @@ static void run(int lanes) {
         uint64_t flags = modes[m] << 16;
         uint64_t inst = (high_a ? RJ_ARITH_ALU_HIGH_A : 0) | (high_d ? RJ_ARITH_ALU_HIGH_D : 0);
         if (next32() % 4 == 0) inst |= RJ_ARITH_ALU_CLAMP;
+        if (!show) {
+          ++index_;
+          continue;
+        }
         uint32_t *dp[1] = {d};
         const uint32_t *ap[1] = {a};
         int rc = lanes == 32 ? rj_arith_v_not_b16_w32(flags, (uint32_t)exec, inst, dp, ap)
@@ -67,7 +75,18 @@ static void run(int lanes) {
 }
 
 int main(int argc, char **argv) {
+  static const char *const names[] = {"rj_arith_v_not_b16_w32", "rj_arith_v_not_b16_w64"};
   const char *which = argc > 1 ? argv[1] : "all";
+  if (strcmp(which, "list") == 0) {
+    for (int i = 0; i < 2; ++i) puts(names[i]);
+    return 0;
+  }
+  if (strcmp(which, names[0]) == 0 || strcmp(which, names[1]) == 0) {
+    only = which;
+  } else if (strcmp(which, "all") != 0 && strcmp(which, "w32") != 0 && strcmp(which, "w64") != 0) {
+    fprintf(stderr, "not_b16: unknown entry '%s'\n", which);
+    return 2;
+  }
   if (strcmp(which, "w64") != 0) run(32);
   if (strcmp(which, "w32") != 0) run(64);
   return 0;
