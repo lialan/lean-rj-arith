@@ -20,6 +20,9 @@ import RjArith.Amdgpu.Policy
 import RjArith.Amdgpu.Modifiers
 import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.Binary
+import RjArith.Amdgpu.Fp.Select
+import RjArith.Amdgpu.Fp.Exponent
+import RjArith.Amdgpu.Fp.Legacy
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
@@ -82,4 +85,5 @@ import RjArith.Scalar.Pack
 import RjArith.Scalar.GuestMode
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
+import RjArith.Api.FpMisc
 import RjArith.Api.Registry
