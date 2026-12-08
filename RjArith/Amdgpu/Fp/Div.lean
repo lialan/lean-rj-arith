@@ -911,6 +911,56 @@ def fixupValue (f : Format) (rdna3 : Bool) (p b c : Nat) (mode : BitVec 64) (sat
   let mode := if dx10ClampOff && ieeeMag f result > inf then mode &&& ~~~aluClamp else mode
   floatOutputNat f result mode overflow
 
+/-- `fixupValue` dividing the magnitudes by `hidden` in `Nat` before the `Int` cast (an `Int` above
+`2^31` is a big integer); compiled code uses it (`fixupValue_csimp`). -/
+def fixupValueNatExp (f : Format) (rdna3 : Bool) (p b c : Nat) (mode : BitVec 64) (saturate : Bool)
+    (rounding : RoundingMode) (flushOutput dx10ClampOff ieee cdna : Bool) : Nat :=
+  let p := divSource f mode 0 p
+  let b := divSource f mode 1 b
+  let c := divSource f mode 2 c
+  let inf := ieeeInf f
+  let bm := ieeeMag f b
+  let cm := ieeeMag f c
+  let pm := ieeeMag f p
+  let neg := ieeeNeg f b != ieeeNeg f c
+  let sign := ieeeSign f neg
+  let half := f.width == 16
+  let overflow := if half && saturate then inf - 1 else divisionOverflow f neg rounding
+  let q := if !rdna3 || ieee then f.quietMask else 0
+  let result :=
+    if cm > inf then c ||| q
+    else if bm > inf then b ||| q
+    else if (bm == 0 && cm == 0) || (bm == inf && cm == inf) then f.signMask + inf + f.quietMask
+    else if bm == 0 || cm == inf then sign + inf
+    else if cm == 0 || bm == inf then sign
+    else if !half && ((cm / f.hidden : Nat) : Int) - ((bm / f.hidden : Nat) : Int) <
+        -((f.bias + f.manBits : Nat) : Int) then
+      sign + (if !flushOutput && rounding.awayFromZero neg then 1 else 0)
+    else
+      let recovery := if half && saturate && !cdna then inf - 1 else divisionOverflow f neg rounding
+      sign + (if pm ≥ inf then recovery else pm)
+  let (result, mode) : Nat × BitVec 64 :=
+    if half && cdna then
+      let omod := omodField mode
+      let result :=
+        if omod != 0 then
+          let finite := ieeeMag f result < inf
+          let r := (divisionScaleBits f (BitVec.ofNat f.width result)
+            (if omod == 3 then -1 else (omod : Int))).toNat
+          let r := if saturate && finite && ieeeMag f r == inf then
+              ieeeSign f (ieeeNeg f r) + (inf - 1)
+            else r
+          if ieeeExp f r == 0 then 0 else r
+        else result
+      (result, mode &&& aluClamp)
+    else (result, mode)
+  let mode := if dx10ClampOff && ieeeMag f result > inf then mode &&& ~~~aluClamp else mode
+  floatOutputNat f result mode overflow
+
+@[csimp] theorem fixupValue_csimp : @fixupValue = @fixupValueNatExp := by
+  funext f rdna3 p b c mode saturate rounding flushOutput dx10ClampOff ieee cdna
+  simp only [fixupValue, fixupValueNatExp, Int.natCast_ediv]
+
 /-- `fixup_legacy_exceptions<Width>` (before CLAMP, on modified sources): input denormal,
 invalid (signaling NaN, `0/0`, `∞/∞`) or division by zero, the extreme-underflow or overflow
 causes of finite operands; OMOD drops underflow and inexact, and ×2/×4 adds overflow when the
