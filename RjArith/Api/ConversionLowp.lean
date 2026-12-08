@@ -41,7 +41,7 @@ written lanes are NaN-free, everything else is exact.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:88-95 @ e74d2436
 Spec: docs/SPEC.md §3 "NaN freedom" -/
 def lowpOut {n r : Nat} (fmt : ElemFormat) (nanFree : Bool) (written : Nat → Bool)
-    (res : Out n r) : MirrorOut :=
+    (res : Amdgpu.Conversion.Result n r) : MirrorOut :=
   let free : Freedom n := if nanFree then Freedom.written res.written written else Freedom.exact
   let d : OutOperand n := { name := "d", layout := ⟨fmt, r⟩, rep := res.d, free }
   .single (.vgprs d)

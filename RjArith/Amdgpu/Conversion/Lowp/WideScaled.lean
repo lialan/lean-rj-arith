@@ -90,7 +90,8 @@ nothing; then every active lane gets `narrowLane` with seed B (stochastic) and s
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_narrow.cpp:40-142 @ e74d2436 -/
 def narrow {n ra rb : Nat} (r : Nat) (src : Source) (dst : Dest) (stochastic gfx1250 : Bool)
     (flags : BitVec 64) (exec : BitVec n) (mode : BitVec 64) (d : Vector (Vgpr n) r)
-    (a : Vector (Vgpr n) ra) (b : Vector (Vgpr n) rb) (c : Vgpr n) : Except RjError (Out n r) := do
+    (a : Vector (Vgpr n) ra) (b : Vector (Vgpr n) rb) (c : Vgpr n) :
+    Except RjError (Result n r) := do
   let flags := resolveCompatibility flags (if gfx1250 then semLoose else semStrict)
   validate flags mode (if !gfx1250 || src == .f32 then fpFlushInputDenormals else 0)
   if gfx1250 && semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
@@ -98,11 +99,12 @@ def narrow {n ra rb : Nat} (r : Nat) (src : Source) (dst : Dest) (stochastic gfx
   let g := GuestFp.ofFlags flags
   let saturate := g.fp16Ovfl
   let flushInput := g.flushIn
-  return ⟨writeExec exec d fun lane =>
+  let lanes := Vector.ofFn fun lane : Fin n =>
     let scale := if stochastic || (!gfx1250 && src == .f32) then c[lane] else regLane b 0 lane
     let seed := if stochastic then regLane b 0 lane else 0
     narrowLane r src dst stochastic gfx1250 saturate flushInput (regLane a · lane)
-      (regLane b · lane) seed scale, exec⟩
+      (regLane b · lane) seed scale
+  return ⟨Vector.ofFn fun k => Vgpr.mapExec exec d[k] fun lane => lanes[lane][k], exec⟩
 
 /-! ## Widening -/
 
@@ -131,7 +133,7 @@ lane gets `widenLane` (FP16_OVFL saturation on gfx1250 only). `r` is the destina
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_widen.cpp:38-117 @ e74d2436 -/
 def widen {n ra : Nat} (r : Nat) (src : WSource) (dst : WDest) (byteScale : Bool)
     (flags : BitVec 64) (exec : BitVec n) (mode : BitVec 64) (d : Vector (Vgpr n) r)
-    (a : Vector (Vgpr n) ra) (b : Vgpr n) : Except RjError (Out n r) := do
+    (a : Vector (Vgpr n) ra) (b : Vgpr n) : Except RjError (Result n r) := do
   let flags := resolveCompatibility flags (if byteScale then semLoose else semStrict)
   validate flags (mode &&& ~~~(if byteScale then cvtByte3 else 0))
     (if byteScale then 0 else fpFlushOutputDenormals)
@@ -141,9 +143,9 @@ def widen {n ra : Nat} (r : Nat) (src : WSource) (dst : WDest) (byteScale : Bool
   let g := GuestFp.ofFlags flags
   let saturate := byteScale && g.fp16Ovfl
   let flushOutput := !byteScale && g.flushOut
-  return ⟨writeExec exec d fun lane =>
-    widenLane r src dst byteScale saturate flushOutput scaleShift ra (regLane a · lane) b[lane],
-    exec⟩
+  let lanes := Vector.ofFn fun lane : Fin n =>
+    widenLane r src dst byteScale saturate flushOutput scaleShift ra (regLane a · lane) b[lane]
+  return ⟨Vector.ofFn fun k => Vgpr.mapExec exec d[k] fun lane => lanes[lane][k], exec⟩
 
 /-! ## Examples -/
 

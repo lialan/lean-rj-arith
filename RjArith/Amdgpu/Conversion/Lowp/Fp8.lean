@@ -1,6 +1,4 @@
 -- SPDX-License-Identifier: MIT
-import RjArith.Core.Dpp
-import RjArith.Float.Narrow
 import RjArith.Amdgpu.Policy
 import RjArith.Amdgpu.Conversion.Lowp.Encoding
 
@@ -81,10 +79,10 @@ def widenLane (r : Nat) (bf8 packed half ovfl : Bool) (p : WidenPolicy) (shift d
     (old a : BitVec 32) : Vector (BitVec 32) r :=
   let raw := a >>> shift
   if half then
-    let value := (floatToF16Bits (widenCode p bf8 raw) ovfl).setWidth 32
+    let value := (Half.floatToF16 (widenCode p bf8 raw) ovfl).setWidth 32
     let word :=
       if packed then
-        value ||| ((floatToF16Bits (widenCode p bf8 (raw >>> 8)) ovfl).setWidth 32 <<< 16)
+        value ||| ((Half.floatToF16 (widenCode p bf8 (raw >>> 8)) ovfl).setWidth 32 <<< 16)
       else (old &&& ~~~((0xffff : BitVec 32) <<< dShift)) ||| (value <<< dShift)
     Vector.replicate r word
   else Vector.ofFn fun k => widenCode p bf8 (raw >>> (8 * k.val))
@@ -97,8 +95,8 @@ is the destination's VGPR count: 2 for packed FP32, else 1.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_conversion.cpp:20-119 @ e74d2436 -/
 def widenWave32 (r : Nat) (bf8 packed half : Bool) (policy : WidenPolicy) (flags : BitVec 64)
     (exec : BitVec 32) (mode : BitVec 64) (d : Vector (Vgpr 32) r) (a : Vgpr 32) :
-    Except RjError (Out 32 r) :=
-  let body (mode : BitVec 64) (exec : BitVec 32) (a : Vgpr 32) : Except RjError (Out 32 r) := do
+    Except RjError (Result 32 r) :=
+  let body (mode : BitVec 64) (exec : BitVec 32) (a : Vgpr 32) : Except RjError (Result 32 r) := do
     validate flags (mode &&& ~~~(widenKnown packed half policy))
     if exec == 0 then return .unchanged d
     let p : WidenPolicy :=
@@ -108,22 +106,22 @@ def widenWave32 (r : Nat) (bf8 packed half : Bool) (policy : WidenPolicy) (flags
     let dShift := if mode &&& aluHighD != 0 then 16 else 0
     let g := GuestFp.ofFlags flags
     let ovfl := g.fp16Ovfl
-    return ⟨writeExec exec d fun lane =>
-      widenLane r bf8 packed half ovfl p shift dShift (regLane d 0 lane) a[lane], exec⟩
+    let lanes := Vector.ofFn fun lane : Fin 32 =>
+      widenLane r bf8 packed half ovfl p shift dShift (regLane d 0 lane) a[lane]
+    return ⟨Vector.ofFn fun k => Vgpr.mapExec exec d[k] fun lane => lanes[lane][k], exec⟩
   if mode >>> 32 != 0 then
     if packed then .error .invalidFlags
     else Dpp.execute exec mode a (body (mode &&& 0xffffffff))
   else body mode exec a
 
 /-- `convert_wave64` of `fp8_conversion.cpp`: validate with an empty EXEC, then the two Wave32
-halves with their own DPP16 rows (`Dpp.wave64Halves`).
+halves with their own DPP16 rows (`wave64Dpp`).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_conversion.cpp:121-145 @ e74d2436 -/
 def widenWave64 (r : Nat) (bf8 packed half : Bool) (policy : WidenPolicy) (flags : BitVec 64)
     (exec : BitVec 64) (mode : BitVec 64) (d : Vector (Vgpr 64) r) (a : Vgpr 64) :
-    Except RjError (Out 64 r) :=
-  Dpp.wave64Halves exec mode (Out.unchanged d)
-    (fun h m e => widenWave32 r bf8 packed half policy flags e m (halves d h) (a.half h))
-    Out.ofHalves
+    Except RjError (Result 64 r) :=
+  wave64Dpp exec mode d fun h m e =>
+    widenWave32 r bf8 packed half policy flags e m (halves d h) (a.half h)
 
 /-! ## Narrowing -/
 
@@ -155,10 +153,12 @@ selected byte or half of the old destination word.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:73-95 @ e74d2436 -/
 def narrowLane (bf8 stochastic half saturate flushOut : Bool) (policy : Fp8Policy)
     (mode : BitVec 64) (shift : Nat) (old a b : BitVec 32) : BitVec 32 :=
-  let bv := if half && !stochastic then f16ToF32 ((a >>> 16).setWidth 16) else b
+  let bv := if half && !stochastic then Convert.widen .f16 .f32 false ((a >>> 16).setWidth 16)
+    else b
   let av :=
     if half then
-      f16ToF32 ((a >>> (if stochastic && mode &&& aluHighA != 0 then 16 else 0)).setWidth 16)
+      Convert.widen .f16 .f32 false
+        ((a >>> (if stochastic && mode &&& aluHighA != 0 then 16 else 0)).setWidth 16)
     else a
   let av := absNeg (mode &&& aluAbsA != 0) (mode &&& aluNegA != 0) av
   let value :=
@@ -177,8 +177,9 @@ then every active lane gets `narrowLane`. `b` is the packed form's second source
 seed (unused by packed FP16 forms, which have none).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:20-102 @ e74d2436 -/
 def narrowWave32 (bf8 stochastic half : Bool) (policy : Fp8Policy) (flags : BitVec 64)
-    (exec : BitVec 32) (mode : BitVec 64) (d a b : Vgpr 32) : Except RjError (Out 32 1) :=
-  let body (mode : BitVec 64) (exec : BitVec 32) (a : Vgpr 32) : Except RjError (Out 32 1) := do
+    (exec : BitVec 32) (mode : BitVec 64) (d a b : Vgpr 32) : Except RjError (Result 32 1) :=
+  let body (mode : BitVec 64) (exec : BitVec 32) (a : Vgpr 32) :
+      Except RjError (Result 32 1) := do
     let mode := if half then halfMode stochastic mode else mode
     validate flags (mode &&& ~~~(narrowKnown stochastic half))
       (if policy == .gfx950 then fpFlushOutputDenormals else 0)
@@ -188,9 +189,9 @@ def narrowWave32 (bf8 stochastic half : Bool) (policy : Fp8Policy) (flags : BitV
     let flushOut := policy == .gfx950 && g.flushOut
     let shift :=
       if stochastic then 8 * cvtByte mode else if mode &&& aluHighD != 0 then 16 else 0
-    return ⟨writeExec exec #v[d] fun lane =>
-      #v[narrowLane bf8 stochastic half saturate flushOut policy mode shift d[lane] a[lane]
-        b[lane]], exec⟩
+    return ⟨#v[Vgpr.mapExec exec d fun lane =>
+      narrowLane bf8 stochastic half saturate flushOut policy mode shift d[lane] a[lane] b[lane]],
+      exec⟩
   if mode >>> 32 != 0 then Dpp.execute exec mode a (body (mode &&& 0xffffffff))
   else body mode exec a
 
@@ -198,11 +199,9 @@ def narrowWave32 (bf8 stochastic half : Bool) (policy : Fp8Policy) (flags : BitV
 with their own DPP16 rows.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:104-128 @ e74d2436 -/
 def narrowWave64 (bf8 stochastic half : Bool) (policy : Fp8Policy) (flags : BitVec 64)
-    (exec : BitVec 64) (mode : BitVec 64) (d a b : Vgpr 64) : Except RjError (Out 64 1) :=
-  Dpp.wave64Halves exec mode (Out.unchanged #v[d])
-    (fun h m e =>
-      narrowWave32 bf8 stochastic half policy flags e m (d.half h) (a.half h) (b.half h))
-    Out.ofHalves
+    (exec : BitVec 64) (mode : BitVec 64) (d a b : Vgpr 64) : Except RjError (Result 64 1) :=
+  wave64Dpp exec mode #v[d] fun h m e =>
+    narrowWave32 bf8 stochastic half policy flags e m (d.half h) (a.half h) (b.half h)
 
 /-- `cdna_narrow_mode<Stochastic>`: CLAMP and OMOD are ignored; stochastic forms and the raw E5M3
 path also ignore ABS_B/NEG_B (B is a seed or unused), and E5M3 ignores ABS_A/NEG_A.
@@ -237,14 +236,16 @@ def NarrowEntry.mode (e : NarrowEntry) (stochastic : Bool) (mode : BitVec 64) : 
 rejected, then `narrowWave32` with the entry's policy and controls.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:417-431 @ e74d2436 -/
 def narrowEntry (bf8 stochastic half : Bool) (e : NarrowEntry) (flags : BitVec 64)
-    (exec : BitVec 32) (mode : BitVec 64) (d a b : Vgpr 32) : Except RjError (Out 32 1) := do
+    (exec : BitVec 32) (mode : BitVec 64) (d a b : Vgpr 32) :
+    Except RjError (Result 32 1) := do
   let flags ← resolveAndValidate flags semStrict
   narrowWave32 bf8 stochastic half (e.policy mode) flags exec (e.mode stochastic mode) d a b
 
 /-- A Wave64 narrowing entry point (`narrowEntry` with `narrowWave64`).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow.cpp:433-447 @ e74d2436 -/
 def narrowEntryWave64 (bf8 stochastic half : Bool) (e : NarrowEntry) (flags : BitVec 64)
-    (exec : BitVec 64) (mode : BitVec 64) (d a b : Vgpr 64) : Except RjError (Out 64 1) := do
+    (exec : BitVec 64) (mode : BitVec 64) (d a b : Vgpr 64) :
+    Except RjError (Result 64 1) := do
   let flags ← resolveAndValidate flags semStrict
   narrowWave64 bf8 stochastic half (e.policy mode) flags exec (e.mode stochastic mode) d a b
 

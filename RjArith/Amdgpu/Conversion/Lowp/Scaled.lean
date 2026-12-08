@@ -54,17 +54,17 @@ def widenScale (exponent : Nat) : BitVec 32 :=
 
 /-- `decode<Src>(raw, flush_input)`: an FP32 source, or the low half of `raw` as FP16
 (`f16_to_float`, NaNs unquieted) or BF16 (the high half of an FP32); with `flushInput` a source
-with a zero exponent field becomes the zero of its sign.
+with a zero exponent field becomes the zero of its sign (`flush_denorm_f32` on FP32 and BF16).
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_narrow.cpp:22-34 @ e74d2436 -/
 def decodeSource (src : Source) (flushInput : Bool) (raw : BitVec 32) : BitVec 32 :=
   match src with
   | .f16 =>
-    let h := raw.setWidth 16
-    f16ToF32 (if flushInput && h &&& 0x7c00 == 0 then h &&& 0x8000 else h)
+    let h : BitVec 16 := raw.setWidth 16
+    Convert.widen .f16 .f32 false (if flushInput then Format.f16.flushSubnormal h else h)
   | .bf16 =>
     let b := (raw.setWidth 16).setWidth 32 <<< 16
-    if flushInput && b &&& 0x7f800000 == 0 then b &&& 0x80000000 else b
-  | .f32 => if flushInput && raw &&& 0x7f800000 == 0 then raw &&& 0x80000000 else raw
+    if flushInput then flushDenormF32 b else b
+  | .f32 => if flushInput then flushDenormF32 raw else raw
 
 /-- `scale_elem`: the decoded source divided by the scale, as the host FP32 product with the
 exact reciprocal (one rounding; a NaN source is quieted, x86 SSE rule); exponent 255 gives the
@@ -116,7 +116,8 @@ C (stochastic and FP32 forms) or B. `a1` is the second A register of stochastic 
 unused by the FP16/BF16 pair forms, which have none.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_narrow.cpp:36-128 @ e74d2436 -/
 def narrow {n : Nat} (src : Source) (dst : Dest) (stochastic : Bool) (flags : BitVec 64)
-    (exec : BitVec n) (mode : BitVec 64) (d a0 a1 b c : Vgpr n) : Except RjError (Out n 1) := do
+    (exec : BitVec n) (mode : BitVec 64) (d a0 a1 b c : Vgpr n) :
+    Except RjError (Result n 1) := do
   let flags := resolveCompatibility flags semStrict
   validate flags (mode &&& ~~~(narrowKnown dst stochastic)) fpFlushInputDenormals
   if exec == 0 then return .unchanged #v[d]
@@ -127,8 +128,8 @@ def narrow {n : Nat} (src : Source) (dst : Dest) (stochastic : Bool) (flags : Bi
   let g := GuestFp.ofFlags flags
   let saturate := g.fp16Ovfl
   let flushInput := g.flushIn
-  return ⟨writeExec exec #v[d] fun lane =>
-    #v[narrowLane src dst stochastic saturate flushInput shift d[lane] a0[lane] a1[lane] b[lane]
+  return ⟨#v[Vgpr.mapExec exec d fun lane =>
+    narrowLane src dst stochastic saturate flushInput shift d[lane] a0[lane] a1[lane] b[lane]
       scale[lane]], exec⟩
 
 /-! ## Widening -/
@@ -172,22 +173,21 @@ def decodeGfx950 (src : WSource) (code : BitVec 32) : BitVec 32 :=
   | _ => toF32 src.format code
 
 /-- `encode_scaled_widen<Dst>(value, saturate, flush_output)`: FP32 kept, FP16 by `float_to_f16`
-(saturating finite overflow under `saturate`), BF16 by `float_to_bf16` (a finite value rounded
-to infinity becomes the largest finite value under `saturate`); with `flushOutput` a result with a
+(`Half.floatToF16`, saturating finite overflow under `saturate`), BF16 by `float_to_bf16` with a
+finite value rounded to infinity becoming the largest finite value under `saturate` (this is
+`narrowBf16Gfx950` at nearest even without input flushing); with `flushOutput` a result with a
 zero exponent field becomes the zero of its sign. 16-bit results are zero-extended.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen_impl.h:13-30 @ e74d2436 -/
 def encodeScaledWiden (dst : WDest) (value : BitVec 32) (saturate flushOutput : Bool) :
     BitVec 32 :=
   match dst with
-  | .f32 => if flushOutput && value &&& 0x7f800000 == 0 then value &&& 0x80000000 else value
+  | .f32 => if flushOutput then flushDenormF32 value else value
   | .f16 =>
-    let r := floatToF16Bits value saturate
-    (if flushOutput && r &&& 0x7c00 == 0 then r &&& 0x8000 else r).setWidth 32
+    let r := Half.floatToF16 value saturate
+    (if flushOutput then Format.f16.flushSubnormal r else r).setWidth 32
   | .bf16 =>
-    let r := floatToBf16 value
-    let r := if saturate && value &&& 0x7fffffff < 0x7f800000 && r &&& 0x7fff == 0x7f80 then r - 1
-      else r
-    (if flushOutput && r &&& 0x7f80 == 0 then r &&& 0x8000 else r).setWidth 32
+    let r := narrowBf16Gfx950 .nearestEven value saturate false
+    (if flushOutput then Format.bf16.flushSubnormal r else r).setWidth 32
 
 /-- The negative quiet NaN a widening writes for scale exponent 255, per destination format.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen.cpp:89-92 @ e74d2436 -/
@@ -230,7 +230,7 @@ VGPR count: 2 for packed FP32, else 1.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/scaled_widen.cpp:39-118 @ e74d2436 -/
 def widen {n : Nat} (r : Nat) (src : WSource) (dst : WDest) (packed : Bool) (flags : BitVec 64)
     (exec : BitVec n) (mode : BitVec 64) (d : Vector (Vgpr n) r) (a b : Vgpr n) :
-    Except RjError (Out n r) := do
+    Except RjError (Result n r) := do
   let flags := resolveCompatibility flags semStrict
   validate flags (mode &&& ~~~(widenKnown src dst packed)) fpFlushOutputDenormals
   if exec == 0 then return .unchanged d
@@ -239,8 +239,9 @@ def widen {n : Nat} (r : Nat) (src : WSource) (dst : WDest) (packed : Bool) (fla
   let shift :=
     if packed && src != .fp4 then (if mode &&& aluHighA != 0 then 16 else 0) else 8 * cvtByte mode
   let dShift := if mode &&& aluHighD != 0 then 16 else 0
-  return ⟨writeExec exec d fun lane =>
-    widenLane r src dst packed flushOutput shift dShift (regLane d 0 lane) a[lane] b[lane], exec⟩
+  let lanes := Vector.ofFn fun lane : Fin n =>
+    widenLane r src dst packed flushOutput shift dShift (regLane d 0 lane) a[lane] b[lane]
+  return ⟨Vector.ofFn fun k => Vgpr.mapExec exec d[k] fun lane => lanes[lane][k], exec⟩
 
 /-! ## Examples -/
 

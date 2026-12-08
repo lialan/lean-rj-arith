@@ -1,9 +1,12 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.Flags
+import RjArith.Float.Half
 import RjArith.Float.Host
+import RjArith.Float.Narrow
+import RjArith.Amdgpu.Conversion.Basic
 
 /-!
-# Encodings and results shared by the low-precision conversions
+# Encodings shared by the low-precision conversions
 
 The FP32/FP16/BF16 and FP8/BF8/FP6/FP4 encoding conversions of `common/float_encoding.h` that the
 low-precision conversion kernels (`RjArith.Amdgpu.Conversion.Lowp.Fp8`, `.Scaled`,
@@ -11,19 +14,19 @@ low-precision conversion kernels (`RjArith.Amdgpu.Conversion.Lowp.Fp8`, `.Scaled
 
 - widening is exact: a finite source value is decoded (`Format.decode`) and rounded to the wider
   format (`round`, which is exact there, `widenFinite`); infinities and NaNs get upstream's
-  encodings (`toF32`: `fp8_to_float`, the FP4/FP6 tables and the E5M3 path; `f16ToF32`:
-  `f16_to_float`, whose NaN keeps its payload unquieted);
-- narrowing to FP16 is `round .f16` to nearest even with upstream's overflow choice
-  (`floatToF16Bits`: `float_to_f16`, NaN payload truncated and kept nonzero, unquieted); narrowing
-  to BF16 is upstream's integer code, translated bit for bit (`floatToBf16`: `float_to_bf16`
-  rounds the bit pattern to nearest even and quiets NaNs keeping sign and top payload bits).
+  encodings (`toF32`: `fp8_to_float`, the FP4/FP6 tables and the E5M3 path). `f16_to_float`,
+  whose NaN keeps its payload unquieted, is `RjArith.Float.Convert.widen .f16 .f32 false`;
+- narrowing to FP16 (`float_to_f16`) is `RjArith.Float.Half.floatToF16`; narrowing to BF16
+  (`float_to_bf16`: the bit pattern rounded to nearest even, NaNs quieted keeping sign and top
+  payload bits) is `RjArith.Float.Narrow.narrowBf16Gfx950 .nearestEven` without saturation or
+  input flushing, the same integer code.
 
 The FP8/BF8/FP6/FP4 *narrowing* procedures are bit-level translations in `RjArith.Float.Narrow`.
-This module also holds the result type of the conversion kernels (`Out`: destination VGPRs and
-the lanes written, for NaN freedom) and the EXEC-masked write of per-lane results (`writeExec`).
-The helpers and the kernels live under `RjArith.Amdgpu.Conversion.Lowp`, not in the parent
-namespace of the basic conversions: Lean resolves a name of an enclosing namespace before one of
-an opened namespace, so a parent definition of the same name would capture these.
+The kernels return `RjArith.Amdgpu.Conversion.Result` (destination VGPRs and the lanes written,
+for NaN freedom) and write lanes with `Vgpr.mapExec`. The helpers and the kernels live under
+`RjArith.Amdgpu.Conversion.Lowp`, not in the parent namespace of the basic conversions: Lean
+resolves a name of an enclosing namespace before one of an opened namespace, so a parent
+definition of the same name would capture these.
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:18-125 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Conversion.Lowp
@@ -67,106 +70,25 @@ def toF32 (f : Format) {w : Nat} (x : BitVec w) : BitVec 32 :=
   | .inf neg => Format.f32.infBits neg
   | .finite v => widenFinite .f32 v
 
-/-- `f16_to_float`: FP16 bits widened to FP32; finite values exactly, a NaN keeps its sign and
-payload (shifted into place) without being quieted.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-41 @ e74d2436 -/
-def f16ToF32 (h : BitVec 16) : BitVec 32 :=
-  match Format.f16.decode h with
-  | .nan neg _ payload => Format.f32.encode neg (0x7f800000 + payload * 2 ^ 13)
-  | .inf neg => Format.f32.infBits neg
-  | .finite v => widenFinite .f32 v
-
-/-- `float_to_f16(value, saturate)`: FP32 bits to FP16 rounded to nearest even with gradual
-underflow; finite overflow gives infinity, or the largest finite value when `saturate`
-(FP16_OVFL); infinities stay infinite; a NaN keeps its sign and the top 10 payload bits, forced
-nonzero, without being quieted.
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:43-77 @ e74d2436 -/
-def floatToF16Bits (x : BitVec 32) (saturate : Bool) : BitVec 16 :=
-  match Format.f32.decode x with
-  | .nan neg _ payload =>
-    let p := payload / 2 ^ 13
-    Format.f16.encode neg (0x7c00 + if p == 0 then 1 else p)
-  | .inf neg => Format.f16.infBits neg
-  | .finite v => (round .f16 { overflow := if saturate then .saturate else .ieee } v).bits
-
-/-- `float_to_bf16`, integer code on the FP32 bits: a NaN keeps its top half with the quiet bit
-(`0x40`) set; anything else adds `0x7fff` plus the lowest kept bit and keeps the top half, which
-rounds to nearest even (a carry out of the largest finite values gives the infinity).
-Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:79-86 @ e74d2436 -/
-def floatToBf16 (x : BitVec 32) : BitVec 16 :=
-  if x &&& 0x7fffffff > 0x7f800000 then ((x >>> 16) ||| 0x40).setWidth 16
-  else ((x + 0x7fff + ((x >>> 16) &&& 1)) >>> 16).setWidth 16
-
-/-! ## Results and EXEC -/
-
-/-- The result of a conversion kernel: the `r` destination VGPRs and the lanes written (for NaN
-freedom of loose-model calls, docs/SPEC.md §3). -/
-structure Out (n r : Nat) where
-  d : Vector (Vgpr n) r
-  written : BitVec n
-
-/-- An unchanged destination: nothing written. -/
-def Out.unchanged {n r : Nat} (d : Vector (Vgpr n) r) : Out n r := ⟨d, 0⟩
-
-/-- A Wave64 result from its two Wave32 halves (low half first). -/
-def Out.ofHalves {r : Nat} (lo hi : Out 32 r) : Out 64 r :=
-  ⟨Vector.ofFn fun k => Vgpr.ofHalves lo.d[k] hi.d[k], hi.written ++ lo.written⟩
-
-/-- Lanes `32h .. 32h + 31` of every VGPR of a Wave64 operand. -/
-def halves {r : Nat} (v : Vector (Vgpr 64) r) (h : Nat) : Vector (Vgpr 32) r :=
-  v.map (·.half h)
-
-/-- Register `k` of a multi-VGPR operand at a lane, zero past the last register (total, for the
-format-dependent register counts of the wide conversions). -/
-def regLane {n r : Nat} (v : Vector (Vgpr n) r) (k : Nat) (lane : Fin n) : BitVec 32 :=
-  if h : k < r then v[k][lane] else 0
-
-/-- Write per-lane results under EXEC: register `k` of an active lane is `(f lane)[k]`, inactive
-lanes keep `old` (upstream stages every result before storing, so outputs may alias inputs). The
-per-lane results are computed once per lane and then distributed over the registers.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_conversion.cpp:111-117 @ e74d2436 -/
-def writeExec {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r)
-    (f : Fin n → Vector (BitVec 32) r) : Vector (Vgpr n) r :=
-  let lanes : Vector (Vector (BitVec 32) r) n :=
-    Vector.ofFn fun i => if exec.getLsbD i.val then f i else Vector.ofFn fun k => old[k][i]
-  Vector.ofFn fun k => Vector.ofFn fun i => lanes[i][k]
-
-/-- Active lanes of `writeExec` hold the per-lane result. -/
-theorem writeExec_active {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r)
-    (f : Fin n → Vector (BitVec 32) r) (k : Fin r) (i : Fin n) (h : exec.getLsbD i.val = true) :
-    (writeExec exec old f)[k][i] = (f i)[k] := by
-  simp [writeExec, h]
-
-/-- Inactive lanes of `writeExec` keep the old destination. -/
-theorem writeExec_inactive {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r)
-    (f : Fin n → Vector (BitVec 32) r) (k : Fin r) (i : Fin n) (h : exec.getLsbD i.val = false) :
-    (writeExec exec old f)[k][i] = old[k][i] := by
-  have h' : exec[i.val]'i.isLt = false := by rw [← BitVec.getLsbD_eq_getElem]; exact h
-  simp [writeExec, h']
-
 /-! ## Examples -/
 
 /-- FP8/BF8 widening (OCP E4M3 448 and NaN, BF8 infinity and NaN, FNUZ NaN and largest value,
 E5M3 smallest subnormal and NaN), FP4/FP6 decoding (6.0, −0), `f16_to_float` keeps a signaling
-NaN, `float_to_f16` ties to even, saturates and keeps the NaN payload nonzero, `float_to_bf16`
-ties to even (subnormals included), overflows to infinity, keeps infinities and quiets NaNs of
-either sign. -/
+NaN, `float_to_bf16` ties to even (subnormals included), overflows to infinity, keeps infinities
+and quiets NaNs of either sign. -/
 theorem encoding_examples :
+    let bf16 (x : BitVec 32) : BitVec 16 := Narrow.narrowBf16Gfx950 .nearestEven x false false
     toF32 .fp8E4M3 (0x7e : BitVec 8) = 0x43e00000 ∧ toF32 .fp8E4M3 (0xff : BitVec 8) = 0xffc00000 ∧
     toF32 .bf8E5M2 (0x7c : BitVec 8) = 0x7f800000 ∧ toF32 .bf8E5M2 (0x7d : BitVec 8) = 0x7fc00000 ∧
     toF32 .fp8E4M3Fnuz (0x80 : BitVec 8) = 0xffc00000 ∧
     toF32 .fp8E4M3Fnuz (0x7f : BitVec 8) = 0x43700000 ∧
     toF32 e5m3 (0x01 : BitVec 8) = 0x37000000 ∧ toF32 e5m3 (0xff : BitVec 8) = 0x7fc00000 ∧
     toF32 .fp4E2M1 (0x7 : BitVec 4) = 0x40c00000 ∧ toF32 .fp6E2M3 (0x20 : BitVec 6) = 0x80000000 ∧
-    f16ToF32 0x7c01 = 0x7f802000 ∧ f16ToF32 0x0001 = 0x33800000 ∧
-    floatToF16Bits 0x3f801000 false = 0x3c00 ∧ floatToF16Bits 0x3f803000 false = 0x3c02 ∧
-    floatToF16Bits 0x47800000 false = 0x7c00 ∧ floatToF16Bits 0x47800000 true = 0x7bff ∧
-    floatToF16Bits 0x7f800000 true = 0x7c00 ∧ floatToF16Bits 0xff800001 false = 0xfc01 ∧
-    floatToF16Bits 0x33000000 false = 0x0000 ∧ floatToF16Bits 0x33000001 false = 0x0001 ∧
-    floatToBf16 0x3f808000 = 0x3f80 ∧ floatToBf16 0x3f818000 = 0x3f82 ∧
-    floatToBf16 0x7f800001 = 0x7fc0 ∧ floatToBf16 0xff812345 = 0xffc1 ∧
-    floatToBf16 0x7f7fffff = 0x7f80 ∧ floatToBf16 0xff800000 = 0xff80 ∧
-    floatToBf16 0x00018000 = 0x0002 ∧ floatToBf16 0x80008000 = 0x8000 := by
+    Convert.widen .f16 .f32 false 0x7c01 = 0x7f802000 ∧
+    Convert.widen .f16 .f32 false 0x0001 = 0x33800000 ∧
+    bf16 0x3f808000 = 0x3f80 ∧ bf16 0x3f818000 = 0x3f82 ∧ bf16 0x7f800001 = 0x7fc0 ∧
+    bf16 0xff812345 = 0xffc1 ∧ bf16 0x7f7fffff = 0x7f80 ∧ bf16 0xff800000 = 0xff80 ∧
+    bf16 0x00018000 = 0x0002 ∧ bf16 0x80008000 = 0x8000 := by
   decide +kernel
 
 end RjArith.Amdgpu.Conversion.Lowp
