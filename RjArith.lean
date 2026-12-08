@@ -14,7 +14,12 @@ import RjArith.Float.Exact
 import RjArith.Float.Unpacked
 import RjArith.Float.Round
 import RjArith.Float.Host
+import RjArith.Amdgpu.Policy
+import RjArith.Amdgpu.Modifiers
+import RjArith.Amdgpu.Fp.Fma
+import RjArith.Amdgpu.Fp.Binary
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Api.Integer
+import RjArith.Api.FpBinary
 import RjArith.Api.Registry

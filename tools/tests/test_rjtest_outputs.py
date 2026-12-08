@@ -4,8 +4,8 @@
 tools/tests/rjtest_outputs/ holds one vector per file for the test-only entry `__test_outputs`
 (RjArithTest/NanFreedom.lean): `in.causes` is ORed into the status storage `trapsts`, and the
 struct `in.fields` comes back as the struct output `s` with `x` incremented. A status output that
-the record does not hold passes only when the mirror leaves its storage unchanged; struct fields
-are matched by name.
+the record does not hold, or holds as a null pointer, passes only when the mirror leaves its
+storage unchanged; struct fields are matched by name.
 
 Usage: test_rjtest_outputs.py   (from the repository root, after `lake build rjtest`)
 """
@@ -20,6 +20,8 @@ EXPECT = {
     'fail_status_absent_written':
         'status trapsts: absent from the record, but Lean changes 0x0 to 0x8',
     'fail_status_present_wrong': 'status trapsts: Lean 0x5, oracle 0x1',
+    'pass_status_null_unchanged': None,
+    'fail_status_null_written': 'status trapsts: null pointer, but Lean changes 0x0 to 0x8',
     'fail_struct_word': 'operand s.x element 0 (int, exact): Lean 0x6, oracle 0x7',
     'fail_struct_array': 'operand s.v index 1 element 0 (int, exact): Lean 0x2, oracle 0x3',
     'reject_struct_field': "out.s: unexpected field 'y'",
