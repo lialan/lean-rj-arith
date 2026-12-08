@@ -22,8 +22,8 @@ Gaps: loose FP32 and FP16 EXP/LOG (mode 0 of the gfx11, gfx12 and gfx908 forms) 
 `exp2f`/`log2f` and give `notTranslated` (G3); the exact FP16 EXP/LOG use correctly rounded
 `exp2`/`log2` (G2, `RjArith.Amdgpu.Math.CorrectExp2Log2`).
 -/
-namespace RjArith.Api
-open RjArith RjArith.Amdgpu
+namespace RjArith.Amdgpu.Math
+open RjArith
 
 /-- NaN freedom of a semantics mode (docs/SPEC.md §3): bit-exact, NaN-free, or NaN-free when the
 same call in strict semantics is rejected (`per-call`). -/
@@ -43,7 +43,7 @@ structure UnaryFreedom where
 
 /-- The flags of the same call in strict semantics.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:18-30 @ e74d2436 -/
-def strictFlags (flags : BitVec 64) : BitVec 64 := (flags &&& ~~~semanticsMask) ||| semStrict
+def unaryStrictFlags (flags : BitVec 64) : BitVec 64 := (flags &&& ~~~semanticsMask) ||| semStrict
 
 /-- A unary math mirror: read the status word, the controls, EXEC, `d` and `a`, run the kernel
 `run flags inst exec d a`, and return `d` (elements of `fmt`; for FP16 only the half `ALU_HIGH_D`
@@ -53,7 +53,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:140-191 @ e74d2436
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
 def unaryMirror {n : Nat} (fmt : ElemFormat) (status : String) (rule : UnaryFreedom)
     (run : BitVec 64 → BitVec 64 → BitVec n → Vgpr n → Vgpr n →
-      Except RjError (Math.MathResult n)) : Mirror := fun f => do
+      Except RjError (MathResult n)) : Mirror := fun f => do
   let old ← f.word status 32
   let inst ← f.instructionFlags
   let exec ← f.exec n
@@ -67,7 +67,7 @@ def unaryMirror {n : Nat} (fmt : ElemFormat) (status : String) (rule : UnaryFree
       match rule.mode1 with
       | .loose => true
       | .perCall =>
-        match run (strictFlags f.flags) inst exec d a with
+        match run (unaryStrictFlags f.flags) inst exec d a with
         | .error _ => true
         | .ok _ => false
       | .exact => false
@@ -79,6 +79,12 @@ def unaryMirror {n : Nat} (fmt : ElemFormat) (status : String) (rule : UnaryFree
     else Freedom.exact
   let out : OutOperand n := { name := "d", layout := ⟨fmt, 1⟩, rep := #v[r.d], free }
   return ⟨n, [.vgprs out, .status status (old ||| r.causes)]⟩
+
+end RjArith.Amdgpu.Math
+
+namespace RjArith.Api
+open RjArith RjArith.Amdgpu
+open RjArith.Amdgpu.Math (unaryMirror)
 
 /-- `V_FRACT_F32`, gfx11, Wave32: `unaryEntry (.rdna true) .fract`.
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.cpp:717-729 @ e74d2436 -/
