@@ -87,7 +87,7 @@ theorem constantCompareWave32_le_exec (value : Bool) (w : Width) (floating : Boo
     (flags mode : BitVec 64) (exec r : BitVec 32)
     (h : constantCompareWave32 value w floating flags mode exec = .ok r) : r &&& ~~~exec = 0 := by
   unfold constantCompareWave32 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
     simp
@@ -102,7 +102,7 @@ theorem constantCompareWave64_le_exec (value : Bool) (w : Width) (floating : Boo
     (flags mode exec r : BitVec 64)
     (h : constantCompareWave64 value w floating flags mode exec = .ok r) : r &&& ~~~exec = 0 := by
   unfold constantCompareWave64 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
     simp

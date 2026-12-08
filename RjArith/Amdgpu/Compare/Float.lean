@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import Std.Tactic.BVDecide
+import RjArith.Core.Except
 import RjArith.Int.Compare
 
 /-!
@@ -322,21 +323,6 @@ def compareEntryWave64 (w : Width) (p : ComparePredicate) (flags mode exec : Bit
 
 /-! ## Lemmas -/
 
-/-- Peel one `Except` bind that succeeded. -/
-theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {r : β}
-    (h : (x >>= f) = .ok r) : ∃ y, x = .ok y ∧ f y = .ok r := by
-  cases x with
-  | error e => cases h
-  | ok y => exact ⟨y, rfl, h⟩
-
-/-- DPP routing never adds lanes to EXEC. -/
-theorem route_exec_le (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) :
-    (Dpp.route exec inst a).2 &&& ~~~exec = 0 := by
-  unfold Dpp.route
-  split
-  · simp
-  · exact Dpp.dpp16Source_exec_le exec inst a
-
 /-- The Wave32 loop sets only EXEC lanes. -/
 theorem evaluateWave32Body_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
     (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
@@ -373,7 +359,7 @@ theorem evaluateWave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : 
   split
   · simp
   split
-  · have h1 := route_exec_le exec mode (a[0]'w.words_pos)
+  · have h1 := Dpp.route_exec_le exec mode (a[0]'w.words_pos)
     generalize Dpp.route exec mode (a[0]'w.words_pos) = r at h1 ⊢
     have hb := evaluateWave32Body_le_exec w p flags (mode &&& 0xffffffff) r.2
       (a.set 0 r.1 w.words_pos) b compat
@@ -387,7 +373,7 @@ theorem compareWave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : B
     (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32 × BitVec 32)
     (h : compareWave32 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 := by
   unfold compareWave32 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
   exact evaluateWave32_le_exec ..
 
@@ -396,7 +382,7 @@ theorem compareWave64_le_exec (w : Width) (p : ComparePredicate) (flags mode exe
     (a b : Vector (Vgpr 64) w.words) (r : BitVec 64 × BitVec 32)
     (h : compareWave64 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 := by
   unfold compareWave64 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
     simp
@@ -419,10 +405,10 @@ theorem compareEntryWave32_le_exec (w : Width) (p : ComparePredicate) (flags mod
     (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32)
     (h : compareEntryWave32 w p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
   unfold compareEntryWave32 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
-  · obtain ⟨_, hy, h⟩ := bind_eq_ok h
+  · obtain ⟨_, hy, h⟩ := Except.bind_eq_ok h
     cases h
     exact compareWave32_le_exec _ _ _ _ _ _ _ _ hy
 
@@ -431,10 +417,10 @@ theorem compareEntryWave64_le_exec (w : Width) (p : ComparePredicate) (flags mod
     (a b : Vector (Vgpr 64) w.words) (r : BitVec 64)
     (h : compareEntryWave64 w p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
   unfold compareEntryWave64 at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
-  · obtain ⟨_, hy, h⟩ := bind_eq_ok h
+  · obtain ⟨_, hy, h⟩ := Except.bind_eq_ok h
     cases h
     exact compareWave64_le_exec _ _ _ _ _ _ _ _ hy
 
@@ -470,7 +456,7 @@ theorem compareWave32_causes_zero (w : Width) (p : ComparePredicate) (flags mode
   have hrep : reportsFpStatus flags = false := by simp [reportsFpStatus, h3]
   unfold compareWave32 at h
   rw [hc, hres] at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   cases h
   obtain ⟨he, hs⟩ := evaluateWave32_quiet w p flags mode exec a b hrep
   simp [Bool.false_and, he, hs, CompatibilityStatus.reported]

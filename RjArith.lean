@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.BitVecRuntime
 import RjArith.Core.Basic
+import RjArith.Core.Except
 import RjArith.Core.Flags
 import RjArith.Core.Validation
 import RjArith.Core.Wave
