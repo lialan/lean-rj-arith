@@ -155,4 +155,10 @@ import RjArith.Scalar.Fma
 import RjArith.Scalar.Convert
 import RjArith.Scalar.Pseudo
 import RjArith.Api.ScalarFp
+import RjArith.Amdgpu.Conversion.Lowp.Encoding
+import RjArith.Amdgpu.Conversion.Lowp.Fp8
+import RjArith.Amdgpu.Conversion.Lowp.Scaled
+import RjArith.Amdgpu.Conversion.Lowp.WideScaled
+import RjArith.Amdgpu.Conversion.OlderCdna
+import RjArith.Api.ConversionLowp
 import RjArith.Api.Registry

@@ -36,6 +36,7 @@ python3 -I tools/tests/test_fp_fma_div_mirrors.py
 python3 -I tools/tests/test_graphics_mirrors.py
 python3 -I tools/gen/graphics_mirrors.py "$RJ" --check
 python3 -I tools/tests/test_fp_half_mirrors.py
+python3 -I tools/tests/test_conversion_lowp_mirrors.py
 python3 -I tools/tests/test_scalar_int_mirrors.py
 python3 -I tools/tests/test_math_unary_mirrors.py
 python3 -I tools/tests/test_math_b_mirrors.py
@@ -79,13 +80,13 @@ done
 build/oracle/gen_register_sweeps swap_b16_alias > vectors/register_swap_b16_alias.jsonl
 lake env lean --run tools/tests/check_swap_alias.lean vectors/register_swap_b16_alias.jsonl
 # Exhaustive basic conversions (oracle/exhaustive/conversion_basic.c through
-# scripts/run_exhaustive.sh), smoke subset: a 4-bit, an 8-bit and a 16-bit entry. All 96:
-# `scripts/run_exhaustive.sh build/oracle/conversion_basic`.
+# scripts/run_exhaustive.sh), smoke subset: a 4-bit, an 8-bit and a 16-bit entry and an older-CDNA
+# `_gfx9` wrapper. All 110: `scripts/run_exhaustive.sh build/oracle/conversion_basic`.
 gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
   oracle/exhaustive/conversion_basic.c "$BUILD/lib/arith/src/librj_arith.a" \
   "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/conversion_basic
 scripts/run_exhaustive.sh build/oracle/conversion_basic rj_arith_v_cvt_off_f32_i4_w64 \
-  rj_arith_v_sat_pk4_i4_i8_w32 rj_arith_v_cvt_norm_i16_f16_w64
+  rj_arith_v_sat_pk4_i4_i8_w32 rj_arith_v_cvt_norm_i16_f16_w64 rj_arith_v_cvt_f32_f16_w64_gfx9
 # The other exhaustive harnesses through scripts/run_exhaustive.sh: V_NOT_B16, FP16 FREXP_EXP and
 # the scalar 16-bit immediates in full (seconds each); FP16 unary math (a rounding, a SQRT and a
 # gfx908 entry) and math-b 16-bit (a gfx942 RCP, a gfx908 SIN taking its controls in `mode` and a
@@ -105,6 +106,15 @@ scripts/run_exhaustive.sh build/oracle/math_unary_f16 rj_arith_v_rndne_f16_w64_g
   rj_arith_v_sqrt_f16_w32_gfx12 rj_arith_v_frexp_mant_f16_w32_gfx908
 scripts/run_exhaustive.sh build/oracle/math_b_f16 rj_arith_v_rcp_f16_w64_gfx942 \
   rj_arith_v_sin_f16_w32_gfx908 rj_arith_v_exp_bf16_w32_gfx1250
+# Exhaustive low-precision conversions (oracle/exhaustive/conv_lowp.c), smoke subset: an FP8 and
+# an FP16 widening, a gfx1250 wide widening and a stochastic narrowing. All 140 (about 14M
+# records): `scripts/run_exhaustive.sh --strict build/oracle/conv_lowp`.
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/exhaustive/conv_lowp.c "$BUILD/lib/arith/src/librj_arith.a" \
+  "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/conv_lowp
+scripts/run_exhaustive.sh --strict build/oracle/conv_lowp rj_arith_v_cvt_f32_fp8_w32_gfx950 \
+  rj_arith_v_cvt_f16_bf8_w64 rj_arith_v_cvt_scale_pk8_f16_fp4_w32_gfx1250 \
+  rj_arith_v_cvt_scalef32_sr_pk8_fp8_f32_w32_gfx1250
 # FP16 LOG/EXP (gap G2) against the upstream FNV digests of hardware captures.
 lake exe check_half_log_exp_digests
 # The decode-once multiply-add step of the gfx1250 WMMA kernels against the reference step in
