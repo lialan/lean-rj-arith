@@ -78,5 +78,8 @@ import RjArith.Api.IntegerMatrix
 import RjArith.Amdgpu.Matrix.Accumulate
 import RjArith.Amdgpu.Matrix.Wmma1250
 import RjArith.Amdgpu.Matrix.Swmmac1250
+import RjArith.Amdgpu.Dot.Fp
+import RjArith.Amdgpu.Matrix.WmmaGfx12
+import RjArith.Amdgpu.Matrix.SwmmacGfx12
 import RjArith.Api.Wmma1250
 import RjArith.Api.Registry
