@@ -3352,13 +3352,13 @@
   {
    "name": "host_dependency_audit:free.m7.loose",
    "report": "host_dependency_audit",
-   "numerator": 506,
+   "numerator": 512,
    "denominator": 4064
   },
   {
    "name": "host_dependency_audit:free.m7.none",
    "report": "host_dependency_audit",
-   "numerator": 3453,
+   "numerator": 3447,
    "denominator": 4064
   },
   {
@@ -3406,7 +3406,7 @@
   {
    "name": "host_dependency_audit:free.rule.m7.loose.probe-loose",
    "report": "host_dependency_audit",
-   "numerator": 61,
+   "numerator": 64,
    "denominator": 4064
   },
   {
@@ -3418,7 +3418,7 @@
   {
    "name": "host_dependency_audit:free.rule.m7.loose.static-loose",
    "report": "host_dependency_audit",
-   "numerator": 423,
+   "numerator": 426,
    "denominator": 4064
   },
   {
@@ -3430,7 +3430,7 @@
   {
    "name": "host_dependency_audit:free.rule.m7.none.upstream-nan-priority",
    "report": "host_dependency_audit",
-   "numerator": 109,
+   "numerator": 103,
    "denominator": 4064
   },
   {
@@ -3628,13 +3628,13 @@
   {
    "name": "host_dependency_audit:g4.m7.candidate.covered",
    "report": "host_dependency_audit",
-   "numerator": 301,
+   "numerator": 307,
    "denominator": 1180
   },
   {
    "name": "host_dependency_audit:g4.m7.candidate.open",
    "report": "host_dependency_audit",
-   "numerator": 879,
+   "numerator": 873,
    "denominator": 1180
   },
   {
@@ -3844,13 +3844,13 @@
   {
    "name": "gfx1250_coverage_report:host_ieee_mode7_open",
    "report": "gfx1250_coverage_report",
-   "numerator": 117,
+   "numerator": 112,
    "denominator": 220
   },
   {
    "name": "gfx1250_coverage_report:host_ieee_mode7_covered",
    "report": "gfx1250_coverage_report",
-   "numerator": 103,
+   "numerator": 108,
    "denominator": 220
   },
   {
@@ -4936,13 +4936,13 @@
   {
    "name": "semantic_gap_report:G4.free.m7.candidate.covered",
    "report": "semantic_gap_report",
-   "numerator": 301,
+   "numerator": 307,
    "denominator": 1180
   },
   {
    "name": "semantic_gap_report:G4.free.m7.candidate.open",
    "report": "semantic_gap_report",
-   "numerator": 879,
+   "numerator": 873,
    "denominator": 1180
   },
   {
@@ -4960,7 +4960,7 @@
   {
    "name": "semantic_gap_report:u4.promised",
    "report": "semantic_gap_report",
-   "numerator": 109,
+   "numerator": 103,
    "denominator": 4064
   },
   {

@@ -288,6 +288,20 @@ assert free('rj_arith_v_fma_f64_w32_gfx1250', 7) == 'none'
 assert any(x['at'].endswith('src/fp/fp64.cpp:79') for x in
            mapping['rj_arith_v_fma_f64_w32_gfx1250']['modes']['7']['nan_freedom_evidence'])
 assert free('rj_arith_v_ceil_f64_w32_gfx908', 7) == 'loose'
+# gfx1250 V_RCP/RSQ/SQRT_F64 start by resolving Compatibility to Loose (fp64.cpp:1493), so the
+# fp64 template comment cannot apply; FMAAK keeps it (literal_fma64 runs the FMA entry, which
+# keeps Compatibility for its best-effort path).
+for e in ('rj_arith_v_rcp_f64_w32_gfx1250', 'rj_arith_v_sqrt_f64_w32_gfx1250'):
+    assert (free(e, 7), mapping[e]['modes']['7']['nan_freedom_rule']) == ('loose', 'static-loose'), e
+assert free('rj_arith_v_fmaak_f64_w32_gfx1250', 7) == 'none'
+# rj_arith_fp.h:136 (gfx950 legacy multiply) is the last block above the gfx1250 V_MUL_DX9_ZERO_F32
+# declarations, which have none of their own: it is not their contract.
+for e in ('rj_arith_v_mul_dx9_zero_f32_w32_gfx1250', 'rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1250'):
+    assert (free(e, 7), mapping[e]['modes']['7']['nan_freedom_rule']) == ('loose', 'probe-loose'), e
+assert free('rj_arith_v_mul_legacy_f32_w32_gfx950', 7) == 'none'
+# RDNA2 FP64 FMA saves the unresolved flags before loose_only (fp64.cpp:2106) and runs the gfx11
+# entry with them: that entry's header promise (rj_arith_fp.h:1115) still applies.
+assert free('rj_arith_v_fma_f64_w32_gfx10', 7) == 'none'
 # rj_arith_graphics.h:224/:89: mixed and gfx10 FP16 interpolation P10/P1LL/P1LV write FP32 D; P2
 # writes FP16.
 for e in ('rj_arith_v_interp_p10_f16_f32_w32', 'rj_arith_v_interp_p10_rtz_f16_f32_w64',

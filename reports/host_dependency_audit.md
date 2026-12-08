@@ -101,7 +101,7 @@ A call is NaN-free when it executes the loose model; its written floating-point 
 | 1 | 675 / 4,064 (16.6%) | 151 / 4,064 (3.7%) | 3,207 / 4,064 (78.9%) | 31 / 4,064 (0.8%) |
 | 2 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 3 | - | - | 4,064 / 4,064 (100.0%) | - |
-| 7 | 506 / 4,064 (12.5%) | - | 3,453 / 4,064 (85.0%) | 105 / 4,064 (2.6%) |
+| 7 | 512 / 4,064 (12.6%) | - | 3,447 / 4,064 (84.8%) | 105 / 4,064 (2.6%) |
 
 Rules behind the written mode-1 and mode-7 values (none is written only with a rule):
 
@@ -113,11 +113,11 @@ Rules behind the written mode-1 and mode-7 values (none is written only with a r
 | 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
 | 1 | per-call | `strict-fallback` | 40 / 4,064 (1.0%) |
 | 1 | unknown | `closure-differs` | 31 / 4,064 (0.8%) |
-| 7 | loose | `probe-loose` | 61 / 4,064 (1.5%) |
+| 7 | loose | `probe-loose` | 64 / 4,064 (1.6%) |
 | 7 | loose | `static-best-effort` | 22 / 4,064 (0.5%) |
-| 7 | loose | `static-loose` | 423 / 4,064 (10.4%) |
+| 7 | loose | `static-loose` | 426 / 4,064 (10.5%) |
 | 7 | none | `helper-strict` | 325 / 4,064 (8.0%) |
-| 7 | none | `upstream-nan-priority` | 109 / 4,064 (2.7%) |
+| 7 | none | `upstream-nan-priority` | 103 / 4,064 (2.5%) |
 | 7 | unknown | `best-effort-only` | 4 / 4,064 (0.1%) |
 | 7 | unknown | `closure-differs` | 15 / 4,064 (0.4%) |
 | 7 | unknown | `dedicated` | 30 / 4,064 (0.7%) |
@@ -162,7 +162,7 @@ SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or
 | 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 425 / 1,143 (37.2%) | 718 / 1,143 (62.8%) |
 | 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) |
 | 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) |
-| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 301 / 1,180 (25.5%) | 879 / 1,180 (74.5%) |
+| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 307 / 1,180 (26.0%) | 873 / 1,180 (74.0%) |
 
 ## Correctly rounded libm (modelable notes)
 

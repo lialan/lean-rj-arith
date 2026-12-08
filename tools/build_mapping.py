@@ -259,9 +259,11 @@ compat_resolution):
              selection, policy, payload, quieting, canonical NaNs), mode 7 is none
              (upstream-nan-priority) even if the probe or a LOOSE resolution would allow
              freedom. Attached: the governing header comment block (the last one before the
-             declaration) of the entry and of the public entries it reaches, all architectures
-             (conservative); comments above and inside the functions of the mode-7 closure,
-             skipping pieces that name only other architectures (shared templates). The gap
+             declaration) of the entry and of the public entries it reaches, unless the block
+             names only other architectures than its entry's; the comments above and inside the
+             functions of the mode-7 closure, skipping pieces that name only other architectures
+             (shared templates); when the entry's definition starts by resolving Compatibility to
+             LOOSE, only its own header block and definition comments (entry_promises). The gap
              report lists the promised entries whose data shows NaN-only differences (U4).
              An exact value without an M4 static resolution or a promise is unknown
              (reaches-loose) when a public entry the entry reaches is loose in mode 7, since
@@ -1251,6 +1253,10 @@ def nan_freedom_mode1(db, src, e):
 EXACT_SEM = {'BIT_EXACT_STRICT', 'BIT_EXACT_STRICT_WITH_FP_STATUS'}
 RESOLVER_CALL = re.compile(r'\b(resolve_compatibility|loose_only)\s*\(')
 STATUS_ONLY = re.compile(r'\breports_fp_status\s*\(\s*(?:rocjitsu::arith::)?\Z')
+LOOSE_FIRST = re.compile(
+    r'\s*(?:flags\s*=\s*(?:rocjitsu::arith::)?resolve_compatibility\s*\(\s*flags\s*,\s*'
+    r'RJ_ARITH_SEMANTICS_LOOSE\s*\)\s*;|if\s*\(\s*int\s+error\s*=\s*(?:rocjitsu::arith::)?'
+    r'loose_only\s*\(\s*flags\b)')
 SEM_LITERAL = re.compile(r'RJ_ARITH_SEMANTICS_(\w+)')
 NAN_TERM = re.compile(r'\b-?[sq]?NaNs?\b|\bquiet')
 NAN_PIECE_SPLIT = re.compile(r';\s*|\.\s+|,\s+(?=(?:and|whereas|while)\b)')
@@ -1286,6 +1292,9 @@ class SourceIndex:
 
     def __init__(self, rj, functions):
         self.rj, self.functions, self.files, self.cache = rj, functions, {}, {}
+        self.by_name = collections.defaultdict(list)
+        for f in functions:
+            self.by_name[f['name']].append(f['id'])
 
     def lines(self, rel):
         if rel not in self.files:
@@ -1396,6 +1405,18 @@ class SourceIndex:
         found = {(x['at'], x['quote']): x for x in sites}
         return [found[k] for k in sorted(found)]
 
+    def resolves_loose_first(self, name):
+        """The definition of public entry `name` starts with `flags = resolve_compatibility(flags,
+        RJ_ARITH_SEMANTICS_LOOSE);` or `if (int error = loose_only(flags, ...))`: nothing, not
+        even a saved copy of the flags (fp64.cpp:2106), sees the unresolved Compatibility."""
+        fids = self.by_name.get(name, [])
+        if len(fids) != 1:
+            return False
+        _, body, _ = self.function(fids[0])
+        code = '\n'.join(c for _, c, _ in body)
+        lo = code.find('{')
+        return lo >= 0 and bool(LOOSE_FIRST.match(code, lo + 1))
+
     def name_sites(self, fids, name):
         """[{at, quote: name}] of the body lines of the given functions whose code names `name`
         (a whole identifier; validation.h excluded)."""
@@ -1438,9 +1459,8 @@ def arch_names(text):
 
 def nan_promises(passages, archs=None):
     """[{at, quote}] of sentences in which one piece (split at ';', '. ' and ', and/whereas/
-    while') names Compatibility together with a NaN term (NaN, sNaN, qNaN, quiet...). With archs
-    (source comments, shared across architectures), a piece that names architectures must name
-    one of archs."""
+    while') names Compatibility together with a NaN term (NaN, sNaN, qNaN, quiet...). With archs,
+    a piece that names architectures must name one of archs."""
     out = []
     for p in passages:
         for at, sentence in p.sentences():
@@ -1453,28 +1473,38 @@ def nan_promises(passages, archs=None):
     return out
 
 
-def entry_promises(db, text, src, e, archs):
+def entry_promises(db, text, src, e, archs_of):
     """Compatibility NaN promises for entry e: its governing header comment block and those of the
     public entries it reaches (M4 public_callees, transitively), and the comments above and inside
-    the functions its mode-7 M5b closure executes (pieces naming other architectures than archs
-    skipped)."""
-    seen, todo, passages = set(), [e], []
+    the functions its mode-7 M5b closure executes. A header block that names architectures, none
+    of them archs_of(x) of its entry x, is another declaration group's contract and is skipped
+    (rj_arith_fp.h:136, the gfx950 legacy multiply, is the last block above the gfx1250
+    V_MUL_DX9_ZERO_F32); source comment pieces (shared templates) naming only architectures other
+    than archs_of(e) are skipped. When e's
+    definition starts by resolving Compatibility to LOOSE (SourceIndex.resolves_loose_first), no
+    other function sees Compatibility, so only e's own header block and the comments of e's own
+    definition count (gfx1250 V_RCP_F64, fp64.cpp:1493, against the fp64 template comment at
+    fp64.cpp:79)."""
+    own = src.resolves_loose_first(e)
+    seen, todo, found = set(), [e], []
     while todo:
         x = todo.pop()
         if x in seen:
             continue
         seen.add(x)
         blk = governing_block(text, db.ep[x])
-        if blk:
-            passages.append(blk[2])
-        todo += [y for y in db.impl[x]['public_callees'] if y in db.ep]
-    found = nan_promises(passages) + nan_promises(src.comment_passages(db.dyn[(e, 7)]['functions']),
-                                                  archs)
+        named = arch_names(blk[1]) if blk else set()
+        if blk and (not named or named & archs_of(x)):
+            found += nan_promises([blk[2]])
+        if not own:
+            todo += [y for y in db.impl[x]['public_callees'] if y in db.ep]
+    fids = [f for f in db.dyn[(e, 7)]['functions'] if not own or db.functions[f]['name'] == e]
+    found += nan_promises(src.comment_passages(fids), archs_of(e))
     found = {(x['at'], x['quote']): x for x in found}
     return [found[k] for k in sorted(found)]
 
 
-def nan_freedom_mode7(db, text, src, e, mode1, archs):
+def nan_freedom_mode7(db, text, src, e, mode1, archs_of):
     """(freedom, rule, evidence) of mode 7 given mode 1's freedom. Decision table (first row that
     applies; S = M4 compat_resolution of the entry body or its public forwards, H = the semantics
     arguments of the resolve_compatibility/loose_only sites in the functions of the mode-7 closure,
@@ -1547,7 +1577,7 @@ def nan_freedom_mode7(db, text, src, e, mode1, archs):
         out = ('unknown', 'best-effort-only')
     else:
         out = ('unknown', 'closure-differs' if not exact else 'probe-ambiguous')
-    promises = entry_promises(db, text, src, e, archs)
+    promises = entry_promises(db, text, src, e, archs_of)
     if promises:
         return 'none', 'upstream-nan-priority', promises
     return out[0], out[1], evidence
@@ -1587,10 +1617,12 @@ def nan_freedoms(db, text, src):
     out, f1s, f7s = {}, {}, {}
     reach = {x for g in db.gfx for x in g['rj_wave32_reachable']}
     arith = [e for e in db.order if db.ep[e]['category'] == 'arithmetic']
+
+    def archs_of(x):
+        return {db.ep[x]['arch_suffix']} | ({'gfx1250'} if x in reach else set())
     for e in arith:
         f1s[e] = nan_freedom_mode1(db, src, e)
-        archs = {db.ep[e]['arch_suffix']} | ({'gfx1250'} if e in reach else set())
-        f7s[e] = nan_freedom_mode7(db, text, src, e, f1s[e][0], archs)
+        f7s[e] = nan_freedom_mode7(db, text, src, e, f1s[e][0], archs_of)
     f7s.update({e: x for e in arith for x in [reaches_loose(db, src, e, f7s)] if x})
     for e in arith:
         f1, f7 = f1s[e], f7s[e]
