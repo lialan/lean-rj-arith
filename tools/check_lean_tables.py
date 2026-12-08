@@ -8,10 +8,11 @@ Each entry of TABLES names a Lean definition (file, `def` name) whose value is o
 (`#v[...]` or `[...]`) of integers, and the upstream C array (file relative to RJ_DIR, array name)
 it copies; the integer literals of both, in order, must be equal. Multi-dimensional C arrays and
 arrays of structures are flattened in source order (the Lean copy is one flat list), C comments
-are ignored, and an initializer written as an expression (`65462U | (1925U << 16)`) is copied as
-the same expression, so its literals compare in order. A name with no C array is a scalar
-initializer (`NAME = ...;`), whose literals are the table in order (`c1 = upper ? 12102221u :
-12102203u` is the two-element table `{upper, lower}`).
+are ignored, a minus sign directly after `[`, `{`, `(` or `,` belongs to its literal, and an
+initializer written as an expression (`65462U | (1925U << 16)`) is copied as the same
+expression, so its literals compare in order. A name with no C array is a scalar initializer
+(`NAME = ...;`), whose literals are the table in order (`c1 = upper ? 12102221u : 12102203u`
+is the two-element table `{upper, lower}`).
 
 Usage: check_lean_tables.py RJ_DIR [--root REPO]
   RJ_DIR  emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -44,13 +45,18 @@ TABLES = [
     (MATH_TABLES, 'logNearOnePositiveLinears', MATH + 'log_model.h', 'linears'),
     (MATH_TABLES, 'logNearOnePositiveQuadratics', MATH + 'log_model.h', 'quadratics'),
     (MATH_TABLES, 'logNearOnePositiveCubics', MATH + 'log_model.h', 'cubics'),
+    ('RjArith/Amdgpu/Math/Trig.lean', 'trigCoefficients', MATH + 'trig_coefficients.h',
+     'coefficients'),
+    ('RjArith/Amdgpu/Math/TrigPreop.lean', 'twoOverPiChunks', MATH + 'trig_preop.cpp', 'chunks'),
+    ('RjArith/Amdgpu/Math/TrigPreop.lean', 'twoOverPiChunks', MATH + 'cdna_trig_preop.cpp',
+     'chunks'),
 ]
 
-INT = re.compile(r'0[xX][0-9a-fA-F]+|[0-9]+')
+INT = re.compile(r'(?:(?:\A|[\[{,(])\s*(-)\s*)?(0[xX][0-9a-fA-F]+|[0-9]+)')
 
 
 def ints(text):
-    return [int(t, 0) for t in INT.findall(text)]
+    return [-int(t, 0) if neg else int(t, 0) for neg, t in INT.findall(text)]
 
 
 def lean_table(path, name):

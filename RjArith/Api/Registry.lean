@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Api.Integer
 import RjArith.Api.FpBinary
+import RjArith.Api.FpHalf
 import RjArith.Api.IntegerBits
 import RjArith.Api.CompareInt
 import RjArith.Api.IntegerArith
@@ -12,6 +13,10 @@ import RjArith.Api.MathUnary
 import RjArith.Api.CompareFp
 import RjArith.Api.CompareFpArch
 import RjArith.Api.FpMisc
+import RjArith.Api.MathB
+import RjArith.Api.FpFmaDiv
+import RjArith.Api.ConversionBasic
+import RjArith.Api.Dual
 import RjArith.Api.Wmma1250
 import RjArith.Api.DotFp
 import RjArith.Api.MatrixOlder
@@ -23,8 +28,7 @@ namespace RjArith.Api
 registered is not translated.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/rj_arith.h:7-21 @ e74d2436 -/
 def registry : List (String × Mirror) :=
-  Integer.registry ++ IntegerBits.registry ++ CompareInt.registry ++ IntegerArith.registry ++ IntegerWide.registry ++ Register.registry ++ ScalarInt.registry ++ IntegerMatrix.registry ++ FpBinary.registry ++
-    MathUnary.registry ++ CompareFp.registry ++ CompareFpArch.registry ++ FpMisc.registry ++
-    Wmma1250.registry ++ DotFp.registry ++ MatrixOlder.registry
+  Integer.registry ++ IntegerBits.registry ++ CompareInt.registry ++ IntegerArith.registry ++ IntegerWide.registry ++ Register.registry ++ ScalarInt.registry ++ IntegerMatrix.registry ++ FpBinary.registry ++ MathUnary.registry ++ CompareFp.registry ++ CompareFpArch.registry ++ FpMisc.registry ++ MathB.registry ++ FpFmaDiv.registry ++ ConversionBasic.registry ++ Dual.registry ++ Wmma1250.registry ++ FpHalf.registry ++
+    DotFp.registry ++ MatrixOlder.registry
 
 end RjArith.Api

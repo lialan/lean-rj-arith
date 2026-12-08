@@ -126,7 +126,7 @@ def wmmaGfx11Half {n dr ar br cr : Nat} (bf16 packed : Bool) (flags inst : BitVe
       else (accumulator old inst).toNat
     let result : Nat :=
       if exact then
-        loop 8 (fun j acc =>
+        Nat.fold 8 (fun j _ acc =>
           let av := (x j).toNat
           let bv := (y j).toNat
           if packed then
@@ -178,7 +178,7 @@ def wmmaGfx11Int {n ar br cr : Nat} (bits : Nat) (flags inst : BitVec 64)
   return gather (256 / n) n (gfx11OutputCoord n) fun p =>
     let x := Tab2.get aT aF p.1
     let y := Tab3.get bT bF (p.1 % groups) p.2
-    BitVec.ofInt 32 <| loop 16 (fun k acc =>
+    BitVec.ofInt 32 <| Nat.fold 16 (fun k _ acc =>
         let acc := acc + x k * y k
         if clamp && (k + 1) % clampGroup == 0 then Int.clampInt acc (-2147483648) 2147483647 else acc)
       (word c (gfx11Output n p.1 p.2)).toInt
@@ -223,7 +223,7 @@ def wmmaGfx12Half {n ar br cr : Nat} (bf16 packed : Bool) (flags inst : BitVec 6
       if packed then accumulator16 ((packedField n row col).bits c 16).toNat inst
       else (accumulator (word c (swmmacDest n row col)) inst).toNat
     if exact then
-      loop 4 (fun step acc =>
+      Nat.fold 4 (fun step _ acc =>
           let ks := (List.range 4).map fun j => physical (4 * step + j)
           let acc := if packed then (widen16 bf16 (BitVec.ofNat 16 acc)).toNat else acc
           gfx12DotBits bf16 packed (ks.map x) (ks.map y) acc ovfl)
@@ -273,7 +273,7 @@ def wmmaGfx12Fp8 {n ar br cr : Nat} (bf8A bf8B : Bool) (flags inst : BitVec 64)
     let y := Tab2.get bT bF p.2
     let initial := word c (swmmacDest n p.1 p.2)
     if exact then
-      BitVec.ofNat 32 <| loop 2 (fun stage acc =>
+      BitVec.ofNat 32 <| Nat.fold 2 (fun stage _ acc =>
           let ks := (List.range 8).map (8 * stage + ·)
           fp8DotBits bf8A bf8B (ks.map x) (ks.map y) acc)
         initial.toNat
@@ -302,8 +302,8 @@ def wmmaGfx12Int {n ar br cr : Nat} (bits kSize : Nat) (flags inst : BitVec 64)
   return gather (256 / n) n (swmmacDestCoord n) fun p =>
     let x := Tab2.get aT aF p.1
     let y := Tab2.get bT bF p.2
-    BitVec.ofInt 32 <| loop stages (fun stage acc =>
-        let acc := loop (kSize / stages) (fun l acc =>
+    BitVec.ofInt 32 <| Nat.fold stages (fun stage _ acc =>
+        let acc := Nat.fold (kSize / stages) (fun l _ acc =>
           let k := if clamp then wmmaGfx12IntegerStageK stage l else l
           acc + x k * y k) acc
         if clamp then Int.clampInt acc (-2147483648) 2147483647 else acc)

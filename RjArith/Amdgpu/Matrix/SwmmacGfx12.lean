@@ -81,7 +81,7 @@ def swmmac16 {n dr ar br ir : Nat} (bf16 packed : Bool) (flags inst : BitVec 64)
     if exact then
       let yNeg (ck : Nat) : Nat :=
         (flipSign16 (BitVec.ofNat 16 (y ck)) (if ck % 2 = 0 then negLoB else negHiB)).toNat
-      loop 4 (fun stage acc =>
+      Nat.fold 4 (fun stage _ acc =>
           let cks := (List.range 4).map (4 * stage + ·)
           let acc := if packed then (widen16 bf16 (BitVec.ofNat 16 acc)).toNat else acc
           gfx12DotBits bf16 packed (cks.map x) (cks.map yNeg) acc ovfl)
@@ -127,7 +127,7 @@ def swmmac8 {n dr ar br ir : Nat} (bf8A bf8B : Bool) (flags inst : BitVec 64)
     let y (ck : Nat) : Nat := Tab2.get bT bF (sel ck) p.2
     let initial := word d (swmmacDest n p.1 p.2)
     if exact then
-      BitVec.ofNat 32 <| loop 2 (fun stage acc =>
+      BitVec.ofNat 32 <| Nat.fold 2 (fun stage _ acc =>
           let cks := (List.range 8).map (8 * stage + ·)
           fp8DotBits bf8A bf8B (cks.map x) (cks.map y) acc)
         initial.toNat
