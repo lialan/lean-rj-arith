@@ -6,7 +6,10 @@ docs/SPEC.md section 5, requirement 3: a lookup table of the core library is all
 copied verbatim from upstream, with a check that regenerates or hashes it from the pinned source.
 Each entry of TABLES names a Lean definition (file, `def` name) whose value is one literal list
 (`#v[...]` or `[...]`) of integers, and the upstream C array (file relative to RJ_DIR, array name)
-it copies; the integer literals of both, in order, must be equal.
+it copies; the integer literals of both, in order, must be equal. A C name `name[k]` selects row
+`k` of a multi-dimensional array (its k-th brace group; comments are dropped first), so a Lean
+definition can copy one row; an element written as an expression (`65462U | (1925U << 16)`)
+compares literal by literal with the same expression in Lean (`65462 ||| (1925 <<< 16)`).
 
 Usage: check_lean_tables.py RJ_DIR [--root REPO]
   RJ_DIR  emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -20,6 +23,12 @@ import sys
 TABLES = [
     ('RjArith/Lane/ScreenPartition.lean', 'screenPartitionTable',
      'lib/arith/src/register/screen_partition.cpp', 'screen_partition_table'),
+] + [
+    ('RjArith/Amdgpu/Fp/Fp64Trans.lean', f'{op}C{k}', f'lib/arith/src/math/{op}_model.h',
+     f'{array}[{k}]')
+    for op, array in (('rcp', 'rcp_coefficients'), ('rsq', 'coefficients'),
+                      ('sqrt', 'coefficients'))
+    for k in range(3)
 ]
 
 INT = re.compile(r'0[xX][0-9a-fA-F]+|[0-9]+')
@@ -38,8 +47,36 @@ def lean_table(path, name):
     return ints(text[m.end():end])
 
 
+def c_rows(text, start):
+    '''The top-level brace groups after the opening brace at text[start - 1].'''
+    rows, depth, first = [], 0, None
+    for i in range(start, len(text)):
+        if text[i] == '{':
+            depth += 1
+            if depth == 1:
+                first = i + 1
+        elif text[i] == '}':
+            if depth == 0:
+                return rows
+            depth -= 1
+            if depth == 0:
+                rows.append(text[first:i])
+    raise ValueError('unbalanced braces')
+
+
 def c_table(path, name):
     text = open(path).read()
+    row = re.fullmatch(r'(\w+)\[(\d+)\]', name)
+    if row:
+        text = re.sub(r'/\*.*?\*/|//[^\n]*', '', text, flags=re.S)
+        m = re.search(r'(?<![\w:])' + re.escape(row.group(1)) + r'\s*(\[[^\]]*\]\s*){2,}=\s*\{', text)
+        if not m:
+            raise ValueError(f'{path}: no multi-dimensional array {row.group(1)}')
+        rows = c_rows(text, m.end())
+        k = int(row.group(2))
+        if k >= len(rows):
+            raise ValueError(f'{path}: {row.group(1)} has {len(rows)} rows')
+        return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', rows[k]))
     m = re.search(re.escape(name) + r'\s*\[[^\]]*\]\s*=\s*\{', text)
     if not m:
         raise ValueError(f'{path}: no array {name}')
