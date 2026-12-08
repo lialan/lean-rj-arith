@@ -220,6 +220,20 @@ def parseJV (b : ByteArray) (start stop : Nat) : Except String JV := do
   if Parse.skipWs b stop i != stop then throw "JSON: trailing characters"
   return v
 
+/-- The index of the first byte `c` of `b` in `[i, stop)`, else `stop`. -/
+partial def findByte (b : ByteArray) (c : UInt8) (stop i : Nat) : Nat :=
+  if i < stop then (if b.get! i == c then i else findByte b c stop (i + 1)) else stop
+
+/-- Call `f buf start i` for every line `[start, i)` of `buf` that ends with a newline, from line
+start `start` (no newline in `[start, scan)`); the start of the unterminated rest. -/
+partial def eachLine (buf : ByteArray) (f : ByteArray → Nat → Nat → IO Unit) (start scan : Nat) :
+    IO Nat := do
+  let i := findByte buf 10 buf.size scan
+  if i < buf.size then
+    f buf start i
+    eachLine buf f (i + 1) (i + 1)
+  else return start
+
 /-- Call `f buf start stop` for every line of a stream, reading it in 1 MiB chunks. -/
 partial def forEachLine (h : IO.FS.Stream) (f : ByteArray → Nat → Nat → IO Unit) : IO Unit := do
   let rec loop (pending : ByteArray) : IO Unit := do
@@ -228,11 +242,8 @@ partial def forEachLine (h : IO.FS.Stream) (f : ByteArray → Nat → Nat → IO
       if pending.size > 0 then f pending 0 pending.size
       return
     let buf := pending ++ chunk
-    let mut start := 0
-    for i in [0:buf.size] do
-      if buf.get! i == 10 then
-        f buf start i
-        start := i + 1
+    -- `pending` holds no newline.
+    let start ← eachLine buf f 0 pending.size
     loop (buf.extract start buf.size)
   loop .empty
 
