@@ -40,11 +40,14 @@ python3 -I tools/tests/test_math_b_mirrors.py
 python3 -I tools/tests/test_conversion_basic_mirrors.py
 python3 -I tools/tests/test_wmma1250_mirrors.py
 python3 -I tools/gen/wmma1250_mirrors.py "$RJ" --check
+python3 -I tools/tests/test_scalar_fp_mirrors.py
 python3 -I tools/tests/test_rjtest_scalar_int.py
 python3 -I tools/tests/test_gen_integer_matrix.py
+python3 -I tools/tests/test_gen_matrix_dot_fp.py
 python3 -I tools/tests/test_fp_misc_mirrors.py
 python3 -I tools/tests/test_dual_mirrors.py
 python3 -I tools/tests/test_fp64_mirrors.py
+python3 -I tools/tests/test_mfma_fp_mirrors.py
 python3 -I tools/tests/test_check_lean_citations.py
 python3 -I tools/check_lean_citations.py "$RJ"
 python3 -I tools/tests/test_run_vectors.py
@@ -97,6 +100,23 @@ oracle/fma_argorder/check.sh
 # Host fmaf/fma operand orders of the gfx1250 WMMA/SWMMAC baseline paths (gap G4) against the
 # binary-observed orders the Lean kernels hard-code.
 oracle/fma_argorder_wmma1250/check.sh
+# NaN orders of the gfx950 FP32/FP64 MFMA Compatibility reductions (gap G4) against the
+# binary-observed rules the Lean kernels hard-code.
+oracle/fma_order_mfma_gfx950/check.sh
+
+# Scalar FP: every FP16 input of the exact pseudo-scalar EXP/LOG/RCP/RSQ/SQRT rows (the "ci"
+# subset of the pseudo-scalar generator), and corner vectors of the gfx1150 conversions and
+# integral rounding and of MUL/FMA near the output-flush threshold.
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/gen_scalar_pseudo.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" -lm \
+  -o build/oracle/gen_scalar_pseudo
+for entry in $(build/oracle/gen_scalar_pseudo list); do
+  build/oracle/gen_scalar_pseudo "$entry" 0 1 ci
+done | lake exe rjtest -
+gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
+  oracle/gen_scalar_fp_corners.c "$BUILD/lib/arith/src/librj_arith.a" "$BUILD/lib/cpu/librj_cpu.a" \
+  -lm -o build/oracle/gen_scalar_fp_corners
+build/oracle/gen_scalar_fp_corners | lake exe rjtest -
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).
