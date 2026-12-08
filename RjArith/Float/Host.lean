@@ -32,7 +32,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/common/validation.h:33-42 @ e74d2436
 namespace RjArith.Float.Host
 
 /-- The x86 SSE NaN rule: the first NaN operand, quieted. -/
-def sse : NaNRule := { quiet := true }
+def sse (f : Format) : NaNRule f := { quiet := true }
 
 /-- The x86 default NaN of a format: sign set, all-ones exponent, quiet bit only. -/
 def defaultNaN (f : Format) : BitVec f.width := f.nanBits true
@@ -42,7 +42,7 @@ def roundRne (f : Format) (x : Exact) : BitVec f.width := (round f {} x).bits
 
 /-- `x + y`. -/
 def add (f : Format) (x y : BitVec f.width) : BitVec f.width :=
-  match sse.select f [x, y] with
+  match (sse f).select [x, y] with
   | some r => r
   | none =>
     match f.decode x, f.decode y with
@@ -54,13 +54,13 @@ def add (f : Format) (x y : BitVec f.width) : BitVec f.width :=
 
 /-- `x - y` (a NaN `y` is returned quieted, not negated). -/
 def sub (f : Format) (x y : BitVec f.width) : BitVec f.width :=
-  match sse.select f [x, y] with
+  match (sse f).select [x, y] with
   | some r => r
   | none => add f x (f.negBits y)
 
 /-- `x * y`. -/
 def mul (f : Format) (x y : BitVec f.width) : BitVec f.width :=
-  match sse.select f [x, y] with
+  match (sse f).select [x, y] with
   | some r => r
   | none =>
     match f.decode x, f.decode y with
@@ -72,7 +72,7 @@ def mul (f : Format) (x y : BitVec f.width) : BitVec f.width :=
 
 /-- `x / y`. -/
 def div (f : Format) (x y : BitVec f.width) : BitVec f.width :=
-  match sse.select f [x, y] with
+  match (sse f).select [x, y] with
   | some r => r
   | none =>
     match f.decode x, f.decode y with
@@ -86,7 +86,7 @@ def div (f : Format) (x y : BitVec f.width) : BitVec f.width :=
 
 /-- `sqrt(x)`. -/
 def sqrt (f : Format) (x : BitVec f.width) : BitVec f.width :=
-  match sse.select f [x] with
+  match (sse f).select [x] with
   | some r => r
   | none =>
     match f.decode x with
@@ -104,7 +104,7 @@ The NaN choice was observed on the oracle host (all combinations of quiet, signa
 zero and finite operands); glibc's software `fmaf` would instead return the default NaN for
 0 × ∞ + NaN. -/
 def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
-  match sse.select f [x, y, z] with
+  match (sse f).select [x, y, z] with
   | some r => r
   | none =>
     let invalidProduct := (f.isInf x && f.isZero y) || (f.isZero x && f.isInf y)

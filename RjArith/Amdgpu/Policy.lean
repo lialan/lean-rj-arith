@@ -8,11 +8,13 @@ The guest controls and per-target choices that rj-arith's FP kernels apply on to
 layer (`RjArith.Float`), as explicit, named values:
 
 - `GuestFp`: the guest FP controls of `flags` (rounding, input/output denormal flushing, IEEE
-  mode, DX10_CLAMP_OFF, FP16_OVFL, the FP16 input-denormal override), decoded once;
+  mode, DX10_CLAMP_OFF, FP16_OVFL, the FP16 input-denormal override), decoded once per call:
+  kernels pass this record to every helper and test raw `flags` only for validation and the
+  semantics mode;
 - NaN policies: `fmaNaN` (the FMA NaN order A, B, C with quieting unless RDNA3 runs without IEEE
   mode), `defaultNaNF32` (the result of invalid operations), and `SelectionNaN` (the NaN rules
   of the min/max families);
-- `Fp32Target`: the template parameters of the FP32 binary family (`Rdna3`, `Gfx1250`);
+- `Fp32Target`: the template parameters of the FP32 families (`Rdna3`, `Gfx1250`);
 - the order of modifiers (`RjArith.Amdgpu.Modifiers`): source ABS, then NEG, then input flushing;
   output OMOD, then CLAMP; RDNA3 drops OMOD unless output denormals are flushed outside IEEE mode.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:17-77 @ e74d2436
@@ -22,16 +24,10 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/minmax_impl.h:19-63 @ e74d2436
 namespace RjArith.Amdgpu
 open RjArith.Float
 
-/-- The `MODE.FP_ROUND` field of `flags` (bits 24..25) as a number 0..3
-(`(flags & RJ_ARITH_FP_ROUND_MASK) >> 24`).
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:56-62 @ e74d2436 -/
-def roundingField (flags : BitVec 64) : Nat := ((flags &&& fpRoundMask) >>> 24).toNat
-
-/-- The guest rounding of `flags`.
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:56-62 @ e74d2436 -/
-def guestRounding (flags : BitVec 64) : RoundingMode := .ofField (roundingField flags)
-
-/-- The guest FP controls of `flags`.
+/-- The guest FP controls of `flags`, decoded once per call (`GuestFp.ofFlags`). FP kernels take
+this record for every guest-control decision and read raw `flags` only for validation and the
+semantics mode (`RjArith.Core.Flags`: `validate`, `resolveCompatibility`, `isExact`,
+`reportsFpStatus`).
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:17-77 @ e74d2436 -/
 structure GuestFp where
   /-- `RJ_ARITH_FP_ROUND_*`: rounding of results. -/
@@ -67,6 +63,33 @@ def GuestFp.ofFlags (flags : BitVec 64) : GuestFp :=
       | .preserve => some false
       | .invalid => none }
 
+/-! ## Targets -/
+
+/-- The target parameters of the FP32 families (`binary<Op, Rdna3>`,
+`binary_policy<Op, Rdna3, Gfx1250>`, `fma<Rdna3>`):
+
+- `isRdna3`: gfx11 rules (also used by the gfx942 legacy MIN/MAX entries): DX10_CLAMP_OFF is
+  accepted, OMOD applies only with output flushing outside IEEE mode, FMA NaNs are quieted only in
+  IEEE mode, the inherited MUL classifier, SDWA output processing;
+- `isGfx1250`: strict semantics rejected, range-only MUL causes in Compatibility, no ADD/SUB causes.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:118-148 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:309-345 @ e74d2436 -/
+structure Fp32Target where
+  isRdna3 : Bool
+  isGfx1250 : Bool
+  deriving DecidableEq, Repr
+
+namespace Fp32Target
+/-- gfx11 (RDNA3) entries: the unsuffixed `trapsts` forms and `rj_arith_v_fma_f32_w32`. -/
+def gfx11 : Fp32Target := ⟨true, false⟩
+/-- The gfx942 legacy MIN/MAX entries, which instantiate the RDNA3 template. -/
+def gfx942Legacy : Fp32Target := ⟨true, false⟩
+/-- gfx12 (RDNA4) entries: `_gfx12` and unsuffixed `excp_flag_user` forms. -/
+def gfx12 : Fp32Target := ⟨false, false⟩
+/-- gfx1250 entries. -/
+def gfx1250 : Fp32Target := ⟨false, true⟩
+end Fp32Target
+
 /-! ## NaN policies -/
 
 /-- The AMDGPU default NaN, the result of invalid FP32 operations (`0xffc00000`). -/
@@ -76,8 +99,8 @@ def defaultNaNF32 : BitVec 32 := 0xffc00000
 (0 × ∞) gives `defaultNaNF32` before any NaN operand is looked at; otherwise the first NaN of
 A, B, C, quieted unless the target is RDNA3 without IEEE mode.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_scalar.h:61-72 @ e74d2436 -/
-def fmaNaN (rdna3 : Bool) (flags : BitVec 64) : NaNRule :=
-  { quiet := !rdna3 || flags &&& fpIeeeMode != 0 }
+def fmaNaN (t : Fp32Target) (g : GuestFp) : NaNRule .f32 :=
+  { quiet := !t.isRdna3 || g.ieee }
 
 /-- NaN rules of the binary selections (`minmax`, `minmax_legacy`). All order `-0` below `+0`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/minmax_impl.h:19-63 @ e74d2436 -/
@@ -91,34 +114,12 @@ inductive SelectionNaN where
   | legacy (firstNaN : Bool)
   deriving DecidableEq, Repr
 
-/-! ## Targets -/
-
-/-- The target parameters of the FP32 binary family (`binary<Op, Rdna3>`,
-`binary_policy<Op, Rdna3, Gfx1250>`):
-
-- `rdna3`: gfx11 rules (also the gfx942 legacy MIN/MAX entries): DX10_CLAMP_OFF is accepted, OMOD
-  applies only with output flushing outside IEEE mode, FMA NaNs are quieted only in IEEE mode, the
-  inherited MUL classifier, SDWA output processing;
-- `gfx1250`: strict semantics rejected, range-only MUL causes in Compatibility, no ADD/SUB causes.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:118-148 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:309-345 @ e74d2436 -/
-structure Fp32Target where
-  rdna3 : Bool
-  gfx1250 : Bool
-  deriving DecidableEq, Repr
-
-/-- gfx11 (RDNA3) entries: unsuffixed `trapsts` forms. -/
-def Fp32Target.forGfx11 : Fp32Target := ⟨true, false⟩
-/-- gfx12 (RDNA4) entries: `_gfx12` and unsuffixed `excp_flag_user` forms. -/
-def Fp32Target.forGfx12 : Fp32Target := ⟨false, false⟩
-/-- gfx1250 entries. -/
-def Fp32Target.forGfx1250 : Fp32Target := ⟨false, true⟩
-
 theorem GuestFp.ofFlags_examples :
     (GuestFp.ofFlags 0x3700000).rounding = .towardZero ∧
     (GuestFp.ofFlags 0x3700000).flushIn = true ∧ (GuestFp.ofFlags 0x3700000).flushOut = true ∧
     (GuestFp.ofFlags 0x3700000).ieee = true ∧ (GuestFp.ofFlags 0x0c000000).flushInF16 = none ∧
-    (GuestFp.ofFlags 0x04000000).flushInF16 = some true ∧ roundingField 0x2000000 = 2 := by
+    (GuestFp.ofFlags 0x04000000).flushInF16 = some true ∧
+    (GuestFp.ofFlags 0x2000000).rounding = .towardNeg := by
   decide +kernel
 
 end RjArith.Amdgpu

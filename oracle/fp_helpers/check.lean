@@ -17,8 +17,11 @@ def flag (s : String) : Bool := s == "1"
 def int (s : String) : Int := if s.startsWith "-" then -((s.drop 1).toNat! : Int) else s.toNat!
 
 def pol (omod clamp nanZero rm ovfl : String) : OutputPolicy :=
-  { omod := omod.toNat!, clamp := flag clamp, clampNaNToZero := flag nanZero, roundMode := rm.toNat!,
-    fp16Ovfl := flag ovfl }
+  { omod := omod.toNat!, clamp := flag clamp, clampNaNToZero := flag nanZero,
+    roundMode := .ofField rm.toNat!, fp16Ovfl := flag ovfl }
+
+def guest (s : String) : GuestFp := .ofFlags (b64 s)
+def target (r3 : String) : Fp32Target := if flag r3 then .gfx11 else .gfx12
 
 def fmtOf (w : String) : Format := if w == "16" then .f16 else if w == "32" then .f32 else .f64
 
@@ -26,9 +29,9 @@ def fmtOf (w : String) : Format := if w == "16" then .f16 else if w == "32" then
 def eval (f : List String) : Option (Nat × Nat) :=
   match f with
   | ["fmav", a, b, c, fl, r3, r] =>
-    some ((fmaValueF32 (b32 a) (b32 b) (b32 c) (b64 fl) (flag r3)).toNat, hex r)
+    some ((fmaValueF32 (b32 a) (b32 b) (b32 c) (guest fl) (target r3)).toNat, hex r)
   | ["fmai", a, b, c, fl, m, r3, dx9, r] =>
-    some ((fmaInstructionValue (b32 a) (b32 b) (b32 c) (b64 fl) (b64 m) (flag r3) (flag dx9)).toNat,
+    some ((fmaInstructionValue (b32 a) (b32 b) (b32 c) (guest fl) (b64 m) (target r3) (flag dx9)).toNat,
       hex r)
   | ["narrow", x, fl, rm, r] =>
     let opts : RoundOpts :=
@@ -39,11 +42,11 @@ def eval (f : List String) : Option (Nat × Nat) :=
     let st := if flag half then roundingCauses .f16 (.ofField rm.toNat!) v (BitVec.ofNat 16 (hex res))
       else roundingCauses .f32 (.ofField rm.toNat!) v (b32 res)
     some (st.causes.toNat, hex r)
-  | ["mulx", a, b, fl, m, r] => some ((mulExceptionsF32 (b32 a) (b32 b) (b64 fl) (b64 m)).toNat, hex r)
+  | ["mulx", a, b, fl, m, r] => some ((mulExceptionsF32 (b32 a) (b32 b) (guest fl) (b64 m)).toNat, hex r)
   | ["g12", op, a, b, fl, m, r] =>
     let o : BinaryOp := match op with
       | "0" => .add | "1" => .sub | "2" => .subrev | _ => .minNum
-    some ((gfx12BinaryCauses o (b64 fl) (b64 m) (b32 a) (b32 b)).toNat, hex r)
+    some ((gfx12BinaryCauses o (guest fl) (b64 m) (b32 a) (b32 b)).toNat, hex r)
   | ["cmul", a, b, omod, g, r] =>
     some ((compatibilityMulCauses (b32 a) (b32 b) omod.toNat! (flag g)).toNat, hex r)
   | ["sel", k, a, b, ieee, r] =>
@@ -58,10 +61,10 @@ def eval (f : List String) : Option (Nat × Nat) :=
   | ["alu", k, x, m, fl, r] =>
     let x := b32 x
     let m := b64 m
-    let fl := b64 fl
+    let g := guest fl
     let v := match k with
-      | "0" => aluInputBits x m fl | "1" => clampF32Bits x (m &&& 1 != 0)
-      | "2" => scaleOmodF32Bits x (omodField m) (roundingField fl)
+      | "0" => aluInputBits x m g.flushIn | "1" => clampF32Bits x (m &&& 1 != 0)
+      | "2" => scaleOmodF32Bits x (omodField m) g.rounding
       | "3" => scaleOmodF32 x m | "4" => aluOutput x m | "5" => aluOutputF32 x m
       | _ => aluOutputF16 (m &&& 1 != 0) x m
     some (v.toNat, hex r)
@@ -71,12 +74,12 @@ def eval (f : List String) : Option (Nat × Nat) :=
     let fmt := fmtOf w
     let xv : BitVec fmt.width := BitVec.ofNat _ (hex x)
     let m := b64 m
-    let fl := b64 fl
+    let g := guest fl
     let inf := fmt.expAllOnes * fmt.hidden
     let v := match k with
       | "0" => floatOutput fmt xv m (if w == "16" then extra.toNat! else if extra == "1" then inf else inf - 1)
-      | "1" => selectionOutput fmt xv m fl
-      | _ => divisionScaleBits fmt xv (int extra) (roundingField fl)
+      | "1" => selectionOutput fmt xv m g
+      | _ => divisionScaleBits fmt xv (int extra) g.rounding
     some (v.toNat, hex r)
   | _ => none
 

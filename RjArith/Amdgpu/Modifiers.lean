@@ -29,23 +29,22 @@ open RjArith.Float
 /-- gfx11 disables OMOD under IEEE mode or when output denormals are preserved
 (`rdna3_output_modifiers`).
 Upstream: emulation/rocjitsu/lib/arith/src/common/alu.h:18-23 @ e74d2436 -/
-def rdna3OutputModifiers (flags inst : BitVec 64) : BitVec 64 :=
-  if flags &&& fpFlushOutputDenormals == 0 || flags &&& fpIeeeMode != 0 then inst &&& ~~~aluOmodMask
-  else inst
+def rdna3OutputModifiers (g : GuestFp) (inst : BitVec 64) : BitVec 64 :=
+  if !g.flushOut || g.ieee then inst &&& ~~~aluOmodMask else inst
 
 /-- ABS, then NEG, then guest input flushing of FP32 bits (`alu_input_bits`). `modifiers` holds
-the operand's modifiers at operand A's positions (`ALU_ABS_A`, `ALU_NEG_A`); flushing keeps the
-sign.
+the operand's modifiers at operand A's positions (`ALU_ABS_A`, `ALU_NEG_A`); `flushIn` is the
+guest's `GuestFp.flushIn` (upstream passes `flags`, default none); flushing keeps the sign.
 Upstream: emulation/rocjitsu/lib/arith/src/common/alu.h:25-38 @ e74d2436 -/
-def aluInputBits (bits : BitVec 32) (modifiers : BitVec 64) (flags : BitVec 64 := 0) : BitVec 32 :=
+def aluInputBits (bits : BitVec 32) (modifiers : BitVec 64) (flushIn : Bool := false) : BitVec 32 :=
   let bits := if modifiers &&& aluAbsA != 0 then bits &&& 0x7fffffff else bits
   let bits := if modifiers &&& aluNegA != 0 then bits ^^^ 0x80000000 else bits
-  if flags &&& fpFlushInputDenormals != 0 && bits &&& 0x7f800000 == 0 then bits &&& 0x80000000
+  if flushIn && bits &&& 0x7f800000 == 0 then bits &&& 0x80000000
   else bits
 
 /-- Replace an FP32 subnormal by the zero of its sign (`flush_denorm_f32`).
 Upstream: emulation/rocjitsu/lib/arith/src/common/alu.h:40-43 @ e74d2436 -/
-def flushDenormF32 (x : BitVec 32) : BitVec 32 := aluInputBits x 0 fpFlushInputDenormals
+def flushDenormF32 (x : BitVec 32) : BitVec 32 := aluInputBits x 0 (flushIn := true)
 
 /-- Clamp FP32 bits to [0, 1]; a NaN becomes +0 unless `preserveNaN` (`clamp_f32_bits`).
 Upstream: emulation/rocjitsu/lib/arith/src/common/alu.h:50-57 @ e74d2436 -/
@@ -93,9 +92,9 @@ def aluOutputF16 (afterRounding : Bool) (value : BitVec 32) (modifiers : BitVec 
 /-- Bitwise OMOD scaling of a rounded FP32 result (`scale_omod_f32_bits`): NaN and infinity
 unchanged; zero and subnormal results become `+0`; halving the smallest normal binade gives a
 signed zero; doubling past the range gives infinity or the largest finite value per the guest
-rounding field `rounding`.
+rounding `rounding`.
 Upstream: emulation/rocjitsu/lib/arith/src/common/alu.h:105-124 @ e74d2436 -/
-def scaleOmodF32Bits (bits : BitVec 32) (omod rounding : Nat) : BitVec 32 :=
+def scaleOmodF32Bits (bits : BitVec 32) (omod : Nat) (rounding : RoundingMode) : BitVec 32 :=
   let mag := bits &&& 0x7fffffff
   if omod = 0 || mag ≥ 0x7f800000 then bits
   else
@@ -104,8 +103,7 @@ def scaleOmodF32Bits (bits : BitVec 32) (omod rounding : Nat) : BitVec 32 :=
     else if omod = 3 then (if exponent = 1 then bits &&& 0x80000000 else bits - 0x800000)
     else if exponent + omod ≥ 255 then
       let neg := bits &&& 0x80000000 != 0
-      let infinity := rounding = 0 || rounding = (if neg then 2 else 1)
-      (bits &&& 0x80000000) ||| (if infinity then 0x7f800000 else 0x7f7fffff)
+      (bits &&& 0x80000000) ||| (if rounding.overflowsToInf neg then 0x7f800000 else 0x7f7fffff)
     else bits + BitVec.ofNat 32 (omod * 2 ^ 23)
 
 /-- Host OMOD of a rounded FP32 result (`scale_omod_f32`): with OMOD, zero and subnormal results
@@ -134,14 +132,14 @@ def aluOutputF32 (value : BitVec 32) (modifiers : BitVec 64) : BitVec 32 :=
 rounding and rounding away from zero, the largest finite value otherwise
 (`division_overflow`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/float_output.h:28-34 @ e74d2436 -/
-def divisionOverflow (f : Format) (neg : Bool) (rounding : Nat) : Nat :=
-  let infinity := rounding = 0 || rounding = (if neg then 2 else 1)
-  f.expAllOnes * f.hidden - (if infinity then 0 else 1)
+def divisionOverflow (f : Format) (neg : Bool) (rounding : RoundingMode) : Nat :=
+  f.expAllOnes * f.hidden - (if rounding.overflowsToInf neg then 0 else 1)
 
 /-- Scale IEEE bits by `2^adjustment` with guest rounding and gradual underflow; zeros and
 infinities are kept and NaNs quieted (`division_scale_bits`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/float_output.h:36-81 @ e74d2436 -/
-def divisionScaleBits (f : Format) (raw : BitVec f.width) (adjustment : Int) (rounding : Nat := 0) :
+def divisionScaleBits (f : Format) (raw : BitVec f.width) (adjustment : Int)
+    (rounding : RoundingMode := .nearestEven) :
     BitVec f.width :=
   let neg := f.neg raw
   let sign := if neg then f.signMask else 0
@@ -161,13 +159,14 @@ def divisionScaleBits (f : Format) (raw : BitVec f.width) (adjustment : Int) (ro
     else if exponent > 0 then BitVec.ofNat f.width (sign + exponent.toNat * f.hidden + sig % f.hidden)
     else
       let shift := (1 - exponent).toNat
-      let away := rounding = (if neg then 2 else 1)
+      let away := rounding.awayFromZero neg
       if shift > f.manBits + 1 then BitVec.ofNat f.width (sign + if away then 1 else 0)
       else
         let unit := 2 ^ shift
         let rounded := sig / unit
         let rem := sig % unit
-        let up := if rounding = 0 then rem > unit / 2 || (rem = unit / 2 && rounded % 2 = 1)
+        let up := if rounding == .nearestEven then
+            rem > unit / 2 || (rem = unit / 2 && rounded % 2 = 1)
           else away && rem ≠ 0
         BitVec.ofNat f.width (sign + rounded + if up then 1 else 0)
 
@@ -202,12 +201,10 @@ def floatOutput (f : Format) (result : BitVec f.width) (inst : BitVec 64)
 /-- Output modifiers of a selection result (`selection_output`): finite overflow follows the
 guest rounding (and FP16_OVFL saturation for FP16); DX10_CLAMP_OFF keeps a NaN through CLAMP.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/float_output.h:118-132 @ e74d2436 -/
-def selectionOutput (f : Format) (bits : BitVec f.width) (inst flags : BitVec 64) :
+def selectionOutput (f : Format) (bits : BitVec f.width) (inst : BitVec 64) (g : GuestFp) :
     BitVec f.width :=
-  let rounding := roundingField flags
-  let infinity := (rounding = 0 || rounding = (if f.neg bits then 2 else 1)) &&
-    !(f.width == 16 && flags &&& fp16Ovfl != 0)
-  let inst := if flags &&& fpDx10ClampOff != 0 && f.isNaN bits then inst &&& ~~~aluClamp else inst
+  let infinity := g.rounding.overflowsToInf (f.neg bits) && !(f.width == 16 && g.fp16Ovfl)
+  let inst := if g.dx10ClampOff && f.isNaN bits then inst &&& ~~~aluClamp else inst
   floatOutput f bits inst (f.expAllOnes * f.hidden - if infinity then 0 else 1)
 
 /-! ## `conversion/model/output_modifier.h` -/
@@ -221,7 +218,7 @@ structure OutputPolicy where
   /-- Whether CLAMP turns a NaN into +0. -/
   clampNaNToZero : Bool := false
   /-- `MODE.FP_ROUND` of the result format. -/
-  roundMode : Nat := 0
+  roundMode : RoundingMode := .nearestEven
   /-- Saturate FP16 overflow to the largest finite value. -/
   fp16Ovfl : Bool := false
   deriving DecidableEq, Repr
@@ -230,7 +227,7 @@ structure OutputPolicy where
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/output_modifier.h:39-48 @ e74d2436 -/
 def OutputPolicy.overflow (p : OutputPolicy) (f : Format) (neg : Bool) : Nat :=
   let saturate := f.width == 16 && p.fp16Ovfl
-  let toInf := p.roundMode = 0 || p.roundMode = (if neg then 2 else 1)
+  let toInf := p.roundMode.overflowsToInf neg
   (if neg then f.signMask else 0) +
     (if toInf && !saturate then f.expAllOnes * f.hidden else f.expAllOnes * f.hidden - 1)
 
@@ -277,12 +274,13 @@ inductive SdwaOutput where
 
 /-- The output policy of an SDWA pass (`sdwa_output_policy`).
 Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_output.h:19-26 @ e74d2436 -/
-def sdwaOutputPolicy (flags mode : BitVec 64) (output : SdwaOutput := .f32Mode) : OutputPolicy where
+def sdwaOutputPolicy (g : GuestFp) (mode : BitVec 64) (output : SdwaOutput := .f32Mode) :
+    OutputPolicy where
   omod := omodField mode
   clamp := mode &&& aluClamp != 0
-  clampNaNToZero := flags &&& fpDx10ClampOff == 0
-  roundMode := if output == .f32Nearest then 0 else ((flags >>> 24) &&& 3).toNat
-  fp16Ovfl := flags &&& fp16Ovfl != 0
+  clampNaNToZero := !g.dx10ClampOff
+  roundMode := if output == .f32Nearest then .nearestEven else g.rounding
+  fp16Ovfl := g.fp16Ovfl
 
 /-- SDWA OMOD of FP32 bits with the old rounding, NaN and tiny-output rules (`sdwa_scale_f32`):
 subnormal inputs are normalized and scaled; a scaled result below the normal range rounds (in the
@@ -308,7 +306,7 @@ def sdwaScaleF32 (bits : BitVec 32) (p : OutputPolicy) : BitVec 32 :=
     let kept := significand >>> right
     let discarded := significand &&& (((1 : BitVec 32) <<< right) - 1)
     let halfway := (1 : BitVec 32) <<< (right - 1)
-    let up := roundsUp (.ofField p.roundMode) negative kept.toNat discarded.toNat halfway.toNat
+    let up := roundsUp p.roundMode negative kept.toNat discarded.toNat halfway.toNat
     let rounded := kept + (if up then 1 else 0)
     let underflow := if rounded == 0x800000 then sign ||| 0x800000 else 0
     let scaled := if exponent ≥ 383 then overflow else if tiny then underflow else normal
@@ -334,13 +332,13 @@ def sdwaScaleWord (output : SdwaOutput) (bits : BitVec 32) (mode : BitVec 64) (p
 RDNA3 OMOD gate (F32 nearest ignores the output-denormal gate), then `sdwaScaleWord` when OMOD or
 CLAMP remains.
 Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_dispatch.cpp:54-80 @ e74d2436 -/
-def scaleSdwaWave {n : Nat} (flags : BitVec 64) (exec : BitVec n) (mode : BitVec 64) (d : Vgpr n)
+def scaleSdwaWave {n : Nat} (g : GuestFp) (exec : BitVec n) (mode : BitVec 64) (d : Vgpr n)
     (output : SdwaOutput) : Vgpr n :=
-  let gate := if output == .f32Nearest then flags ||| fpFlushOutputDenormals else flags
+  let gate := if output == .f32Nearest then { g with flushOut := true } else g
   let mode := rdna3OutputModifiers gate (mode &&& 0xffffffff)
   if mode &&& (aluOmodMask ||| aluClamp) == 0 then d
   else
-    let p := sdwaOutputPolicy flags mode output
+    let p := sdwaOutputPolicy g mode output
     Vgpr.mapExec exec d fun i => sdwaScaleWord output d[i] mode p
 
 /-- Defer SDWA output modifiers until the core call succeeds (`with_sdwa_output`): without
@@ -348,35 +346,39 @@ def scaleSdwaWave {n : Nat} (flags : BitVec 64) (exec : BitVec n) (mode : BitVec
 and CLAMP, and a successful result with a nonempty EXEC gets `scaleSdwaWave` on its destination
 (`mapD` applies a destination transformation to the core's result).
 Upstream: emulation/rocjitsu/lib/arith/src/common/sdwa_dispatch.h:60-78 @ e74d2436 -/
-def withSdwaOutput {α : Type} {n : Nat} (output : SdwaOutput) (flags : BitVec 64) (exec : BitVec n)
+def withSdwaOutput {α : Type} {n : Nat} (output : SdwaOutput) (g : GuestFp) (exec : BitVec n)
     (mode : BitVec 64) (evaluate : BitVec 64 → Except RjError α)
     (mapD : (Vgpr n → Vgpr n) → α → α) : Except RjError α := do
   if mode &&& aluSdwa == 0 then evaluate mode
   else if mode >>> 32 != 0 then throw .invalidFlags
   else
     let r ← evaluate (mode &&& ~~~(aluSdwa ||| aluOmodMask ||| aluClamp))
-    if exec != 0 then return mapD (fun d => scaleSdwaWave flags exec mode d output) r
+    if exec != 0 then return mapD (fun d => scaleSdwaWave g exec mode d output) r
     else return r
 
 /-! ## Examples -/
 
 theorem modifier_examples :
     aluInputBits 0x80000001 (aluAbsA ||| aluNegA) = 0x80000001 ∧
-    aluInputBits 0x00000001 aluNegA fpFlushInputDenormals = 0x80000000 ∧
+    aluInputBits 0x00000001 aluNegA (flushIn := true) = 0x80000000 ∧
     clampF32Bits 0x7fc00000 false = 0 ∧ clampF32Bits 0x7fc00000 true = 0x7fc00000 ∧
     clampF32Bits 0x40000000 false = 0x3f800000 ∧ clampF32Bits 0x80000001 false = 0 ∧
-    scaleOmodF32Bits 0x00800000 3 0 = 0x00000000 ∧ scaleOmodF32Bits 0x80800000 3 0 = 0x80000000 ∧
-    scaleOmodF32Bits 0x7f000000 2 0 = 0x7f800000 ∧ scaleOmodF32Bits 0x7f000000 2 3 = 0x7f7fffff ∧
-    scaleOmodF32Bits 0x80000001 1 0 = 0x00000000 ∧ scaleOmodF32Bits 0x3f800000 2 0 = 0x40800000 ∧
-    rdna3OutputModifiers 0 0xc0 = 0 ∧ rdna3OutputModifiers fpFlushOutputDenormals 0xc0 = 0xc0 := by
+    scaleOmodF32Bits 0x00800000 3 .nearestEven = 0x00000000 ∧
+    scaleOmodF32Bits 0x80800000 3 .nearestEven = 0x80000000 ∧
+    scaleOmodF32Bits 0x7f000000 2 .nearestEven = 0x7f800000 ∧
+    scaleOmodF32Bits 0x7f000000 2 .towardZero = 0x7f7fffff ∧
+    scaleOmodF32Bits 0x80000001 1 .nearestEven = 0x00000000 ∧
+    scaleOmodF32Bits 0x3f800000 2 .nearestEven = 0x40800000 ∧
+    rdna3OutputModifiers (.ofFlags 0) 0xc0 = 0 ∧
+    rdna3OutputModifiers (.ofFlags fpFlushOutputDenormals) 0xc0 = 0xc0 := by
   decide +kernel
 
 theorem output_examples :
     floatOutput .f32 0x00800000 aluOmodHalf = 0x00000000 ∧
     floatOutput .f32 0x7f000000 aluOmod4 = 0x7f800000 ∧
     floatOutput .f16 0x3c00 aluOmod2 = 0x4000 ∧
-    selectionOutput .f16 0x7800 aluOmod4 fp16Ovfl = 0x7bff ∧
-    selectionOutput .f32 0x7fc00001 aluClamp fpDx10ClampOff = 0x7fc00001 ∧
+    selectionOutput .f16 0x7800 aluOmod4 (.ofFlags fp16Ovfl) = 0x7bff ∧
+    selectionOutput .f32 0x7fc00001 aluClamp (.ofFlags fpDx10ClampOff) = 0x7fc00001 ∧
     divisionScaleBits .f32 0x00000001 23 = 0x00800000 ∧
     divisionScaleBits .f32 0x00800000 (-1) = 0x00400000 ∧
     divisionScaleBits .f32 0x00c00000 (-24) = 0x00000001 ∧
@@ -391,7 +393,7 @@ theorem sdwa_examples :
     sdwaScaleF32 0x00ffffff { omod := 3 } = 0x00800000 ∧
     sdwaScaleF32 0x80000000 { omod := 2 } = 0x00000000 ∧
     sdwaScaleF32 0x7f800001 { omod := 2 } = 0x7fc00001 ∧
-    sdwaScaleF32 0x7f000000 { omod := 2, roundMode := 3 } = 0x7f7fffff ∧
+    sdwaScaleF32 0x7f000000 { omod := 2, roundMode := .towardZero } = 0x7f7fffff ∧
     sdwaScaleF32 0x40000000 { omod := 3 } = 0x3f800000 := by
   decide +kernel
 

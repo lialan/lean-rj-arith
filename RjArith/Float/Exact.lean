@@ -47,6 +47,25 @@ def RoundingMode.ofGuest : RjArith.Rounding → RoundingMode
   | .down => .towardNeg
   | .zero => .towardZero
 
+/-- Whether an overflow of sign `neg` goes to infinity: nearest rounding, and directed rounding
+away from zero (`rounding == 0 || rounding == (negative ? 2 : 1)` upstream).
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/output_modifier.h:39-48 @ e74d2436 -/
+def RoundingMode.overflowsToInf (rm : RoundingMode) (neg : Bool) : Bool :=
+  match rm with
+  | .nearestEven | .nearestUp => true
+  | .towardPos => !neg
+  | .towardNeg => neg
+  | .towardZero => false
+
+/-- Whether the rounding is directed away from zero for sign `neg`
+(`rounding == (negative ? 2 : 1)` upstream).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/float_output.h:68-69 @ e74d2436 -/
+def RoundingMode.awayFromZero (rm : RoundingMode) (neg : Bool) : Bool :=
+  match rm with
+  | .towardPos => !neg
+  | .towardNeg => neg
+  | _ => false
+
 /-- Number of bits of `n` (`0` for `0`): `n < 2 ^ bitLen n` and, for `n > 0`,
 `2 ^ (bitLen n - 1) ≤ n` (`bit_width`). -/
 def bitLen (n : Nat) : Nat := if n = 0 then 0 else n.log2 + 1

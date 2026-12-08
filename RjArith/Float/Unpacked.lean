@@ -84,9 +84,10 @@ def finiteValue (f : Format) (x : BitVec f.width) : Exact :=
   if f.subnormals && e = 0 then ⟨f.neg x, m, f.emin - f.manBits⟩
   else ⟨f.neg x, f.hidden + m, (e : Int) - f.bias - f.manBits⟩
 
-/-- Decode an encoding. -/
+/-- Decode an encoding. A NaN's quiet flag agrees with `classify` (`!isSignaling`): IEEE NaNs are
+quiet when the fraction's top bit is set, the FNUZ and `nanAllOnes` NaNs are always quiet. -/
 def decode (f : Format) (x : BitVec f.width) : Value :=
-  if f.isNaN x then .nan (f.neg x) (f.fracField x ≥ f.quietMask) (f.fracField x)
+  if f.isNaN x then .nan (f.neg x) (!f.isSignaling x) (f.fracField x)
   else if f.isInf x then .inf (f.neg x)
   else .finite (f.finiteValue x)
 
@@ -143,23 +144,23 @@ end Format
 
 /-! ## NaN propagation -/
 
-/-- How an operation with NaN operands chooses its NaN result: the first NaN operand in the
-caller's priority order, quieted when `quiet` is set, or the encoding `canonical` instead when it
-is given. Policies of specific operations (x86 SSE in `RjArith.Float.Host`, AMDGPU instructions in
+/-- How an operation with NaN operands of format `f` chooses its NaN result: the first NaN
+operand in the caller's priority order, quieted when `quiet` is set, or the encoding `canonical`
+instead when it is given (typed by the format, so it always has the format's width). Policies of
+specific operations (x86 SSE in `RjArith.Float.Host`, AMDGPU instructions in
 `RjArith.Amdgpu.Policy`) are values of this structure plus an operand order. -/
-structure NaNRule where
+structure NaNRule (f : Format) where
   quiet : Bool := true
-  canonical : Option Nat := none
-  deriving DecidableEq, Repr
+  canonical : Option (BitVec f.width) := none
 
 /-- The NaN result for operands `ops` (in priority order), or `none` when no operand is a NaN. -/
-def NaNRule.select (r : NaNRule) (f : Format) (ops : List (BitVec f.width)) :
+def NaNRule.select {f : Format} (r : NaNRule f) (ops : List (BitVec f.width)) :
     Option (BitVec f.width) :=
   match ops.find? f.isNaN with
   | none => none
   | some x =>
     some <| match r.canonical with
-      | some c => BitVec.ofNat f.width c
+      | some c => c
       | none => if r.quiet then f.quiet x else x
 
 /-! ## Agreement with `ElemFormat.isNaN` and boundaries -/
@@ -214,6 +215,9 @@ theorem Format.decode_boundaries :
     Format.f32.decode 0x7f7fffff = .finite ⟨false, 0xffffff, 104⟩ ∧
     Format.f32.decode 0xff800000 = .inf true ∧
     Format.f32.decode 0x7fc00001 = .nan false true 0x400001 ∧
+    Format.f32.decode 0x7f800001 = .nan false false 0x000001 ∧
+    Format.fp8E4M3Fnuz.decode 0x80 = .nan true true 0 ∧
+    Format.fp8E4M3.decode 0xff = .nan true true 7 ∧
     Format.fp8E4M3.decode 0x7e = .finite ⟨false, 14, 5⟩ ∧
     Format.fp8E4M3Fnuz.decode 0x7f = .finite ⟨false, 15, 4⟩ ∧
     Format.e8m0.decode 0x00 = .finite ⟨false, 1, -127⟩ := by

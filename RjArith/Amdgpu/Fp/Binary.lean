@@ -132,7 +132,7 @@ else; input denormals report only when preserved; 0 × ∞ is INVALID; otherwise
 rounding the exact product in the guest mode (`roundingCauses`, unbounded-exponent tininess),
 of which an output modifier keeps only OVERFLOW, raised also when scaling by 2 or 4 overflows.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mul_exceptions.h:20-85 @ e74d2436 -/
-def mulExceptionsF32 (a b : BitVec 32) (flags modifiers : BitVec 64) : BitVec 32 :=
+def mulExceptionsF32 (a b : BitVec 32) (g : GuestFp) (modifiers : BitVec 64) : BitVec 32 :=
   if modifiers &&& aluClamp != 0 then 0
   else
     let a := aluInputBits a modifiers
@@ -156,7 +156,7 @@ def mulExceptionsF32 (a b : BitVec 32) (flags modifiers : BitVec 64) : BitVec 32
         (ma > 0x7f800000 && ma &&& 0x400000 == 0) || (mb > 0x7f800000 && mb &&& 0x400000 == 0)
       if ma > 0x7f800000 || mb > 0x7f800000 then (if signaling then exceptionInvalid else 0)
       else
-        let flush := flags &&& fpFlushInputDenormals != 0
+        let flush := g.flushIn
         let causes : BitVec 32 :=
           if !flush && ((ma != 0 && ma < 0x800000) || (mb != 0 && mb < 0x800000)) then
             exceptionInputDenorm
@@ -170,11 +170,11 @@ def mulExceptionsF32 (a b : BitVec 32) (flags modifiers : BitVec 64) : BitVec 32
           -- The signed product decides the direction of guest directed rounding.
           let a := (a &&& 0x80000000) ||| ma
           let b := (b &&& 0x80000000) ||| mb
-          let rm := guestRounding flags
+          let rm := g.rounding
           let exact := Exact.mul (Format.f32.finiteValue a) (Format.f32.finiteValue b)
           let opts : RoundOpts :=
             { mode := rm, tininess := .unboundedExponent,
-              flushOutput := flags &&& fpFlushOutputDenormals != 0 }
+              flushOutput := g.flushOut }
           let result := (round .f32 opts exact).bits
           let status := (roundingCauses .f32 rm exact result).causes
           let omod := omodField modifiers
@@ -192,10 +192,10 @@ def mulExceptionsF32 (a b : BitVec 32) (flags modifiers : BitVec 64) : BitVec 32
 (`binary_input_causes_f32`): INVALID for a signaling NaN, else INPUT_DENORM for a preserved
 subnormal.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/compatibility_binary_status.h:20-28 @ e74d2436 -/
-def binaryInputCausesF32 (bits : BitVec 32) (flags : BitVec 64) : BitVec 32 :=
+def binaryInputCausesF32 (bits : BitVec 32) (g : GuestFp) : BitVec 32 :=
   let mag := bits &&& 0x7fffffff
   if mag > 0x7f800000 && mag &&& 0x400000 == 0 then exceptionInvalid
-  else if flags &&& fpFlushInputDenormals == 0 && mag != 0 && mag < 0x800000 then
+  else if !g.flushIn && mag != 0 && mag < 0x800000 then
     exceptionInputDenorm
   else 0
 
@@ -205,13 +205,13 @@ def binaryInputCausesF32 (bits : BitVec 32) (flags : BitVec 64) : BitVec 32 :=
 INEXACT unless OMOD) when the sum, made round-to-odd from a host-double TwoSum, crosses the
 guest rounding's overflow threshold.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/compatibility_binary_status.h:30-71 @ e74d2436 -/
-def gfx12BinaryCauses (op : BinaryOp) (flags modifiers : BitVec 64) (a b : BitVec 32) :
+def gfx12BinaryCauses (op : BinaryOp) (g : GuestFp) (modifiers : BitVec 64) (a b : BitVec 32) :
     BitVec 32 :=
-  let causes := binaryInputCausesF32 a flags ||| binaryInputCausesF32 b flags
+  let causes := binaryInputCausesF32 a g ||| binaryInputCausesF32 b g
   if !(op == .add || op == .sub || op == .subrev) then causes
   else
-    let a := aluInputBits a 0 flags
-    let b := aluInputBits b 0 flags
+    let a := aluInputBits a 0 g.flushIn
+    let b := aluInputBits b 0 g.flushIn
     let ma := a &&& 0x7fffffff
     let mb := b &&& 0x7fffffff
     let a := aluInputBits a modifiers
@@ -235,10 +235,9 @@ def gfx12BinaryCauses (op : BinaryOp) (flags modifiers : BitVec 64) (a b : BitVe
           (if Host.gt .f64 sum 0 == Host.gt .f64 residual 0 then sum + 1 else sum - 1)
         else sum
       let mag := Host.fabs .f64 bits
-      let rounding := roundingField flags
-      let outward := rounding = (if Host.lt .f64 bits 0 then 2 else 1)
+      let outward := g.rounding.awayFromZero (Host.lt .f64 bits 0)
       let overflow :=
-        if rounding = 0 then Host.ge .f64 mag 0x47effffff0000000
+        if g.rounding == .nearestEven then Host.ge .f64 mag 0x47effffff0000000
         else if outward then Host.gt .f64 mag 0x47efffffe0000000
         else Host.ge .f64 mag 0x47f0000000000000
       if overflow then
@@ -279,18 +278,18 @@ def compatibilityMulCauses (a b : BitVec 32) (omod : Nat) (gfx12 : Bool) : BitVe
 MUL `mulExceptionsF32` on EXEC lanes, INVALID only where the lane is written; gfx12 ADD/SUB and
 selections `gfx12BinaryCauses` on written lanes; nothing otherwise.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/compatibility_binary_status.h:106-137 @ e74d2436 -/
-def compatibilityBinaryCauses (op : BinaryOp) (rdna3 gfx1250 : Bool) (flags : BitVec 64)
+def compatibilityBinaryCauses (op : BinaryOp) (t : Fp32Target) (g : GuestFp)
     (exec writeMask : BitVec 32) (modifiers : BitVec 64) (a b : Vgpr 32) : BitVec 32 :=
   (List.finRange 32).foldl (init := 0) fun causes (i : Fin 32) =>
     if !exec.getLsbD i.val then causes
-    else if op == .mul && (rdna3 || gfx1250) then
+    else if op == .mul && (t.isRdna3 || t.isGfx1250) then
       causes ||| compatibilityMulCauses (aluInputBits a[i] modifiers)
-        (aluInputBits b[i] (modifiers >>> 1)) (omodField modifiers) gfx1250
+        (aluInputBits b[i] (modifiers >>> 1)) (omodField modifiers) t.isGfx1250
     else if op == .mul then
-      let lane := mulExceptionsF32 a[i] b[i] flags modifiers
+      let lane := mulExceptionsF32 a[i] b[i] g modifiers
       causes ||| (if writeMask.getLsbD i.val then lane else lane &&& ~~~exceptionInvalid)
-    else if !rdna3 && !gfx1250 && writeMask.getLsbD i.val then
-      causes ||| gfx12BinaryCauses op flags modifiers a[i] b[i]
+    else if !t.isRdna3 && !t.isGfx1250 && writeMask.getLsbD i.val then
+      causes ||| gfx12BinaryCauses op g modifiers a[i] b[i]
     else causes
 
 /-! ## The `binary` template -/
@@ -298,15 +297,16 @@ def compatibilityBinaryCauses (op : BinaryOp) (rdna3 gfx1250 : Bool) (flags : Bi
 /-- FP-status reporting is qualified only for gfx1201 default arithmetic, without guest
 rounding, flushing, OMOD or CLAMP (`mul_status_supported`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:24-30 @ e74d2436 -/
-def mulStatusSupported (rdna3 : Bool) (flags inst : BitVec 64) : Bool :=
-  !rdna3 && flags &&& (fpRoundMask ||| fpFlushInputDenormals ||| fpFlushOutputDenormals) == 0 &&
+def mulStatusSupported (t : Fp32Target) (g : GuestFp) (inst : BitVec 64) : Bool :=
+  !t.isRdna3 && g.rounding == .nearestEven && !g.flushIn && !g.flushOut &&
     inst &&& (aluOmodMask ||| aluClamp) == 0
 
 /-- `binary_exact<Multiply, Rdna3>`: ADD is `FMA(A, 1.0, B)` with B's modifiers moved to C; MUL
 is `FMA(A, B, Z)` with Z the zero of the modified product's sign, plus the MUL causes of the
 active lanes when the semantics report FP status. The FMA runs without FP status.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:32-75 @ e74d2436 -/
-def binaryExact (multiply rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
+def binaryExact (multiply : Bool) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64)
     (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
   if multiply then
     let negate : BitVec 32 := (if inst &&& aluNegA != 0 then 0x80000000 else 0) ^^^
@@ -317,108 +317,110 @@ def binaryExact (multiply rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (
     let causes : BitVec 32 :=
       if reportsFpStatus flags then
         (List.finRange 32).foldl (init := 0) fun c (i : Fin 32) =>
-          if exec.getLsbD i.val then c ||| mulExceptionsF32 a[i] b[i] flags inst else c
+          if exec.getLsbD i.val then c ||| mulExceptionsF32 a[i] b[i] (.ofFlags flags) inst else c
       else 0
-    let d ← fmaEntry rdna3 (withoutFpStatus flags) exec inst d a b extra
+    let d ← fmaEntry t (withoutFpStatus flags) exec inst d a b extra
     return ⟨d, exec, if reportsFpStatus flags then causes else 0⟩
   else
     let bModifiers := aluAbsB ||| aluNegB
     let inst := (inst &&& ~~~bModifiers) ||| ((inst &&& bModifiers) <<< 1)
-    let d ← fmaEntry rdna3 (withoutFpStatus flags) exec inst d a (Vector.replicate 32 0x3f800000) b
+    let d ← fmaEntry t (withoutFpStatus flags) exec inst d a (Vector.replicate 32 0x3f800000) b
     return ⟨d, exec, 0⟩
 
 /-- `multiply_dx9_exact<Rdna3>`: apply ABS, NEG and input flushing to both sources; a zero
 source makes the product `+0 * 1`; then the exact MUL with only OMOD and CLAMP.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:77-107 @ e74d2436 -/
-def multiplyDx9Exact (rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
+def multiplyDx9Exact (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
     (d a b : Vgpr 32) : Except RjError (BinaryResult 32) :=
+  let g := GuestFp.ofFlags flags
   let prep (v : BitVec 32) (k : Nat) : BitVec 32 :=
     let v := if inst &&& (aluAbsA <<< k) != 0 then v &&& 0x7fffffff else v
     let v := if inst &&& (aluNegA <<< k) != 0 then v ^^^ 0x80000000 else v
-    if flags &&& fpFlushInputDenormals != 0 && v &&& 0x7f800000 == 0 then v &&& 0x80000000 else v
+    if g.flushIn && v &&& 0x7f800000 == 0 then v &&& 0x80000000 else v
   let pair (i : Fin 32) : BitVec 32 × BitVec 32 :=
     let x := prep a[i] 0
     let y := prep b[i] 1
     if x &&& 0x7fffffff == 0 || y &&& 0x7fffffff == 0 then (0, 0x3f800000) else (x, y)
-  binaryExact true rdna3 flags exec (inst &&& (aluOmodHalf ||| aluClamp)) d
+  binaryExact true t flags exec (inst &&& (aluOmodHalf ||| aluClamp)) d
     (Vector.ofFn fun i => (pair i).1) (Vector.ofFn fun i => (pair i).2)
 
 /-- `subtract_exact<Reverse, Rdna3>`: negate B (SUB) or A (SUBREV) through NEG, then the exact
 ADD; NaN priority stays A then B.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:109-116 @ e74d2436 -/
-def subtractExact (reverse rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
+def subtractExact (reverse : Bool) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
+    (inst : BitVec 64)
     (d a b : Vgpr 32) : Except RjError (BinaryResult 32) :=
-  binaryExact false rdna3 flags exec (inst ^^^ if reverse then aluNegA else aluNegB) d a b
+  binaryExact false t flags exec (inst ^^^ if reverse then aluNegA else aluNegB) d a b
 
 /-- One lane of the scalar loop of `binary` (CPU level 0): ABS/NEG and input flushing, the host
 `float` operation or the selection, bitwise OMOD with the guest rounding, CLAMP (a NaN is kept
 under DX10_CLAMP_OFF), and output flushing of arithmetic results.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:217-274 @ e74d2436 -/
-def looseLane (op : BinaryOp) (flags inst : BitVec 64) (a b : BitVec 32) : BitVec 32 :=
+def looseLane (op : BinaryOp) (g : GuestFp) (inst : BitVec 64) (a b : BitVec 32) : BitVec 32 :=
   let x := aluInputBits a inst
   let y := aluInputBits b (inst >>> 1)
-  let flushIn := flags &&& fpFlushInputDenormals != 0
-  let x := if flushIn then flushDenormF32 x else x
-  let y := if flushIn then flushDenormF32 y else y
+  let x := if g.flushIn then flushDenormF32 x else x
+  let y := if g.flushIn then flushDenormF32 y else y
   let value := match op.selection? with
-    | some (nan, maximum) => select nan maximum x y (flags &&& fpIeeeMode != 0)
+    | some (nan, maximum) => select nan maximum x y g.ieee
     | none => match op with
       | .add => Host.addF32 x y
       | .sub => Host.subF32 x y
       | .subrev => Host.subF32 y x
       | .mulDx9Zero => if Host.eq .f32 x 0 || Host.eq .f32 y 0 then 0 else Host.mulF32 x y
       | _ => Host.mulF32 x y
-  let value := scaleOmodF32Bits value (omodField inst) (roundingField flags)
-  let preserveNaN := flags &&& fpDx10ClampOff != 0 && isNaNF32 value
+  let value := scaleOmodF32Bits value (omodField inst) g.rounding
+  let preserveNaN := g.dx10ClampOff && isNaNF32 value
   let value := aluOutput value (inst &&& ~~~(aluOmodHalf ||| if preserveNaN then aluClamp else 0))
-  if op.isArithmetic && flags &&& fpFlushOutputDenormals != 0 then flushDenormF32 value else value
+  if op.isArithmetic && g.flushOut then flushDenormF32 value else value
 
 /-- The body of `binary` after DPP routing: validation (operand A and B modifiers, OMOD, CLAMP;
 guest flushing, IEEE, rounding, and DX10_CLAMP_OFF on RDNA3), selections reject FP-status
 semantics, the RDNA3 OMOD gate, an empty EXEC changes nothing, then the exact models in exact
 modes, else the scalar loop.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:136-281 @ e74d2436 -/
-def binaryBody (op : BinaryOp) (rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32)
+def binaryBody (op : BinaryOp) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
     (inst : BitVec 64) (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
   let known := aluNegA ||| aluNegB ||| aluAbsA ||| aluAbsB ||| aluOmodHalf ||| aluClamp
   let fpFlags := fpFlushInputDenormals ||| fpFlushOutputDenormals ||| fpIeeeMode ||| fpRoundMask |||
-    if rdna3 then fpDx10ClampOff else 0
+    if t.isRdna3 then fpDx10ClampOff else 0
   validate flags (inst &&& ~~~known) fpFlags
   if !op.isArithmetic && semStrict < flags &&& semanticsMask then throw .unsupportedSemantics
-  let inst := if rdna3 then rdna3OutputModifiers flags inst else inst
+  let g := GuestFp.ofFlags flags
+  let inst := if t.isRdna3 then rdna3OutputModifiers g inst else inst
   if exec == 0 then return .unchanged d
   if isExact flags then
     match op with
-    | .add => return (← binaryExact false rdna3 flags exec inst d a b)
-    | .mul => return (← binaryExact true rdna3 flags exec inst d a b)
-    | .mulDx9Zero => return (← multiplyDx9Exact rdna3 flags exec inst d a b)
-    | .sub => return (← subtractExact false rdna3 flags exec inst d a b)
-    | .subrev => return (← subtractExact true rdna3 flags exec inst d a b)
+    | .add => return (← binaryExact false t flags exec inst d a b)
+    | .mul => return (← binaryExact true t flags exec inst d a b)
+    | .mulDx9Zero => return (← multiplyDx9Exact t flags exec inst d a b)
+    | .sub => return (← subtractExact false t flags exec inst d a b)
+    | .subrev => return (← subtractExact true t flags exec inst d a b)
     | _ => pure ()
-  return ⟨Vgpr.mapExec exec d fun i => looseLane op flags inst a[i] b[i], exec, 0⟩
+  return ⟨Vgpr.mapExec exec d fun i => looseLane op g inst a[i] b[i], exec, 0⟩
 
 /-- `binary<Op, Rdna3>` on one Wave32: reject FP-status semantics outside the qualified MUL
 domain, route A through DPP (`execute_dpp` reruns `binary` on the routed source with the routed
 EXEC), then `binaryBody`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:118-135 @ e74d2436 -/
-def binary (op : BinaryOp) (rdna3 : Bool) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
+def binary (op : BinaryOp) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32) (inst : BitVec 64)
     (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
   let statusCheck (inst : BitVec 64) : Except RjError Unit :=
-    if reportsFpStatus flags && !mulStatusSupported rdna3 flags inst then
+    if reportsFpStatus flags && !mulStatusSupported t (.ofFlags flags) inst then
       throw .unsupportedFpStatus
     else pure ()
   statusCheck inst
   Dpp.dispatch exec inst a fun inst exec a => do
     statusCheck inst
-    binaryBody op rdna3 flags exec inst d a b
+    binaryBody op t flags exec inst d a b
 
 /-- `binary_wave64<Op, Rdna3>`: validate the whole controls with EXEC 0, keep D for an empty
 EXEC, then run the low and the high half with their own DPP16 rows (`Dpp.wave64Halves`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:283-307 @ e74d2436 -/
-def binaryWave64 (op : BinaryOp) (rdna3 : Bool) (flags exec inst : BitVec 64) (d a b : Vgpr 64) :
+def binaryWave64 (op : BinaryOp) (t : Fp32Target) (flags exec inst : BitVec 64) (d a b : Vgpr 64) :
     Except RjError (BinaryResult 64) :=
   Dpp.wave64Halves exec inst (.unchanged d)
-    (fun h inst exec => binary op rdna3 flags exec inst (d.half h) (a.half h) (b.half h))
+    (fun h inst exec => binary op t flags exec inst (d.half h) (a.half h) (b.half h))
     BinaryResult.ofHalves
 
 /-! ## `binary_policy` -/
@@ -430,18 +432,18 @@ strict; only MUL reports FP status; outside Compatibility, or with an empty EXEC
 written lanes), the causes of the participating lanes are classified from the routed sources,
 and `binary` runs on the routed source with the written lanes as EXEC.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:327-375 @ e74d2436 -/
-def binaryPolicyCore (op : BinaryOp) (rdna3 gfx1250 : Bool) (flags : BitVec 64) (exec : BitVec 32)
+def binaryPolicyCore (op : BinaryOp) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
     (mode : BitVec 64) (d a b : Vgpr 32) (allowed : BitVec 32) :
     Except RjError (BinaryResult 32) := do
-  if gfx1250 then
+  if t.isGfx1250 then
     if flags &&& semanticsMask == semStrict then throw .unsupportedSemantics
     if reportsFpStatus flags then throw .unsupportedFpStatus
-  let compatibility := (!gfx1250 || op == .mul) && flags &&& semanticsMask == semCompatibility
+  let compatibility := (!t.isGfx1250 || op == .mul) && flags &&& semanticsMask == semCompatibility
   let flags := resolveCompatibility flags semStrict
   validateSemantics flags
   if op != .mul && reportsFpStatus flags then throw .unsupportedFpStatus
-  if !compatibility || exec == 0 then return (← binary op rdna3 flags exec mode d a b)
-  let _ ← binary op rdna3 flags 0 mode d a b
+  if !compatibility || exec == 0 then return (← binary op t flags exec mode d a b)
+  let _ ← binary op t flags 0 mode d a b
   let (source, writeMask) :=
     if mode >>> 32 != 0 then
       if mode &&& dpp8 != 0 then (Dpp.dpp8Source exec mode a, exec &&& allowed)
@@ -449,36 +451,37 @@ def binaryPolicyCore (op : BinaryOp) (rdna3 gfx1250 : Bool) (flags : BitVec 64) 
         let (s, m) := Dpp.dpp16Source exec mode a
         (s, exec &&& allowed &&& m)
     else (a, exec &&& allowed)
-  let modifiers := if rdna3 then rdna3OutputModifiers flags (mode &&& 0xffffffff)
+  let g := GuestFp.ofFlags flags
+  let modifiers := if t.isRdna3 then rdna3OutputModifiers g (mode &&& 0xffffffff)
     else mode &&& 0xffffffff
-  let causes := compatibilityBinaryCauses op rdna3 gfx1250 flags exec writeMask modifiers source b
-  let r ← binary op rdna3 flags writeMask (mode &&& 0xffffffff) d source b
+  let causes := compatibilityBinaryCauses op t g exec writeMask modifiers source b
+  let r ← binary op t flags writeMask (mode &&& 0xffffffff) d source b
   return { r with causes := r.causes ||| causes }
 
 /-- `binary_policy<Op, Rdna3, Gfx1250>` on one Wave32: RDNA3 MUL defers SDWA output processing
 (`withSdwaOutput`, F32 guest-mode scaling on `exec & allowed`), then `binaryPolicyCore`.
 `allowed` is the VM's publication mask (all lanes for the public entries).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:309-326 @ e74d2436 -/
-def binaryPolicy (op : BinaryOp) (rdna3 gfx1250 : Bool) (flags : BitVec 64) (exec : BitVec 32)
+def binaryPolicy (op : BinaryOp) (t : Fp32Target) (flags : BitVec 64) (exec : BitVec 32)
     (mode : BitVec 64) (d a b : Vgpr 32) (allowed : BitVec 32 := BitVec.allOnes 32) :
     Except RjError (BinaryResult 32) :=
-  if rdna3 && op == .mul && mode &&& aluSdwa != 0 then
-    withSdwaOutput .f32Mode flags (exec &&& allowed) mode
-      (fun core => binaryPolicyCore op rdna3 gfx1250 flags exec core d a b allowed) BinaryResult.mapD
-  else binaryPolicyCore op rdna3 gfx1250 flags exec mode d a b allowed
+  if t.isRdna3 && op == .mul && mode &&& aluSdwa != 0 then
+    withSdwaOutput .f32Mode (.ofFlags flags) (exec &&& allowed) mode
+      (fun core => binaryPolicyCore op t flags exec core d a b allowed) BinaryResult.mapD
+  else binaryPolicyCore op t flags exec mode d a b allowed
 
 /-- `binary_policy_wave64<Op, Rdna3, Gfx1250>`: validate with EXEC 0, keep D for an empty EXEC,
 run both halves (their own DPP16 rows and publication masks) accumulating causes, and report
 the causes in Compatibility (MUL only on gfx1250) or with FP-status semantics.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:377-406 @ e74d2436 -/
-def binaryPolicyWave64 (op : BinaryOp) (rdna3 gfx1250 : Bool) (flags exec mode : BitVec 64)
+def binaryPolicyWave64 (op : BinaryOp) (t : Fp32Target) (flags exec mode : BitVec 64)
     (d a b : Vgpr 64) (allowed : BitVec 64 := BitVec.allOnes 64) :
     Except RjError (BinaryResult 64) := do
   let r ← Dpp.wave64Halves exec mode (.unchanged d)
-    (fun h mode exec => binaryPolicy op rdna3 gfx1250 flags exec mode (d.half h) (a.half h)
+    (fun h mode exec => binaryPolicy op t flags exec mode (d.half h) (a.half h)
       (b.half h) (execHalf allowed h))
     BinaryResult.ofHalves
-  let compatibility := (!gfx1250 || op == .mul) && flags &&& semanticsMask == semCompatibility
+  let compatibility := (!t.isGfx1250 || op == .mul) && flags &&& semanticsMask == semCompatibility
   return { r with causes := if compatibility || reportsFpStatus flags then r.causes else 0 }
 
 /-! ## Entry prologues -/
@@ -498,26 +501,27 @@ legacy MIN/MAX and the gfx942 legacy MIN/MAX).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:413-427 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:560-572 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:929-941 @ e74d2436 -/
-def binaryEntry (op : BinaryOp) (rdna3 sdwa : Bool) (flags inst : BitVec 64) (exec : BitVec 32)
+def binaryEntry (op : BinaryOp) (t : Fp32Target) (sdwa : Bool) (flags inst : BitVec 64)
+    (exec : BitVec 32)
     (d a b : Vgpr 32) : Except RjError (BinaryResult 32) := do
   let flags ← strictPrologue flags
   if sdwa then
-    withSdwaOutput .f32Mode flags exec inst (fun core => binary op rdna3 flags exec core d a b)
+    withSdwaOutput .f32Mode (.ofFlags flags) exec inst (fun core => binary op t flags exec core d a b)
       BinaryResult.mapD
-  else binary op rdna3 flags exec inst d a b
+  else binary op t flags exec inst d a b
 
 /-- A Wave64 entry outside `binary_policy`: `strictPrologue`, then `binaryWave64`, behind
 `withSdwaOutput` when `sdwa`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:634-649 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:784-796 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/binary.cpp:944-957 @ e74d2436 -/
-def binaryEntryWave64 (op : BinaryOp) (rdna3 sdwa : Bool) (flags inst exec : BitVec 64)
+def binaryEntryWave64 (op : BinaryOp) (t : Fp32Target) (sdwa : Bool) (flags inst exec : BitVec 64)
     (d a b : Vgpr 64) : Except RjError (BinaryResult 64) := do
   let flags ← strictPrologue flags
   if sdwa then
-    withSdwaOutput .f32Mode flags exec inst (fun core => binaryWave64 op rdna3 flags exec core d a b)
-      BinaryResult.mapD
-  else binaryWave64 op rdna3 flags exec inst d a b
+    withSdwaOutput .f32Mode (.ofFlags flags) exec inst
+      (fun core => binaryWave64 op t flags exec core d a b) BinaryResult.mapD
+  else binaryWave64 op t flags exec inst d a b
 
 /-! ## Examples -/
 
@@ -539,27 +543,28 @@ theorem select_examples :
 /-- MUL classifier: inexact products, overflow with and without OMOD, input denormals,
 signaling NaNs, CLAMP. -/
 theorem mulExceptionsF32_examples :
-    mulExceptionsF32 0x3f800001 0x3f800001 0 0 = exceptionInexact ∧
-    mulExceptionsF32 0x3f800000 0x40000000 0 0 = 0 ∧
-    mulExceptionsF32 0x7f000000 0x40000000 0 0 = exceptionOverflow ||| exceptionInexact ∧
-    mulExceptionsF32 0x7e800000 0x40000000 0 aluOmod4 = exceptionOverflow ∧
-    mulExceptionsF32 0x00000001 0x3f000000 0 0 =
+    mulExceptionsF32 0x3f800001 0x3f800001 (.ofFlags 0) 0 = exceptionInexact ∧
+    mulExceptionsF32 0x3f800000 0x40000000 (.ofFlags 0) 0 = 0 ∧
+    mulExceptionsF32 0x7f000000 0x40000000 (.ofFlags 0) 0 = exceptionOverflow ||| exceptionInexact ∧
+    mulExceptionsF32 0x7e800000 0x40000000 (.ofFlags 0) aluOmod4 = exceptionOverflow ∧
+    mulExceptionsF32 0x00000001 0x3f000000 (.ofFlags 0) 0 =
       exceptionInputDenorm ||| exceptionUnderflow ||| exceptionInexact ∧
-    mulExceptionsF32 0x00000001 0x3f000000 fpFlushInputDenormals 0 = 0 ∧
-    mulExceptionsF32 0x7f800001 0x3f800000 0 0 = exceptionInvalid ∧
-    mulExceptionsF32 0x00000000 0x7f800000 0 0 = exceptionInvalid ∧
-    mulExceptionsF32 0x7f000000 0x40000000 0 aluClamp = 0 := by
+    mulExceptionsF32 0x00000001 0x3f000000 (.ofFlags fpFlushInputDenormals) 0 = 0 ∧
+    mulExceptionsF32 0x7f800001 0x3f800000 (.ofFlags 0) 0 = exceptionInvalid ∧
+    mulExceptionsF32 0x00000000 0x7f800000 (.ofFlags 0) 0 = exceptionInvalid ∧
+    mulExceptionsF32 0x7f000000 0x40000000 (.ofFlags 0) aluClamp = 0 := by
   decide +kernel
 
 /-- gfx12 ADD causes: overflow at the nearest-even threshold, toward zero only past 2^128;
 ∞ − ∞ is INVALID; preserved subnormals are INPUT_DENORM. -/
 theorem gfx12BinaryCauses_examples :
-    gfx12BinaryCauses .add 0 0 0x7f7fffff 0x73000000 = exceptionOverflow ||| exceptionInexact ∧
-    gfx12BinaryCauses .add 0 0 0x7f7fffff 0x72ffffff = 0 ∧
-    gfx12BinaryCauses .add fpRoundZero 0 0x7f7fffff 0x73000000 = 0 ∧
-    gfx12BinaryCauses .sub 0 0 0x7f800000 0x7f800000 = exceptionInvalid ∧
-    gfx12BinaryCauses .add 0 0 0x00000001 0x3f800000 = exceptionInputDenorm ∧
-    gfx12BinaryCauses .minNum 0 0 0x7f800001 0x3f800000 = exceptionInvalid := by
+    gfx12BinaryCauses .add (.ofFlags 0) 0 0x7f7fffff 0x73000000 =
+      exceptionOverflow ||| exceptionInexact ∧
+    gfx12BinaryCauses .add (.ofFlags 0) 0 0x7f7fffff 0x72ffffff = 0 ∧
+    gfx12BinaryCauses .add (.ofFlags fpRoundZero) 0 0x7f7fffff 0x73000000 = 0 ∧
+    gfx12BinaryCauses .sub (.ofFlags 0) 0 0x7f800000 0x7f800000 = exceptionInvalid ∧
+    gfx12BinaryCauses .add (.ofFlags 0) 0 0x00000001 0x3f800000 = exceptionInputDenorm ∧
+    gfx12BinaryCauses .minNum (.ofFlags 0) 0 0x7f800001 0x3f800000 = exceptionInvalid := by
   decide +kernel
 
 end RjArith.Amdgpu.Fp
