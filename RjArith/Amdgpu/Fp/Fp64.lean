@@ -623,19 +623,25 @@ def fmaGfx10Wave64 (flags inst exec : BitVec 64) (d a b c : Vector (Vgpr 64) 2) 
   let _ ← looseOnly flags true
   entryWave64 semStrict .fma gfx11Fma flags inst exec d a b c
 
+/-- OMOD is in effect for a gfx950 TRANS call (`active_omod`): an OMOD field with output flushing
+outside IEEE mode.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:1599-1601 @ e74d2436 -/
+def activeOmod (flags inst : BitVec 64) : Bool :=
+  let g := GuestFp.ofFlags flags
+  inst &&& aluOmodMask != 0 && g.flushOut && !g.ieee
+
 /-- The semantics adjustment of the gfx950 TRANS entry points (`gfx950_trans_f64`): an active
 OMOD (OMOD with output flushing outside IEEE mode) is unsupported in strict (after `validate`,
 the call with EXEC 0 (`check`), succeeds) and falls back to loose in best effort. -/
 def gfx950TransFlags (flags inst : BitVec 64) (check : BitVec 64 → Except RjError Unit) :
     Except RjError (BitVec 64) := do
-  let g := GuestFp.ofFlags flags
   let semantics := flags &&& semanticsMask
-  let activeOmod := inst &&& aluOmodMask != 0 && g.flushOut && !g.ieee
-  if activeOmod && semantics == semStrict then
+  if activeOmod flags inst && semantics == semStrict then
     check flags
     throw .unsupportedSemantics
-  return if activeOmod && semantics == semBestEffort then (flags &&& ~~~semanticsMask) ||| semLoose
-    else flags
+  return if activeOmod flags inst && semantics == semBestEffort then
+    (flags &&& ~~~semanticsMask) ||| semLoose
+  else flags
 
 /-- The gfx11 RCP/RSQ/SQRT template flags (the unsuffixed entries). -/
 def gfx11Trans : Cfg := { rdna3 := true }
@@ -656,6 +662,16 @@ def gfx950TransWave64 (op : Op) (flags inst exec : BitVec 64) (d a : Vector (Vgp
   let call (flags exec : BitVec 64) :=
     entryWave64 semStrict op gfx11Trans flags inst exec d a noSourceWave64 noSourceWave64
   call (← gfx950TransFlags flags inst fun flags => do let _ ← call flags 0; pure ()) exec
+
+/-- The flags of the same call in strict semantics: the mode-1 `per-call` NaN-freedom test reruns
+the call with them (docs/SPEC.md §3).
+Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
+def strictFlags (flags : BitVec 64) : BitVec 64 := (flags &&& ~~~semanticsMask) ||| semStrict
+
+/-- Whether a call failed. -/
+def fails {α : Type} : Except RjError α → Bool
+  | .ok _ => false
+  | .error _ => true
 
 /-! ## Lemmas -/
 
@@ -688,6 +704,142 @@ theorem fp64Wave64_exec_zero (op : Op) (cfg : Cfg) (flags inst : BitVec 64)
   revert h
   simp only [bind, Except.bind, pure, Except.pure]
   split <;> simp_all
+
+/-! ### Per-call NaN freedom of the gfx950 TRANS entries
+
+`strictFlags` changes only the semantics field, so on a best-effort call the TRANS path sees the
+same controls: the guest FP controls, `validate`, the prologue and the exact model agree. -/
+
+theorem strictFlags_semantics (flags : BitVec 64) : strictFlags flags &&& semanticsMask = semStrict := by
+  unfold strictFlags semanticsMask semStrict; bv_decide
+
+theorem guestFp_strictFlags (flags : BitVec 64) :
+    GuestFp.ofFlags (strictFlags flags) = GuestFp.ofFlags flags :=
+  GuestFp.ofFlags_congr (by unfold strictFlags semanticsMask semStrict; bv_decide)
+
+theorem activeOmod_strictFlags (flags inst : BitVec 64) :
+    activeOmod (strictFlags flags) inst = activeOmod flags inst := by
+  simp only [activeOmod, guestFp_strictFlags]
+
+theorem validate_strictFlags (flags u s : BitVec 64) (hm : flags &&& semanticsMask = semBestEffort) :
+    validate (strictFlags flags) u s = validate flags u s := by
+  have h1 : (strictFlags flags &&& ~~~(cpuLevelMask ||| semanticsMask ||| fp16Ovfl ||| s) != 0) =
+      (flags &&& ~~~(cpuLevelMask ||| semanticsMask ||| fp16Ovfl ||| s) != 0) := by
+    unfold strictFlags semanticsMask semStrict cpuLevelMask fp16Ovfl; bv_decide
+  have h2 : strictFlags flags &&& cpuLevelMask = flags &&& cpuLevelMask := by
+    unfold strictFlags semanticsMask semStrict cpuLevelMask; bv_decide
+  have h3 : (semStrictWithFpStatus < strictFlags flags &&& semanticsMask) = False := by
+    rw [strictFlags_semantics]; decide
+  have h4 : (semStrictWithFpStatus < flags &&& semanticsMask) = False := by
+    rw [hm]; decide
+  unfold validate
+  simp only [h1, h2, h3, h4]
+
+theorem exactTrans_strictFlags (op : Fp64Trans.Op) (flags : BitVec 64)
+    (hm : flags &&& semanticsMask = semBestEffort) (exec : BitVec 32) (inst : BitVec 64)
+    (rdna3 : Bool) (d a : Vector (Vgpr 32) 2) :
+    exactTrans op (strictFlags flags) exec inst rdna3 d a = exactTrans op flags exec inst rdna3 d a := by
+  unfold exactTrans
+  simp only [validate_strictFlags _ _ _ hm, guestFp_strictFlags, reportsFpStatus,
+    strictFlags_semantics, hm]
+  rfl
+
+/-- On a TRANS operation outside native math, `fp64` at strict flags is `fp64` at best effort. -/
+theorem fp64_strictFlags (op : Op) (t : Fp64Trans.Op) (hop : op.trans? = some t) (cfg : Cfg)
+    (hn : cfg.nativeMath = false) (flags : BitVec 64) (hm : flags &&& semanticsMask = semBestEffort)
+    (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) 2) :
+    fp64 op cfg (strictFlags flags) exec inst d a b c = fp64 op cfg flags exec inst d a b c := by
+  have hx : isExact (strictFlags flags) = true := by
+    simp only [isExact, strictFlags_semantics]; decide
+  have hx' : isExact flags = true := by
+    simp only [isExact, hm]; decide
+  unfold fp64
+  simp only [hop, hn, hx, hx', exactTrans_strictFlags _ _ hm, Bool.not_false, Bool.and_self,
+    ↓reduceIte]
+
+theorem prologue_exact (target flags inst : BitVec 64)
+    (hm : flags &&& semanticsMask = semBestEffort ∨ flags &&& semanticsMask = semStrict) :
+    prologue target flags inst =
+      if inst >>> 32 != 0 then .error .invalidFlags else .ok flags := by
+  have hc : (flags &&& semanticsMask == semCompatibility) = false := by
+    rcases hm with hm | hm <;> rw [hm] <;> decide
+  have hv : (semStrictWithFpStatus < flags &&& semanticsMask) = False := by
+    rcases hm with hm | hm <;> rw [hm] <;> decide
+  simp only [prologue, resolveAndValidate, resolveCompatibility, hc, validateSemantics, hv,
+    Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure, Except.pure, throw, throwThe,
+    MonadExceptOf.throw]
+
+theorem entry_strictFlags (target : BitVec 64) (op : Op) (t : Fp64Trans.Op)
+    (hop : op.trans? = some t) (cfg : Cfg) (hn : cfg.nativeMath = false) (flags : BitVec 64)
+    (hm : flags &&& semanticsMask = semBestEffort) (inst : BitVec 64) (exec : BitVec 32)
+    (d a b c : Vector (Vgpr 32) 2) :
+    entry target op cfg (strictFlags flags) inst exec d a b c =
+      entry target op cfg flags inst exec d a b c := by
+  simp only [entry, prologue_exact _ _ _ (.inr (strictFlags_semantics flags)),
+    prologue_exact _ _ _ (.inl hm)]
+  split
+  · rfl
+  · simp only [bind, Except.bind]
+    exact fp64_strictFlags op t hop cfg hn flags hm exec inst d a b c
+
+theorem entryWave64_strictFlags (target : BitVec 64) (op : Op) (t : Fp64Trans.Op)
+    (hop : op.trans? = some t) (cfg : Cfg) (hn : cfg.nativeMath = false) (flags : BitVec 64)
+    (hm : flags &&& semanticsMask = semBestEffort) (inst exec : BitVec 64)
+    (d a b c : Vector (Vgpr 64) 2) :
+    entryWave64 target op cfg (strictFlags flags) inst exec d a b c =
+      entryWave64 target op cfg flags inst exec d a b c := by
+  simp only [entryWave64, prologue_exact _ _ _ (.inr (strictFlags_semantics flags)),
+    prologue_exact _ _ _ (.inl hm)]
+  split
+  · rfl
+  · simp only [bind, Except.bind, fp64Wave64, fp64_strictFlags op t hop cfg hn flags hm]
+
+theorem gfx950TransFlags_inactive (flags inst : BitVec 64) (check : BitVec 64 → Except RjError Unit)
+    (h : activeOmod flags inst = false) : gfx950TransFlags flags inst check = .ok flags := by
+  simp only [gfx950TransFlags, h]
+  rfl
+
+theorem gfx950TransFlags_strict_bind {α : Type} (flags inst : BitVec 64)
+    (check : BitVec 64 → Except RjError Unit) (k : BitVec 64 → Except RjError α)
+    (h : activeOmod flags inst = true) (hs : flags &&& semanticsMask = semStrict) :
+    fails (gfx950TransFlags flags inst check >>= k) = true := by
+  simp only [gfx950TransFlags, h, hs]
+  cases check flags <;> rfl
+
+/-- Mode 1 of the gfx950 RCP/RSQ/SQRT entries (Wave32) is `per-call` exactly through OMOD: when a
+best-effort call succeeds, the same call in strict semantics fails exactly when OMOD is in effect
+(`activeOmod`; upstream reruns mode 1 as Loose there and rejects mode 2).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:1596-1615 @ e74d2436 -/
+theorem gfx950Trans_strict_fails (op : Op) (t : Fp64Trans.Op) (hop : op.trans? = some t)
+    (flags inst : BitVec 64) (exec : BitVec 32) (d a r : Vector (Vgpr 32) 2)
+    (hm : flags &&& semanticsMask = semBestEffort) (h : gfx950Trans op flags inst exec d a = .ok r) :
+    fails (gfx950Trans op (strictFlags flags) inst exec d a) = activeOmod flags inst := by
+  cases ho : activeOmod flags inst
+  · have hs : activeOmod (strictFlags flags) inst = false := by
+      rw [activeOmod_strictFlags, ho]
+    simp only [gfx950Trans, gfx950TransFlags_inactive _ _ _ ho,
+      gfx950TransFlags_inactive _ _ _ hs, bind, Except.bind] at h ⊢
+    rw [entry_strictFlags _ op t hop _ rfl flags hm, h]
+    rfl
+  · exact gfx950TransFlags_strict_bind _ _ _ _ (by rw [activeOmod_strictFlags, ho])
+      (strictFlags_semantics flags)
+
+/-- `gfx950Trans_strict_fails` for Wave64.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:1596-1615 @ e74d2436 -/
+theorem gfx950TransWave64_strict_fails (op : Op) (t : Fp64Trans.Op) (hop : op.trans? = some t)
+    (flags inst exec : BitVec 64) (d a r : Vector (Vgpr 64) 2)
+    (hm : flags &&& semanticsMask = semBestEffort)
+    (h : gfx950TransWave64 op flags inst exec d a = .ok r) :
+    fails (gfx950TransWave64 op (strictFlags flags) inst exec d a) = activeOmod flags inst := by
+  cases ho : activeOmod flags inst
+  · have hs : activeOmod (strictFlags flags) inst = false := by
+      rw [activeOmod_strictFlags, ho]
+    simp only [gfx950TransWave64, gfx950TransFlags_inactive _ _ _ ho,
+      gfx950TransFlags_inactive _ _ _ hs, bind, Except.bind] at h ⊢
+    rw [entryWave64_strictFlags _ op t hop _ rfl flags hm, h]
+    rfl
+  · exact gfx950TransFlags_strict_bind _ _ _ _ (by rw [activeOmod_strictFlags, ho])
+      (strictFlags_semantics flags)
 
 /-! ## Examples -/
 
