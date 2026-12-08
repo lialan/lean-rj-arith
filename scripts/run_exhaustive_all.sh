@@ -27,6 +27,7 @@ while [ $# -gt 0 ]; do
 done
 HARNESSES=(
   oracle/exhaustive/conversion_basic.c
+  oracle/exhaustive/conv_lowp.c
   oracle/exhaustive/not_b16.c
   oracle/exhaustive/frexp_exp_i16_f16.c
   oracle/exhaustive/math_unary_f16.c

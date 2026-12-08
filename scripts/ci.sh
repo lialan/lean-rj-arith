@@ -105,8 +105,8 @@ scripts/run_exhaustive.sh build/oracle/math_unary_f16 rj_arith_v_rndne_f16_w64_g
 scripts/run_exhaustive.sh build/oracle/math_b_f16 rj_arith_v_rcp_f16_w64_gfx942 \
   rj_arith_v_sin_f16_w32_gfx908 rj_arith_v_exp_bf16_w32_gfx1250
 # Exhaustive low-precision conversions (oracle/exhaustive/conv_lowp.c), smoke subset: an FP8 and
-# an FP16 widening, a gfx1250 wide widening and a stochastic narrowing. All 140:
-# `scripts/run_exhaustive.sh --strict build/oracle/conv_lowp`.
+# an FP16 widening, a gfx1250 wide widening and a stochastic narrowing. All 140 (about 14M
+# records): `scripts/run_exhaustive.sh --strict build/oracle/conv_lowp`.
 gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
   oracle/exhaustive/conv_lowp.c "$BUILD/lib/arith/src/librj_arith.a" \
   "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/conv_lowp
