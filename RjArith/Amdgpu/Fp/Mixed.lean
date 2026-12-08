@@ -95,6 +95,37 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:74-77 @ e74d2436
 def halfFmaClamp (v : BitVec 16) : BitVec 16 :=
   if v &&& 0x8000 != 0 || v &&& 0x7fff > 0x7c00 then 0 else if v > 0x3c00 then 0x3c00 else v
 
+/-! ## Host operand orders (gap G4)
+
+Host `fmaf` returns the first NaN of its arguments in a fixed order (`RjArith.Float.Host.fma`), so
+the NaN result of the loose mixed paths depends on the argument order the compiler emitted, which
+differs between inlined and out-of-line copies of the same source call. Each order below is
+binary-observed (G4), pinned e74d2436: read from the pinned library at CPU level 0
+(`oracle/fma_argorder` re-checks it on a re-pin).
+-/
+
+/-- The loose FP32 mixed FMA's host call (`mixed_fma<Float>`, also the gfx908 MAD_MIX FP32 step):
+binary-observed (G4), pinned e74d2436: `fmaf(A, B, C)` (`oracle/fma_argorder` re-checks it on a
+re-pin).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:128-129 @ e74d2436 -/
+def mixedFmaHostFma (x y z : BitVec 32) : BitVec 32 := Host.fma .f32 x y z
+
+/-- `mixed_mad_value`'s host call: binary-observed (G4), pinned e74d2436. The source writes
+`__builtin_fmaf(x, y, z)`; the copy the FP32 destination runs calls `fmaf(A, B, C)`, the out-of-line
+copy the FP16 destinations call `fmaf(B, A, C)` (`oracle/fma_argorder` re-checks it on a re-pin).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:23 @ e74d2436 -/
+def mixedMadHostFma (dst : MixedDst) (x y z : BitVec 32) : BitVec 32 :=
+  match dst with
+  | .float => Host.fma .f32 x y z
+  | _ => Host.fma .f32 y x z
+
+/-- `mixed_bf16_value`'s host call: binary-observed (G4), pinned e74d2436. The source writes
+`__builtin_fmaf(x, y, z)`; the copy for a BF16 source C (`bf16C`) calls `fmaf(A, B, C)`, the copy
+for an FP32 C `fmaf(B, A, C)` (`oracle/fma_argorder` re-checks it on a re-pin).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:129 @ e74d2436 -/
+def mixedBf16HostFma (bf16C : Bool) (a b c : BitVec 32) : BitVec 32 :=
+  if bf16C then Host.fma .f32 a b c else Host.fma .f32 b a c
+
 /-! ## Mixed FP16/FP32 FMA (`mixed_fma.cpp`) -/
 
 /-- Instruction controls of the mixed FMA/MAD instructions: NEG/ABS per source, CLAMP, HIGH per
@@ -165,8 +196,8 @@ def mixedFmaHalfValue (a b c : BitVec 32) (clamp : Bool) (g : GuestFp) : BitVec 
   if clamp && !keepNaN then halfFmaClamp result else result
 
 /-- One lane of `mixed_fma<Dst, Rdna3>` (`flags` with ROUND already cleared in loose mode): decode
-the sources; an FP32 destination takes `fmaValueF32` and `fmaClampF32` in exact modes, host
-`fmaf`, output flushing and CLAMP (NaN kept under DX10_CLAMP_OFF) in loose mode; a half
+the sources; an FP32 destination takes `fmaValueF32` and `fmaClampF32` in exact modes, host `fmaf`
+(`mixedFmaHostFma`), output flushing and CLAMP (NaN kept under DX10_CLAMP_OFF) in loose mode; a half
 destination takes `mixedFmaHalfValue` in every mode.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_fma.cpp:109-145 @ e74d2436 -/
 def mixedFmaLane (dst : MixedDst) (t : Fp32Target) (flags inst : BitVec 64) (old a b c : BitVec 32) :
@@ -182,7 +213,7 @@ def mixedFmaLane (dst : MixedDst) (t : Fp32Target) (flags inst : BitVec 64) (old
       let r := fmaValueF32 x y z g t
       if clamp then fmaClampF32 r g else r
     else
-      let v := Host.fma .f32 x y z
+      let v := mixedFmaHostFma x y z
       let v := if g.flushOut then flushDenormF32 v else v
       if clamp then clampF32Bits v g.dx10ClampOff else v
   | _ => dst.write old (BitVec.setWidth 32 (mixedFmaHalfValue x y z clamp g))
@@ -228,21 +259,17 @@ def mixedFmaEntryWave64 (dst : MixedDst) (t : Fp32Target) (flags exec inst : Bit
 
 /-! ## Mixed MAD (`mixed_mad.cpp`) -/
 
-/-- `mixed_mad_value`: unflushed mixed sources, host `fmaf`, CLAMP on the FP32 value (NaN kept
-under DX10_CLAMP_OFF); an FP32 destination returns it, a half destination narrows it
-(`floatToF16Special` for infinities and NaNs, else `halfNarrowF32` with FP16_OVFL and ROUND), in
-the low 16 bits.
+/-- `mixed_mad_value`: unflushed mixed sources, host `fmaf` (`mixedMadHostFma`), CLAMP on the FP32
+value (NaN kept under DX10_CLAMP_OFF); an FP32 destination returns it, a half destination narrows it
+(`floatToF16Special` for infinities and NaNs, else `halfNarrowF32` with FP16_OVFL and ROUND), in the
+low 16 bits.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:15-35 @ e74d2436 -/
 def mixedMadValue (dst : MixedDst) (g : GuestFp) (mode : BitVec 64) (a b c : BitVec 32) :
     BitVec 32 :=
   let x := mixedFmaInput a mode
   let y := mixedFmaInput b (mode >>> 1)
   let z := mixedFmaInput c (mode >>> 2)
-  -- `__builtin_fmaf(x, y, z)`: the pinned build passes the sources in order on the FP32
-  -- destination copy and A and B swapped in the out-of-line copy the FP16 destinations call.
-  let bits := match dst with
-    | .float => Host.fma .f32 x y z
-    | _ => Host.fma .f32 y x z
+  let bits := mixedMadHostFma dst x y z
   let bits := if mode &&& aluClamp != 0 then clampF32Bits bits g.dx10ClampOff else bits
   match dst with
   | .float => bits
@@ -369,16 +396,15 @@ special sources or non-Compatibility semantics take host `fmaf` and CLAMP (NaN t
 narrows a NaN by truncation with a sticky LSB and anything else by `float_to_bf16`. Compatibility
 half results of finite sources round the exact `a * b + c` once (upstream's TwoSum round-to-odd
 intermediate) after CLAMP on that value, in the guest rounding mode with gradual underflow.
-`swapAB` is the host operand order of `fmaf(x, y, z)` in the pinned build: the copy for a source C
-that is not BF16 passes B first, the copy for a BF16 C passes A first.
+`bf16C` (source C is BF16) selects the host operand order (`mixedBf16HostFma`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:120-169 @ e74d2436 -/
-def mixedBf16Value (dst : MixedDst) (flags : BitVec 64) (clamp swapAB : Bool)
+def mixedBf16Value (dst : MixedDst) (flags : BitVec 64) (clamp bf16C : Bool)
     (a b c : BitVec 32) : BitVec 32 :=
   let special := a &&& 0x7fffffff ≥ 0x7f800000 || b &&& 0x7fffffff ≥ 0x7f800000 ||
     c &&& 0x7fffffff ≥ 0x7f800000
   let loose := flags &&& semanticsMask != semCompatibility
   if dst == .float || special || loose then
-    let v := if swapAB then Host.fma .f32 b a c else Host.fma .f32 a b c
+    let v := mixedBf16HostFma bf16C a b c
     let v := if clamp then clampF32Bits v false else v
     if dst == .float then v
     else if v &&& 0x7fffffff > 0x7f800000 then (v >>> 16) ||| (if v &&& 0xffff != 0 then 1 else 0)
@@ -408,7 +434,7 @@ def mixedBf16Lanes (dst : MixedDst) (flags : BitVec 64) (exec : BitVec 32) (mode
     (d a b c : Vgpr 32) : Vgpr 32 :=
   if exec == 0 then d
   else Vgpr.mapExec exec d fun i =>
-    dst.write d[i] (mixedBf16Value dst flags (mode &&& aluClamp != 0) (mode &&& mixBf16C == 0)
+    dst.write d[i] (mixedBf16Value dst flags (mode &&& aluClamp != 0) (mode &&& mixBf16C != 0)
       (bf16Input a[i] mode)
       (bf16Input b[i] (mode >>> 1)) (bf16Input c[i] (mode >>> 2)))
 

@@ -403,6 +403,14 @@ def divFma64NaN (value x y z : Nat) (quietSnan : Bool) : Nat :=
   else if ieeeMag f value > inf then f.signMask + inf + f.quietMask
   else value
 
+/-- The FP64 FMA entry's host call (`fp64<Fma>` loose and round-to-nearest paths): binary-observed
+(G4), pinned e74d2436. The source writes `__builtin_fma(x, y, z)`; the binary calls `fma(B, A, C)`
+(`oracle/fma_argorder` re-checks it on a re-pin).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:214-216 @ e74d2436 -/
+def divFma64HostFma (x y z : Nat) : Nat :=
+  let f := Format.f64
+  (Host.fma f (BitVec.ofNat f.width y) (BitVec.ofNat f.width x) (BitVec.ofNat f.width z)).toNat
+
 /-- `fma_flush_tiny_f64`: a rounded `X * Y + Z` equal to the smallest normal becomes the zero of
 its sign when the exact sum is zero or, rounded to 53 bits with an unbounded exponent, below the
 smallest normal (`fma_tiny_f64`).
@@ -418,8 +426,9 @@ def divFma64FlushTiny (result x y z : Nat) (rounding : RoundingMode) : Nat :=
   else result
 
 /-- One lane of `fp64<Fma, Rdna3, false, true>` (scalar path): ABS/NEG sources, guest input
-flushing, host `fma` (a directed guest rounding of finite sources rounds the exact sum once,
-`fma_finite_f64`), `fp64_nan_priority<true>`, `fma_flush_tiny_f64` under output flushing or OMOD,
+flushing, host `fma` (`divFma64HostFma`; a directed guest rounding of finite sources rounds the
+exact sum once, `fma_finite_f64`), `fp64_nan_priority<true>`, `fma_flush_tiny_f64` under output
+flushing or OMOD,
 DX10_CLAMP_OFF, `fp64_output` (exponent-step OMOD with guest overflow, then CLAMP; equal to
 `float_output`), output flushing. `inst` already carries gfx11's OMOD gate.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fp64.cpp:189-224 @ e74d2436
@@ -446,8 +455,7 @@ def divFma64Lane (rdna3 : Bool) (flags inst : BitVec 64) (a b c : Nat) : Nat :=
       (round f opts (Exact.fma g.rounding (f.finiteValue (BitVec.ofNat f.width x))
         (f.finiteValue (BitVec.ofNat f.width y)) (f.finiteValue (BitVec.ofNat f.width z)))).bits.toNat
     else
-      (Host.fma f (BitVec.ofNat f.width y) (BitVec.ofNat f.width x)
-        (BitVec.ofNat f.width z)).toNat
+      divFma64HostFma x y z
   let value := divFma64NaN value x y z quietSnan
   let value :=
     if g.flushOut || omodField inst != 0 then divFma64FlushTiny value x y z g.rounding else value

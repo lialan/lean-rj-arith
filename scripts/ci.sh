@@ -67,6 +67,9 @@ mkdir -p build/oracle
 cc -O2 oracle/host_ieee/gen.c -o build/oracle/host_ieee -lm
 build/oracle/host_ieee 200000 > build/oracle/host_ieee.txt
 lake env lean --run oracle/host_ieee/check.lean build/oracle/host_ieee.txt
+# Host operand orders of the pinned library's fmaf/fma, `*` and `+` calls (gap G4) against the
+# binary-observed definitions of the FMA, mixed and division kernels.
+oracle/fma_argorder/check.sh
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).

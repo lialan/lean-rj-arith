@@ -112,12 +112,41 @@ def fmacDx9EntryWave64 (flags exec inst : BitVec 64) (d a b : Vgpr 64) :
   if inst &&& ~~~fmacDx9Known != 0 then throw .invalidFlags
   fmaEntryWave64 .gfx11 true flags exec inst d a b d
 
+/-! ## Host operand orders (gap G4)
+
+The loose and baseline paths call host `fmaf` and host `float` `*` and `+`, whose NaN result depends
+on the argument order the compiler emitted. Each order below is binary-observed (G4), pinned
+e74d2436: read from the pinned library at CPU level 0 (`oracle/fma_argorder` re-checks it on a
+re-pin).
+-/
+
+/-- FMAMK's loose host call: binary-observed (G4), pinned e74d2436. The source writes
+`__builtin_fmaf(x, k, y)`; the binary calls `fmaf(K, A, B)` (`oracle/fma_argorder` re-checks it on a
+re-pin).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:184-186 @ e74d2436 -/
+def fmamkHostFma (a k b : BitVec 32) : BitVec 32 := Host.fma .f32 k a b
+
+/-- FMAAK's loose host call: binary-observed (G4), pinned e74d2436: `fmaf(A, B, K)`
+(`oracle/fma_argorder` re-checks it on a re-pin).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:184-186 @ e74d2436 -/
+def fmaakHostFma (a b k : BitVec 32) : BitVec 32 := Host.fma .f32 a b k
+
+/-- The baseline product of separately rounded MAD: binary-observed (G4), pinned e74d2436: host
+`A * B` (`mulss` keeps A's NaN over B's) (`oracle/fma_argorder` re-checks it on a re-pin).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/separately_rounded_mad.cpp:48 @ e74d2436 -/
+def madHostProduct (x y : BitVec 32) : BitVec 32 := Host.mulF32 x y
+
+/-- The baseline sum of separately rounded MAD: binary-observed (G4), pinned e74d2436: host `P + C`
+(`addss` keeps the product's NaN over C's) (`oracle/fma_argorder` re-checks it on a re-pin).
+Upstream: emulation/rocjitsu/lib/arith/src/fp/separately_rounded_mad.cpp:51 @ e74d2436 -/
+def madHostSum (p z : BitVec 32) : BitVec 32 := Host.addF32 p z
+
 /-! ## Literal FMA (FMAMK, FMAAK) -/
 
 /-- One lane of `literal_fma_scalar<Operands, Rdna3>`: the literal K and both sources flushed
 under FLUSH_INPUT_DENORMALS (no source modifiers, OMOD or CLAMP); exact modes evaluate
-`fmaValueF32` (`A * K + B` for FMAMK, `A * B + K` for FMAAK), loose mode host `fmaf` with output
-flushing.
+`fmaValueF32` (`A * K + B` for FMAMK, `A * B + K` for FMAAK), loose mode host `fmaf`
+(`fmamkHostFma`, `fmaakHostFma`) with output flushing.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma.cpp:157-198 @ e74d2436 -/
 def literalFmaLane (mk : Bool) (t : Fp32Target) (flags : BitVec 64) (x y k : BitVec 32) :
     BitVec 32 :=
@@ -129,7 +158,7 @@ def literalFmaLane (mk : Bool) (t : Fp32Target) (flags : BitVec 64) (x y k : Bit
   if isExact flags then
     if mk then fmaValueF32 x k y g t else fmaValueF32 x y k g t
   else
-    let value := if mk then Host.fma .f32 k x y else Host.fma .f32 x y k
+    let value := if mk then fmamkHostFma x k y else fmaakHostFma x y k
     if g.flushOut then flushDenormF32 value else value
 
 /-- `literal_fma<Operands, Rdna3>`: validate (every instruction control is invalid; guest FP
@@ -195,11 +224,11 @@ def fmaLaneGfx12 (flags : BitVec 64) (x y z : BitVec 32) : BitVec 32 :=
   else fmaLooseLane x y z g 0 false
 
 /-- One lane of `fallback<Legacy>`: the product rounded and flushed, then the sum rounded and
-flushed, then OMOD (`scale_omod_f32_bits`) and CLAMP when either is set. At the baseline (CPU
-level 0 and ROUND 0) both steps are host `float` operations, `x * y` then `p + z` (x86 SSE NaN
-rule); otherwise two gfx12 FMA steps, `x * y + (±0)` (the zero has the product's sign) and
-`p * 1 + z`, with output-flush, DX10 and semantics controls replaced (strict in exact modes,
-loose otherwise) and input flushing forced.
+flushed, then OMOD (`scale_omod_f32_bits`) and CLAMP when either is set. At the baseline (CPU level
+0 and ROUND 0) both steps are host `float` operations, `x * y` then `p + z` (x86 SSE NaN rule,
+`madHostProduct` and `madHostSum`); otherwise two gfx12 FMA steps, `x * y + (±0)` (the zero has the
+product's sign) and `p * 1 + z`, with output-flush, DX10 and semantics controls replaced (strict in
+exact modes, loose otherwise) and input flushing forced.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/separately_rounded_mad.cpp:18-108 @ e74d2436 -/
 def madLane (legacy : Bool) (flags modifiers : BitVec 64) (a b c : BitVec 32) : BitVec 32 :=
   let g := GuestFp.ofFlags flags
@@ -207,8 +236,8 @@ def madLane (legacy : Bool) (flags modifiers : BitVec 64) (a b c : BitVec 32) : 
   let extra := (x ^^^ y) &&& 0x80000000
   let result :=
     if flags &&& (cpuLevelMask ||| fpRoundMask) == cpuBaseline then
-      let p := flushDenormF32 (Host.mulF32 x y)
-      Host.addF32 p z
+      let p := flushDenormF32 (madHostProduct x y)
+      madHostSum p z
     else
       let numeric := (flags &&& ~~~(fpDx10ClampOff ||| semanticsMask ||| fpFlushOutputDenormals)) |||
         (if isExact flags then semStrict else semLoose) ||| fpFlushInputDenormals
