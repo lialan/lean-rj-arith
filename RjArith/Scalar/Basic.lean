@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import Std.Tactic.BVDecide
+import RjArith.Core.Except
 import RjArith.Core.Flags
 import RjArith.Core.Frame
 
@@ -88,12 +89,11 @@ theorem out_exact_of_eq {outs : List (Output 0)} {m : MirrorOut} (h : out outs =
   subst h
   exact hx
 
-/-- Inversion of a successful `Except` bind. -/
+/-- Alias of `RjArith.Except.bind_eq_ok`, kept for callers of the old name. -/
+@[deprecated RjArith.Except.bind_eq_ok (since := "2026-12-07")]
 theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {y : β}
-    (h : (x >>= f) = .ok y) : ∃ a, x = .ok a ∧ f a = .ok y := by
-  cases x with
-  | error e => cases h
-  | ok a => exact ⟨a, rfl, h⟩
+    (h : (x >>= f) = .ok y) : ∃ a, x = .ok a ∧ f a = .ok y :=
+  Except.bind_eq_ok h
 
 /-- `scalar_peel m`: from `∀ f out, m f = .ok out → ∀ o ∈ out.outs, o.Exact`, peel every
 successful bind and branch of mirror `m` down to goals `∀ o ∈ outs, o.Exact` on the output lists
@@ -102,7 +102,7 @@ macro "scalar_peel " m:ident : tactic => `(tactic| (
   intro f out h
   unfold $m:ident at h
   repeat' (first
-    | (obtain ⟨_, _, h⟩ := RjArith.Scalar.bind_eq_ok h)
+    | (obtain ⟨_, _, h⟩ := RjArith.Except.bind_eq_ok h)
     | (split at h))
   all_goals refine RjArith.Scalar.out_exact_of_eq (Except.ok.inj h) ?_))
 
