@@ -5,7 +5,8 @@
 // (docs/vector-format.md). For each entry, each semantics mode 0, 1, 2, 3, 7 and each guest FP
 // combination of rounding (0..3), input flushing and output flushing, the per-lane input runs
 // through its whole space (lane-major across consecutive calls, full EXEC):
-//   a:16  the half of A that ALU_HIGH_A selects (the other half pseudo-random);
+//   a:16  the half of A that ALU_HIGH_A selects (the other half pseudo-random), swept once with
+//         ALU_HIGH_A clear and, when the entry accepts it, once with it set;
 //   a:8   every byte of A (byte k of lane value v is (v + 64 k) & 255);
 //   a:4   the low nibble of A (the other bits pseudo-random).
 // A combination with FP controls the entry rejects alone in mode 0 runs with CVT_SDWA when the
@@ -13,7 +14,9 @@
 // every other accepted instruction bit below bit 32 (inventory/db/entry_probe.jsonl
 // `accepted_controls["0"]`) is set with probability 1/4 and every other accepted flags bit
 // (FP16_OVFL, IEEE, DX10_CLAMP_OFF) with probability 1/2; the pre-call D and status words are
-// pseudo-random (std::minstd_rand high bits). Replay: `conversion_basic ENTRY | rjtest -`.
+// pseudo-random (std::minstd_rand high bits). Every eighth call is repeated with a pseudo-random
+// partial EXEC (EXEC 0 one time in 16) and fresh pre-call words.
+// Replay: `conversion_basic ENTRY | rjtest -`, or scripts/run_exhaustive.sh.
 // Usage: conversion_basic list | ENTRY | all
 #include "rj_arith/rj_arith.h"
 
@@ -158,12 +161,51 @@ static const uint64_t ROUND_SHIFT = 24, FLUSH_IN = 1u << 20, FLUSH_OUT = 1u << 2
 
 static long index_ = 0;
 
+// One call with pseudo-random pre-call D and status words, printed as a v1 record.
+static void call(const struct entry *e, uint64_t flags, uint64_t inst, uint64_t exec,
+                 const uint32_t *a) {
+  const int lanes = e->wave;
+  uint32_t d0[64], d[64];
+  for (int i = 0; i < lanes; ++i) d0[i] = d[i] = next32();
+  uint32_t status0 = next32(), status = status0;
+  uint32_t *dp[1] = {d};
+  const uint32_t *ap[1] = {a};
+  int rc;
+  if (lanes == 32)
+    rc = e->status ? ((w32s_fn)e->fn)(flags, (uint32_t)exec, inst, dp, ap, &status)
+                   : ((w32_fn)e->fn)(flags, (uint32_t)exec, inst, dp, ap);
+  else
+    rc = e->status ? ((w64s_fn)e->fn)(flags, exec, inst, dp, ap, &status)
+                   : ((w64_fn)e->fn)(flags, exec, inst, dp, ap);
+  printf("{\"v\":1,\"entry\":\"%s\",\"flags\":\"0x%" PRIx64 "\",", e->name, flags);
+  if (!e->mode_param) printf("\"instruction_flags\":\"0x%" PRIx64 "\",", inst);
+  printf("\"exec\":\"0x%" PRIx64 "\",\"in\":{", exec);
+  if (e->mode_param) printf("\"mode\":\"0x%" PRIx64 "\",", inst);
+  words("d", d0, lanes);
+  printf(",");
+  words("a", a, lanes);
+  if (e->status) printf(",\"%s\":\"0x%" PRIx32 "\"", e->status, status0);
+  printf("},\"out\":{\"rc\":%d", rc);
+  if (rc == 0) {
+    printf(",");
+    words("d", d, lanes);
+    if (e->status) printf(",\"%s\":\"0x%" PRIx32 "\"", e->status, status);
+  }
+  printf("},\"src\":{\"generator\":\"oracle/exhaustive/conversion_basic.c\",\"seed\":1,"
+         "\"index\":%ld}}\n",
+         index_++);
+}
+
 static void run(const struct entry *e) {
   static const uint64_t modes[] = {0, 1, 2, 3, 7};
   const int lanes = e->wave;
-  const uint64_t exec = lanes == 32 ? UINT32_MAX : UINT64_MAX;
+  const uint64_t full = lanes == 32 ? UINT32_MAX : UINT64_MAX;
   const uint32_t space = 1u << e->bits;
   const uint64_t fp_fields = (3ull << ROUND_SHIFT) | FLUSH_IN | FLUSH_OUT;
+  // A 16-bit source sweeps the low half, then (when ALU_HIGH_A is accepted) the high half.
+  const int halves = e->bits == 16 && (e->inst & HIGH_A) ? 2 : 1;
+  const uint32_t random_inst = halves == 2 ? e->inst & ~(uint32_t)HIGH_A : e->inst;
+  long calls = 0;
   for (int m = 0; m < 5; ++m) {
     for (int c = 0; c < 16; ++c) {
       const uint64_t fp = ((uint64_t)(c & 3) << ROUND_SHIFT) | (c & 4 ? FLUSH_IN : 0) |
@@ -173,52 +215,31 @@ static void run(const struct entry *e) {
         if (!(e->inst & SDWA)) continue;
         forced = SDWA;
       }
-      for (uint32_t base = 0; base < space; base += (uint32_t)lanes) {
-        uint64_t inst = forced;
-        for (int b = 0; b < 32; ++b)
-          if ((e->inst >> b & 1) && next32() % 4 == 0) inst |= 1ull << b;
-        uint64_t flags = modes[m] << 16 | fp;
-        const uint64_t other = e->flags & ~fp_fields;
-        for (int b = 0; b < 32; ++b)
-          if ((other >> b & 1) && next32() % 2 == 0) flags |= 1ull << b;
-        uint32_t a[64], d0[64], d[64];
-        for (int i = 0; i < lanes; ++i) {
-          uint32_t v = (base + (uint32_t)i) % space, r = next32();
-          if (e->bits == 16)
-            a[i] = inst & HIGH_A ? (v << 16) | (r & 0xffff) : (r & 0xffff0000u) | v;
-          else if (e->bits == 8)
-            a[i] = v | ((v + 64) & 255) << 8 | ((v + 128) & 255) << 16 | ((v + 192) & 255) << 24;
-          else
-            a[i] = (r & ~15u) | v;
-          d0[i] = d[i] = next32();
+      for (int h = 0; h < halves; ++h) {
+        for (uint32_t base = 0; base < space; base += (uint32_t)lanes) {
+          uint64_t inst = forced | (h ? HIGH_A : 0);
+          for (int b = 0; b < 32; ++b)
+            if ((random_inst >> b & 1) && next32() % 4 == 0) inst |= 1ull << b;
+          uint64_t flags = modes[m] << 16 | fp;
+          const uint64_t other = e->flags & ~fp_fields;
+          for (int b = 0; b < 32; ++b)
+            if ((other >> b & 1) && next32() % 2 == 0) flags |= 1ull << b;
+          uint32_t a[64];
+          for (int i = 0; i < lanes; ++i) {
+            uint32_t v = (base + (uint32_t)i) % space, r = next32();
+            if (e->bits == 16)
+              a[i] = inst & HIGH_A ? (v << 16) | (r & 0xffff) : (r & 0xffff0000u) | v;
+            else if (e->bits == 8)
+              a[i] = v | ((v + 64) & 255) << 8 | ((v + 128) & 255) << 16 | ((v + 192) & 255) << 24;
+            else
+              a[i] = (r & ~15u) | v;
+          }
+          call(e, flags, inst, full, a);
+          if (++calls % 8 == 0) {
+            uint64_t exec = (uint64_t)next32() << 32 | next32();
+            call(e, flags, inst, next32() % 16 == 0 ? 0 : exec & full, a);
+          }
         }
-        uint32_t status0 = next32(), status = status0;
-        uint32_t *dp[1] = {d};
-        const uint32_t *ap[1] = {a};
-        int rc;
-        if (lanes == 32)
-          rc = e->status ? ((w32s_fn)e->fn)(flags, (uint32_t)exec, inst, dp, ap, &status)
-                         : ((w32_fn)e->fn)(flags, (uint32_t)exec, inst, dp, ap);
-        else
-          rc = e->status ? ((w64s_fn)e->fn)(flags, exec, inst, dp, ap, &status)
-                         : ((w64_fn)e->fn)(flags, exec, inst, dp, ap);
-        printf("{\"v\":1,\"entry\":\"%s\",\"flags\":\"0x%" PRIx64 "\",", e->name, flags);
-        if (!e->mode_param) printf("\"instruction_flags\":\"0x%" PRIx64 "\",", inst);
-        printf("\"exec\":\"0x%" PRIx64 "\",\"in\":{", exec);
-        if (e->mode_param) printf("\"mode\":\"0x%" PRIx64 "\",", inst);
-        words("d", d0, lanes);
-        printf(",");
-        words("a", a, lanes);
-        if (e->status) printf(",\"%s\":\"0x%" PRIx32 "\"", e->status, status0);
-        printf("},\"out\":{\"rc\":%d", rc);
-        if (rc == 0) {
-          printf(",");
-          words("d", d, lanes);
-          if (e->status) printf(",\"%s\":\"0x%" PRIx32 "\"", e->status, status);
-        }
-        printf("},\"src\":{\"generator\":\"oracle/exhaustive/conversion_basic.c\",\"seed\":1,"
-               "\"index\":%ld}}\n",
-               index_++);
       }
     }
   }
