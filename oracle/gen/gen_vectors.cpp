@@ -290,8 +290,9 @@ void setup_memory() {
 // triangles of their nodes. Every value stays inside the contract of rj_arith_graphics.h and
 // image_footprint.h: control fields in their decoded ranges with max_lod >= min_lod and
 // first_level <= last_level (clamp bounds an ordered interval, image_lod_scalar.h), tie
-// directions -1/0/+1 (rocjitsu image_cube.h produces no others), node records of at least 64
-// bytes and of 128 bytes for Box32 lanes, every fetched record inside the node buffer.
+// directions -1/0/+1 (rocjitsu image_cube.h produces no others) and only on two-dimensional
+// footprints (cube unfolding, "otherwise zero"), node records of at least 64 bytes and of 128
+// bytes for Box32 lanes, every fetched record inside the node buffer.
 //   GE_LOD_SPECIAL    gradients per component from special doubles (signed zeros, NaNs with
 //                     payloads, infinities, FP64 and FP32 subnormals and extremes, 2^128), the
 //                     probe's fixed8 values, random bit patterns, wide-exponent values and FP32
@@ -301,7 +302,7 @@ void setup_memory() {
 //                     quantization grid of its exponent: half-unit ties, the 2047 saturation,
 //                     equal and zero magnitudes, neighbouring exponents across coordinates;
 //                     extents whose 10-bit multipliers make the signed extent products tie;
-//                     random tie directions
+//                     random tie directions; two-dimensional in three calls of four
 //   GE_LOD_CONTROLS   every control at or next to its range ends (extents, bias -32 and
 //                     8191/256, min/max/resident LOD 0 and 4095/256, min_lod = max_lod, levels 0
 //                     and 15, anisotropy, mip filter, perf_mip/perf_mod), with zero, tiny, huge
@@ -565,6 +566,7 @@ void ge_lod(int set) {
     for (uint32_t &x : GE.lod.extents) {
       if (ge_chance(3, 4)) x = ge_pick(TIE_EXTENTS);
     }
+    if (ge_chance(3, 4)) GE.lod.dimensions = 2; // the cube footprints, which take directions
     break;
   case GE_LOD_CONTROLS:
     ge_edge_controls(GE.lod);
@@ -583,6 +585,11 @@ void ge_lod(int set) {
     }
     break;
   }
+  }
+  // Tie directions are cube unfolding directions, zero otherwise (image_footprint.h); a cube
+  // footprint is two-dimensional.
+  if (GE.lod.dimensions != 2) {
+    for (auto &g : GE.grad) memset(g.rounding, 0, sizeof g.rounding);
   }
 }
 
