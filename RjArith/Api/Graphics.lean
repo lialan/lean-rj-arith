@@ -22,8 +22,11 @@ lanes of a binary32 destination are free on calls that run a loose model (`loose
 and mode 1 of the loose-only entries (their strict mode is rejected, so every mode-1 call
 qualifies). Every other call is bit-exact: the exact modes and Compatibility run integer or
 exact models (Compatibility of the loose-only MULLIT entries runs the exact model, not the
-loose one). The unqualified gfx10 `P1`/`P2` interpolation entries are free in mode 0 only: the
-inventory records their mode 1 and Compatibility as `unknown` (`closure-differs`). A binary16
+loose one). The unqualified gfx10 `P1`/`P2` interpolation entries are loose-only as well: their
+strict mode is rejected for every call (`loose_only`, `interp_gfx10.cpp:90-95`), so mode 1 is
+NaN-free although the inventory records it as `unknown` (`closure-differs`: CPU level 0 forwards
+it to the bit-exact mixed FMA model, `interp_gfx10.cpp:242-251`, while the x86-64-v3/v4 paths run
+loose kernels, `:165-172`); their Compatibility stays bit-exact. A binary16
 destination half (`V_INTERP_P2_F16_F32`, gfx10 `V_INTERP_P2_F16`) frees only the half HIGH_D
 selects; the other half is preserved and exact. GET_LOD and BVH are loose-only and every mode
 they accept (0, 1 and 7) runs the loose model, so every successful call is NaN-free: both GET_LOD
@@ -95,21 +98,26 @@ def f16HalfOut {n : Nat} (name : String) (free high : Bool) (exec : BitVec n) (d
              else Freedom.exact }
 
 /-- The result of an interpolation entry: binary32 `d`, or (`halfOut`) the binary16 half of `d`
-that HIGH_D of the instruction flags selects; free on loose calls.
+that HIGH_D of the instruction flags selects; free on loose calls (`looseCall flags lenient`:
+`lenient` for the loose-only unqualified gfx10 `P1`/`P2` entries, whose mode 1 is NaN-free).
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:88-90 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:223-226 @ e74d2436 -/
-def interpOut {n : Nat} (halfOut : Bool) (flags inst : BitVec 64) (exec : BitVec n) (d : Vgpr n) :
-    MirrorOut :=
-  if halfOut then ⟨n, [f16HalfOut "d" (looseCall flags) (inst &&& aluHighD != 0) exec d]⟩
-  else vop3Out flags exec d
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:223-226 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:90-95 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:165-172 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:242-251 @ e74d2436 -/
+def interpOut {n : Nat} (halfOut lenient : Bool) (flags inst : BitVec 64) (exec : BitVec n)
+    (d : Vgpr n) : MirrorOut :=
+  if halfOut then ⟨n, [f16HalfOut "d" (looseCall flags lenient) (inst &&& aluHighD != 0) exec d]⟩
+  else ⟨n, [f32Out "d" (looseCall flags lenient) exec d]⟩
 
-/-- The mirror of an interpolation entry of `n` lanes (`halfOut`: a binary16 destination half).
+/-- The mirror of an interpolation entry of `n` lanes (`halfOut`: a binary16 destination half;
+`lenient`: mode 1 is NaN-free, `interpOut`).
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp32.cpp:108-120 @ e74d2436 -/
-def interpMirror (n : Nat) (halfOut : Bool) (k : Kernel3 n) : Mirror := fun f => do
+def interpMirror (n : Nat) (halfOut lenient : Bool) (k : Kernel3 n) : Mirror := fun f => do
   let exec ← f.exec n
   let inst ← f.instructionFlags
   let d ← k f.flags inst exec (← f.vgpr "d" n) (← f.vgpr "a" n) (← f.vgpr "b" n) (← f.vgpr "c" n)
-  return interpOut halfOut f.flags inst exec d
+  return interpOut halfOut lenient f.flags inst exec d
 
 /-- The mirror of a gfx10 `V_INTERP_MOV_F32` entry of `n` lanes: B and C (absent from the frame)
 are never read, so the kernel gets zero registers for them.
@@ -356,62 +364,62 @@ def rj_arith_v_mullit_f32_w64_gfx1150 : Mirror := mullitMirror 64 "excp_flag_use
 /-- `V_INTERP_P10_F32`, RDNA3/RDNA4, Wave32 (`interp32Entry false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp32.cpp:108-120 @ e74d2436 -/
 def rj_arith_v_interp_p10_f32_w32 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interp32Entry false)
+  interpMirror 32 false false (Amdgpu.Graphics.interp32Entry false)
 
 /-- `V_INTERP_P2_F32`, RDNA3/RDNA4, Wave32 (`interp32Entry true`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp32.cpp:123-135 @ e74d2436 -/
 def rj_arith_v_interp_p2_f32_w32 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interp32Entry true)
+  interpMirror 32 false false (Amdgpu.Graphics.interp32Entry true)
 
 /-- `V_INTERP_P10_F32`, RDNA3/RDNA4, Wave64 (`interp32EntryWave64 false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp32.cpp:138-150 @ e74d2436 -/
 def rj_arith_v_interp_p10_f32_w64 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interp32EntryWave64 false)
+  interpMirror 64 false false (Amdgpu.Graphics.interp32EntryWave64 false)
 
 /-- `V_INTERP_P2_F32`, RDNA3/RDNA4, Wave64 (`interp32EntryWave64 true`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp32.cpp:153-165 @ e74d2436 -/
 def rj_arith_v_interp_p2_f32_w64 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interp32EntryWave64 true)
+  interpMirror 64 false false (Amdgpu.Graphics.interp32EntryWave64 true)
 
 /-- `V_INTERP_P10_F16_F32`, RDNA3/RDNA4, Wave32 (`interp16Entry false false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:217-230 @ e74d2436 -/
 def rj_arith_v_interp_p10_f16_f32_w32 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interp16Entry false false)
+  interpMirror 32 false false (Amdgpu.Graphics.interp16Entry false false)
 
 /-- `V_INTERP_P2_F16_F32`, RDNA3/RDNA4, Wave32 (`interp16Entry true false`): the binary16 half of `d` that HIGH_D selects.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:233-245 @ e74d2436 -/
 def rj_arith_v_interp_p2_f16_f32_w32 : Mirror :=
-  interpMirror 32 true (Amdgpu.Graphics.interp16Entry true false)
+  interpMirror 32 true false (Amdgpu.Graphics.interp16Entry true false)
 
 /-- `V_INTERP_P10_RTZ_F16_F32`, RDNA3/RDNA4, Wave32 (`interp16Entry false true`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:248-261 @ e74d2436 -/
 def rj_arith_v_interp_p10_rtz_f16_f32_w32 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interp16Entry false true)
+  interpMirror 32 false false (Amdgpu.Graphics.interp16Entry false true)
 
 /-- `V_INTERP_P2_RTZ_F16_F32`, RDNA3/RDNA4, Wave32 (`interp16Entry true true`): the binary16 half of `d` that HIGH_D selects.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:264-277 @ e74d2436 -/
 def rj_arith_v_interp_p2_rtz_f16_f32_w32 : Mirror :=
-  interpMirror 32 true (Amdgpu.Graphics.interp16Entry true true)
+  interpMirror 32 true false (Amdgpu.Graphics.interp16Entry true true)
 
 /-- `V_INTERP_P10_F16_F32`, RDNA3/RDNA4, Wave64 (`interp16EntryWave64 false false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:280-293 @ e74d2436 -/
 def rj_arith_v_interp_p10_f16_f32_w64 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interp16EntryWave64 false false)
+  interpMirror 64 false false (Amdgpu.Graphics.interp16EntryWave64 false false)
 
 /-- `V_INTERP_P2_F16_F32`, RDNA3/RDNA4, Wave64 (`interp16EntryWave64 true false`): the binary16 half of `d` that HIGH_D selects.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:296-308 @ e74d2436 -/
 def rj_arith_v_interp_p2_f16_f32_w64 : Mirror :=
-  interpMirror 64 true (Amdgpu.Graphics.interp16EntryWave64 true false)
+  interpMirror 64 true false (Amdgpu.Graphics.interp16EntryWave64 true false)
 
 /-- `V_INTERP_P10_RTZ_F16_F32`, RDNA3/RDNA4, Wave64 (`interp16EntryWave64 false true`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:311-324 @ e74d2436 -/
 def rj_arith_v_interp_p10_rtz_f16_f32_w64 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interp16EntryWave64 false true)
+  interpMirror 64 false false (Amdgpu.Graphics.interp16EntryWave64 false true)
 
 /-- `V_INTERP_P2_RTZ_F16_F32`, RDNA3/RDNA4, Wave64 (`interp16EntryWave64 true true`): the binary16 half of `d` that HIGH_D selects.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp16.cpp:327-340 @ e74d2436 -/
 def rj_arith_v_interp_p2_rtz_f16_f32_w64 : Mirror :=
-  interpMirror 64 true (Amdgpu.Graphics.interp16EntryWave64 true true)
+  interpMirror 64 true false (Amdgpu.Graphics.interp16EntryWave64 true true)
 
 /-- `V_INTERP_MOV_F32`, gfx10, Wave32 (`interpGfx10Entry .mov true false`): binary32 `d`; B and C are not read.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:331-337 @ e74d2436 -/
@@ -423,95 +431,95 @@ Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:339-345 @ e
 def rj_arith_v_interp_mov_f32_w64_gfx10 : Mirror :=
   interpMovMirror 64 (Amdgpu.Graphics.interpGfx10EntryWave64 .mov true false)
 
-/-- `V_INTERP_P1_F32`, gfx10 unqualified (loose-only), Wave32 (`interpGfx10Entry .p1 false false`): binary32 `d`.
+/-- `V_INTERP_P1_F32`, gfx10 unqualified (loose-only; mode 1 NaN-free), Wave32 (`interpGfx10Entry .p1 false false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:347-353 @ e74d2436 -/
 def rj_arith_v_interp_p1_f32_w32_gfx10 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interpGfx10Entry .p1 false false)
+  interpMirror 32 false true (Amdgpu.Graphics.interpGfx10Entry .p1 false false)
 
-/-- `V_INTERP_P1_F32`, gfx10 unqualified (loose-only), Wave64 (`interpGfx10EntryWave64 .p1 false false`): binary32 `d`.
+/-- `V_INTERP_P1_F32`, gfx10 unqualified (loose-only; mode 1 NaN-free), Wave64 (`interpGfx10EntryWave64 .p1 false false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:355-361 @ e74d2436 -/
 def rj_arith_v_interp_p1_f32_w64_gfx10 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interpGfx10EntryWave64 .p1 false false)
+  interpMirror 64 false true (Amdgpu.Graphics.interpGfx10EntryWave64 .p1 false false)
 
-/-- `V_INTERP_P2_F32`, gfx10 unqualified (loose-only), Wave32 (`interpGfx10Entry .p2 false false`): binary32 `d`.
+/-- `V_INTERP_P2_F32`, gfx10 unqualified (loose-only; mode 1 NaN-free), Wave32 (`interpGfx10Entry .p2 false false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:363-369 @ e74d2436 -/
 def rj_arith_v_interp_p2_f32_w32_gfx10 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interpGfx10Entry .p2 false false)
+  interpMirror 32 false true (Amdgpu.Graphics.interpGfx10Entry .p2 false false)
 
-/-- `V_INTERP_P2_F32`, gfx10 unqualified (loose-only), Wave64 (`interpGfx10EntryWave64 .p2 false false`): binary32 `d`.
+/-- `V_INTERP_P2_F32`, gfx10 unqualified (loose-only; mode 1 NaN-free), Wave64 (`interpGfx10EntryWave64 .p2 false false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:371-377 @ e74d2436 -/
 def rj_arith_v_interp_p2_f32_w64_gfx10 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interpGfx10EntryWave64 .p2 false false)
+  interpMirror 64 false true (Amdgpu.Graphics.interpGfx10EntryWave64 .p2 false false)
 
 /-- `V_INTERP_P1_F32`, gfx1010 (unfused), Wave32 (`interpGfx10Entry .p1 true true`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:379-385 @ e74d2436 -/
 def rj_arith_v_interp_p1_f32_w32_gfx1010 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interpGfx10Entry .p1 true true)
+  interpMirror 32 false false (Amdgpu.Graphics.interpGfx10Entry .p1 true true)
 
 /-- `V_INTERP_P1_F32`, gfx1010 (unfused), Wave64 (`interpGfx10EntryWave64 .p1 true true`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:387-393 @ e74d2436 -/
 def rj_arith_v_interp_p1_f32_w64_gfx1010 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interpGfx10EntryWave64 .p1 true true)
+  interpMirror 64 false false (Amdgpu.Graphics.interpGfx10EntryWave64 .p1 true true)
 
 /-- `V_INTERP_P2_F32`, gfx1010 (unfused), Wave32 (`interpGfx10Entry .p2 true true`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:395-401 @ e74d2436 -/
 def rj_arith_v_interp_p2_f32_w32_gfx1010 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interpGfx10Entry .p2 true true)
+  interpMirror 32 false false (Amdgpu.Graphics.interpGfx10Entry .p2 true true)
 
 /-- `V_INTERP_P2_F32`, gfx1010 (unfused), Wave64 (`interpGfx10EntryWave64 .p2 true true`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:403-409 @ e74d2436 -/
 def rj_arith_v_interp_p2_f32_w64_gfx1010 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interpGfx10EntryWave64 .p2 true true)
+  interpMirror 64 false false (Amdgpu.Graphics.interpGfx10EntryWave64 .p2 true true)
 
 /-- `V_INTERP_P1_F32`, gfx1030, Wave32 (`interpGfx10Entry .p1 true false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:411-417 @ e74d2436 -/
 def rj_arith_v_interp_p1_f32_w32_gfx1030 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interpGfx10Entry .p1 true false)
+  interpMirror 32 false false (Amdgpu.Graphics.interpGfx10Entry .p1 true false)
 
 /-- `V_INTERP_P1_F32`, gfx1030, Wave64 (`interpGfx10EntryWave64 .p1 true false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:419-425 @ e74d2436 -/
 def rj_arith_v_interp_p1_f32_w64_gfx1030 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interpGfx10EntryWave64 .p1 true false)
+  interpMirror 64 false false (Amdgpu.Graphics.interpGfx10EntryWave64 .p1 true false)
 
 /-- `V_INTERP_P2_F32`, gfx1030, Wave32 (`interpGfx10Entry .p2 true false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:427-433 @ e74d2436 -/
 def rj_arith_v_interp_p2_f32_w32_gfx1030 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interpGfx10Entry .p2 true false)
+  interpMirror 32 false false (Amdgpu.Graphics.interpGfx10Entry .p2 true false)
 
 /-- `V_INTERP_P2_F32`, gfx1030, Wave64 (`interpGfx10EntryWave64 .p2 true false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:435-441 @ e74d2436 -/
 def rj_arith_v_interp_p2_f32_w64_gfx1030 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interpGfx10EntryWave64 .p2 true false)
+  interpMirror 64 false false (Amdgpu.Graphics.interpGfx10EntryWave64 .p2 true false)
 
 /-- `V_INTERP_P1LL_F16`, gfx10, Wave32 (`interpGfx10Entry .p1ll true false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:443-449 @ e74d2436 -/
 def rj_arith_v_interp_p1ll_f16_w32_gfx10 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interpGfx10Entry .p1ll true false)
+  interpMirror 32 false false (Amdgpu.Graphics.interpGfx10Entry .p1ll true false)
 
 /-- `V_INTERP_P1LL_F16`, gfx10, Wave64 (`interpGfx10EntryWave64 .p1ll true false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:451-457 @ e74d2436 -/
 def rj_arith_v_interp_p1ll_f16_w64_gfx10 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interpGfx10EntryWave64 .p1ll true false)
+  interpMirror 64 false false (Amdgpu.Graphics.interpGfx10EntryWave64 .p1ll true false)
 
 /-- `V_INTERP_P1LV_F16`, gfx10, Wave32 (`interpGfx10Entry .p1lv true false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:459-465 @ e74d2436 -/
 def rj_arith_v_interp_p1lv_f16_w32_gfx10 : Mirror :=
-  interpMirror 32 false (Amdgpu.Graphics.interpGfx10Entry .p1lv true false)
+  interpMirror 32 false false (Amdgpu.Graphics.interpGfx10Entry .p1lv true false)
 
 /-- `V_INTERP_P1LV_F16`, gfx10, Wave64 (`interpGfx10EntryWave64 .p1lv true false`): binary32 `d`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:467-473 @ e74d2436 -/
 def rj_arith_v_interp_p1lv_f16_w64_gfx10 : Mirror :=
-  interpMirror 64 false (Amdgpu.Graphics.interpGfx10EntryWave64 .p1lv true false)
+  interpMirror 64 false false (Amdgpu.Graphics.interpGfx10EntryWave64 .p1lv true false)
 
 /-- `V_INTERP_P2_F16`, gfx10, Wave32 (`interpGfx10Entry .p2Half true false`): the binary16 half of `d` that HIGH_D selects.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:475-481 @ e74d2436 -/
 def rj_arith_v_interp_p2_f16_w32_gfx10 : Mirror :=
-  interpMirror 32 true (Amdgpu.Graphics.interpGfx10Entry .p2Half true false)
+  interpMirror 32 true false (Amdgpu.Graphics.interpGfx10Entry .p2Half true false)
 
 /-- `V_INTERP_P2_F16`, gfx10, Wave64 (`interpGfx10EntryWave64 .p2Half true false`): the binary16 half of `d` that HIGH_D selects.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/interp_gfx10.cpp:483-489 @ e74d2436 -/
 def rj_arith_v_interp_p2_f16_w64_gfx10 : Mirror :=
-  interpMirror 64 true (Amdgpu.Graphics.interpGfx10EntryWave64 .p2Half true false)
+  interpMirror 64 true false (Amdgpu.Graphics.interpGfx10EntryWave64 .p2Half true false)
 
 /-! ## Level of detail (`image_lod.cpp`) -/
 
@@ -732,73 +740,73 @@ theorem rj_arith_v_mullit_f32_w64_gfx1150_eq (flags inst : BitVec 64) (exec : Bi
 theorem rj_arith_v_interp_p10_f32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p10_f32_w32 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interp32Entry false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interp32Entry false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p10_f32_w32, interpMirror]
 
 theorem rj_arith_v_interp_p2_f32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p2_f32_w32 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interp32Entry true flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interp32Entry true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f32_w32, interpMirror]
 
 theorem rj_arith_v_interp_p10_f32_w64_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p10_f32_w64 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interp32EntryWave64 false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interp32EntryWave64 false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p10_f32_w64, interpMirror]
 
 theorem rj_arith_v_interp_p2_f32_w64_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p2_f32_w64 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interp32EntryWave64 true flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interp32EntryWave64 true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f32_w64, interpMirror]
 
 theorem rj_arith_v_interp_p10_f16_f32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p10_f16_f32_w32 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interp16Entry false false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interp16Entry false false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p10_f16_f32_w32, interpMirror]
 
 theorem rj_arith_v_interp_p2_f16_f32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p2_f16_f32_w32 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut true flags inst exec <$> Amdgpu.Graphics.interp16Entry true false flags inst exec d a b c := by
+      interpOut true false flags inst exec <$> Amdgpu.Graphics.interp16Entry true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f16_f32_w32, interpMirror]
 
 theorem rj_arith_v_interp_p10_rtz_f16_f32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p10_rtz_f16_f32_w32 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interp16Entry false true flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interp16Entry false true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p10_rtz_f16_f32_w32, interpMirror]
 
 theorem rj_arith_v_interp_p2_rtz_f16_f32_w32_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p2_rtz_f16_f32_w32 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut true flags inst exec <$> Amdgpu.Graphics.interp16Entry true true flags inst exec d a b c := by
+      interpOut true false flags inst exec <$> Amdgpu.Graphics.interp16Entry true true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_rtz_f16_f32_w32, interpMirror]
 
 theorem rj_arith_v_interp_p10_f16_f32_w64_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p10_f16_f32_w64 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interp16EntryWave64 false false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interp16EntryWave64 false false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p10_f16_f32_w64, interpMirror]
 
 theorem rj_arith_v_interp_p2_f16_f32_w64_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p2_f16_f32_w64 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut true flags inst exec <$> Amdgpu.Graphics.interp16EntryWave64 true false flags inst exec d a b c := by
+      interpOut true false flags inst exec <$> Amdgpu.Graphics.interp16EntryWave64 true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f16_f32_w64, interpMirror]
 
 theorem rj_arith_v_interp_p10_rtz_f16_f32_w64_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p10_rtz_f16_f32_w64 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interp16EntryWave64 false true flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interp16EntryWave64 false true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p10_rtz_f16_f32_w64, interpMirror]
 
 theorem rj_arith_v_interp_p2_rtz_f16_f32_w64_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p2_rtz_f16_f32_w64 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut true flags inst exec <$> Amdgpu.Graphics.interp16EntryWave64 true true flags inst exec d a b c := by
+      interpOut true false flags inst exec <$> Amdgpu.Graphics.interp16EntryWave64 true true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_rtz_f16_f32_w64, interpMirror]
 
 theorem rj_arith_v_interp_mov_f32_w32_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a : Vgpr 32) :
@@ -818,109 +826,109 @@ theorem rj_arith_v_interp_mov_f32_w64_gfx10_eq (flags inst : BitVec 64) (exec : 
 theorem rj_arith_v_interp_p1_f32_w32_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p1_f32_w32_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1 false false flags inst exec d a b c := by
+      interpOut false true flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1 false false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1_f32_w32_gfx10, interpMirror]
 
 theorem rj_arith_v_interp_p1_f32_w64_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p1_f32_w64_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1 false false flags inst exec d a b c := by
+      interpOut false true flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1 false false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1_f32_w64_gfx10, interpMirror]
 
 theorem rj_arith_v_interp_p2_f32_w32_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p2_f32_w32_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p2 false false flags inst exec d a b c := by
+      interpOut false true flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p2 false false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f32_w32_gfx10, interpMirror]
 
 theorem rj_arith_v_interp_p2_f32_w64_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p2_f32_w64_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p2 false false flags inst exec d a b c := by
+      interpOut false true flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p2 false false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f32_w64_gfx10, interpMirror]
 
 theorem rj_arith_v_interp_p1_f32_w32_gfx1010_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p1_f32_w32_gfx1010 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1 true true flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1 true true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1_f32_w32_gfx1010, interpMirror]
 
 theorem rj_arith_v_interp_p1_f32_w64_gfx1010_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p1_f32_w64_gfx1010 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1 true true flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1 true true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1_f32_w64_gfx1010, interpMirror]
 
 theorem rj_arith_v_interp_p2_f32_w32_gfx1010_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p2_f32_w32_gfx1010 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p2 true true flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p2 true true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f32_w32_gfx1010, interpMirror]
 
 theorem rj_arith_v_interp_p2_f32_w64_gfx1010_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p2_f32_w64_gfx1010 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p2 true true flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p2 true true flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f32_w64_gfx1010, interpMirror]
 
 theorem rj_arith_v_interp_p1_f32_w32_gfx1030_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p1_f32_w32_gfx1030 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1 true false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1 true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1_f32_w32_gfx1030, interpMirror]
 
 theorem rj_arith_v_interp_p1_f32_w64_gfx1030_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p1_f32_w64_gfx1030 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1 true false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1 true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1_f32_w64_gfx1030, interpMirror]
 
 theorem rj_arith_v_interp_p2_f32_w32_gfx1030_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p2_f32_w32_gfx1030 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p2 true false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p2 true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f32_w32_gfx1030, interpMirror]
 
 theorem rj_arith_v_interp_p2_f32_w64_gfx1030_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p2_f32_w64_gfx1030 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p2 true false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p2 true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f32_w64_gfx1030, interpMirror]
 
 theorem rj_arith_v_interp_p1ll_f16_w32_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p1ll_f16_w32_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1ll true false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1ll true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1ll_f16_w32_gfx10, interpMirror]
 
 theorem rj_arith_v_interp_p1ll_f16_w64_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p1ll_f16_w64_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1ll true false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1ll true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1ll_f16_w64_gfx10, interpMirror]
 
 theorem rj_arith_v_interp_p1lv_f16_w32_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p1lv_f16_w32_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1lv true false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p1lv true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1lv_f16_w32_gfx10, interpMirror]
 
 theorem rj_arith_v_interp_p1lv_f16_w64_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p1lv_f16_w64_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1lv true false flags inst exec d a b c := by
+      interpOut false false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p1lv true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p1lv_f16_w64_gfx10, interpMirror]
 
 theorem rj_arith_v_interp_p2_f16_w32_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 32) (d a b c : Vgpr 32) :
     rj_arith_v_interp_p2_f16_w32_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut true flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p2Half true false flags inst exec d a b c := by
+      interpOut true false flags inst exec <$> Amdgpu.Graphics.interpGfx10Entry .p2Half true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f16_w32_gfx10, interpMirror]
 
 theorem rj_arith_v_interp_p2_f16_w64_gfx10_eq (flags inst : BitVec 64) (exec : BitVec 64) (d a b c : Vgpr 64) :
     rj_arith_v_interp_p2_f16_w64_gfx10 (.complete flags (some inst) (some exec.toNat)
       [("d", .ofVgpr d), ("a", .ofVgpr a), ("b", .ofVgpr b), ("c", .ofVgpr c)]) =
-      interpOut true flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p2Half true false flags inst exec d a b c := by
+      interpOut true false flags inst exec <$> Amdgpu.Graphics.interpGfx10EntryWave64 .p2Half true false flags inst exec d a b c := by
   frame_simp [rj_arith_v_interp_p2_f16_w64_gfx10, interpMirror]
 
 theorem rj_arith_image_get_lod_w32_eq : rj_arith_image_get_lod_w32 = lodMirror 32 false := rfl
