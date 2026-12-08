@@ -35,6 +35,8 @@ python3 -I tools/tests/test_compare_fp_arch_mirrors.py
 python3 -I tools/tests/test_scalar_int_mirrors.py
 python3 -I tools/tests/test_math_unary_mirrors.py
 python3 -I tools/tests/test_math_b_mirrors.py
+python3 -I tools/tests/test_wmma1250_mirrors.py
+python3 -I tools/gen/wmma1250_mirrors.py "$RJ" --check
 python3 -I tools/tests/test_rjtest_scalar_int.py
 python3 -I tools/tests/test_gen_integer_matrix.py
 python3 -I tools/tests/test_fp_misc_mirrors.py
