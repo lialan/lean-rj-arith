@@ -6,7 +6,7 @@ import RjArith.Int.Bitop3
 # Dual-issue (VOPD) lane kernels
 
 Almost every entry point of `src/dual/` forwards one decoded VOPD slot to the ordinary Wave32
-entry point (`RjArith.Api.Dual`, builders in `RjArith/Api/DualMirror.lean`). Three bodies compute
+entry point (`RjArith.Api.Dual`, builders in `RjArith/Api/DualMirror.lean`). Two bodies compute
 something of their own, and their lane functions are here:
 
 - gfx12 `V_DUAL_MUL_F32` in Compatibility (`dual.cpp:142-180`): the ordinary gfx12 MUL runs on
@@ -15,9 +15,11 @@ something of their own, and their lane functions are here:
   every staged active lane (`mulCompatLane`, `mulCompatCauses`);
 - gfx1150 `V_DUAL_MUL_DX9_ZERO_F32` with output flushing (`dual_gfx1150.cpp:99-133`): the gfx12
   dual entry runs without output flushing and every active lane whose exponent field is zero then
-  becomes the zero of its sign (`flushDx9`), so the product is rounded before it is flushed;
-- gfx1250 `V_DUAL_BITOP2_B32` (`dual_gfx1250.cpp:206-214`): BITOP3 with a zero C operand
-  (`bitop2_table`: only the even table bits matter).
+  becomes the zero of its sign (`flushDx9`), so the product is rounded before it is flushed.
+
+gfx1250 `V_DUAL_BITOP2_B32` (`dual_gfx1250.cpp:207-214`) is a plain forward to BITOP3 with a zero
+array as C; the lemmas below only document what that means for its table (`bitop2_table`: only
+the even table bits matter).
 
 The upstream sources read every source of a slot before writing its destination (FMAC and
 DOT2ACC pass `d` as the accumulator; the staged MUL and DX9 bodies write `d` only after the
