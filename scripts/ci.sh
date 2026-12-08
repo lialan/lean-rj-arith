@@ -78,13 +78,13 @@ done
 build/oracle/gen_register_sweeps swap_b16_alias > vectors/register_swap_b16_alias.jsonl
 lake env lean --run tools/tests/check_swap_alias.lean vectors/register_swap_b16_alias.jsonl
 # Exhaustive basic conversions (oracle/exhaustive/conversion_basic.c through
-# scripts/run_exhaustive.sh), smoke subset: a 4-bit, an 8-bit and a 16-bit entry. All 96:
-# `scripts/run_exhaustive.sh build/oracle/conversion_basic`.
+# scripts/run_exhaustive.sh), smoke subset: a 4-bit, an 8-bit and a 16-bit entry and an older-CDNA
+# `_gfx9` wrapper. All 110: `scripts/run_exhaustive.sh build/oracle/conversion_basic`.
 gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include" \
   oracle/exhaustive/conversion_basic.c "$BUILD/lib/arith/src/librj_arith.a" \
   "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/conversion_basic
 scripts/run_exhaustive.sh build/oracle/conversion_basic rj_arith_v_cvt_off_f32_i4_w64 \
-  rj_arith_v_sat_pk4_i4_i8_w32 rj_arith_v_cvt_norm_i16_f16_w64
+  rj_arith_v_sat_pk4_i4_i8_w32 rj_arith_v_cvt_norm_i16_f16_w64 rj_arith_v_cvt_f32_f16_w64_gfx9
 # The other exhaustive harnesses through scripts/run_exhaustive.sh: V_NOT_B16, FP16 FREXP_EXP and
 # the scalar 16-bit immediates in full (seconds each); FP16 unary math (a rounding, a SQRT and a
 # gfx908 entry) and math-b 16-bit (a gfx942 RCP, a gfx908 SIN taking its controls in `mode` and a
