@@ -69,8 +69,9 @@ def kernel {dr ar br ir : Nat} (m k bits : Nat) (bfA bfB fnuz preserve clamp : B
     let initial := word d (mfmaOutput s row col 0)
     let result : BitVec 32 :=
       if preserve then nanFmaChain (k / 2) x y initial else fmaChain .f32 .ab (k / 2) x y initial
-    if clamp && isInfF32 result && isFiniteF32 initial &&
-        loop (k / 2) (fun t ok => ok && isFiniteF32 (x t) && isFiniteF32 (y t)) true then
+    if clamp && Format.isInf .f32 result && Format.isFinite .f32 initial &&
+        loop (k / 2) (fun t ok => ok && Format.isFinite .f32 (x t) && Format.isFinite .f32 (y t))
+          true then
       result - 1
     else result
 
@@ -84,12 +85,13 @@ def smfmacFloat {dr ar br ir : Nat} (m k bits : Nat) (bfA bfB fnuz gfx942 : Bool
     (b : Vector (Vgpr 64) br) (index : Vector (Vgpr 64) ir) : Except RjError (Out (m * m / 64)) := do
   let preserve := flags &&& semanticsMask == semCompatibility
   let flags ← prologue flags controls 0x7f
+  let g := GuestFp.ofFlags flags
   if gfx942 && isExact flags then
     let format : Gfx942.Format :=
       if bits = 16 then (if bfA then .bf16 else .f16) else fp8Format bfA bfB
-    return ⟨Gfx942.sparseExact format m k controls (fp16OvflSet flags) d a b index, false⟩
+    return ⟨Gfx942.sparseExact format m k controls g.fp16Ovfl d a b index, false⟩
   rejectStrict flags
-  let clamp := !gfx942 && fp16OvflSet flags
+  let clamp := !gfx942 && g.fp16Ovfl
   return ⟨kernel m k bits bfA bfB fnuz preserve clamp (smfmacIndexShift (m * k / 64) controls) d a
     b index, true⟩
 

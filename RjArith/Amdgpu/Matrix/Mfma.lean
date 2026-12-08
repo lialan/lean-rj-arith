@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Matrix.MfmaGfx942
+import RjArith.Amdgpu.Policy
 
 /-!
 # CDNA dense floating-point MFMA
@@ -52,10 +53,6 @@ Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f32.cpp:68-70 @ e74d2436 -/
 def rejectStrict (flags : BitVec 64) : Except RjError Unit :=
   if semStrict ≤ flags &&& semanticsMask then .error .unsupportedSemantics else .ok ()
 
-/-- MODE.FP16_OVFL (`(flags & RJ_ARITH_FP16_OVFL) != 0`).
-Upstream: emulation/rocjitsu/lib/arith/src/mfma/mfma_f32.cpp:51 @ e74d2436 -/
-def fp16OvflSet (flags : BitVec 64) : Bool := flags &&& fp16Ovfl != 0
-
 /-- A kernel's result: the D operand and whether the loose (approximate) model produced it
 (`false` for the exact integer and per-step models). -/
 structure Out (r : Nat) where
@@ -82,19 +79,14 @@ def Model.aBlockLanes (model : Model) (s : MfmaShape) : Nat :=
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/reduction.h:12-16 @ e74d2436 -/
 def flushF32 (x : BitVec 32) : BitVec 32 := if x &&& 0x7f800000 != 0 then x else x &&& 0x80000000
 
-/-- `__builtin_isinf` on an FP32 encoding. -/
-def isInfF32 (x : BitVec 32) : Bool := x &&& 0x7fffffff == 0x7f800000
-
-/-- `__builtin_isfinite` on an FP32 encoding. -/
-def isFiniteF32 (x : BitVec 32) : Bool := x &&& 0x7f800000 != 0x7f800000
-
 /-- `mfma_clamp_overflow` (FP16_OVFL on the `Default` model): an infinite result of a finite C
 whose `n` selected A (`x`) and B (`y`) factors are all finite becomes the adjacent finite encoding
 (the largest finite value of its sign).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/layout.h:63-81 @ e74d2436 -/
 def clampOverflow (n : Nat) (x y : Nat → BitVec 32) (result initial : BitVec 32) : BitVec 32 :=
-  if !isInfF32 result || !isFiniteF32 initial then result
-  else if loop n (fun k ok => ok && isFiniteF32 (x k) && isFiniteF32 (y k)) true then result - 1
+  if !Format.isInf .f32 result || !Format.isFinite .f32 initial then result
+  else if loop n (fun k ok => ok && Format.isFinite .f32 (x k) && Format.isFinite .f32 (y k)) true
+  then result - 1
   else result
 
 /-- The C++ source argument order `fmaf(left[ai], right[bi], acc)` (the A factor first). Used on
@@ -154,15 +146,14 @@ def f32 {ar br cr : Nat} (s : MfmaShape) (xf32 gfx942 : Bool) (model : Model)
     (flags controls : BitVec 64) (a : Vector (Vgpr 64) ar) (b : Vector (Vgpr 64) br)
     (c : Vector (Vgpr 64) cr) : Except RjError (Out s.outRegs) := do
   let flags ← prologue flags controls 0x3ff
+  let g := GuestFp.ofFlags flags
   if gfx942 && isExact flags && controls == 0 then
-    return ⟨Gfx942.denseExact .xf32 s (fp16OvflSet flags) a b c, false⟩
+    return ⟨Gfx942.denseExact .xf32 s g.fp16Ovfl a b c, false⟩
   rejectStrict flags
-  let clamp := model == .default && !xf32 && fp16OvflSet flags
-  let flushIn := flags &&& fpFlushInputDenormals != 0
-  let flushOut := flags &&& fpFlushOutputDenormals != 0
-  let flush := model == .gfx90a && flushIn
+  let clamp := model == .default && !xf32 && g.fp16Ovfl
+  let flush := model == .gfx90a && g.flushIn
   return ⟨reduceScalar s 1 true model sourceOrder controls (f32Input xf32 flush a)
-    (f32Input xf32 flush b) c clamp flushIn flushOut, true⟩
+    (f32Input xf32 flush b) c clamp g.flushIn g.flushOut, true⟩
 
 /-! ## gfx950 FP32 -/
 
@@ -244,10 +235,9 @@ def f32Gfx950 {ar br cr : Nat} (s : MfmaShape) (flags controls : BitVec 64)
   let cbsz := ctl % 8
   let abid := ctl >>> 3 % 16
   let blgp := ctl >>> 7 % 8
-  let flushIn := flags &&& fpFlushInputDenormals != 0
-  let flushOut := flags &&& fpFlushOutputDenormals != 0
-  if isExact flags && decide (cbsz ≤ 4) && flushIn == flushOut then
-    return ⟨gfx950F32Exact s cbsz abid controls flushIn a b c, false⟩
+  let g := GuestFp.ofFlags flags
+  if isExact flags && decide (cbsz ≤ 4) && g.flushIn == g.flushOut then
+    return ⟨gfx950F32Exact s cbsz abid controls g.flushIn a b c, false⟩
   rejectStrict flags
   let left (i : Nat) : BitVec 32 :=
     word a ⟨0, if 1 ≤ cbsz ∧ cbsz ≤ 4 then gfx950F32ALane s.m (i % 64) cbsz abid else i % 64⟩
@@ -276,17 +266,14 @@ def half {ar br cr : Nat} (s : MfmaShape) (bf16 gfx942 : Bool) (model : Model)
     (flags inst : BitVec 64) (a : Vector (Vgpr 64) ar) (b : Vector (Vgpr 64) br)
     (c : Vector (Vgpr 64) cr) : Except RjError (Out s.outRegs) := do
   let flags ← prologue flags inst 0x3ff
+  let g := GuestFp.ofFlags flags
   if gfx942 && isExact flags && inst == 0 then
-    return ⟨Gfx942.denseExact (if bf16 then .bf16 else .f16) s (fp16OvflSet flags) a b c, false⟩
+    return ⟨Gfx942.denseExact (if bf16 then .bf16 else .f16) s g.fp16Ovfl a b c, false⟩
   rejectStrict flags
-  let flags := if gfx942 then flags &&& ~~~fp16Ovfl else flags
-  let clamp := model == .default && !gfx942 && bf16 && fp16OvflSet flags
-  let flags :=
-    if model = .gfx90a then flags ||| fpFlushInputDenormals ||| fpFlushOutputDenormals else flags
+  let clamp := model == .default && !gfx942 && bf16 && g.fp16Ovfl
   let flush := model == .gfx90a
   return ⟨reduceScalar s 2 bf16 model sourceOrder inst (halfInput bf16 flush a)
-    (halfInput bf16 flush b) c clamp (flags &&& fpFlushInputDenormals != 0)
-    (flags &&& fpFlushOutputDenormals != 0), true⟩
+    (halfInput bf16 flush b) c clamp (flush || g.flushIn) (flush || g.flushOut), true⟩
 
 /-! ## FP8 and BF8 -/
 
@@ -310,7 +297,8 @@ def fp8 {ar br cr : Nat} (s : MfmaShape) (bf8A bf8B fnuz : Bool) (flags controls
     Except RjError (Out s.outRegs) := do
   let flags ← prologue flags controls 0x3ff
   if fnuz && isExact flags && controls == 0 then
-    return ⟨Gfx942.denseExact (fp8Format bf8A bf8B) s (fp16OvflSet flags) a b c, false⟩
+    return ⟨Gfx942.denseExact (fp8Format bf8A bf8B) s (GuestFp.ofFlags flags).fp16Ovfl a b c,
+      false⟩
   rejectStrict flags
   return ⟨reduceScalar s 4 false .default sourceOrder controls (fp8Input bf8A fnuz a)
     (fp8Input bf8B fnuz b) c false false false, true⟩

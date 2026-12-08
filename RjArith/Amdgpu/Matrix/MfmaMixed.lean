@@ -65,8 +65,9 @@ def looseDot (s : MfmaShape) (scaled clamp : Bool) (controls : BitVec 64) (x y :
       let scaledSum : BitVec 32 :=
         if e.1 = 255 ∨ e.2 = 255 then 0x7fc00000
         else Host.ldexp .f32 sums (((e.1 + e.2 : Nat) : Int) - 254)
-      (Host.add .f32 st.1 scaledSum, st.2 && isFiniteF32 sums)) (initial, clamp && isFiniteF32 initial)
-    if r.2 && isInfF32 r.1 then r.1 - 1 else r.1
+      (Host.add .f32 st.1 scaledSum, st.2 && Format.isFinite .f32 sums))
+      (initial, clamp && Format.isFinite .f32 initial)
+    if r.2 && Format.isInf .f32 r.1 then r.1 - 1 else r.1
 
 /-- `format_subnormal_exponent`: the exponent below which a widened element of `format` was
 subnormal (FP8 -6, BF8 -14, FP6 0, BF6 -2, FP4 0).
@@ -81,17 +82,13 @@ def decode (format : Nat) (x : BitVec 32) : Gfx942.Elem :=
   let e := Gfx942.decodeSource ⟨subnormalExponent format, false⟩ x
   if e.special then { e with mantissa := 0, exponent := Gfx942.zeroProductExponent } else e
 
-/-- `sum_chunk8` for one column: eight products aligned to their largest exponent, each truncated
-toward zero to 13 fraction bits (shifts of at most 40), summed exactly and rescaled to 24 fraction
-bits; returns the sum and the top exponent.
+/-- `sum_chunk8` for one column: `Gfx942.sumProducts` of eight products truncated toward zero to 13
+fraction bits (shifts of at most 40), rescaled to 24 fraction bits; returns the sum and the top
+exponent.
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed_exact.h:46-83 @ e74d2436 -/
 def sumChunk8 (p : Nat → Int × Int) : Int × Int :=
-  let top := loop 8 (fun i t => max t (p i).2) Gfx942.zeroProductExponent
-  let sum := loop 8 (fun i acc =>
-    let shift := (min (top - (p i).2 + 11) 40).toNat
-    let scaled := (p i).1 * 16
-    acc + ((scaled + (if scaled < 0 then 2 ^ shift - 1 else 0)) >>> shift)) 0
-  (sum * 2 ^ 11, top)
+  let r := Gfx942.sumProducts 8 11 40 p
+  (r.1 * 2 ^ 11, r.2)
 
 /-- The special-value override of one output and pass: a scale exponent of 255 (`scaleNan`), a
 NaN factor, `0 × ∞`, a NaN C, or infinities of both signs (infinite factors, an infinite C) give
@@ -193,11 +190,12 @@ def mfmaMixed {ar br cr : Nat} (s : MfmaShape) (scaled : Bool) (flags controls :
     (a : Vector (Vgpr 64) ar) (b : Vector (Vgpr 64) br) (c : Vector (Vgpr 64) cr)
     (scaleA scaleB : Vector (BitVec 32) 64) : Except RjError (Out s.outRegs) := do
   let flags ← prologue flags controls (if scaled then 0xfff else 0x3f)
+  let g := GuestFp.ofFlags flags
   if controls.toNat % 8 > 4 ∨ controls.toNat >>> 3 % 8 > 4 then throw .invalidFlags
   if isExact flags && (!scaled || controls &&& (scaleNegC ||| scaleAbsC) == 0) then
-    return ⟨kernel s scaled true (fp16OvflSet flags) controls a b c scaleA scaleB, false⟩
+    return ⟨kernel s scaled true g.fp16Ovfl controls a b c scaleA scaleB, false⟩
   rejectStrict flags
-  return ⟨kernel s scaled false (scaled && fp16OvflSet flags) controls a b c scaleA scaleB, true⟩
+  return ⟨kernel s scaled false (scaled && g.fp16Ovfl) controls a b c scaleA scaleB, true⟩
 
 /-- `sumChunk8`: `1.0 * 1.0` (mantissas `2^10`, exponents 0) at 24 fraction bits, and a product
 `2^14` smaller truncated away at 13 fraction bits. -/

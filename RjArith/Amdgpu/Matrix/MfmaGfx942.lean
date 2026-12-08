@@ -154,14 +154,17 @@ def product (x y : Elem) : Int × Int :=
   let m := x.mantissa * y.mantissa
   (m, if m ≠ 0 then x.exponent + y.exponent else zeroProductExponent)
 
-/-- `sum_products` for one column: align `count` products to the largest exponent, truncate each
-toward zero to 24 fraction bits (`(scaled + toward_zero) >> shift`, at most 30), and sum them
-exactly; returns the sum and the top exponent.
-Upstream: emulation/rocjitsu/lib/arith/src/mfma/gfx942_exact.cpp:86-127 @ e74d2436 -/
-def sumProducts (count : Nat) (p : Nat → Int × Int) : Int × Int :=
+/-- `sum_products` for one column: align `count` products (four extra fraction bits) to the largest
+exponent, truncate each toward zero at `drop` bits below the 24-fraction-bit product scale
+(`(scaled + toward_zero) >> shift`, shifts of at most `cap`), and sum them exactly; returns the sum
+and the top exponent. gfx942 keeps 24 fraction bits (`drop` 0, `cap` 30); the gfx950 mixed-format
+`sum_chunk8` keeps 13 (`drop` 11, `cap` 40).
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/gfx942_exact.cpp:86-127 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed_exact.h:46-83 @ e74d2436 -/
+def sumProducts (count drop cap : Nat) (p : Nat → Int × Int) : Int × Int :=
   let top := loop count (fun i t => max t (p i).2) zeroProductExponent
   let sum := loop count (fun i s =>
-    let shift := (min (top - (p i).2) 30).toNat
+    let shift := (min (top - (p i).2 + drop) cap).toNat
     let scaled := (p i).1 * 16
     s + ((scaled + (if scaled < 0 then 2 ^ shift - 1 else 0)) >>> shift)) 0
   (sum, top)
@@ -172,11 +175,11 @@ down, shifts of at most 31).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/gfx942_exact.cpp:277-294 @ e74d2436 -/
 def stepSum (ar : Arithmetic) (products : Nat) (p : Nat → Int × Int) : Int × Int :=
   if ar.evenOddGroups then
-    let (d, de) := sumProducts ((products + 1) / 2) (fun i => p (2 * i))
-    let (o, oe) := sumProducts (products / 2) (fun i => p (2 * i + 1))
+    let (d, de) := sumProducts ((products + 1) / 2) 0 30 (fun i => p (2 * i))
+    let (o, oe) := sumProducts (products / 2) 0 30 (fun i => p (2 * i + 1))
     let e := max de oe
     ((d >>> (min (e - de) 31).toNat) + (o >>> (min (e - oe) 31).toNat), e)
-  else sumProducts products p
+  else sumProducts products 0 30 p
 
 /-- `add_accumulators` for one column: the dot (24 fraction bits at `dotExponent`) and C, both
 relative to the larger exponent in units of `2^-32` (right shifts round down; with
