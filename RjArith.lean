@@ -79,5 +79,13 @@ import RjArith.Amdgpu.Math.Models
 import RjArith.Amdgpu.Math.CorrectExp2Log2
 import RjArith.Amdgpu.Math.Unary
 import RjArith.Amdgpu.Math.HalfUnary
+import RjArith.Amdgpu.Math.Trig
+import RjArith.Amdgpu.Math.TrigPreop
+import RjArith.Amdgpu.Math.Tanh
+import RjArith.Amdgpu.Math.Bf16
+import RjArith.Amdgpu.Math.RcpIflag
+import RjArith.Amdgpu.Math.Cdna
 import RjArith.Api.MathUnary
+import RjArith.Api.MathBMirror
+import RjArith.Api.MathB
 import RjArith.Api.Registry
