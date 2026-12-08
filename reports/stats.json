@@ -4546,7 +4546,7 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.1.inherited-model",
    "report": "gfx1250_coverage_report",
-   "numerator": 9,
+   "numerator": 12,
    "denominator": 873
   },
   {
@@ -4564,7 +4564,7 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.1.unknown",
    "report": "gfx1250_coverage_report",
-   "numerator": 605,
+   "numerator": 602,
    "denominator": 873
   },
   {
@@ -4576,7 +4576,7 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.2.inherited-model",
    "report": "gfx1250_coverage_report",
-   "numerator": 3,
+   "numerator": 5,
    "denominator": 873
   },
   {
@@ -4594,7 +4594,7 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.2.unknown",
    "report": "gfx1250_coverage_report",
-   "numerator": 603,
+   "numerator": 601,
    "denominator": 873
   },
   {
@@ -4636,7 +4636,7 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.7.inherited-model",
    "report": "gfx1250_coverage_report",
-   "numerator": 19,
+   "numerator": 22,
    "denominator": 873
   },
   {
@@ -4654,7 +4654,7 @@
   {
    "name": "gfx1250_coverage_report:reach_tier.7.unknown",
    "report": "gfx1250_coverage_report",
-   "numerator": 615,
+   "numerator": 612,
    "denominator": 873
   },
   {
@@ -5044,13 +5044,13 @@
   {
    "name": "qualification_report:mode1.hw-captured",
    "report": "qualification_report",
-   "numerator": 478,
+   "numerator": 476,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode1.inherited-model",
    "report": "qualification_report",
-   "numerator": 146,
+   "numerator": 521,
    "denominator": 4064
   },
   {
@@ -5068,19 +5068,19 @@
   {
    "name": "qualification_report:mode1.unknown",
    "report": "qualification_report",
-   "numerator": 2733,
+   "numerator": 2360,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode2.hw-captured",
    "report": "qualification_report",
-   "numerator": 478,
+   "numerator": 476,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode2.inherited-model",
    "report": "qualification_report",
-   "numerator": 117,
+   "numerator": 490,
    "denominator": 4064
   },
   {
@@ -5098,7 +5098,7 @@
   {
    "name": "qualification_report:mode2.unknown",
    "report": "qualification_report",
-   "numerator": 2707,
+   "numerator": 2336,
    "denominator": 4064
   },
   {
@@ -5134,13 +5134,13 @@
   {
    "name": "qualification_report:mode7.hw-captured",
    "report": "qualification_report",
-   "numerator": 478,
+   "numerator": 476,
    "denominator": 4064
   },
   {
    "name": "qualification_report:mode7.inherited-model",
    "report": "qualification_report",
-   "numerator": 184,
+   "numerator": 559,
    "denominator": 4064
   },
   {
@@ -5158,7 +5158,7 @@
   {
    "name": "qualification_report:mode7.unknown",
    "report": "qualification_report",
-   "numerator": 2742,
+   "numerator": 2369,
    "denominator": 4064
   },
   {
@@ -5236,13 +5236,13 @@
   {
    "name": "qualification_report:sfx.1.gfx10.hw-captured",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 0,
    "denominator": 272
   },
   {
    "name": "qualification_report:sfx.1.gfx10.inherited-model",
    "report": "qualification_report",
-   "numerator": 21,
+   "numerator": 128,
    "denominator": 272
   },
   {
@@ -5260,7 +5260,7 @@
   {
    "name": "qualification_report:sfx.1.gfx10.unknown",
    "report": "qualification_report",
-   "numerator": 179,
+   "numerator": 76,
    "denominator": 272
   },
   {
@@ -5350,7 +5350,7 @@
   {
    "name": "qualification_report:sfx.1.gfx1150.inherited-model",
    "report": "qualification_report",
-   "numerator": 45,
+   "numerator": 229,
    "denominator": 242
   },
   {
@@ -5368,7 +5368,7 @@
   {
    "name": "qualification_report:sfx.1.gfx1150.unknown",
    "report": "qualification_report",
-   "numerator": 194,
+   "numerator": 10,
    "denominator": 242
   },
   {
@@ -5422,7 +5422,7 @@
   {
    "name": "qualification_report:sfx.1.gfx1250.inherited-model",
    "report": "qualification_report",
-   "numerator": 12,
+   "numerator": 17,
    "denominator": 290
   },
   {
@@ -5440,7 +5440,7 @@
   {
    "name": "qualification_report:sfx.1.gfx1250.unknown",
    "report": "qualification_report",
-   "numerator": 35,
+   "numerator": 30,
    "denominator": 290
   },
   {
@@ -5494,7 +5494,7 @@
   {
    "name": "qualification_report:sfx.1.gfx908.inherited-model",
    "report": "qualification_report",
-   "numerator": 32,
+   "numerator": 110,
    "denominator": 190
   },
   {
@@ -5512,7 +5512,7 @@
   {
    "name": "qualification_report:sfx.1.gfx908.unknown",
    "report": "qualification_report",
-   "numerator": 85,
+   "numerator": 7,
    "denominator": 190
   },
   {
@@ -5566,7 +5566,7 @@
   {
    "name": "qualification_report:sfx.1.gfx942.inherited-model",
    "report": "qualification_report",
-   "numerator": 19,
+   "numerator": 20,
    "denominator": 236
   },
   {
@@ -5584,7 +5584,7 @@
   {
    "name": "qualification_report:sfx.1.gfx942.unknown",
    "report": "qualification_report",
-   "numerator": 86,
+   "numerator": 85,
    "denominator": 236
   },
   {
@@ -5596,7 +5596,7 @@
   {
    "name": "qualification_report:sfx.1.gfx950.hw-captured",
    "report": "qualification_report",
-   "numerator": 383,
+   "numerator": 385,
    "denominator": 589
   },
   {
@@ -5620,7 +5620,7 @@
   {
    "name": "qualification_report:sfx.1.gfx950.unknown",
    "report": "qualification_report",
-   "numerator": 164,
+   "numerator": 162,
    "denominator": 589
   },
   {
@@ -5668,13 +5668,13 @@
   {
    "name": "qualification_report:sfx.2.gfx10.hw-captured",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 0,
    "denominator": 272
   },
   {
    "name": "qualification_report:sfx.2.gfx10.inherited-model",
    "report": "qualification_report",
-   "numerator": 21,
+   "numerator": 128,
    "denominator": 272
   },
   {
@@ -5692,7 +5692,7 @@
   {
    "name": "qualification_report:sfx.2.gfx10.unknown",
    "report": "qualification_report",
-   "numerator": 175,
+   "numerator": 72,
    "denominator": 272
   },
   {
@@ -5782,7 +5782,7 @@
   {
    "name": "qualification_report:sfx.2.gfx1150.inherited-model",
    "report": "qualification_report",
-   "numerator": 45,
+   "numerator": 229,
    "denominator": 242
   },
   {
@@ -5800,7 +5800,7 @@
   {
    "name": "qualification_report:sfx.2.gfx1150.unknown",
    "report": "qualification_report",
-   "numerator": 194,
+   "numerator": 10,
    "denominator": 242
   },
   {
@@ -5854,7 +5854,7 @@
   {
    "name": "qualification_report:sfx.2.gfx1250.inherited-model",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 8,
    "denominator": 290
   },
   {
@@ -5872,7 +5872,7 @@
   {
    "name": "qualification_report:sfx.2.gfx1250.unknown",
    "report": "qualification_report",
-   "numerator": 33,
+   "numerator": 29,
    "denominator": 290
   },
   {
@@ -5926,7 +5926,7 @@
   {
    "name": "qualification_report:sfx.2.gfx908.inherited-model",
    "report": "qualification_report",
-   "numerator": 22,
+   "numerator": 100,
    "denominator": 190
   },
   {
@@ -5944,7 +5944,7 @@
   {
    "name": "qualification_report:sfx.2.gfx908.unknown",
    "report": "qualification_report",
-   "numerator": 83,
+   "numerator": 5,
    "denominator": 190
   },
   {
@@ -6028,7 +6028,7 @@
   {
    "name": "qualification_report:sfx.2.gfx950.hw-captured",
    "report": "qualification_report",
-   "numerator": 383,
+   "numerator": 385,
    "denominator": 589
   },
   {
@@ -6052,7 +6052,7 @@
   {
    "name": "qualification_report:sfx.2.gfx950.unknown",
    "report": "qualification_report",
-   "numerator": 164,
+   "numerator": 162,
    "denominator": 589
   },
   {
@@ -6532,13 +6532,13 @@
   {
    "name": "qualification_report:sfx.7.gfx10.hw-captured",
    "report": "qualification_report",
-   "numerator": 4,
+   "numerator": 0,
    "denominator": 272
   },
   {
    "name": "qualification_report:sfx.7.gfx10.inherited-model",
    "report": "qualification_report",
-   "numerator": 30,
+   "numerator": 137,
    "denominator": 272
   },
   {
@@ -6556,7 +6556,7 @@
   {
    "name": "qualification_report:sfx.7.gfx10.unknown",
    "report": "qualification_report",
-   "numerator": 179,
+   "numerator": 76,
    "denominator": 272
   },
   {
@@ -6646,7 +6646,7 @@
   {
    "name": "qualification_report:sfx.7.gfx1150.inherited-model",
    "report": "qualification_report",
-   "numerator": 46,
+   "numerator": 230,
    "denominator": 242
   },
   {
@@ -6664,7 +6664,7 @@
   {
    "name": "qualification_report:sfx.7.gfx1150.unknown",
    "report": "qualification_report",
-   "numerator": 194,
+   "numerator": 10,
    "denominator": 242
   },
   {
@@ -6718,7 +6718,7 @@
   {
    "name": "qualification_report:sfx.7.gfx1250.inherited-model",
    "report": "qualification_report",
-   "numerator": 24,
+   "numerator": 29,
    "denominator": 290
   },
   {
@@ -6736,7 +6736,7 @@
   {
    "name": "qualification_report:sfx.7.gfx1250.unknown",
    "report": "qualification_report",
-   "numerator": 36,
+   "numerator": 31,
    "denominator": 290
   },
   {
@@ -6790,7 +6790,7 @@
   {
    "name": "qualification_report:sfx.7.gfx908.inherited-model",
    "report": "qualification_report",
-   "numerator": 32,
+   "numerator": 110,
    "denominator": 190
   },
   {
@@ -6808,7 +6808,7 @@
   {
    "name": "qualification_report:sfx.7.gfx908.unknown",
    "report": "qualification_report",
-   "numerator": 87,
+   "numerator": 9,
    "denominator": 190
   },
   {
@@ -6862,7 +6862,7 @@
   {
    "name": "qualification_report:sfx.7.gfx942.inherited-model",
    "report": "qualification_report",
-   "numerator": 23,
+   "numerator": 24,
    "denominator": 236
   },
   {
@@ -6880,7 +6880,7 @@
   {
    "name": "qualification_report:sfx.7.gfx942.unknown",
    "report": "qualification_report",
-   "numerator": 100,
+   "numerator": 99,
    "denominator": 236
   },
   {
@@ -6892,7 +6892,7 @@
   {
    "name": "qualification_report:sfx.7.gfx950.hw-captured",
    "report": "qualification_report",
-   "numerator": 383,
+   "numerator": 385,
    "denominator": 589
   },
   {
@@ -6916,7 +6916,7 @@
   {
    "name": "qualification_report:sfx.7.gfx950.unknown",
    "report": "qualification_report",
-   "numerator": 168,
+   "numerator": 166,
    "denominator": 589
   },
   {
@@ -7019,438 +7019,438 @@
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:52.coverage:mnemonic+arch",
    "report": "qualification_report",
    "numerator": 20,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:55.coverage:mnemonic+arch",
    "report": "qualification_report",
    "numerator": 24,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:98.coverage:entry",
    "report": "qualification_report",
    "numerator": 18,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:116.coverage:entry",
    "report": "qualification_report",
    "numerator": 52,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:175.coverage:mnemonic+arch",
    "report": "qualification_report",
    "numerator": 10,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:226.coverage:mnemonic+arch",
    "report": "qualification_report",
    "numerator": 192,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:567.coverage:mnemonic+arch",
    "report": "qualification_report",
    "numerator": 7,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:617.coverage:entry",
    "report": "qualification_report",
    "numerator": 4,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/COVERAGE.md:645.coverage:mnemonic+arch",
    "report": "qualification_report",
-   "numerator": 12,
-   "denominator": 478
+   "numerator": 8,
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:33.contract:arch",
    "report": "qualification_report",
    "numerator": 1,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:62.contract:arch",
    "report": "qualification_report",
    "numerator": 4,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:184.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:274.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:293.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:314.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:341.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:387.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:405.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:424.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:451.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:545.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:611.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:795.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:911.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:994.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1033.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1053.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1073.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1094.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1115.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1136.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1159.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1179.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1199.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1220.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1241.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1262.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1337.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1357.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1378.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1399.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1422.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1441.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1461.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1480.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1499.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1519.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1540.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1557.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:1913.contract:arch",
    "report": "qualification_report",
    "numerator": 10,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:136.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:440.contract:arch",
    "report": "qualification_report",
    "numerator": 8,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:805.contract:arch",
    "report": "qualification_report",
    "numerator": 6,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:966.contract:arch",
    "report": "qualification_report",
    "numerator": 8,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:1105.contract:arch",
    "report": "qualification_report",
    "numerator": 11,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2208.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2341.contract:arch",
    "report": "qualification_report",
    "numerator": 4,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2546.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2668.contract:arch",
    "report": "qualification_report",
    "numerator": 8,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2724.contract:arch",
    "report": "qualification_report",
    "numerator": 4,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:2941.contract:arch",
    "report": "qualification_report",
    "numerator": 4,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_fp.h:3146.contract:arch",
    "report": "qualification_report",
    "numerator": 6,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:282.contract:arch",
    "report": "qualification_report",
    "numerator": 1,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:47.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:263.contract:arch",
    "report": "qualification_report",
    "numerator": 2,
-   "denominator": 478
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:705.contract:arch",
    "report": "qualification_report",
-   "numerator": 22,
-   "denominator": 478
+   "numerator": 24,
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:778.contract:arch",
    "report": "qualification_report",
-   "numerator": 10,
-   "denominator": 478
+   "numerator": 16,
+   "denominator": 476
   },
   {
    "name": "qualification_report:hw.emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_math.h:886.contract:arch",
    "report": "qualification_report",
-   "numerator": 10,
-   "denominator": 478
-  },
-  {
-   "name": "qualification_report:match.contract:arch",
-   "report": "qualification_report",
-   "numerator": 393,
-   "denominator": 1022
+   "numerator": 14,
+   "denominator": 476
   },
   {
    "name": "qualification_report:match.contract:block",
    "report": "qualification_report",
-   "numerator": 288,
-   "denominator": 1022
+   "numerator": 655,
+   "denominator": 1414
+  },
+  {
+   "name": "qualification_report:match.contract:arch",
+   "report": "qualification_report",
+   "numerator": 422,
+   "denominator": 1414
   },
   {
    "name": "qualification_report:match.coverage:mnemonic+arch",
    "report": "qualification_report",
-   "numerator": 267,
-   "denominator": 1022
+   "numerator": 263,
+   "denominator": 1414
   },
   {
    "name": "qualification_report:match.coverage:entry",
    "report": "qualification_report",
    "numerator": 74,
-   "denominator": 1022
+   "denominator": 1414
   },
   {
    "name": "qualification_report:text.hw-captured",
    "report": "qualification_report",
-   "numerator": 478,
+   "numerator": 476,
    "denominator": 4064
   },
   {
@@ -7462,7 +7462,7 @@
   {
    "name": "qualification_report:text.inherited-model",
    "report": "qualification_report",
-   "numerator": 462,
+   "numerator": 846,
    "denominator": 4064
   },
   {
@@ -7474,7 +7474,7 @@
   {
    "name": "qualification_report:text.unknown",
    "report": "qualification_report",
-   "numerator": 3124,
+   "numerator": 2742,
    "denominator": 4064
   },
   {
@@ -7486,7 +7486,7 @@
   {
    "name": "qualification_report:ambiguous",
    "report": "qualification_report",
-   "numerator": 18,
+   "numerator": 22,
    "denominator": 4064
   },
   {
