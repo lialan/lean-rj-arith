@@ -148,16 +148,19 @@ def sub (rm : RoundingMode) (x y : Exact) : Exact := add rm x y.negate
 a zero addend of the same sign keep that sign). -/
 def fma (rm : RoundingMode) (x y z : Exact) : Exact := add rm (mul x y) z
 
-/-- Sticky proxy of `x / y` (`y` nonzero): `2q + s` at exponent `x.exp - y.exp - k - 1`, where
+/-- Sticky proxy of `x / y`: `2q + s` at exponent `x.exp - y.exp - k - 1`, where
 `q = ⌊x.sig * 2^k / y.sig⌋ ≥ 2^prec` and `s` is 1 exactly when the division leaves a remainder.
-Rounding the proxy to at most `prec` significant bits equals rounding `x / y`. A zero `y` gives a
-zero (callers handle division by zero first). -/
+Rounding the proxy to at most `prec` significant bits equals rounding `x / y`. Division by zero
+has no finite value: callers decide it first (∞ or NaN); for a zero `y` this returns the zero of
+sign `x.neg != y.neg`, so the function stays total. -/
 def div (x y : Exact) (prec : Nat) : Exact :=
-  let k := prec + 1 + bitLen y.sig - bitLen x.sig
-  let n := x.sig <<< k
-  let q := n / y.sig
-  let r := n % y.sig
-  ⟨x.neg != y.neg, 2 * q + (if r = 0 then 0 else 1), x.exp - y.exp - k - 1⟩
+  if y.sig = 0 then ⟨x.neg != y.neg, 0, 0⟩
+  else
+    let k := prec + 1 + bitLen y.sig - bitLen x.sig
+    let n := x.sig <<< k
+    let q := n / y.sig
+    let r := n % y.sig
+    ⟨x.neg != y.neg, 2 * q + (if r = 0 then 0 else 1), x.exp - y.exp - k - 1⟩
 
 /-- `⌊√n⌋`, bit by bit from bit `k - 1` down (`isqrt n (bitLen n / 2 + 1)`). -/
 def isqrtAux (n : Nat) : Nat → Nat → Nat
@@ -213,6 +216,7 @@ theorem Exact.add_examples :
 theorem Exact.div_sqrt_examples :
     Exact.div ⟨false, 1, 0⟩ ⟨false, 3, 0⟩ 4 = ⟨false, 0b101011, -7⟩ ∧
     Exact.cmp (Exact.div ⟨false, 9, 0⟩ ⟨false, 3, 0⟩ 4) ⟨false, 3, 0⟩ = .eq ∧
+    Exact.div ⟨false, 1, 0⟩ ⟨true, 0, 0⟩ 4 = ⟨true, 0, 0⟩ ∧
     Exact.sqrt ⟨false, 2, 0⟩ 4 = ⟨false, 0b1011011, -6⟩ ∧
     Exact.cmp (Exact.sqrt ⟨false, 4, 0⟩ 4) ⟨false, 2, 0⟩ = .eq := by
   decide +kernel

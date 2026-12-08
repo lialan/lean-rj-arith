@@ -167,6 +167,9 @@ def hasInf (f : Format) : Bool := f.specials == .ieee
 /-- Whether the format has NaNs. -/
 def hasNaN (f : Format) : Bool := f.specials != .none
 
+/-- Whether the format has a zero (formats without subnormals, such as E8M0, have none). -/
+def hasZero (f : Format) : Bool := f.subnormals
+
 /-- Whether the format has a negative zero. -/
 def hasNegZero (f : Format) : Bool := f.signed && f.specials != .fnuz && f.subnormals
 

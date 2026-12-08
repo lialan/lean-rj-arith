@@ -11,18 +11,27 @@ overflow flags. `RoundOpts` makes every choice explicit:
 - `mode`: the rounding direction (`RoundingMode`);
 - `tininess`: when a nonzero result counts as tiny (below the smallest normal `2^emin`):
   `beforeRounding` (the exact value), `unboundedExponent` (the value rounded to the format's
-  precision with an unbounded exponent range: IEEE 754's "after rounding", and the rule upstream
-  states in `rounding_status.h`), or `afterRounding` (the delivered result, rounded with gradual
-  underflow, is subnormal or zero);
+  precision with an unbounded exponent range), or `deliveredResult` (the delivered result,
+  rounded with gradual underflow, is subnormal or zero). Names used elsewhere map as follows:
+  IEEE 754 "before rounding" is `beforeRounding`; IEEE 754 "after rounding" and upstream's
+  `rounding_status.h` rule are `unboundedExponent`; upstream's `alu_output_f16<AfterRounding>`
+  thresholds are the FP16 `unboundedExponent` rule; upstream's host-result tests
+  (`compatibility_mul_causes`: the delivered `float` below `0x800000`) are `deliveredResult`
+  with `underflowNeedsInexact := false`;
 - `flushOutput`: a tiny result becomes a zero of its sign (flags inexact and underflow);
 - `overflow`: `ieee` gives infinity (or the format's NaN without infinities; the largest finite
   value without either) for nearest rounding and rounding away from zero, and the largest finite
   value otherwise; `saturate` always gives the largest finite value;
-- `underflowNeedsInexact`: IEEE 754 raises underflow only for an inexact tiny result.
+- `underflowNeedsInexact`: IEEE 754 raises underflow only for an inexact tiny result;
+- `unsignedNegative` and `noSubnormalTiny`: what an unsigned format delivers for a negative
+  value, and what a format without subnormals (hence without a zero, E8M0) delivers below its
+  smallest normal (or for flushing and for a zero). Both default to the format's NaN with
+  invalid, so no value is chosen silently; conversions that define such a value pass it
+  (`smallest`, or `magnitude` for negatives). Signed formats with subnormals never consult them.
 
 Overflow is judged on the value rounded with an unbounded exponent: it is raised when that value
 exceeds the largest finite value (with inexact). Inexact compares the delivered result with the
-exact value. Formats without subnormals deliver their smallest normal for results below it.
+exact value.
 
 `roundOdd` (round to odd with an unbounded exponent) and `roundPrec` (round to a precision with
 an unbounded exponent) are the intermediate roundings upstream builds exact models on, and
@@ -34,15 +43,34 @@ Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/round_increment.h:13
 -/
 namespace RjArith.Float
 
-/-- When a nonzero result is tiny. -/
+/-- When a nonzero result is tiny (the module docstring maps IEEE 754's and upstream's names). -/
 inductive Tininess where
-  /-- The exact value is below `2^emin`. -/
+  /-- The exact value is below `2^emin` (IEEE 754 "before rounding"). -/
   | beforeRounding
   /-- The value rounded to the format's precision with an unbounded exponent range is below
-  `2^emin` (IEEE 754 "after rounding"; upstream's unbounded-exponent rule). -/
+  `2^emin` (IEEE 754 "after rounding"; upstream's `rounding_status.h` rule). -/
   | unboundedExponent
   /-- The delivered result (rounded with gradual underflow) is subnormal or zero. -/
-  | afterRounding
+  | deliveredResult
+  deriving DecidableEq, Repr
+
+/-- What an unsigned format delivers for a negative nonzero value. -/
+inductive NegativeRule where
+  /-- The format's NaN, with invalid (the default). -/
+  | nan
+  /-- Round the magnitude: the sign is dropped. -/
+  | magnitude
+  /-- The smallest encoding (zero, or the smallest normal without a zero), with inexact. -/
+  | smallest
+  deriving DecidableEq, Repr
+
+/-- What a format without subnormals delivers below its smallest normal. -/
+inductive TinyRule where
+  /-- The format's NaN, with invalid (the default). -/
+  | nan
+  /-- The smallest normal (of the value's sign), with inexact and underflow per the tininess
+  rule. -/
+  | smallest
   deriving DecidableEq, Repr
 
 /-- The result of an overflow. -/
@@ -61,6 +89,8 @@ structure RoundOpts where
   flushOutput : Bool := false
   overflow : OverflowRule := .ieee
   underflowNeedsInexact : Bool := true
+  unsignedNegative : NegativeRule := .nan
+  noSubnormalTiny : TinyRule := .nan
   deriving DecidableEq, Repr
 
 /-- A rounded result: the encoding and the flags. -/
@@ -122,21 +152,25 @@ namespace Format
 
 /-- The encoding of an overflowing result of sign `neg`. -/
 def overflowBits (f : Format) (o : RoundOpts) (neg : Bool) : BitVec f.width :=
-  let away := match o.mode with
-    | .nearestEven | .nearestUp => true
-    | .towardPos => !neg
-    | .towardNeg => neg
-    | .towardZero => false
-  if o.overflow == .ieee && away then
+  if o.overflow == .ieee && o.mode.overflowsToInf neg then
     (if f.hasInf then f.infBits neg else f.nanBits neg)
   else f.maxFiniteBits neg
 
 end Format
 
-/-- Round an exact value to format `f` (see the module docstring).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_scalar.h:18-59 @ e74d2436 -/
-def round (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
-  if x.sig = 0 then ⟨f.zeroBits x.neg, {}⟩
+/-- The result below the smallest normal of a format without subnormals (`noSubnormalTiny`):
+the NaN with invalid, or the smallest normal of sign `neg` with inexact (the exact value is below
+it) and underflow when `tiny`. -/
+def roundTiny (f : Format) (o : RoundOpts) (neg : Bool) (tiny : Bool) : Rounded f :=
+  match o.noSubnormalTiny with
+  | .nan => ⟨f.nanBits neg, { invalid := true }⟩
+  | .smallest => ⟨f.encode neg 0, { inexact := true, underflow := tiny }⟩
+
+/-- `round` for values that the format's sign can carry (see `round`). -/
+def roundSigned (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
+  if x.sig = 0 then
+    if f.subnormals then ⟨f.zeroBits x.neg, {}⟩
+    else roundTiny f o x.neg (o.tininess != .deliveredResult)
   else
     -- Rounded to the format's precision with an unbounded exponent range.
     let qU : Int := x.top - 1 - f.manBits
@@ -147,12 +181,19 @@ def round (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
     else
       let qS : Int := if f.subnormals then max qU (f.emin - f.manBits) else qU
       let (m, inexact) := roundMag o.mode x.neg x.sig x.exp qS
+      let tinyBefore := x.top - 1 < f.emin
+      let tinyUnbounded := qU + bitLen mU - 1 < f.emin
+      let tinyDelivered := qS + bitLen m - 1 < f.emin
       let tiny := match o.tininess with
-        | .beforeRounding => x.top - 1 < f.emin
-        | .unboundedExponent => qU + bitLen mU - 1 < f.emin
-        | .afterRounding => qS + bitLen m - 1 < f.emin
+        | .beforeRounding => tinyBefore
+        | .unboundedExponent => tinyUnbounded
+        | .deliveredResult => tinyDelivered
       if o.flushOutput && tiny then
-        ⟨f.zeroBits x.neg, { inexact := true, underflow := true }⟩
+        if f.subnormals then ⟨f.zeroBits x.neg, { inexact := true, underflow := true }⟩
+        else roundTiny f o x.neg true
+      else if !f.subnormals && tinyDelivered then
+        -- Without subnormals the delivered value cannot be below the smallest normal.
+        roundTiny f o x.neg (tiny && o.tininess != .deliveredResult)
       else
         let status := { inexact, underflow := tiny && (inexact || !o.underflowNeedsInexact) }
         if m = 0 then ⟨f.zeroBits x.neg, status⟩
@@ -161,6 +202,20 @@ def round (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
           -- 0 (or 1 after rounding up to the smallest normal), a carry gives the next binade.
           let mag : Int := (qS + f.manBits + f.bias - 1) * f.hidden + m
           ⟨f.encode x.neg mag.toNat, status⟩
+
+/-- Round an exact value to format `f` (see the module docstring). An unsigned format applies
+`unsignedNegative` to a negative nonzero value (a negative zero is `+0`); a format without
+subnormals applies `noSubnormalTiny` to a zero and to values whose rounding falls below its
+smallest normal.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_scalar.h:18-59 @ e74d2436 -/
+def round (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
+  if f.signed || !x.neg then roundSigned f o x
+  else if x.sig = 0 then roundSigned f o x.abs
+  else match o.unsignedNegative with
+    | .nan => ⟨f.nanBits false, { invalid := true }⟩
+    | .magnitude => roundSigned f o x.abs
+    | .smallest =>
+      ⟨if f.subnormals then f.zeroBits false else f.encode false 0, { inexact := true }⟩
 
 /-- Upstream's classification of one rounding of a nonzero exact value to `f` in `mode`
 (`rounding_causes`): overflow (with inexact) when the value rounded with an unbounded exponent
@@ -212,7 +267,8 @@ theorem round_f32_tininess :
     (round .f32 { flushOutput := true } ⟨false, 0x1ffffff, -151⟩).bits = 0x00800000 ∧
     (round .f32 { flushOutput := true, tininess := .beforeRounding } ⟨false, 0x1ffffff, -151⟩).bits =
       0x00000000 ∧
-    (round .f32 { tininess := .afterRounding } ⟨false, 0x1ffffff, -151⟩).status = { inexact := true } ∧
+    (round .f32 { tininess := .deliveredResult } ⟨false, 0x1ffffff, -151⟩).status =
+      { inexact := true } ∧
     (round .f32 { tininess := .beforeRounding } ⟨false, 0x1ffffff, -151⟩).status =
       { inexact := true, underflow := true } ∧
     (round .f32 { flushOutput := true } ⟨true, 0x1fffffd, -151⟩).bits = 0x80000000 ∧
@@ -234,6 +290,35 @@ theorem round_small_formats :
     (round .fp4E2M1 {} ⟨false, 5, 0⟩).bits = 0x6 ∧
     (round .bf16 {} ⟨false, 0x10180, -16⟩).bits = 0x3f81 ∧
     (round .f64 {} ⟨false, 1, -1074⟩).bits = 0x0000000000000001 := by
+  decide +kernel
+
+/-- Formats without subnormals (E8M0: `2^(e - 127)`, no zero): a value below `2^-127`, a zero
+and a flushed tiny value give the NaN with invalid by default, or the smallest normal (with
+inexact, underflow per the tininess rule) under `noSubnormalTiny := .smallest`; a negative value
+gives the NaN with invalid by default, its magnitude's rounding, or the smallest encoding. -/
+theorem round_e8m0 :
+    (round .e8m0 {} (.pow2 3)).bits = 0x82 ∧ (round .e8m0 {} (.pow2 3)).status = {} ∧
+    (round .e8m0 {} ⟨false, 3, 0⟩).bits = 0x81 ∧
+    (round .e8m0 { mode := .towardZero } ⟨false, 3, 0⟩).bits = 0x80 ∧
+    (round .e8m0 {} (.pow2 (-127))).bits = 0x00 ∧ (round .e8m0 {} (.pow2 (-127))).status = {} ∧
+    (round .e8m0 {} (.pow2 (-129))).bits = 0xff ∧
+    (round .e8m0 {} (.pow2 (-129))).status = { invalid := true } ∧
+    (round .e8m0 { noSubnormalTiny := .smallest } (.pow2 (-129))).bits = 0x00 ∧
+    (round .e8m0 { noSubnormalTiny := .smallest } (.pow2 (-129))).status =
+      { inexact := true, underflow := true } ∧
+    (round .e8m0 { noSubnormalTiny := .smallest, tininess := .deliveredResult }
+      (.pow2 (-129))).status = { inexact := true } ∧
+    (round .e8m0 { noSubnormalTiny := .smallest } (.zero false)).bits = 0x00 ∧
+    (round .e8m0 {} (.zero false)).status = { invalid := true } ∧
+    (round .e8m0 { noSubnormalTiny := .smallest, flushOutput := true, tininess := .beforeRounding }
+      ⟨false, 3, -129⟩).status = { inexact := true, underflow := true } ∧
+    (round .e8m0 {} (.pow2 3 true)).bits = 0xff ∧
+    (round .e8m0 {} (.pow2 3 true)).status = { invalid := true } ∧
+    (round .e8m0 { unsignedNegative := .magnitude } (.pow2 3 true)).bits = 0x82 ∧
+    (round .e8m0 { unsignedNegative := .smallest } (.pow2 3 true)).bits = 0x00 ∧
+    (round .e8m0 {} (.zero true)).status = { invalid := true } ∧
+    (round .e8m0 {} (.pow2 127)).bits = 0xfe ∧ (round .e8m0 {} (.pow2 128)).bits = 0xff ∧
+    (round .e8m0 {} (.pow2 128)).status = { overflow := true, inexact := true } := by
   decide +kernel
 
 /-- Ties: nearest even, and `nearestUp` (ties toward +∞). -/

@@ -97,7 +97,9 @@ def toExact? (f : Format) (x : BitVec f.width) : Option Exact :=
 
 /-! ## Special encodings -/
 
-/-- The zero of sign `neg` (`+0` when the format has no negative zero). -/
+/-- The zero of sign `neg` (`+0` when the format has no negative zero). Only meaningful when
+`hasZero`: without one (E8M0) this is the encoding of the smallest normal, and `round` never
+delivers it as a zero. -/
 def zeroBits (f : Format) (neg : Bool) : BitVec f.width := f.encode (neg && f.hasNegZero) 0
 
 /-- The infinity of sign `neg` (IEEE formats). -/
