@@ -123,7 +123,7 @@ def entryNormGfx942 (form : NormForm) (flags inst : BitVec 64) :
 `_gfx10` is `loose_only` (a status operand for packed FP16) before the `_gfx942` entry;
 `_gfx1250` is `loose_only` before the `_gfx12` entry (packed FP16, with a status operand) or the
 unsuffixed one.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/normalized.cpp:445-835 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/normalized.cpp:445-833 @ e74d2436 -/
 def entryNorm (t : Target) (form : NormForm) (flags inst : BitVec 64) :
     Except RjError (BitVec 64 × BitVec 64 × Bool) := do
   match t with
@@ -136,14 +136,14 @@ def entryNorm (t : Target) (form : NormForm) (flags inst : BitVec 64) :
     else entryNormRdna3 form (← looseOnly flags false) inst
 
 /-- A normalized entry point, Wave32 (`b` is unused by the unary form).
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/normalized.cpp:158-835 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/normalized.cpp:158-833 @ e74d2436 -/
 def cvtNormW32 (t : Target) (unsigned : Bool) (form : NormForm) (flags inst : BitVec 64)
     (exec : BitVec 32) (d a b : Vgpr 32) : Except RjError (Result 32 1) := do
   let (flags, inst, preserve) ← entryNorm t form flags inst
   normW32 unsigned form preserve flags inst exec d a b
 
 /-- A normalized entry point, Wave64 (`b` is unused by the unary form).
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/normalized.cpp:158-835 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/normalized.cpp:158-833 @ e74d2436 -/
 def cvtNormW64 (t : Target) (unsigned : Bool) (form : NormForm) (flags inst : BitVec 64)
     (exec : BitVec 64) (d a b : Vgpr 64) : Except RjError (Result 64 1) := do
   let (flags, inst, preserve) ← entryNorm t form flags inst

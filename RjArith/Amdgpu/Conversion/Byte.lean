@@ -153,7 +153,7 @@ before `_gfx942` and `_gfx12`. PKACCUM (unsuffixed): `loose_only`, validation of
 and OMOD, then round toward zero without input flushing and no controls; `_gfx942`/`_gfx950`:
 loose with any control (else strict), validation, FP status and strict with controls
 unsupported, then no controls.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/byte_conversion.cpp:472-700 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/byte_conversion.cpp:472-698 @ e74d2436 -/
 def entryPkU8 (t : Target) (accum : Bool) (flags inst : BitVec 64) :
     Except RjError (BitVec 64 × BitVec 64) := do
   let accumMask : BitVec 64 := aluAbsA ||| aluNegA ||| aluClamp ||| aluOmodMask
@@ -184,7 +184,7 @@ def entryPkU8 (t : Target) (accum : Bool) (flags inst : BitVec 64) :
 
 /-- A PK_U8/PKACCUM_U8 entry point, Wave32.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/byte_conversion.cpp:171-221 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/byte_conversion.cpp:472-700 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/byte_conversion.cpp:472-698 @ e74d2436 -/
 def cvtPkU8W32 (t : Target) (accum : Bool) (flags inst : BitVec 64) (exec : BitVec 32)
     (d a b c : Vgpr 32) : Except RjError (Result 32 1) := do
   let (flags, inst) ← entryPkU8 t accum flags inst
@@ -192,7 +192,7 @@ def cvtPkU8W32 (t : Target) (accum : Bool) (flags inst : BitVec 64) (exec : BitV
 
 /-- A PK_U8/PKACCUM_U8 entry point, Wave64.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/byte_conversion.cpp:310-337 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/byte_conversion.cpp:472-700 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/byte_conversion.cpp:472-698 @ e74d2436 -/
 def cvtPkU8W64 (t : Target) (accum : Bool) (flags inst : BitVec 64) (exec : BitVec 64)
     (d a b c : Vgpr 64) : Except RjError (Result 64 1) := do
   let (flags, inst) ← entryPkU8 t accum flags inst
