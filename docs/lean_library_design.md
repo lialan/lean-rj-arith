@@ -328,12 +328,12 @@ examples check with `decide +kernel`) and free of `Float`. The FP32 binary famil
 |---|---|
 | `Float/Format` | `Format`: `signed`, `expBits`, `manBits`, `bias`, `specials` (`ieee`; `nanAllOnes`: no ∞, the all-ones magnitude is the NaN, the all-ones exponent otherwise normal; `fnuz`: one NaN `0x80`, no −0; `none`), `subnormals` (false: a zero exponent field is normal, E8M0). Instances `f16`, `bf16`, `f32`, `f64`, `tf32`, `fp8E4M3`, `bf8E5M2`, `fp8E4M3Fnuz`, `bf8E5M2Fnuz`, `fp6E2M3`, `fp6E3M2`, `fp4E2M1`, `e8m0`; `Format.ofElem?` maps every floating `ElemFormat` (`fp6` is ambiguous and has no NaN). Field accessors, `emin`, `maxFiniteMag` |
 | `Float/Exact` | `Exact`: `(-1)^neg * sig * 2^exp` (`Nat` significand, `Int` exponent, signed zeros). Exact `add`/`sub`/`mul`/`fma` with the IEEE zero-sign rule (needs the `RoundingMode`); `div`/`sqrt` return sticky proxies (at least `prec + 2` bits, last bit set iff inexact) that round like the true result to any precision up to `prec` (callers decide division by zero first); `cmp`/`cmpAbs`; `RoundingMode` (`nearestEven`, `towardPos`, `towardNeg`, `towardZero`, `nearestUp` = ties toward +∞) |
-| `Float/Unpacked` | `Class`, `Value` (finite `Exact`, `inf`, `nan neg quiet payload`), `Format.decode`/`classify`/`finiteValue`/`toExact?`, special encodings (`zeroBits`, `infBits`, `maxFiniteBits`, `nanBits`), `quiet`, `negBits`/`absBits`, `flushSubnormal` (keep sign or `+0`), and `NaNRule` (quiet or not, or a canonical encoding) with `select`: the first NaN in a caller-given priority order |
+| `Float/Unpacked` | `Class`, `Value` (finite `Exact`, `inf`, `nan neg quiet payload`), `Format.decode`/`classify`/`finiteValue`/`toExact?`, special encodings (`zeroBits`, `infBits`, `maxFiniteBits`, `nanBits`), `quiet`, `negBits`/`absBits`, `flushSubnormal` (keep sign or `+0`), and `NaNRule f` (quiet or not, or a canonical encoding of the format's width) with `select`: the first NaN in a caller-given priority order |
 | `Float/Round` | `round f opts x : Rounded f` (encoding and `Status`), `RoundOpts`: `mode`; `tininess` = `beforeRounding` (the exact value; IEEE "before rounding"), `unboundedExponent` (rounded to the format's precision with an unbounded exponent; IEEE "after rounding" and upstream's `rounding_status.h` rule) or `deliveredResult` (the delivered, gradually underflowed result is subnormal or zero; upstream's host-result tests); `flushOutput` (tiny → zero of its sign, inexact and underflow); `overflow` = `ieee` (∞, or the format's NaN without ∞, for nearest and away-from-zero rounding; largest finite toward zero) or `saturate`; `underflowNeedsInexact`; `unsignedNegative` (`nan`, `magnitude`, `smallest`) and `noSubnormalTiny` (`nan`, `smallest`) for unsigned formats and formats without subnormals or zero (E8M0), both defaulting to the NaN with invalid so that no value is chosen silently. Overflow is judged on the unbounded-exponent rounding, inexact and tininess on the delivered value. Also `roundPrec` (unbounded exponent), `roundOdd` (round to odd, upstream's FP64 intermediates), `roundsUp`/`roundMag` (the increment rule of `round_increment.h`), `roundingCauses` (`rounding_causes`) |
 | `Float/Narrow` | the bit-level narrowings of FP32 encodings that upstream's FP8/BF8/FP6/BF6/FP4 conversions use, with nearest-even or stochastic rounding (`Rounding.nearestEven`, `Rounding.stochastic seed`): `narrowFinite` (`narrow_finite`, FP4/FP6/BF6), `narrowFp8` (`narrow_fp8`, policies gfx12, gfx950, FNUZ, OCP, E5M3, saturation, output flushing), `scaledNarrowFp8Gfx950`, `scaledNarrowEncode`, `nextSeed` (`narrow_next_seed`), `sigMask` (`scaled_sig_mask`) ("Stochastic rounding" below) |
 | `Float/Status` | `Status`: invalid, input denormal, div0, overflow, underflow, inexact; `or`; `causes`/`ofCauses` convert to the `RJ_ARITH_EXCEPTION_*` bits |
 | `Float/Host` | the C++ `float`/`double` operations of loose and compatibility code at CPU level 0: `add`, `sub`, `mul`, `div`, `sqrt`, `fma` (glibc 2.35 `fmaf`), `convert` (`cvtss2sd`/`cvtsd2ss`), comparisons, `isFinite`, `fabs`; correctly rounded to nearest even with gradual underflow; NaNs by the x86 SSE rule (quiet copy of the first NaN operand in source order, else the second; invalid operations give the default NaN `0xffc00000`/`0xfff8000000000000`; conversions keep sign and top payload bits) |
-| `Amdgpu/Policy` | `GuestFp` (guest rounding, input/output flushing, IEEE, DX10_CLAMP_OFF, FP16_OVFL, FP16 input-denormal override decoded from `flags`), `roundingField`/`guestRounding`, `defaultNaNF32`, `fmaNaN` (order A, B, C; quiet unless RDNA3 without IEEE; 0 × ∞ first), `SelectionNaN` (`number`, `propagate`, `legacy firstNaN`), `Fp32Target` |
+| `Amdgpu/Policy` | `GuestFp` (guest rounding as `RoundingMode`, input/output flushing, IEEE, DX10_CLAMP_OFF, FP16_OVFL, FP16 input-denormal override), decoded once per call by `GuestFp.ofFlags`; `Fp32Target` (`isRdna3`, `isGfx1250`; `gfx11`, `gfx942Legacy`, `gfx12`, `gfx1250`); `defaultNaNF32`; `fmaNaN t g : NaNRule .f32` (order A, B, C; quiet unless RDNA3 without IEEE; 0 × ∞ first); `SelectionNaN` (`number`, `propagate`, `legacy firstNaN`) |
 | `Amdgpu/Modifiers` | `alu.h` (ABS, then NEG, then input flushing; bitwise and host OMOD; CLAMP; the RDNA3 OMOD gate; FP16 OMOD thresholds), `float_output.h` (`floatOutput`, `selectionOutput`, `divisionScaleBits`, generic over IEEE formats), `output_modifier.h` (`OutputPolicy.scale`/`clampBits`/`apply`), SDWA output (`sdwaScaleF32`, `scaleSdwaWave`, `withSdwaOutput`) |
 | `Amdgpu/Fp/Fma` | the FP32 FMA model (`fmaValueF32`, `fmaInstructionValue`) and the `fma.cpp` templates the binary family calls (`fmaWithDpp`, `fmaEntry`) |
 
@@ -366,26 +366,32 @@ not model.
 
 1. Follow upstream's control structure: validation, DPP, EXEC and modifiers in upstream order
    (`Core/Flags`, `Core/Dpp`, `Amdgpu/Modifiers`).
-2. Handle special operands explicitly in upstream's order, with the NaN policy as data: a
+2. One flag pattern: raw `flags` only for validation and the semantics mode (`validate`,
+   `resolveCompatibility`, `isExact`, `reportsFpStatus`); every guest FP control through a
+   `GuestFp` decoded once per call (`let g := GuestFp.ofFlags flags`) and passed to the helpers
+   (`aluInputBits x m g.flushIn`, `scaleOmodF32Bits v omod g.rounding`,
+   `rdna3OutputModifiers g inst`); target template parameters as an `Fp32Target` (or the
+   family's own target record).
+3. Handle special operands explicitly in upstream's order, with the NaN policy as data: a
    `NaNRule` and an operand list (`fmaValueF32` checks 0 × ∞ before any NaN, then
-   `(fmaNaN rdna3 flags).select .f32 [a, b, c]`).
-3. Compute the finite case as one exact value (`Format.finiteValue`, `Exact.add/mul/fma`, or a
+   `(fmaNaN t g).select [a, b, c]`).
+4. Compute the finite case as one exact value (`Format.finiteValue`, `Exact.add/mul/fma`, or a
    `div`/`sqrt` proxy) and one `round` with explicit `RoundOpts` from the guest controls
-   (`guestRounding flags`, `flushOutput`, the tininess rule upstream states).
-4. Upstream's integer models build round-to-odd FP64 intermediates (`fma_finite_round_odd`) and
+   (`g.rounding`, `flushOutput := g.flushOut`, the tininess rule upstream states).
+5. Upstream's integer models build round-to-odd FP64 intermediates (`fma_finite_round_odd`) and
    narrow them (`fma_narrow_f32`). Round-to-odd at `p + 2` or more bits followed by rounding to
    `p` bits equals rounding the exact value directly, so a kernel rounds the exact value once
    (the specification form the prover wants); when an intermediate has fewer bits, or upstream
    observes the intermediate itself, use `Exact.roundOdd`/`roundPrec` explicitly. The FP32 FMA
    (`fmaValueF32` = `round .f32 { mode, tininess := .unboundedExponent, flushOutput }` of
    `a * b + c`) is validated this way against every FP32 binary vector.
-5. Host-float code (loose loops, inherited status classifiers) translates operation by
+6. Host-float code (loose loops, inherited status classifiers) translates operation by
    operation with `Float/Host`, in source order: `x + y` is `Host.add f x y` (the NaN of a
    two-NaN call is `x`'s). Those NaNs matter only on bit-exact paths (gap G4); in this unit they
    reach only status causes or NaN-free loose outputs.
-6. Status: `Rounded.status` or `roundingCauses`, ORed per lane and converted with
+7. Status: `Rounded.status` or `roundingCauses`, ORed per lane and converted with
    `Status.causes`; classify from the (routed) sources before the destination is written.
-7. Results that feed NaN freedom report which lanes they wrote (`Amdgpu.Fp.BinaryResult`), so a
+8. Results that feed NaN freedom report which lanes they wrote (`Amdgpu.Fp.BinaryResult`), so a
    mirror frees exactly the written lanes of loose calls.
 
 Later batches extend rather than replace: FP16/BF16 arithmetic uses `round .f16`/`.bf16`
@@ -406,7 +412,8 @@ modes 3 and 7: the status classifiers), plus larger sets: `tools/gen_vectors.py 
 on the subnormal, overflow, cancellation and tie boundaries with every rounding mode, flushing,
 IEEE mode, OMOD, CLAMP, SDWA and DPP. Two reference checks test the layer below the entry points:
 `oracle/host_ieee` compares `Float/Host` with the C compiler and glibc on the oracle host (float
-and double `+ - * / sqrt fma`, conversions, comparisons, NaN operands), and `oracle/fp_helpers`
+and double `+ - * / sqrt fma`, conversions, comparisons, NaN operands; it refuses to run unless
+glibc is on the FMA-instruction `fmaf`/`fma` path the reference requires, docs/SPEC.md §3), and `oracle/fp_helpers`
 compiles the upstream headers themselves (`fma_value_f32` with any addend, `fma_narrow_f32`,
 `rounding_causes`, the status classifiers, selections, `alu.h`, `float_output.h` for FP16/32/64,
 `output_modifier.h`, SDWA scaling, and every narrowing of `Float/Narrow` with both rounding forms,
