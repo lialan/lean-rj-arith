@@ -5,8 +5,11 @@ upstream sources emulation/rocjitsu/lib/arith/src/conversion/{fp8_conversion,fp8
 scaled_narrow,scaled_widen,wide_scaled_narrow,wide_scaled_widen}.cpp.
 
 Each entry point there is an entry prologue (resolve Compatibility to strict and reject reserved
-modes, or `loose_only`) and one call of a `convert`/`convert_wave64` template, sometimes with a
-policy argument and a `cdna_narrow_mode` filter. The generator checks that shape, takes the
+modes, or `loose_only`; none in the scaled files, whose templates validate) and one call of a
+`convert`/`convert_wave64` template, sometimes with a policy argument and a `cdna_narrow_mode`
+filter. The generator checks that shape on the whole definition (any other statement, such as a
+flag or mode rewrite or an early return, is an error; the gfx1250 CLAMP narrowings may split the
+call on the policy to set `Gfx12PackedFp8`, which selects the x86-64-v4 kernel only), takes the
 template and policy arguments and the definition's lines (its `Upstream:` citation), reads the
 operand shapes and NaN freedom from inventory/db/semantic_mapping.jsonl and the instruction-flag
 parameter name from inventory/db/entry_points.jsonl (`mode` value parameters are frame operands,
@@ -284,7 +287,9 @@ def fail(msg):
 
 
 def definitions(rj, fname):
-    """(name, first line, last line, normalized body) per `int rj_arith_*(` definition."""
+    """(name, first line, last line, normalized definition) per `int rj_arith_*(` definition: the
+    definition on one line, whitespace runs collapsed to one space, none after `(` or before `)`,
+    `rocjitsu::arith::` dropped."""
     path = os.path.join(rj, 'lib', 'arith', 'src', 'conversion', fname)
     try:
         with open(path) as f:
@@ -301,8 +306,8 @@ def definitions(rj, fname):
             j += 1
         if j == len(lines):
             fail(f'{m.group(1)}: no closing brace after {SRC_DIR}/{fname}:{i + 1}')
-        body = ' '.join(x.strip() for x in lines[i:j + 1])
-        body = re.sub(r'\(\s+', '(', body.replace('rocjitsu::arith::', ''))
+        body = re.sub(r'\s+', ' ', ' '.join(lines[i:j + 1]).replace('rocjitsu::arith::', ''))
+        body = re.sub(r' \)', ')', re.sub(r'\( ', '(', body)).strip()
         out.append((m.group(1), i + 1, j + 1, body))
     return out
 
@@ -324,22 +329,57 @@ LAYOUT = {'f32': 'f32', 'f16': 'f16', 'bf16': 'bf16', 'fp8E4M3': 'fp8_e4m3',
           'fp4': 'fp4', 'fp6': 'fp6'}
 
 
+# Every definition must match one of the shapes below in full (`re.fullmatch` on the normalized
+# definition): signature, entry prologue, the single `convert` call. Any other statement (a flag or
+# mode rewrite, an early return) is an unexpected definition.
+
+
+def signature(mode_param):
+    """`int rj_arith_*(flags, exec_mask, <mode_param>, d, inputs...) {` (exec_mask width `xw`)."""
+    return (r'int rj_arith_\w+\(uint64_t flags, uint(?P<xw>32|64)_t exec_mask, uint64_t '
+            + mode_param + r'(?:, (?:const )?uint32_t \*const \*\w+)+\) \{ ')
+
+
+WIDEN_RE = re.compile(
+    signature('instruction_flags') + '(?P<pro>' + re.escape(STRICT) + '|' + re.escape(LOOSE_ONLY)
+    + r') return convert(?P<w64>_wave64)?<(?P<bf8>true|false), (?P<packed>true|false)'
+    r'(?:, (?P<half>true|false))?>\(flags, exec_mask, instruction_flags, d, a'
+    r'(?:, Fp8WidenPolicy::(?P<policy>\w+))?\); \}')
+
+NARROW_POLICY_ARG = r'(?:policy|Fp8NarrowPolicy::\w+)'
+NARROW_CALL = (r'return convert(?:_wave64)?<[a-z, ]*>\(flags, exec_mask, (?:mode|cdna_narrow_mode'
+               r'<(?:true|false)>\(mode, ' + NARROW_POLICY_ARG + r'\)), d, a, (?:b|nullptr)(?:, '
+               + NARROW_POLICY_ARG + r')?\);')
+# Strict prologue, an optional policy (CLAMP selects E5M3), and one call, which the CLAMP forms
+# of gfx1250 split on the policy (see fp8_narrow).
+NARROW_RE = re.compile(
+    signature('mode') + re.escape(STRICT) + r'(?: auto policy = (?P<clamp>mode & '
+    r'RJ_ARITH_ALU_CLAMP \? Fp8NarrowPolicy::E5M3 : )?Fp8NarrowPolicy::(?P<decl>\w+);)?(?: if '
+    r'\(policy == Fp8NarrowPolicy::(?P<ifpol>\w+)\) \{ (?P<first>' + NARROW_CALL + r') \})? '
+    r'(?P<last>' + NARROW_CALL + r') \}')
+NARROW_CALL_RE = re.compile(
+    r'return convert(?P<w64>_wave64)?<(?P<bf8>true|false), (?P<st>true|false)'
+    r'(?:, (?P<half>true|false))?(?:, (?P<pk>true|false))?>\(flags, exec_mask, (?:mode|'
+    r'cdna_narrow_mode<(?P<cst>true|false)>\(mode, (?P<cpol>' + NARROW_POLICY_ARG + r')\)), d, a, '
+    r'(?P<b>b|nullptr)(?:, (?P<pol>' + NARROW_POLICY_ARG + r'))?\);')
+
+# Scaled entries have no prologue of their own (the `convert` templates validate).
+SCALED_RE = re.compile(
+    signature('instruction_flags') + r'return convert<(?P<lanes>32|64), (?P<sp>(?:Scaled)?)'
+    r'Source::(?P<src>\w+), (?P=sp)Destination::(?P<dst>\w+)(?:, (?P<x>true|false))?'
+    r'(?:, (?P<y>true|false))?>\(flags, exec_mask, instruction_flags, d, a, b'
+    r'(?P<c>, c|, nullptr)?\); \}')
+
+
 def fp8_widen(name, body):
-    if body.find(STRICT) >= 0:
-        loose = False
-    elif body.find(LOOSE_ONLY) >= 0:
-        loose = True
-    else:
-        return None
-    t = re.search(r'return convert(_wave64)?<(true|false), (true|false)(?:, (true|false))?>'
-                  r'\(flags, exec_mask, instruction_flags, d, a(?:, Fp8WidenPolicy::(\w+))?\);\s*\}$',
-                  body)
+    t = WIDEN_RE.fullmatch(body)
     if not t:
         return None
-    w64, bf8, packed, half, policy = t.groups()
-    half = half or 'false'
-    policy = WIDEN_POLICY.get(policy or 'Gfx12')
-    if policy is None:
+    loose = t['pro'] == LOOSE_ONLY
+    w64, bf8, packed = t['w64'], t['bf8'], t['packed']
+    half = t['half'] or 'false'
+    policy = WIDEN_POLICY.get(t['policy'] or 'Gfx12')
+    if policy is None or t['xw'] != ('64' if w64 else '32'):
         return None
     r = 2 if packed == 'true' and half == 'false' else 1
     fmt = 'f16' if half == 'true' else 'f32'
@@ -350,36 +390,48 @@ def fp8_widen(name, body):
 
 
 def fp8_narrow(name, body):
-    if body.find(STRICT) < 0:
-        return None
-    rest = body[body.find(STRICT) + len(STRICT):].strip()
-    m = re.match(r'(?:auto policy = (?:mode & RJ_ARITH_ALU_CLAMP \? Fp8NarrowPolicy::E5M3 : )?'
-                 r'Fp8NarrowPolicy::(\w+);)?\s*(.*)\}$', rest)
+    m = NARROW_RE.fullmatch(body)
     if not m:
         return None
-    base, call = m.groups()
-    clamp = 'RJ_ARITH_ALU_CLAMP ? Fp8NarrowPolicy::E5M3' in rest
-    calls = re.findall(r'return (convert(?:_wave64)?)<(true|false), (true|false)(?:, (true|false))?'
-                       r'(?:, (true|false))?>\((.*?)\);', call)
-    if not calls:
+    c = NARROW_CALL_RE.fullmatch(m['last'])
+    decl, clamp = m['decl'], m['clamp'] is not None
+    calls = [c]
+    if m['first']:
+        # The gfx1250 CLAMP forms take the Gfx12PackedFp8 template under their base policy: the
+        # same call but for that flag, which selects the x86-64-v4 kernel only (the reference
+        # path, which the mirrors follow, does not read it).
+        first = NARROW_CALL_RE.fullmatch(m['first'])
+        if not clamp or m['ifpol'] != decl or first['pk'] != 'true' or c['pk'] is not None:
+            return None
+        def rest(x):
+            return {**x.groupdict(), 'half': x['half'] or 'false', 'pk': None}
+        if rest(first) != rest(c):
+            return None
+        calls.append(first)
+    bf8, stoch, half = c['bf8'], c['st'], c['half'] or 'false'
+    for x in calls:
+        if x['pk'] is not None and (x['pk'], bf8, stoch, x['half']) != ('true', 'false', 'false',
+                                                                       'false'):
+            return None
+    cdna = c['cpol'] is not None
+    if decl is not None:
+        # A declared policy goes to both cdna_narrow_mode and convert.
+        if not cdna or c['cpol'] != 'policy' or c['pol'] != 'policy':
+            return None
+        base = decl
+    elif cdna:
+        if c['cpol'] == 'policy' or c['pol'] != c['cpol']:
+            return None
+        base = c['pol'][len('Fp8NarrowPolicy::'):]
+    else:
+        if c['pol'] is not None:
+            return None
+        base = 'Gfx12'
+    if base not in NARROW_POLICY or (cdna and c['cst'] != stoch):
         return None
-    waves = {c[0] for c in calls}
-    if len(waves) != 1:
+    if m['xw'] != ('64' if c['w64'] else '32'):
         return None
-    kinds = {(c[1], c[2], c[3] or 'false') for c in calls}
-    if len(kinds) != 1:
-        return None
-    bf8, stoch, half = kinds.pop()
-    args = calls[0][5]
-    cdna = 'cdna_narrow_mode<' in args
-    if base is None:
-        p = re.search(r'Fp8NarrowPolicy::(\w+)$', args)
-        base = p.group(1) if p else 'Gfx12'
-    if base not in NARROW_POLICY:
-        return None
-    if cdna and f'cdna_narrow_mode<{stoch}>' not in args:
-        return None
-    has_b = not args.endswith(('nullptr, policy', 'nullptr'))
+    has_b = c['b'] == 'b'
     entry = f'base := .{NARROW_POLICY[base]}'
     if clamp:
         entry += ', clampE5m3 := true'
@@ -388,19 +440,17 @@ def fp8_narrow(name, body):
     fmt = ('bf8E5M2Fnuz' if bf8 == 'true' else 'fp8E4M3Fnuz') if base == 'Fnuz' else (
         'bf8E5M2' if bf8 == 'true' else 'fp8E4M3')
     inputs = {'a': 1, 'b': 1} if has_b else {'a': 1}
-    return dict(kind='narrow', wave=64 if waves.pop().endswith('64') else 32, r=1, loose=False,
+    return dict(kind='narrow', wave=64 if c['w64'] else 32, r=1, loose=False,
                 fmt=fmt, clamp=clamp, bf8=bf8, stoch=stoch, half=half, base=base,
                 args=f'{bf8} {stoch} {half} {{ {entry} }}', has_b=has_b, inputs=inputs)
 
 
 def scaled(name, body, fname):
-    t = re.search(r'return convert<(32|64), (?:Scaled)?Source::(\w+), (?:Scaled)?Destination::(\w+)'
-                  r'(?:, (true|false))?(?:, (true|false))?>\(flags, exec_mask, instruction_flags, d, '
-                  r'a, b(, c|, nullptr)?\);\s*\}$', body)
-    if not t:
+    t = SCALED_RE.fullmatch(body)
+    if not t or t['xw'] != t['lanes']:
         return None
-    lanes, src, dst, x, y, c = t.groups()
-    lanes = int(lanes)
+    src, dst, x, y, c = t['src'], t['dst'], t['x'], t['y'], t['c']
+    lanes = int(t['lanes'])
     if fname == 'scaled_narrow.cpp':
         if src not in SOURCE or dst not in DEST or x is None or y is not None or c is None:
             return None

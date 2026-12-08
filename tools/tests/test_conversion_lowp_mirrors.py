@@ -101,20 +101,71 @@ with tempfile.TemporaryDirectory() as tmp:
     inventory_error(strict, lambda r: r['operands']['outputs'][0]['nan_layout'].update(
         format='unknown'), 'inventory NaN layout unknown')
 
-# An upstream definition of an unexpected shape is an error.
-with tempfile.TemporaryDirectory() as tmp:
-    conv = os.path.join(tmp, 'lib', 'arith', 'src', 'conversion')
-    os.makedirs(conv)
-    for name in FILES:
-        shutil.copy(os.path.join(rj, 'lib', 'arith', 'src', 'conversion', name), conv)
-    path = os.path.join(conv, 'fp8_conversion.cpp')
-    with open(path) as f:
-        text = f.read()
-    start = text.index('int rj_arith_v_cvt_f32_fp8_w32_gfx942(')
-    with open(path, 'w') as f:
-        f.write(text[:start] + text[start:].replace('Fp8WidenPolicy::Gfx942', 'Fp8WidenPolicy::Gfx90a', 1))
-    rc, out = run('--check', rj_dir=tmp)
-    assert rc == 2 and 'rj_arith_v_cvt_f32_fp8_w32_gfx942: unexpected definition' in out, out
+
+def upstream_edit(fname, entry, edit):
+    """--check against a copy of the upstream sources whose `entry` definition is edited."""
+    with tempfile.TemporaryDirectory() as tmp:
+        conv = os.path.join(tmp, 'lib', 'arith', 'src', 'conversion')
+        os.makedirs(conv)
+        for name in FILES:
+            shutil.copy(os.path.join(rj, 'lib', 'arith', 'src', 'conversion', name), conv)
+        path = os.path.join(conv, fname)
+        with open(path) as f:
+            text = f.read()
+        start = text.index(f'int {entry}(')
+        end = text.index('\n}\n', start) + 3
+        new = edit(text[start:end])
+        assert new != text[start:end], entry
+        with open(path, 'w') as f:
+            f.write(text[:start] + new + text[end:])
+        return run('--check', rj_dir=tmp)
+
+
+def at_start(stmt):
+    return lambda d: d.replace(') {', ') {\n  ' + stmt, 1)
+
+
+def before_call(stmt):
+    return lambda d: d.replace('return convert', stmt + '\n  return convert', 1)
+
+
+# Every definition must have its shape in full: a changed argument, an extra statement anywhere
+# (flag or mode rewrite, early return) or a changed policy split is an error.
+for fname, entry, edit in (
+        ('fp8_conversion.cpp', 'rj_arith_v_cvt_f32_fp8_w32_gfx942',
+         lambda d: d.replace('Fp8WidenPolicy::Gfx942', 'Fp8WidenPolicy::Gfx90a', 1)),
+        ('fp8_conversion.cpp', 'rj_arith_v_cvt_f32_fp8_w32',
+         at_start('instruction_flags |= RJ_ARITH_ALU_CLAMP;')),
+        ('fp8_conversion.cpp', 'rj_arith_v_cvt_f32_bf8_w32_gfx1250',
+         before_call('flags |= RJ_ARITH_FP16_OVFL;')),
+        ('fp8_narrow.cpp', 'rj_arith_v_cvt_pk_fp8_f32_w32_gfx942',
+         at_start('flags &= ~RJ_ARITH_FP16_OVFL;')),
+        ('fp8_narrow.cpp', 'rj_arith_v_cvt_pk_bf8_f32_w32',
+         before_call('mode &= ~RJ_ARITH_ALU_CLAMP;')),
+        ('fp8_narrow.cpp', 'rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250',
+         lambda d: d.replace('if (policy == Fp8NarrowPolicy::Gfx12)',
+                             'if (policy == Fp8NarrowPolicy::E5M3)', 1)),
+        ('fp8_narrow.cpp', 'rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250',
+         lambda d: d.replace('return convert<false, false>(', 'return convert<true, false>(', 1)),
+        ('scaled_narrow.cpp', 'rj_arith_v_cvt_scalef32_pk_fp8_f32_w32_gfx950',
+         at_start('flags |= RJ_ARITH_FP16_OVFL;')),
+        ('scaled_narrow.cpp', 'rj_arith_v_cvt_scalef32_pk_fp8_f32_w32_gfx950',
+         at_start('if (instruction_flags & 1) { return RJ_ARITH_ERROR_INVALID_FLAGS; }')),
+        ('scaled_widen.cpp', 'rj_arith_v_cvt_scalef32_pk_f32_fp8_w32_gfx950',
+         at_start('instruction_flags |= RJ_ARITH_ALU_CLAMP;')),
+        ('wide_scaled_narrow.cpp', 'rj_arith_v_cvt_scalef32_pk16_fp6_f32_w32_gfx1250',
+         at_start('flags &= ~RJ_ARITH_FP16_OVFL;')),
+        ('wide_scaled_widen.cpp', 'rj_arith_v_cvt_scalef32_pk32_f32_fp6_w32_gfx950',
+         at_start('instruction_flags &= ~0x30000ull;'))):
+    rc, out = upstream_edit(fname, entry, edit)
+    assert rc == 2 and f'{entry}: unexpected definition' in out, (entry, out)
+
+# Reformatting a definition (line breaks, indentation) keeps its shape: only the `Upstream:` line
+# ranges from it on change.
+rc, out = upstream_edit('fp8_narrow.cpp', 'rj_arith_v_cvt_pk_fp8_f32_w32_gfx1250',
+                        lambda d: d.replace(', ', ',\n      ').replace('(', '(\n    '))
+changed = [x for x in out.split('\n') if x[:1] in ('-', '+') and x[:2] not in ('--', '++')]
+assert rc == 1 and changed and all(x[1:].startswith('Upstream: ') for x in changed), out
 
 # Usage errors.
 p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)
