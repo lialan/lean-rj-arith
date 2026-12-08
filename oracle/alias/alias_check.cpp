@@ -11,6 +11,7 @@
 // Plan (stdin), one entry block after another:
 //   E <entry index> <entry name> <seed> <fill>...   as gen_vectors
 //   A <config> <kind> <x> <y> <sx> <sy> <last>      an alias configuration (x, y: operand indexes)
+//   R <config>                                      record that configuration's aliased calls
 //   C <index> <flags> <control> <exec> <inputs>     as gen_vectors (same seed, index, input set)
 // Kinds:
 //   W  operands x and y share storage: VGPR slot sx + k of x is slot sy + k of y for every k
@@ -38,6 +39,15 @@
 //      last in the documented order; compare every pointer operand over its exact extent (inputs
 //      not shared with an output must be unchanged) and the rc.
 //
+// Recorded configurations (plan line `R <config>` after the configuration's A line; W
+// configurations of two VGPR operands, offsets 0): every checked call also runs its aliased call
+// at every CPU level from 0 (baseline) up to the host's (rj_cpu_init_flags), the level in flags,
+// each on a fresh copy of the step-4 layout, and prints it as "#record {entry, config, index,
+// flags, control, exec, rc, before, after}" (before and after: the lane words of the shared
+// VGPR). The plan's flags carry no CPU level, so the check itself runs the baseline code; the
+// records cover the x86-64-v3/v4 kernels too. `lake exe check_alias_rules` checks them against
+// the Lean aliased-call mirrors (alias_check.py).
+//
 // Output (stdout): one line per (entry, configuration):
 //   {"entry", "config", "calls", "checked", "rc0", "skipped": {reason: n}, "mismatch",
 //    "composed", "orders": {"xy": n, "yx": n}, "first": {...}}
@@ -57,6 +67,8 @@
 #include "gen_vectors.cpp"
 #undef main
 
+#include "rj_cpu/rj_cpu.h"
+
 namespace alias {
 
 using rec::Entry;
@@ -67,6 +79,7 @@ struct Config {
   std::string id;
   char kind = 'W', last = '-';
   int x = -1, y = -1, sx = 0, sy = 0;
+  bool record = false; // R line: print every aliased call
 };
 
 struct Plan {
@@ -81,7 +94,8 @@ struct Layout {
   unsigned char *eend[rec::MAXOP];
   const void *ptr[rec::MAXOP];
 };
-Layout RUN, PRED[2];
+Layout RUN, PRED[2], REC;
+uint64_t MAX_LEVEL = 0; // the host's CPU level (rj_cpu_init_flags)
 
 void setup_layout(Layout &L) {
   for (int i = 0; i < rec::MAXOP; ++i) {
@@ -304,7 +318,7 @@ std::string json_str(const char *t) {
 struct Stats {
   uint64_t calls = 0, checked = 0, rc0 = 0, mismatch = 0, xy = 0, yx = 0, composed = 0;
   std::map<std::string, uint64_t> skipped;
-  std::string first;
+  std::string first, records;
 };
 
 // Observed words of every recorded output of layout L (ALIAS_DUMP).
@@ -327,11 +341,57 @@ std::string observed(const Entry &e, const Layout &L) {
   return s + "}";
 }
 
+// Lane words of the shared VGPR of a recorded configuration in layout L (slot sx of x).
+std::string shared_words(const Entry &e, const Config &c, const Layout &L) {
+  std::string s = "[";
+  for (int l = 0; l < e.lanes; ++l) {
+    if (l) s += ',';
+    rec::hex(s, L.slots[c.x][c.sx][l]);
+  }
+  return s + "]";
+}
+
+// The EXEC value the adapter passes (the operand's width).
+uint64_t exec_value(const Entry &e, const rec::Args &a) {
+  for (int i = 0; i < e.nop; ++i) {
+    if (e.op[i].kind == rec::K_EXEC) return e.op[i].size >= 8 ? a.val[i] : a.val[i] & 0xffffffffu;
+  }
+  return 0;
+}
+
+// Call the entry on layout L, laid out afresh from the caller memory, with flags; print the
+// call as a #record line.
+void record_call(const Entry &e, const Config &c, const Call &call, const rec::Args &a,
+                 uint64_t flags, Layout &L, std::string &out) {
+  lay_out(e, c, a, call.index, L);
+  rec::Args r = a;
+  r.flags = flags;
+  for (int i = 0; i < e.nop; ++i) {
+    if (is_ptr(e.op[i].kind)) r.ptr[i] = L.ptr[i];
+  }
+  const std::string before = shared_words(e, c, L);
+  const int rc = rec::call_private(e, r);
+  out += "#record {\"entry\":" + json_str(e.name) + ",\"config\":" + json_str(c.id.c_str()) +
+         ",\"index\":" + std::to_string(call.index) + ",\"flags\":";
+  rec::hex(out, flags);
+  out += ",\"control\":";
+  rec::hex(out, call.ctrl);
+  out += ",\"exec\":";
+  rec::hex(out, exec_value(e, r));
+  out += ",\"rc\":" + std::to_string(rc) + ",\"before\":" + before +
+         ",\"after\":" + shared_words(e, c, L) + "}\n";
+}
+
 void run_config_call(const Entry &e, const Block &b, const Config &c, const Call &call,
                      Stats &st, bool dump) {
   ++st.calls;
   seed_call(b.seed, call.index);
   int density = call.density;
+  GE.set = 0;
+  if (graphics_edge_set(density)) {
+    graphics_edge_begin(density);
+    density = 0;
+  }
   if (density >= 4) {
     FILLING = 1;
     FILLVAL = CONSTANT_SETS[density - 4];
@@ -362,6 +422,11 @@ void run_config_call(const Entry &e, const Block &b, const Config &c, const Call
     if (is_ptr(e.op[i].kind)) r.ptr[i] = RUN.ptr[i];
   }
   const int rc = rec::call_private(e, r);
+  if (c.record) {
+    for (uint64_t level = 0; level <= MAX_LEVEL; ++level) {
+      record_call(e, c, call, a, call.flags | level, REC, st.records);
+    }
+  }
 
   const bool both = c.last == '?';
   const bool two = c.kind == 'I' || (is_out(e.op[c.x].kind) && is_out(e.op[c.y].kind));
@@ -439,6 +504,7 @@ std::string run_plan(const Plan &p) {
   for (const Config &c : p.configs) {
     Stats st;
     for (const Call &call : p.block.calls) run_config_call(e, p.block, c, call, st, dump);
+    out += st.records;
     out += "{\"entry\":" + json_str(e.name) + ",\"config\":" + json_str(c.id.c_str()) +
            ",\"calls\":" + std::to_string(st.calls) + ",\"checked\":" + std::to_string(st.checked) +
            ",\"rc0\":" + std::to_string(st.rc0) + ",\"skipped\":{";
@@ -539,6 +605,27 @@ Config parse_config(const Entry &e, char *line) {
   return c;
 }
 
+// Parse and apply one R line of plan p: record the calls of an existing W configuration of two
+// VGPR operands with offsets 0.
+void parse_record(Plan &p, char *line) {
+  const Entry &e = rec::ENTRIES[p.block.id];
+  const std::string copy = line;
+  char *save = nullptr;
+  strtok_r(line, " ", &save);
+  const char *id = strtok_r(nullptr, " ", &save);
+  if (!id || strtok_r(nullptr, " ", &save)) die("bad record line", copy.c_str());
+  for (Config &c : p.configs) {
+    if (c.id != id) continue;
+    if (c.kind != 'W' || !is_vgpr(e.op[c.x].kind) || !is_vgpr(e.op[c.y].kind) || c.sx || c.sy ||
+        e.lanes == 0 || c.record) {
+      die("configuration cannot be recorded", copy.c_str());
+    }
+    c.record = true;
+    return;
+  }
+  die("record line names no configuration of the entry", copy.c_str());
+}
+
 } // namespace alias
 
 int main(int argc, char **) {
@@ -554,6 +641,8 @@ int main(int argc, char **) {
   setup_layout(RUN);
   setup_layout(PRED[0]);
   setup_layout(PRED[1]);
+  setup_layout(REC);
+  MAX_LEVEL = rj_cpu_init_flags() & RJ_CPU_LEVEL_MASK;
   Plan p;
   char *line = nullptr;
   size_t cap = 0;
@@ -580,12 +669,15 @@ int main(int argc, char **) {
     } else if (line[0] == 'A') {
       if (p.block.id < 0) die("configuration before an entry", line);
       p.configs.push_back(parse_config(rec::ENTRIES[p.block.id], line));
+    } else if (line[0] == 'R') {
+      if (p.block.id < 0) die("record line before an entry", line);
+      parse_record(p, line);
     } else if (line[0] == 'C') {
       Call c;
       if (p.block.id < 0 ||
           sscanf(line, "C %" SCNu64 " %" SCNx64 " %" SCNx64 " %" SCNx64 " %d", &c.index, &c.flags,
                  &c.ctrl, &c.exec, &c.density) != 5 ||
-          c.density < 0 || c.density > 8) {
+          c.density < 0 || (c.density > 8 && !graphics_edge_set(c.density))) {
         die("bad call line", line);
       }
       if (c.flags & rec::CPU_MASK) die("plan flags carry a CPU level", line);

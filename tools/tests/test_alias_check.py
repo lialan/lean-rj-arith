@@ -16,8 +16,12 @@
    rj_arith_v_div_fixup_f64_w32 D[1] last) and of undocumented ones.
 3. Call selection: distinct plan indexes, one mode-0 default call per EXEC pattern first, and
    DPP8, DPP16 and control-bit calls for an entry that accepts them.
-4. Usage errors and a missing RJ/BUILD exit 2; with --harness PATH (the built
-   build/oracle/alias/alias_check), malformed plans make the harness exit 2.
+4. classification.json: every mismatch item and modelled item names allowed configurations;
+   every modelled configuration can be recorded (two whole VGPR operands) and its entries have
+   an aliased mirror in RjArithTest/AliasRules.lean.
+5. Usage errors and a missing RJ/BUILD exit 2; with --harness PATH (the built
+   build/oracle/alias/alias_check), malformed plans (including R lines) make the harness exit 2,
+   and an R line makes it print one record per CPU level for every call.
 
 Fails closed: every failed check is printed and the test exits 2.
 Usage: test_alias_check.py [--harness PATH]   (from anywhere)
@@ -25,7 +29,9 @@ Usage: test_alias_check.py [--harness PATH]   (from anywhere)
 import argparse
 import importlib.util
 import itertools
+import json
 import os
+import re
 import subprocess
 import sys
 
@@ -250,6 +256,32 @@ def selection(infos):
     check(ac.select_calls(info, plan, 3) == sorted(default[:3]), 'selection: small n')
 
 
+def classification(infos):
+    try:
+        items, _notes, modelled = ac.load_classification()
+    except ac.Error as e:
+        check(False, f'classification: {e}')
+        return
+    _infos, configs, _excluded = ac.load()
+    lean = open(os.path.join(ROOT, 'RjArithTest', 'AliasRules.lean')).read()
+    kinds = {i.name: [o[1] for o in i.ops] for i in infos or []}
+    for it in items + modelled:
+        hits = [(e, c) for e, cs in configs.items() for c in cs
+                if re.fullmatch(it['entries'], e) and c['id'] == it['config']]
+        check(hits, f'classification: {it["title"]} names no allowed configuration')
+        if it not in modelled:
+            continue
+        for e, c in hits:
+            check(c['kind'] == 'W' and c['sx'] == 0 and c['sy'] == 0 and
+                  all(kinds[e][k] in ac.VGPR_KINDS for k in (c['x'], c['y'])),
+                  f'classification: {e} {c["id"]} cannot be recorded')
+            check(f'("{e}",' in lean, f'classification: no aliased mirror for {e}')
+    for m in modelled:
+        check(not any(re.fullmatch(m['entries'], e) and m['config'] == it['config']
+                      for it in items for e in configs if re.fullmatch(it['entries'], e)),
+              f'classification: {m["title"]} is also a mismatch item')
+
+
 def cli(harness):
     script = os.path.join(ROOT, 'oracle', 'alias', 'alias_check.py')
     env = {k: v for k, v in os.environ.items() if k not in ('RJ', 'BUILD')}
@@ -267,6 +299,26 @@ def cli(harness):
                  'C 0 3 0 0 0\n'):
         p = subprocess.run([harness], input=plan, capture_output=True, text=True)
         check(p.returncode == 2, f'harness accepted {plan!r}: {p.returncode}')
+    # R lines on a real entry: rj_arith_v_swap_b16_w32, configuration d=a, one call.
+    infos, configs, _excluded = ac.load('^rj_arith_v_swap_b16_w32$')
+    seed, budget = ac.plan_params()
+    block = ac.plan_block(infos[0], configs[infos[0].name], 1, seed, budget).splitlines()
+    head, calls = block[:2], block[2:]
+    check(head[1].startswith('A d=a W '), f'harness: unexpected plan {block}')
+    for bad in ('R d=b', 'R d=a extra', 'R'):
+        plan = '\n'.join(head + [bad] + calls) + '\n'
+        p = subprocess.run([harness], input=plan, capture_output=True, text=True)
+        check(p.returncode == 2, f'harness accepted {bad!r}: {p.returncode}')
+    plan = '\n'.join(head + ['R d=a', 'R d=a'] + calls) + '\n'
+    p = subprocess.run([harness], input=plan, capture_output=True, text=True)
+    check(p.returncode == 2, f'harness accepted a repeated R line: {p.returncode}')
+    plan = '\n'.join(head + ['R d=a'] + calls) + '\n'
+    p = subprocess.run([harness], input=plan, capture_output=True, text=True)
+    recs = [json.loads(x[8:]) for x in p.stdout.splitlines() if x.startswith('#record ')]
+    levels = sorted(int(r['flags'], 16) & 0xf for r in recs)
+    check(p.returncode == 0 and levels and levels == list(range(len(levels))) and
+          all(len(r['before']) == len(r['after']) == 32 and r['config'] == 'd=a' for r in recs),
+          f'harness: records {p.returncode} {levels} {p.stderr[-500:]}')
 
 
 def main():
@@ -276,6 +328,7 @@ def main():
     synthetic()
     infos = inventory()
     selection(infos)
+    classification(infos)
     cli(args.harness)
     for f in FAILURES:
         print(f'test_alias_check: FAIL {f}', file=sys.stderr)

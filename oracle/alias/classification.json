@@ -1,25 +1,29 @@
 {
- "mismatches": [
+ "mismatches": [],
+ "modelled": [
   {
    "entries": "rj_arith_v_swap_b16_w(32|64)",
    "config": "d=a",
-   "class": "iii",
-   "title": "V_SWAP_B16 with D and A in one VGPR exchanges the selected halves of that VGPR",
-   "evidence": "Neither output's separate-storage value is the aliased result; the byte-level composition of the two writes is (the halves are disjoint whenever HIGH_A and HIGH_D differ). Upstream reads both halves, then writes D's half and A's half (src/register/swap.cpp:103-110, `Preserve the first write if A and D are halves of the same VGPR`; contract rj_arith_register.h:42 `Supports exchanging two halves of the same VGPR`), so the result is contract behaviour, not a write-before-read bug. Minimal input: one active lane (EXEC 0x1), HIGH_D (control 0x1000), the shared word 0x22221111: aliased 0x11112222; separate storage gives D 0x11111111 and A 0x22222222. The rule (per active lane: exchange the HIGH_A and HIGH_D halves, identity when they agree) is already modelled by `RjArith.Lane.swapHalfAliased` and checked by tools/tests/check_swap_alias.lean on vectors/register_swap_b16_alias.jsonl; the mirror `rj_arith_v_swap_b16_*` needs it only when its two operands are one VGPR."
+   "title": "V_SWAP_B16 with D and A in one VGPR (`v_swap_b16 v1.l, v1.h`)",
+   "mirrors": "RjArith.Api.SwapAlias.v_swap_b16_w32_aliased RjArith.Api.SwapAlias.v_swap_b16_w64_aliased",
+   "rules": "RjArith.Api.SwapAlias.v_swap_b16_w32_aliased_rule RjArith.Api.SwapAlias.v_swap_b16_w64_aliased_rule RjArith.Lane.SwapAlias.swapHalfShared_eq_merge RjArith.Lane.SwapAlias.swapHalfShared_exchange RjArith.Lane.SwapAlias.swapHalfShared_same",
+   "evidence": "Upstream reads both halves of the lane word, writes D's half, then writes A's half into the word holding D's write (src/register/swap.cpp:103-110, `Preserve the first write if A and D are halves of the same VGPR`; the x86-64-v3/v4 kernels test `d == a` and continue from D's result, move_x86_64_v3.cpp:70-94, move_x86_64_v4.cpp:66-88; contract rj_arith_register.h:42 `Supports exchanging two halves of the same VGPR`). Alias rule: the shared VGPR is the separate-storage outputs (d', a') of the same call on (r, r) merged per lane, A's selected half (HIGH_A) from a' and the rest from d' (`mergeHalves`); with HIGH_A and HIGH_D on different halves every active lane exchanges the halves of its word, on the same half the VGPR is unchanged. Minimal input: EXEC 0x1, HIGH_D (control 0x1000), shared word 0x22221111: aliased 0x11112222, while separate storage gives D 0x11111111 and A 0x22222222."
   },
   {
    "entries": "rj_arith_v_permlane16_swap_b32_w(32|64)",
    "config": "d=a",
-   "class": "iii",
-   "title": "V_PERMLANE16_SWAP with D and A in one VGPR exchanges the two rows of each pair inside that VGPR",
-   "evidence": "The byte-level composition of the two writes holds on every mismatching call: A writes only the lower row of each 32-lane pair and D only the upper row, so the aliased VGPR receives both. Upstream reads `old_a = a[low]` and `old_d = d[high]` before writing `a[low]` (EXEC bit low) and `d[high]` (EXEC bit high) per lane pair (src/register/swap.cpp:142-150, `Alias-safe by pairs`; contract rj_arith_register.h:315-317 `may alias`): contract behaviour, not a write-before-read bug. Minimal input (Wave32, flags 0, EXEC all ones, lane l holds l): aliased R = [16..31, 0..15]; separate storage gives D = [0..15, 0..15] and A = [16..31, 16..31]. With EXEC {0, 17} only lanes 0 and 17 change (R[0] = 16, R[17] = 1). Explicit alias semantics for the mirror (`Lane.swapRows 16` with d = a): R'[low] = R[high] if EXEC[low], R'[high] = R[low] if EXEC[high], for low = 32k + i, high = low + 16, i < 16; other lanes keep R."
+   "title": "V_PERMLANE16_SWAP with D and A in one VGPR (`v_permlane16_swap v1, v1`)",
+   "mirrors": "RjArith.Api.SwapAlias.v_permlane16_swap_b32_w32_aliased RjArith.Api.SwapAlias.v_permlane16_swap_b32_w64_aliased",
+   "rules": "RjArith.Api.SwapAlias.v_permlane16_swap_b32_w32_aliased_rule RjArith.Api.SwapAlias.v_permlane16_swap_b32_w64_aliased_rule RjArith.Lane.SwapAlias.swapRowsShared_eq_merge RjArith.Lane.SwapAlias.swapRowsShared_pair",
+   "evidence": "Upstream reads `old_a = a[low]` and `old_d = d[high]` of each lane pair before writing `a[low]` (EXEC bit low) and `d[high]` (EXEC bit high) (src/register/swap.cpp:142-150, `Alias-safe by pairs`; the x86-64-v3/v4 kernels load each pair before storing, permlane_x86_64_v3.cpp:15-31, permlane_x86_64_v4.cpp:15-28; contract rj_arith_register.h:315-317 `may alias`). A writes only the lower row of each 32-lane pair and D only the upper row, so the shared VGPR receives both. Alias rule: the lower row of each row pair from the separate-storage A output, the upper row from the D output (`mergeRows 16`); lane by lane, R'[low] = R[high] if EXEC[low] and R'[high] = R[low] if EXEC[high] (low = 32k + i, high = low + 16, i < 16). Minimal input (Wave32, flags 0, EXEC all ones, lane l holds l): aliased [16..31, 0..15], while separate storage gives D [0..15, 0..15] and A [16..31, 16..31]."
   },
   {
    "entries": "rj_arith_v_permlane32_swap_b32_w64",
    "config": "d=a",
-   "class": "iii",
-   "title": "V_PERMLANE32_SWAP (Wave64) with D and A in one VGPR exchanges its two 32-lane halves",
-   "evidence": "As V_PERMLANE16_SWAP with 32-lane rows (src/register/swap.cpp:142-150 through swap_rows<64, 32>, swap.cpp:270): A writes lanes 0..31, D lanes 32..63, the composition holds on every mismatching call. Minimal input (flags 0, EXEC all ones, lane l holds l): aliased R = [32..63, 0..31]; separate storage gives D = [0..31, 0..31] and A = [32..63, 32..63]. Explicit alias semantics for the mirror (`Lane.swapRows 32` with d = a): R'[i] = R[i + 32] if EXEC[i], R'[i + 32] = R[i] if EXEC[i + 32], i < 32. The Wave32 form never accesses its operands (M8 extent 0; its configuration is excluded)."
+   "title": "V_PERMLANE32_SWAP (Wave64) with D and A in one VGPR (`v_permlane32_swap v1, v1`)",
+   "mirrors": "RjArith.Api.SwapAlias.v_permlane32_swap_b32_w64_aliased",
+   "rules": "RjArith.Api.SwapAlias.v_permlane32_swap_b32_w64_aliased_rule RjArith.Lane.SwapAlias.swapRowsShared_eq_merge RjArith.Lane.SwapAlias.swapRowsShared_pair",
+   "evidence": "As V_PERMLANE16_SWAP with 32-lane rows (swap_rows<64, 32>, src/register/swap.cpp:142-150 and :270): A writes lanes 0..31, D lanes 32..63. Alias rule: lanes 0..31 from the separate-storage A output, lanes 32..63 from the D output (`mergeRows 32`); lane by lane R'[i] = R[i + 32] if EXEC[i], R'[i + 32] = R[i] if EXEC[i + 32], i < 32. Minimal input (flags 0, EXEC all ones, lane l holds l): aliased [32..63, 0..31], while separate storage gives D [0..31, 0..31] and A [32..63, 32..63]. The Wave32 form never accesses its operands (M8 extent 0; no configuration)."
   }
  ],
  "observations": [

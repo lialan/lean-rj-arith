@@ -27,14 +27,20 @@
    accepted, and the 31 rejected ones) with a valid DPP8 and a valid DPP16 descriptor, in modes 0
    and 2, with all-ones and partial EXEC; every rejected bit gives rc 2 under both valid
    descriptors and CLAMP gives rc 0 under both.
-5. Spot checks of three shapes: rj_arith_s_add_u32 (scalar: d = a + b mod 2^32, SCC = carry),
+5. The graphics_edge category of rj_arith_image_get_lod_w32 and
+   rj_arith_image_bvh_intersect_ray_w64 (records mapped to their category through src.index): 32
+   calls per graphics edge input set, each recorded with rc 0; the LOD records hold NaN,
+   infinite and FP64 subnormal gradients, nonzero tie directions and min_lod = max_lod; the BVH
+   records hold a stride of 64, an unaligned stride, a stride over 256 and NaN ray components;
+   no other sample entry plans the category.
+6. Spot checks of three shapes: rj_arith_s_add_u32 (scalar: d = a + b mod 2^32, SCC = carry),
    rj_arith_v_fma_f32_w64 (Wave64 VALU with trapsts: strict mode without modifiers computes a
    single-rounding FMA in active lanes and keeps the old d in inactive lanes; the status operand
    is recorded in modes 3 and 7 only, and accumulates), rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908
    (controls word: D = A x B + C in the GFX9 layout with wrapping arithmetic, A/B one VGPR, C/D
    four; CBSZ/ABID broadcast A across Wave64 on gfx908 and BLGP permutes the B lanes, checked
    on records with each field nonzero).
-6. Unless --no-full: when vectors/oracle and inventory/oracle_vectors.manifest.json exist (the
+7. Unless --no-full: when vectors/oracle and inventory/oracle_vectors.manifest.json exist (the
    full run, selection null), every file's content hash and record count and every entry's
    records by mode and rc agree with the manifest, every record has CPU level 0, mode 4 gives
    rc 2, and the sample entries' records equal the full run's (an entry's records do not depend
@@ -52,6 +58,7 @@ import math
 import multiprocessing
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -67,6 +74,8 @@ SADD = 'rj_arith_s_add_u32'
 FMA = 'rj_arith_v_fma_f32_w64'
 MFMA = 'rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908'
 AND = 'rj_arith_v_and_b32_w32'
+LOD = 'rj_arith_image_get_lod_w32'
+BVH = 'rj_arith_image_bvh_intersect_ray_w64'
 SAMPLE = [BITOP3, SADD, FMA, MFMA, 'rj_arith_v_mfma_f32_32x32x8_f16_w64_gfx90a',
           'rj_arith_image_bvh_intersect_ray_w64', 'rj_arith_image_get_lod_w32',
           'rj_arith_s_movrels_b64', 'rj_arith_v_movrels_b32_w32', 'rj_arith_s_and_saveexec_b64',
@@ -336,6 +345,45 @@ def check_dpp_control_bit(rs, seed):
     return sum(len(v) for v in seen.values())
 
 
+def check_graphics_edge(by, seed):
+    """The graphics_edge records of the sample LOD and BVH entries (docstring item 5)."""
+    def f64(h):
+        return struct.unpack('<d', struct.pack('<Q', int(h, 16)))[0]
+
+    def f32(h):
+        return struct.unpack('<f', struct.pack('<I', int(h, 16)))[0]
+
+    seen = collections.Counter()
+    for info in gen_vectors.load_infos('^(' + '|'.join(map(re.escape, SAMPLE)) + ')$', None):
+        plan = gen_vectors.plan_entry(info, 400, gen_vectors.entry_seed(info.name, seed))
+        sets = collections.Counter(c[4] for c in plan if c[0] == 'graphics_edge')
+        want = {LOD: range(16, 20), BVH: range(20, 24)}.get(info.name, [])
+        assert sets == {k: 32 for k in want}, (info.name, sets)
+        rs = [r for _, r in by[info.name] if plan[r['src']['index']][0] == 'graphics_edge']
+        assert len(rs) == 32 * len(want) and all(r['out']['rc'] == 0 for r in rs), info.name
+        for r in rs:
+            if info.name == LOD:
+                c = r['in']['controls']
+                seen['min=max'] += f64(c['min_lod']) == f64(c['max_lod'])
+                for g in r['in']['quad_inputs']:
+                    for v in map(f64, g['dx'] + g['dy']):
+                        seen['nan'] += math.isnan(v)
+                        seen['inf'] += math.isinf(v)
+                        seen['subnormal'] += 0 < abs(v) < 2.2250738585072014e-308
+                    seen['direction'] += any(int(x, 16) for x in g['rounding'])
+            elif info.name == BVH:
+                stride = int(r['in']['node_stride'], 16)
+                seen['stride 64'] += stride == 64
+                seen['unaligned'] += stride % 4 != 0
+                seen['wide'] += stride > 256
+                seen['ray nan'] += any(math.isnan(f32(x)) for ray in r['in']['rays']
+                                       for x in ray['origin'] + ray['direction'] + ray['inverse'])
+    missing = {'min=max', 'nan', 'inf', 'subnormal', 'direction', 'stride 64', 'unaligned', 'wide',
+               'ray nan'} - {k for k, n in seen.items() if n}
+    assert not missing, missing
+    return dict(seen)
+
+
 def check_atomic_write(tmp):
     """gen_vectors.atomic_write (docstring item 1)."""
     d = os.path.join(tmp, 'atomic')
@@ -500,6 +548,9 @@ def main():
         assert man_a['planned_by_category']['dpp_control_bit'] >= 4 * 32
         print(f'test_gen_vectors: {AND} dpp_control_bit: {n4} records, every low control bit with '
               f'DPP8 and DPP16, rejected bits rc 2')
+        n5 = check_graphics_edge(by, 1)
+        assert man_a['planned_by_category']['graphics_edge'] == 2 * 4 * 32
+        print(f'test_gen_vectors: graphics_edge of {LOD} and {BVH}: {n5}')
         check_atomic_write(tmp)
         check_cli(dirs[0], man_a)
         print('test_gen_vectors: --check accepts, regenerates and rejects as expected')

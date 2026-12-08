@@ -164,8 +164,10 @@ python3 -I tools/gen_vectors.py --check
 python3 -I tools/tests/test_gen_vectors.py
 # Aliasing configurations (oracle/alias): a smoke run of a few entries per family in every
 # configuration their family allows, against the functional prediction from separate storage
-# (known mismatches in oracle/alias/classification.json), then the enumeration test. The full
-# run (seconds): `python3 oracle/alias/alias_check.py --report oracle/alias/status.md`.
+# (known mismatches in oracle/alias/classification.json), plus the modelled configurations (the
+# aliased swaps), whose aliased calls `lake exe check_alias_rules` checks against the Lean
+# aliased-call mirrors; then the enumeration test. The full run (seconds):
+# `python3 oracle/alias/alias_check.py --report oracle/alias/status.md`.
 python3 -I oracle/alias/alias_check.py --smoke
 python3 -I tools/tests/test_alias_check.py --harness build/oracle/alias/alias_check
 

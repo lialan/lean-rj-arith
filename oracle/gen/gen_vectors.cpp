@@ -10,7 +10,7 @@
 //
 // Plan (stdin), one entry block after another:
 //   E <entry index> <entry name> <seed> <fill>...   one fill token per operand (below)
-//   C <index> <flags> <control> <exec> <inputs>     one call; hex numbers, inputs 0..8
+//   C <index> <flags> <control> <exec> <inputs>     one call; hex numbers, inputs 0..8, 16..24
 //   N <index> <flags> <control> <exec> <pattern> <nan>...
 //                                                   a nan_pair call (below): input set 0, then
 //                                                   per operand "-" or <format>.<slot>
@@ -27,6 +27,10 @@
 //   shape:<NAME>         a value shaped as the probe shapes it (VCOUNT, BASE, M0, STRIDE, ...)
 //   pin:<NAME>           a pointer input filled as the probe fills it (NODES, RAYS, BVHCTL, ...)
 //   -                    exec, instruction_flags, controls/mode: from the C line
+// Inputs 16..24 are the graphics edge sets of the graphics entries (section "graphics edge input
+// sets"): the call's struct inputs, node stride, fetch mask and cube sources come from one
+// correlated draw made before the operands are filled; the other operands are filled as above
+// with density 0.
 // nan_pair calls (tools/gen_vectors.py, nan_pair): after the fill, an operand <format>.<slot>
 // (format f16 bf16 f32 f64 fp8 bf8 fp8n bf8n) holds a NaN in every element: element k (the
 // fill's element order: VGPR word r * lanes + l, then the elements of the word, lowest first;
@@ -48,6 +52,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -328,8 +333,646 @@ void setup_memory() {
   }
 }
 
+// ---- graphics edge input sets ------------------------------------------------------------
+// Input sets of the graphics entries only (tools/gen_vectors.py GRAPHICS_EDGE). A call draws its
+// struct inputs, node stride, fetch mask and cube sources together, before its operands are
+// filled (graphics_edge_begin), so that the inputs of one call can be correlated: the three cube
+// sources of a lane tie, node records sit at the call's stride, rays aim at the boxes and
+// triangles of their nodes. Every value stays inside the contract of rj_arith_graphics.h and
+// image_footprint.h: control fields in their decoded ranges with max_lod >= min_lod and
+// first_level <= last_level (clamp bounds an ordered interval, image_lod_scalar.h), tie
+// directions -1/0/+1 (rocjitsu image_cube.h produces no others) and only on two-dimensional
+// footprints (cube unfolding, "otherwise zero"), node records of at least 64 bytes and of 128
+// bytes for Box32 lanes, every fetched record inside the node buffer.
+//   GE_LOD_SPECIAL    gradients per component from special doubles (signed zeros, NaNs with
+//                     payloads, infinities, FP64 and FP32 subnormals and extremes, 2^128), the
+//                     probe's fixed8 values, random bit patterns, wide-exponent values and FP32
+//                     coordinate differences; random tie directions and unbounded flags; the
+//                     probe's controls
+//   GE_LOD_TIES       per coordinate a largest gradient and a second one on the 11-bit
+//                     quantization grid of its exponent: half-unit ties, the 2047 saturation,
+//                     equal and zero magnitudes, neighbouring exponents across coordinates;
+//                     extents whose 10-bit multipliers make the signed extent products tie;
+//                     random tie directions; two-dimensional in three calls of four
+//   GE_LOD_CONTROLS   every control at or next to its range ends (extents, bias -32 and
+//                     8191/256, min/max/resident LOD 0 and 4095/256, min_lod = max_lod, levels 0
+//                     and 15, anisotropy, mip filter, perf_mip/perf_mod), with zero, tiny, huge
+//                     and one-axis footprints that drive the LOD past both clamps
+//   GE_LOD_MIP        the clamped LOD on mip boundaries k + f/256 (f = 0, 1, 127, 128, 129, 255):
+//                     min_lod = max_lod, a huge footprint clamped to max_lod, or unbounded; the
+//                     level range and resident LOD around k
+//   GE_BVH_STRIDE     node strides 64..1020, unaligned ones included (Box32 lanes from 128; over
+//                     256 bytes only the lanes whose whole records fit the caller memory are
+//                     fetched);
+//                     half the lanes structured as below, half random rays and records
+//   GE_BVH_RAYS       structured nodes and rays, then each ray origin, direction, inverse and
+//                     extent component replaced by a special FP32 value with probability 1/3
+//   GE_BVH_BOXES      Box16/Box32 children around the ray origin: containing, ahead, behind,
+//                     degenerate, inverted, origin on a face, NaN and infinite slabs, equal
+//                     children (sorting ties), invalid and typed child pointers, metadata culling
+//                     bits; rays parallel to slabs (zero direction, infinite inverse), extents
+//                     equal to slab distances; grow, sort and sorting at their ends
+//   GE_BVH_TRIANGLES  triangles on a small integer grid (exact arithmetic): coincident and
+//                     collinear vertices, rays through a vertex or an edge midpoint (zero edge
+//                     functions, the top-left rule), dominant-axis ties and zero directions, NaN,
+//                     infinite and huge vertices; stride 64 or 128
+//   GE_CUBE_TIES      per lane (x, y, z) with two or three equal magnitudes in every sign
+//                     combination (signed zeros), subnormal-versus-zero ties (comparisons flush),
+//                     one-ulp near ties, NaN and infinity ties, major axes at the MA and OMOD
+//                     overflow thresholds
+enum GraphicsEdge {
+  GE_FIRST = 16,
+  GE_LOD_SPECIAL = GE_FIRST,
+  GE_LOD_TIES,
+  GE_LOD_CONTROLS,
+  GE_LOD_MIP,
+  GE_BVH_STRIDE,
+  GE_BVH_RAYS,
+  GE_BVH_BOXES,
+  GE_BVH_TRIANGLES,
+  GE_CUBE_TIES,
+  GE_END
+};
+
+bool graphics_edge_set(int inputs) { return inputs >= GE_FIRST && inputs < GE_END; }
+
+constexpr int GE_QUADS = 16, GE_LANES = 64;
+
+struct GraphicsEdgeInputs {
+  int set = 0; // the call's graphics edge set; 0 for the other input sets
+  rj_arith_image_gradients grad[GE_QUADS];
+  rj_arith_image_lod_controls lod;
+  unsigned char nodes[PINCAP];
+  uint32_t stride;
+  uint64_t fetch;
+  rj_arith_bvh_ray rays[GE_LANES];
+  rj_arith_bvh_controls bvh;
+  uint32_t cube[3][GE_LANES];
+};
+GraphicsEdgeInputs GE;
+
+uint32_t ge_below(uint32_t n) { return next32() % n; }
+bool ge_chance(uint32_t num, uint32_t den) { return next32() % den < num; }
+template <typename T, size_t N> T ge_pick(const T (&t)[N]) { return t[next32() % N]; }
+
+double ge_f64(uint64_t b) {
+  double d;
+  memcpy(&d, &b, sizeof d);
+  return d;
+}
+
+float ge_f32(uint32_t b) {
+  float f;
+  memcpy(&f, &b, sizeof f);
+  return f;
+}
+
+uint32_t ge_bits(float f) {
+  uint32_t b;
+  memcpy(&b, &f, sizeof b);
+  return b;
+}
+
+// -- IMAGE_GET_LOD
+
+const uint64_t GE_GRADIENTS[] = {
+    0x0000000000000000, 0x8000000000000000, 0x7ff8000000000000, 0xfff8000000000000,
+    0x7ff8000000000001, 0x7ff0000000000001, 0x7ff4000000000000, 0xfff0000000000001,
+    0x7ff0000000000000, 0xfff0000000000000, 0x0000000000000001, 0x8000000000000001,
+    0x000fffffffffffff, 0x800fffffffffffff, 0x0010000000000000, 0x8010000000000000,
+    0x7fefffffffffffff, 0xffefffffffffffff, 0x47efffffe0000000, 0xc7efffffe0000000,
+    0x47f0000000000000, 0x3810000000000000, 0xb810000000000000, 0x36a0000000000000,
+    0x380fffffc0000000, 0x3ff0000000000000, 0xbff0000000000000, 0x3fe0000000000000,
+    0x3fefffffffffffff, 0x3ff0000000000001, 0x3f70000000000000, 0x40a0000000000000};
+const int32_t GE_DIRECTIONS[] = {-1, 0, 1};
+
+// Cube tie directions of dx.u, dx.v, dy.u, dy.v and the unbounded flag (probability 1/den).
+void ge_directions(rj_arith_image_gradients &g, uint32_t den) {
+  for (int i = 0; i < 4; ++i) g.rounding[i] = ge_pick(GE_DIRECTIONS);
+  g.unbounded = ge_chance(1, den);
+}
+
+double ge_special_gradient() {
+  switch (ge_below(8)) {
+  case 0:
+  case 1:
+  case 2: return ge_f64(ge_pick(GE_GRADIENTS));
+  case 3: return (double)(int32_t)next32() / 256.0; // the probe's fixed8 gradients
+  case 4: return ge_f64(next64());
+  case 5: {
+    const double v = (double)(int32_t)next32();
+    return ldexp(v, (int)ge_below(2200) - 1100);
+  }
+  case 6: { // a difference of FP32 coordinates
+    const double x = next_float();
+    return next_float() - x;
+  }
+  default: return 0;
+  }
+}
+
+// Gradients on the 11-bit quantization grid of their coordinate's largest gradient.
+void ge_tie_quad(rj_arith_image_gradients &g) {
+  static const double TOP[] = {1024,   1024.5,  1025,    1535.5, 2046.5,
+                               2047,   2047.25, 2047.5,  2047.75, 2048 - 0x1p-10};
+  const int base = ge_chance(1, 8) ? (int)ge_below(2080) - 1040 : (int)ge_below(61) - 30;
+  for (int c = 0; c < 3; ++c) {
+    const int exponent = base + (int)ge_below(3) - 1;
+    const double unit = ldexp(1.0, exponent - 11);
+    double big;
+    if (ge_chance(1, 2)) {
+      big = ge_pick(TOP);
+    } else {
+      big = 1024 + ge_below(1024);
+      big += 0.5 * ge_below(2);
+    }
+    double small;
+    switch (ge_below(5)) {
+    case 0: small = big; break;
+    case 1: small = 0; break;
+    case 2: small = ge_below((uint32_t)big) + 0.5; break;
+    case 3: small = ge_below((uint32_t)big); break;
+    default: small = (ge_below(8) + 1) * 0.125; break;
+    }
+    const bool swap = ge_chance(1, 2);
+    const double x = (swap ? small : big) * unit, y = (swap ? big : small) * unit;
+    g.dx[c] = ge_chance(1, 2) ? -x : x;
+    g.dy[c] = ge_chance(1, 2) ? -y : y;
+  }
+  ge_directions(g, 8);
+}
+
+// Zero, fixed8, tiny, huge or one-axis footprints.
+void ge_scaled_quad(rj_arith_image_gradients &g) {
+  const uint32_t kind = ge_below(5);
+  int shift = 0;
+  if (kind == 2) shift = -20 - (int)ge_below(40);
+  if (kind == 3) shift = 10 + (int)ge_below(40);
+  for (int i = 0; i < 3; ++i) {
+    g.dx[i] = kind == 0 ? 0 : ldexp((double)(int32_t)next32() / 256.0, shift);
+    g.dy[i] = kind == 0 ? 0 : ldexp((double)(int32_t)next32() / 256.0, shift);
+  }
+  if (kind == 4) {
+    const uint32_t keep = ge_below(6);
+    for (uint32_t i = 0; i < 3; ++i) {
+      if (i != keep) g.dx[i] = 0;
+      if (i + 3 != keep) g.dy[i] = 0;
+    }
+  }
+  ge_directions(g, 8);
+}
+
+// Controls at or next to the ends of their ranges.
+void ge_edge_controls(rj_arith_image_lod_controls &c) {
+  static const uint32_t EXTENTS[] = {1,    2,    3,    4,    5,    7,     8,     255,  256,
+                                     257,  1023, 1024, 4095, 8191, 8192, 16383, 16384};
+  static const uint32_t ANISO[] = {0, 1, 2, 4, 8, 16};
+  static const int32_t BIAS[] = {-8192, -8191, -4096, -256, -128, -1,  0,
+                                 1,     128,   256,   4096, 8190, 8191};
+  static const uint32_t LODS[] = {0, 1, 127, 128, 255, 256, 2048, 3840, 4094, 4095};
+  static const uint32_t LEVELS[][2] = {{0, 0}, {15, 15}, {0, 15}, {0, 1}, {14, 15}, {7, 7}, {3, 12}};
+  memset(&c, 0, sizeof c);
+  for (int i = 0; i < 3; ++i) c.extents[i] = ge_chance(3, 4) ? ge_pick(EXTENTS) : 1 + ge_below(16384);
+  c.dimensions = 1 + ge_below(3);
+  c.max_anisotropy = ge_pick(ANISO);
+  c.bias = (ge_chance(3, 4) ? ge_pick(BIAS) : (int32_t)(next32() << 18) >> 18) / 256.0;
+  const uint32_t lo = ge_chance(3, 4) ? ge_pick(LODS) : ge_below(4096);
+  uint32_t hi;
+  switch (ge_below(4)) {
+  case 0: hi = lo; break;
+  case 1: hi = lo < 4095 ? lo + 1 : lo; break;
+  case 2: hi = 4095; break;
+  default: hi = lo + ge_below(4096 - lo); break;
+  }
+  c.min_lod = lo / 256.0;
+  c.max_lod = hi / 256.0;
+  c.resident_min_lod = (ge_chance(3, 4) ? ge_pick(LODS) : ge_below(4096)) / 256.0;
+  if (ge_chance(3, 4)) {
+    const uint32_t k = ge_below(7);
+    c.first_level = LEVELS[k][0];
+    c.last_level = LEVELS[k][1];
+  } else {
+    c.first_level = ge_below(16);
+    c.last_level = c.first_level + ge_below(16 - c.first_level);
+  }
+  c.mip_filter = ge_below(3);
+  c.perf_mip = ge_chance(1, 2) ? 15 * ge_below(2) : ge_below(16);
+  c.perf_mod = ge_chance(1, 2) ? 7 * ge_below(2) : ge_below(8);
+}
+
+// The probe's controls with the clamped LOD on a mip boundary; *how: 0 min_lod = max_lod,
+// 1 a huge footprint clamped to max_lod, 2 unbounded.
+void ge_mip_controls(rj_arith_image_lod_controls &c, uint32_t *how) {
+  static const uint32_t FRACTIONS[] = {0, 1, 127, 128, 129, 255};
+  size_t elem;
+  probe_fill_pin(LODCTL, (unsigned char *)&c, &elem);
+  const uint32_t k = ge_below(16);
+  const uint32_t t = 256 * k + ge_pick(FRACTIONS);
+  *how = ge_below(3);
+  c.min_lod = (*how == 0 ? t : ge_below(t + 1)) / 256.0;
+  c.max_lod = t / 256.0;
+  switch (ge_below(5)) {
+  case 0: c.first_level = 0; break;
+  case 1: c.first_level = k; break;
+  case 2: c.first_level = k ? k - 1 : 0; break;
+  case 3: c.first_level = k < 15 ? k + 1 : 15; break;
+  default: c.first_level = ge_below(16); break;
+  }
+  switch (ge_below(4)) {
+  case 0: c.last_level = c.first_level; break;
+  case 1: c.last_level = k > c.first_level ? k : c.first_level; break;
+  case 2: c.last_level = 15; break;
+  default: c.last_level = c.first_level + ge_below(16 - c.first_level); break;
+  }
+  uint32_t resident;
+  switch (ge_below(5)) {
+  case 0: resident = 0; break;
+  case 1: resident = t; break;
+  case 2: resident = t < 4095 ? t + 1 : t; break;
+  case 3: resident = t ? t - 1 : 0; break;
+  default: resident = ge_below(4096); break;
+  }
+  c.resident_min_lod = resident / 256.0;
+  if (ge_chance(1, 2)) c.bias = 0;
+  c.mip_filter = ge_below(3);
+}
+
+void ge_lod(int set) {
+  static const uint32_t TIE_EXTENTS[] = {1,  2,   3,    5,    6,    7,     11,   13,   24,
+                                         96, 100, 1000, 1536, 3072, 12288, 16383, 16384};
+  size_t elem;
+  memset(GE.grad, 0, sizeof GE.grad);
+  switch (set) {
+  case GE_LOD_SPECIAL:
+    for (auto &g : GE.grad) {
+      for (double &v : g.dx) v = ge_special_gradient();
+      for (double &v : g.dy) v = ge_special_gradient();
+      ge_directions(g, 4);
+    }
+    probe_fill_pin(LODCTL, (unsigned char *)&GE.lod, &elem);
+    break;
+  case GE_LOD_TIES:
+    for (auto &g : GE.grad) ge_tie_quad(g);
+    probe_fill_pin(LODCTL, (unsigned char *)&GE.lod, &elem);
+    for (uint32_t &x : GE.lod.extents) {
+      if (ge_chance(3, 4)) x = ge_pick(TIE_EXTENTS);
+    }
+    if (ge_chance(3, 4)) GE.lod.dimensions = 2; // the cube footprints, which take directions
+    break;
+  case GE_LOD_CONTROLS:
+    ge_edge_controls(GE.lod);
+    for (auto &g : GE.grad) ge_scaled_quad(g);
+    break;
+  default: { // GE_LOD_MIP
+    uint32_t how;
+    ge_mip_controls(GE.lod, &how);
+    for (auto &g : GE.grad) {
+      const bool zero = ge_chance(1, 8);
+      const int shift = how == 1 ? 30 + (int)ge_below(20) : 0;
+      for (double &v : g.dx) v = zero ? 0 : ldexp((double)(int32_t)next32() / 256.0, shift);
+      for (double &v : g.dy) v = zero ? 0 : ldexp((double)(int32_t)next32() / 256.0, shift);
+      ge_directions(g, 8);
+      if (how == 2) g.unbounded = 1;
+    }
+    break;
+  }
+  }
+  // Tie directions are cube unfolding directions, zero otherwise (image_footprint.h); a cube
+  // footprint is two-dimensional.
+  if (GE.lod.dimensions != 2) {
+    for (auto &g : GE.grad) memset(g.rounding, 0, sizeof g.rounding);
+  }
+}
+
+// -- IMAGE_BVH_INTERSECT_RAY
+
+const uint32_t GE_F32_SPECIAL[] = {
+    0x00000000, 0x80000000, 0x00000001, 0x80000001, 0x007fffff, 0x00800000, 0x80800000, 0x3f800000,
+    0xbf800000, 0x3f000000, 0x40000000, 0xc0000000, 0x7f7fffff, 0xff7fffff, 0x7f800000, 0xff800000,
+    0x7fc00000, 0xffc00000, 0x7fa00000, 0x7f800001, 0x4b800000, 0x33800000, 0x5f800000};
+const float GE_DIR[] = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, -0.5f, 2.0f, -2.0f, 0.25f, 3.0f};
+const float GE_EXTENT[] = {INFINITY, 0.0f, -0.0f, 0.5f,   1.0f,          1.5f, 2.0f,
+                           3.0f,     4.0f, 8.0f,  100.0f, 0x1.fffffep127f, -1.0f};
+// RRA TriangleNode::GetTriangle: the three of the five vertices that each tag uses (bvh_kernel.h).
+const int GE_TRIANGLE[4][3] = {{0, 1, 2}, {1, 3, 2}, {2, 3, 4}, {2, 4, 0}};
+const float GE_TRIANGLE_DIR[][3] = {{0, 0, 1},  {0, 0, -1}, {1, 0, 0},  {0, -1, 0},  {1, 1, 0},
+                                    {1, -1, 0}, {1, 1, 1},  {-1, 1, -1}, {2, -2, 1}, {0, 0, 0},
+                                    {1, 2, 3},  {-0.0f, 0, 1}, {0.5f, 0.5f, -0.5f}};
+
+float ge_special_f32() { return ge_f32(ge_pick(GE_F32_SPECIAL)); }
+
+// A multiple of 1/2 in [-4, 4], exact in FP16 and FP32.
+float ge_half_grid() { return (float)((int)ge_below(17) - 8) * 0.5f; }
+
+// FP16 bits of an FP32 bound: exact for the grid values, NaNs keep sign and quiet bit,
+// infinities stay infinite, other values outside the FP16 normal range go to the smallest
+// subnormal or the largest finite FP16 value.
+uint16_t ge_f16(float f) {
+  const uint32_t b = ge_bits(f);
+  const uint16_t sign = (uint16_t)(b >> 16 & 0x8000);
+  if ((b & 0x7fffffff) > 0x7f800000) return sign | ((b & 0x00400000) ? 0x7e00 : 0x7d00);
+  if ((b & 0x7fffffff) == 0x7f800000) return sign | 0x7c00;
+  const float m = fabsf(f);
+  if (m == 0) return sign;
+  if (m < 0x1p-14f) return sign | 0x0001;
+  if (m >= 65504.0f) return sign | 0x7bff;
+  int e;
+  const float fraction = frexpf(m, &e);
+  return sign | (uint16_t)((e + 14) << 10) | (uint16_t)((fraction * 2 - 1) * 1024);
+}
+
+// Each of the ten ray flags with probability 1/6; sometimes a random word.
+uint32_t ge_ray_flags() {
+  if (ge_chance(1, 8)) return next32();
+  uint32_t flags = 0;
+  for (int b = 0; b < 10; ++b) {
+    if (ge_chance(1, 6)) flags |= 1u << b;
+  }
+  return flags;
+}
+
+void ge_inverse_extent(rj_arith_bvh_ray &r) {
+  for (int i = 0; i < 3; ++i) r.inverse[i] = ge_chance(1, 8) ? ge_special_f32() : 1.0f / r.direction[i];
+  r.extent = ge_chance(1, 8) ? ge_special_f32() : ge_pick(GE_EXTENT);
+  r.flags = ge_ray_flags();
+}
+
+// One slab [lo, hi] of a box child on an axis whose ray origin is o.
+void ge_slab(float o, float &lo, float &hi) {
+  static const float WIDTH[] = {0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
+  const float a = ge_pick(WIDTH);
+  const float b = ge_pick(WIDTH);
+  switch (ge_below(10)) {
+  case 0: lo = o - a, hi = o + b; break;     // contains the origin
+  case 1: lo = o + a, hi = o + a + b; break; // ahead
+  case 2: lo = o - a - b, hi = o - a; break; // behind
+  case 3: lo = hi = o; break;                // degenerate through the origin
+  case 4: lo = hi = o + a; break;            // degenerate elsewhere
+  case 5: lo = o, hi = o + b; break;         // origin on the low face
+  case 6: lo = o - a, hi = o; break;         // origin on the high face
+  case 7: lo = o + a, hi = o - b; break;     // inverted
+  case 8: lo = -INFINITY, hi = INFINITY; break;
+  default:
+    lo = o - a, hi = o + b;
+    if (ge_chance(1, 2)) {
+      lo = ge_special_f32();
+    } else {
+      hi = ge_special_f32();
+    }
+    break;
+  }
+}
+
+// A ray from a grid origin for box nodes.
+void ge_box_ray(rj_arith_bvh_ray &r) {
+  for (float &x : r.origin) x = ge_half_grid();
+  for (float &x : r.direction) x = ge_chance(1, 16) ? ge_special_f32() : ge_pick(GE_DIR);
+  ge_inverse_extent(r);
+}
+
+// A Box16 (64 bytes) or Box32 (128 bytes) node around ray r; node holds random words.
+void ge_box_node(uint32_t *node, const rj_arith_bvh_ray &r, bool half) {
+  float bounds[4][6];
+  for (int c = 0; c < 4; ++c) {
+    if (c && ge_chance(1, 3)) {
+      memcpy(bounds[c], bounds[c - 1], sizeof bounds[c]); // equal children: sorting ties
+    } else {
+      for (int axis = 0; axis < 3; ++axis) ge_slab(r.origin[axis], bounds[c][axis], bounds[c][axis + 3]);
+    }
+    node[c] = ge_chance(1, 5) ? 0xffffffffu : (next32() & ~7u) | ge_below(8);
+  }
+  for (int k = 0; k < 24; ++k) {
+    const float v = bounds[k / 6][k % 6];
+    if (!half) {
+      node[4 + k] = ge_bits(v);
+      continue;
+    }
+    uint32_t &w = node[4 + k / 2];
+    w = (k & 1) ? (w & 0xffffu) | (uint32_t)ge_f16(v) << 16 : (w & 0xffff0000u) | ge_f16(v);
+  }
+  if (!half && ge_chance(1, 2)) node[28] &= 0x0f0f0f0fu; // metadata bits 0..3 of each child
+}
+
+// A triangle node (64 bytes) and a ray aimed at its triangle r.node_type.
+void ge_triangle(uint32_t *node, rj_arith_bvh_ray &r) {
+  float v[5][3];
+  for (auto &p : v) {
+    for (float &x : p) x = (float)((int)ge_below(7) - 3);
+  }
+  const int *t = GE_TRIANGLE[r.node_type];
+  switch (ge_below(8)) {
+  case 0: memcpy(v[t[1]], v[t[0]], sizeof v[0]); break; // coincident vertices
+  case 1:                                               // all three at one point
+    memcpy(v[t[1]], v[t[0]], sizeof v[0]);
+    memcpy(v[t[2]], v[t[0]], sizeof v[0]);
+    break;
+  case 2: // collinear
+    for (int i = 0; i < 3; ++i) v[t[2]][i] = 2 * v[t[1]][i] - v[t[0]][i];
+    break;
+  case 3: { // a non-finite or extreme coordinate
+    const uint32_t k = ge_below(3), i = ge_below(3);
+    v[t[k]][i] = ge_special_f32();
+    break;
+  }
+  case 4: // huge vertices: products overflow under round-toward-zero
+    for (auto &p : v) {
+      for (float &x : p) x *= 0x1p100f;
+    }
+    break;
+  default: break;
+  }
+  if (ge_chance(3, 4)) {
+    const uint32_t d = ge_below(sizeof GE_TRIANGLE_DIR / sizeof GE_TRIANGLE_DIR[0]);
+    for (int i = 0; i < 3; ++i) r.direction[i] = GE_TRIANGLE_DIR[d][i];
+  } else {
+    for (float &x : r.direction) x = (float)((int)ge_below(5) - 2);
+  }
+  if (ge_chance(1, 16)) {
+    const uint32_t i = ge_below(3);
+    r.direction[i] = ge_special_f32();
+  }
+  // Aim at a vertex, an edge midpoint, the centroid or a grid point; the origin lies s = -1..3
+  // directions before it (on the triangle's plane for s = 0, behind it for s = -1).
+  const uint32_t aim = ge_below(4), j = ge_below(3);
+  const float s = (float)((int)ge_below(5) - 1);
+  for (int i = 0; i < 3; ++i) {
+    const float a = v[t[j]][i], b = v[t[(j + 1) % 3]][i], c = v[t[(j + 2) % 3]][i];
+    const float p = aim == 0 ? a : aim == 1 ? (a + b) * 0.5f : aim == 2 ? (a + b + c) / 3 : ge_half_grid();
+    r.origin[i] = p - s * r.direction[i];
+  }
+  ge_inverse_extent(r);
+  for (int k = 0; k < 5; ++k) {
+    for (int i = 0; i < 3; ++i) node[3 * k + i] = ge_bits(v[k][i]);
+  }
+}
+
+void ge_bvh(int set) {
+  static const uint32_t SMALL[] = {64, 65, 66, 67, 68, 72, 80, 96, 100, 127};
+  static const uint32_t LARGE[] = {128, 129, 130, 131, 132, 136, 144, 160, 192, 200, 252, 255, 256};
+  static const uint32_t WIDE[] = {260, 384, 500, 512, 1000, 1020};
+  static const uint32_t GROW[] = {0, 1, 2, 127, 128, 254, 255};
+  for (size_t k = 0; k < PINCAP; k += 4) {
+    const uint32_t w = next32();
+    memcpy(GE.nodes + k, &w, 4);
+  }
+  // Lanes whose whole records fit the node buffer (the recorder's extent of a stride that is a
+  // multiple of 4 counts whole records, reference.h).
+  uint32_t stride = 128, lanes = GE_LANES;
+  if (set == GE_BVH_STRIDE) {
+    const uint32_t which = ge_below(3);
+    stride = which == 0 ? ge_pick(SMALL) : which == 1 ? ge_pick(LARGE) : ge_pick(WIDE);
+    if (stride > 256) lanes = (uint32_t)(PINCAP / stride);
+  } else if (set == GE_BVH_TRIANGLES && ge_chance(1, 2)) {
+    stride = 64;
+  }
+  GE.stride = stride;
+  const uint64_t fit = lanes >= 64 ? ~0ull : (1ull << lanes) - 1;
+  GE.fetch = (ge_chance(1, 2) ? ~0ull : next64()) & fit;
+  GE.bvh.grow = ge_chance(3, 4) ? ge_pick(GROW) : ge_below(256);
+  GE.bvh.sort = ge_below(4);
+  GE.bvh.sort_enabled = ge_below(2);
+  GE.bvh.barycentrics = ge_below(2);
+  GE.bvh.pointer_flags = ge_below(2);
+  for (uint32_t lane = 0; lane < GE_LANES; ++lane) {
+    rj_arith_bvh_ray &r = GE.rays[lane];
+    memset(&r, 0, sizeof r);
+    uint32_t type;
+    if (set == GE_BVH_BOXES) {
+      type = ge_chance(7, 8) ? 4 + ge_below(2) : ge_below(8);
+    } else if (set == GE_BVH_TRIANGLES) {
+      type = ge_below(4);
+    } else {
+      type = ge_below(8);
+    }
+    if (type == 5 && stride < 128) type = 4; // Box32 records need 128 bytes
+    r.node_type = type;
+    uint32_t node[32];
+    for (uint32_t &w : node) w = next32();
+    if (set == GE_BVH_STRIDE && ge_chance(1, 2)) { // the probe's random ray, a random record
+      for (float &x : r.origin) x = next_float();
+      for (float &x : r.direction) x = next_float();
+      for (float &x : r.inverse) x = next_float();
+      r.extent = next_float();
+      r.flags = next32();
+    } else if (type <= 3) {
+      ge_triangle(node, r);
+    } else {
+      ge_box_ray(r);
+      if (type <= 5) ge_box_node(node, r, type == 4);
+    }
+    if (set == GE_BVH_RAYS) {
+      float *fields[] = {&r.origin[0],  &r.origin[1],  &r.origin[2],    &r.direction[0],
+                         &r.direction[1], &r.direction[2], &r.inverse[0], &r.inverse[1],
+                         &r.inverse[2],  &r.extent};
+      for (float *x : fields) {
+        if (ge_chance(1, 3)) *x = ge_special_f32();
+      }
+    }
+    const size_t bytes = type == 5 ? 128 : 64;
+    if (lane < lanes) memcpy(GE.nodes + (size_t)lane * stride, node, bytes);
+  }
+}
+
+// -- V_CUBE*
+
+const uint32_t GE_CUBE_MAGNITUDES[] = {
+    0,          1,          0x007fffff, 0x00800000, 0x00800001, 0x3f000000, 0x3f800000,
+    0x3f800001, 0x40000000, 0x7e7fffff, 0x7e800000, 0x7effffff, 0x7f000000, 0x7f000001,
+    0x7f7fffff, 0x7f800000, 0x7fc00000, 0x7f800001, 0x7fa5a5a5, 0x7fffffff};
+const uint32_t GE_CUBE_FLUSHED[] = {0, 1, 0x00400000, 0x007fffff};
+const uint32_t GE_CUBE_NONFINITE[] = {0x7f800000, 0x7fc00000, 0x7f800001};
+
+uint32_t ge_cube_magnitude() {
+  return ge_chance(1, 4) ? 0x00800000 + ge_below(0x7f000000) : ge_pick(GE_CUBE_MAGNITUDES);
+}
+
+void ge_cube() {
+  for (int lane = 0; lane < GE_LANES; ++lane) {
+    uint32_t v[3];
+    const uint32_t m = ge_cube_magnitude(), pattern = ge_below(8);
+    switch (pattern) {
+    case 0: v[0] = v[1] = v[2] = m; break;
+    case 1:
+    case 2:
+    case 3: // two equal magnitudes; the third (x, y or z) another one
+      for (uint32_t k = 0; k < 3; ++k) v[k] = k == pattern - 1 ? ge_cube_magnitude() : m;
+      break;
+    case 4:
+      for (uint32_t &x : v) x = ge_pick(GE_CUBE_FLUSHED);
+      break;
+    case 5: { // one-ulp near ties
+      const uint32_t r = ge_below(3);
+      v[r] = m;
+      v[(r + 1) % 3] = (m + 1) & 0x7fffffff;
+      v[(r + 2) % 3] = m ? m - 1 : 0;
+      break;
+    }
+    case 6:
+      for (uint32_t &x : v) x = ge_chance(3, 4) ? ge_pick(GE_CUBE_NONFINITE) : m;
+      break;
+    default:
+      for (uint32_t &x : v) x = ge_cube_magnitude();
+      break;
+    }
+    const uint32_t signs = next32();
+    for (int k = 0; k < 3; ++k) GE.cube[k][lane] = v[k] | (signs >> k & 1) << 31;
+  }
+}
+
+// Draw the inputs of a call of graphics edge set `set`.
+void graphics_edge_begin(int set) {
+  GE.set = set;
+  if (set <= GE_LOD_MIP) {
+    ge_lod(set);
+  } else if (set <= GE_BVH_TRIANGLES) {
+    ge_bvh(set);
+  } else {
+    ge_cube();
+  }
+}
+
+// Fill operand i from the call's graphics edge inputs; false for operands they do not cover.
+bool graphics_edge_fill(const Entry &e, int i, const FillSpec &f, rec::Args &a) {
+  const Operand &d = e.op[i];
+  if (d.kind == rec::K_PIN && f.fill == F_PIN) {
+    const void *src;
+    size_t bytes;
+    switch (f.shape) {
+    case GRAD: src = GE.grad, bytes = sizeof GE.grad; break;
+    case LODCTL: src = &GE.lod, bytes = sizeof GE.lod; break;
+    case NODES: src = GE.nodes, bytes = sizeof GE.nodes; break;
+    case RAYS: src = GE.rays, bytes = sizeof GE.rays; break;
+    case BVHCTL: src = &GE.bvh, bytes = sizeof GE.bvh; break;
+    default: return false;
+    }
+    unsigned char *p = MEM.eend[i] - bytes;
+    memcpy(p, src, bytes);
+    a.ptr[i] = p;
+    return true;
+  }
+  if (d.kind == rec::K_SIN && f.fill == F_SHAPE && f.shape == STRIDE) {
+    a.val[i] = GE.stride;
+    return true;
+  }
+  if (d.kind == rec::K_SIN && strcmp(d.name, "fetch_mask") == 0) {
+    a.val[i] = d.size == 8 ? GE.fetch : (uint32_t)GE.fetch;
+    return true;
+  }
+  if (d.kind == rec::K_VIN && GE.set == GE_CUBE_TIES && d.name[0] >= 'a' && d.name[0] <= 'c' &&
+      !d.name[1]) {
+    const int lanes = e.lanes ? e.lanes : 1;
+    fill_words(MEM.vgpr[i], CAPV, lanes, F_RAND, 0);
+    for (int l = 0; l < lanes; ++l) MEM.vgpr[i][l] = GE.cube[d.name[0] - 'a'][l];
+    for (int s = 0; s < CAPV; ++s) MEM.slots[i][s] = MEM.vgpr[i] + (size_t)s * lanes;
+    a.ptr[i] = MEM.slots[i];
+    return true;
+  }
+  return false;
+}
+
 // Fill operand i of e into caller memory; set a.ptr[i] or a.val[i].
 void fill_operand(const Entry &e, int i, const FillSpec &f, int density, rec::Args &a) {
+  if (GE.set && graphics_edge_fill(e, i, f, a)) return;
   const Operand &d = e.op[i];
   const int lanes = e.lanes ? e.lanes : 1;
   switch (d.kind) {
@@ -531,6 +1174,11 @@ std::string run_block(const Block &b) {
     if (c.flags & rec::CPU_MASK) die("plan flags carry a CPU level", e.name);
     seed_call(b.seed, c.index);
     int density = c.density;
+    GE.set = 0;
+    if (graphics_edge_set(density)) {
+      graphics_edge_begin(density);
+      density = 0;
+    }
     if (density >= 4) {
       FILLING = 1;
       FILLVAL = CONSTANT_SETS[density - 4];
@@ -701,7 +1349,7 @@ int main(int argc, char **) {
       Call c;
       if (b.id < 0 || sscanf(line, "C %" SCNu64 " %" SCNx64 " %" SCNx64 " %" SCNx64 " %d", &c.index,
                              &c.flags, &c.ctrl, &c.exec, &c.density) != 5 ||
-                 c.density < 0 || c.density > 8) {
+                 c.density < 0 || (c.density > 8 && !graphics_edge_set(c.density))) {
         die("bad call line", line);
       }
       b.calls.push_back(c);
