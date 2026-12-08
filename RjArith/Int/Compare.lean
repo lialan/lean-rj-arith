@@ -39,11 +39,13 @@ Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith
 -/
 namespace RjArith
 
-/-- ISA predicate order: `false`, LT, EQ, LE, GT, NE (LG), GE, O, then the unordered forms 8..15,
-each the complement of predicate `15 - p`. Integer compares use LT..GE (codes 1..6).
+/-- ISA predicate order: F (`alwaysFalse`), LT, EQ, LE, GT, NE (LG), GE, O, then the unordered
+forms 8..15 (U ... T, `alwaysTrue`), each the complement of predicate `15 - p`. Integer compares
+use LT..GE (codes 1..6). `CompareFalse`/`CompareTrue` are `alwaysFalse`/`alwaysTrue`, so that
+`.false`/`.true` keep meaning the `Bool` literals.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/predicate.h:12-30 @ e74d2436 -/
 inductive ComparePredicate where
-  | false
+  | alwaysFalse
   | less
   | equal
   | lessEqual
@@ -58,13 +60,13 @@ inductive ComparePredicate where
   | notLessEqual
   | notEqualUnordered
   | notLess
-  | true
+  | alwaysTrue
   deriving DecidableEq, Repr
 
 /-- The enumerator's value, `CompareFalse = 0` to `CompareTrue = 15`.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/predicate.h:13-30 @ e74d2436 -/
 def ComparePredicate.code : ComparePredicate → Nat
-  | .false => 0
+  | .alwaysFalse => 0
   | .less => 1
   | .equal => 2
   | .lessEqual => 3
@@ -79,7 +81,7 @@ def ComparePredicate.code : ComparePredicate → Nat
   | .notLessEqual => 12
   | .notEqualUnordered => 13
   | .notLess => 14
-  | .true => 15
+  | .alwaysTrue => 15
 
 /-- `integer_compare_result<Predicate, Mask>`: the predicate's mask from the `less` and `equal`
 masks, bit by bit. Every predicate other than LT, EQ, LE, GT and NE yields `~less` (GE). The
@@ -209,15 +211,15 @@ Upstream: emulation/rocjitsu/lib/arith/src/compare/integer_compare.cpp:115 @ e74
 def lowestLane (x : BitVec 64) : Nat :=
   ((List.range 64).find? fun i => x.getLsbD i).getD 64
 
-/-- `compare_wave64`'s single-lane shortcut (64-bit compares, EXEC with exactly one bit): compare
-the operands of the EXEC lane (`integer_compare_result` on Booleans, bit 0) and return EXEC when
-the predicate holds, else 0.
+/-- `compare_wave64`'s single-lane shortcut, which upstream has only for 64-bit compares (EXEC with
+exactly one bit): compare the 64-bit operands of the EXEC lane (`a[0]` low, `a[1]` high words;
+`integer_compare_result` on Booleans, bit 0) and return EXEC when the predicate holds, else 0.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/integer_compare.cpp:113-127 @ e74d2436 -/
-def compareSingleLane (w : Width) (signed : Bool) (p : ComparePredicate) (exec : BitVec 64)
-    (a b : Vector (Vgpr 64) w.words) : BitVec 64 :=
+def compareSingleLane (signed : Bool) (p : ComparePredicate) (exec : BitVec 64) {k : Nat}
+    (a b : Vector (Vgpr 64) k) : BitVec 64 :=
   let lane := lowestLane exec
-  let x := laneValue w signed false (laneWord a 0 lane) (laneWord a 1 lane)
-  let y := laneValue w signed false (laneWord b 0 lane) (laneWord b 1 lane)
+  let x := laneValue .b64 signed false (laneWord a 0 lane) (laneWord a 1 lane)
+  let y := laneValue .b64 signed false (laneWord b 0 lane) (laneWord b 1 lane)
   let r : BitVec 32 :=
     integerCompareResult p ((BitVec.ofBool (x.ult y)).setWidth 32)
       ((BitVec.ofBool (x == y)).setWidth 32)
@@ -236,7 +238,7 @@ def compareWave64 (w : Width) (signed : Bool) (p : ComparePredicate) (flags mode
     compareWave32 w signed p flags mode exec (a.map fun v => v.half h) (b.map fun v => v.half h)
   if w == .b64 && exec != 0 && exec &&& (exec - 1) == 0 then do
     let _ ← run 0 mode 0
-    return compareSingleLane w signed p exec a b
+    return compareSingleLane signed p exec a b
   else Dpp.wave64Halves exec mode 0 run fun lo hi => hi ++ lo
 
 
@@ -280,7 +282,7 @@ theorem laneCompare_b64 (signed : Bool) (mode : BitVec 64) (a0 a1 b0 b1 : BitVec
   simp only [laneCompare, laneValue, laneOperand, Width.signBit]
   cases signed <;> simp only [Prod.mk.injEq] <;> constructor <;> bv_decide
 
-theorem beq_xor_xor (x y s : BitVec 64) : (x ^^^ s == y ^^^ s) = (x == y) := by
+private theorem beq_xor_xor (x y s : BitVec 64) : (x ^^^ s == y ^^^ s) = (x == y) := by
   bv_decide
 
 /-- Equality does not depend on signedness. -/
@@ -304,7 +306,7 @@ theorem laneCompare_swap (w : Width) (signed : Bool) (mode mode' : BitVec 64)
 
 /-! ## Mask facts -/
 
-theorem laneMask_nor {n : Nat} (p q : Fin n → Bool) :
+private theorem laneMask_nor {n : Nat} (p q : Fin n → Bool) :
     laneMask (fun i => !p i && !q i) = ~~~(laneMask p ||| laneMask q) := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
@@ -366,9 +368,9 @@ theorem compareWave32_eq_signed (w : Width) (p : ComparePredicate)
     compareWave32 w true p flags mode exec a b = compareWave32 w false p flags mode exec a b := by
   simp only [compareWave32, compareWave32Body, compareLanes_eq_signed w p hp]
 
-theorem compareSingleLane_eq_signed (w : Width) (p : ComparePredicate)
-    (hp : p = .equal ∨ p = .notEqual) (exec : BitVec 64) (a b : Vector (Vgpr 64) w.words) :
-    compareSingleLane w true p exec a b = compareSingleLane w false p exec a b := by
+theorem compareSingleLane_eq_signed (p : ComparePredicate) (hp : p = .equal ∨ p = .notEqual)
+    (exec : BitVec 64) {k : Nat} (a b : Vector (Vgpr 64) k) :
+    compareSingleLane true p exec a b = compareSingleLane false p exec a b := by
   rcases hp with rfl | rfl <;>
     simp [compareSingleLane, integerCompareResult, laneValue, beq_xor_xor]
 
@@ -377,9 +379,9 @@ theorem compareWave64_eq_signed (w : Width) (p : ComparePredicate)
     (hp : p = .equal ∨ p = .notEqual) (flags mode exec : BitVec 64)
     (a b : Vector (Vgpr 64) w.words) :
     compareWave64 w true p flags mode exec a b = compareWave64 w false p flags mode exec a b := by
-  simp only [compareWave64, compareWave32_eq_signed w p hp, compareSingleLane_eq_signed w p hp]
+  simp only [compareWave64, compareWave32_eq_signed w p hp, compareSingleLane_eq_signed p hp]
 
-theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {r : β}
+private theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {r : β}
     (h : (x >>= f) = .ok r) : ∃ y, x = .ok y ∧ f y = .ok r := by
   cases x with
   | error e => cases h
@@ -396,7 +398,7 @@ theorem compareWave32Body_le_exec (w : Width) (signed : Bool) (p : ComparePredic
     exact compareLanes_le_exec ..
 
 /-- DPP routing never adds lanes to EXEC. -/
-theorem route_exec_le (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) :
+private theorem route_exec_le (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) :
     (Dpp.route exec inst a).2 &&& ~~~exec = 0 := by
   unfold Dpp.route
   split
@@ -423,9 +425,9 @@ theorem compareWave32_le_exec (w : Width) (signed : Bool) (p : ComparePredicate)
     generalize (Dpp.route exec mode (a[0]'w.words_pos)).2 = e at hb hr
     bv_decide
 
-theorem compareSingleLane_le_exec (w : Width) (signed : Bool) (p : ComparePredicate)
-    (exec : BitVec 64) (a b : Vector (Vgpr 64) w.words) :
-    compareSingleLane w signed p exec a b &&& ~~~exec = 0 := by
+theorem compareSingleLane_le_exec (signed : Bool) (p : ComparePredicate) (exec : BitVec 64)
+    {k : Nat} (a b : Vector (Vgpr 64) k) :
+    compareSingleLane signed p exec a b &&& ~~~exec = 0 := by
   simp only [compareSingleLane]
   split <;> simp
 
@@ -465,7 +467,8 @@ theorem compareWave32_exec_zero (w : Width) (signed : Bool) (p : ComparePredicat
   simp [compareWave32, compareWave32Body]
 
 /-- `Dpp.halfWaveFlags` keeps everything but the DPP16 row mask, where it puts two bits. -/
-theorem halfWaveFlags_rows (mode : BitVec 64) (h : Nat) (hd : (mode &&& dpp16 == 0) = false) :
+private theorem halfWaveFlags_rows (mode : BitVec 64) (h : Nat)
+    (hd : (mode &&& dpp16 == 0) = false) :
     ∃ z : BitVec 64, z &&& ~~~3 = 0 ∧
       Dpp.halfWaveFlags mode h = (mode &&& ~~~dppRowMask) ||| (z <<< dppRowShift) := by
   refine ⟨((mode &&& dppRowMask) >>> dppRowShift >>> (h * 2)) &&& 3, ?_, ?_⟩
