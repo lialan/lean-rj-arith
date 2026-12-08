@@ -100,7 +100,9 @@ elements at their permuted flat indices (`mfmaPermuteInput` of `mfmaInputIndex` 
 `aBlockLanes` and the controls' CBSZ/ABID/BLGP): `fmaf` in `order` when `fused` (BF16, and
 FP32/XF32 with one element per word), a rounded product then a rounded sum otherwise; then the
 `Default` model's `clampOverflow` and the gfx90a output flush. `left`/`right` read a flat element
-(`left[i]`); each is evaluated once per (batch, row or column, k).
+(`left[i]`); each is evaluated and decoded once per (batch, row or column, k): `toExactF32` for
+the fused chains (`FmaOrder.stepDec`, `FmaOrder.stepDec_eq`), `exactProductFactor?` for the
+unfused ones (`mulAddChainDec`; FP16 and FP8 factors, whose products are exact in FP32).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/reduction.h:18-73 @ e74d2436 -/
 def reduceScalar {cr : Nat} (s : MfmaShape) (perWord : Nat) (fused : Bool) (model : Model)
     (order : Nat → Nat → Nat → Nat → FmaOrder) (controls : BitVec 64) (left right : Nat → BitVec 32)
@@ -112,14 +114,23 @@ def reduceScalar {cr : Nat} (s : MfmaShape) (perWord : Nat) (fused : Bool) (mode
     right (mfmaPermuteInput perWord aBlockLanes (mfmaInputIndex s perWord col k batch) controls false)
   let xs := tabulate3 s.batch s.m s.k xF
   let ys := tabulate3 s.batch s.m s.k yF
+  let decode : BitVec 32 → Option Exact := if fused then toExactF32 else exactProductFactor?
+  let xeF batch row k := decode (Tab3.get xs xF batch row k)
+  let yeF batch col k := decode (Tab3.get ys yF batch col k)
+  let xes := tabulate3 s.batch s.m s.k xeF
+  let yes := tabulate3 s.batch s.m s.k yeF
   gather s.outRegs 64 (mfmaOutputCoord s) fun p =>
     let x := Tab3.get xs xF p.1 p.2.1
     let y := Tab3.get ys yF p.1 p.2.2
+    let xe := Tab3.get xes xeF p.1 p.2.1
+    let ye := Tab3.get yes yeF p.1 p.2.2
     let initial := word c (mfmaOutput s p.2.1 p.2.2 p.1)
     let acc := if model = .gfx90a ∧ flushIn then flushF32 initial else initial
     let acc :=
-      if fused then Nat.fold s.k (fun k _ acc => (order p.1 p.2.1 p.2.2 k).step .f32 (x k) (y k) acc) acc
-      else Nat.fold s.k (fun k _ acc => Host.add .f32 acc (Host.mul .f32 (x k) (y k))) acc
+      if fused then
+        Nat.fold s.k (fun k _ acc =>
+          (order p.1 p.2.1 p.2.2 k).stepDec (x k) (y k) (xe k) (ye k) acc) acc
+      else mulAddChainDec ⟨false, fun _ => false⟩ s.k x y xe ye acc
     let acc := if model = .default ∧ clamp then clampOverflow s.k x y acc initial else acc
     if model = .gfx90a ∧ flushOut then flushF32 acc else acc
 

@@ -49,18 +49,21 @@ def scaleExponent (scale : Vector (BitVec 32) 64) (select i : Nat) : Nat :=
 /-- `mfma_mixed_kernel` (scalar build) for output (`row`, `col`): unscaled, C plus the `K` rounded
 products in order; scaled, C after SCALE_ABS_C then SCALE_NEG_C, plus each block of 32 products
 (an `fmaf` chain from `+0`) scaled by `2^(ea + eb - 254)` (`ldexpf`, `Host.ldexp`; the default NaN
-when either exponent is 255); with `clamp` (FP16_OVFL), an infinite result of a finite C whose block sums are all finite
-becomes the largest finite value of its sign.
+when either exponent is 255); with `clamp` (FP16_OVFL), an infinite result of a finite C whose block
+sums are all finite becomes the largest finite value of its sign. `xe`/`ye` are the factors
+decoded by `exactProductFactor?` (`mulAddChainDec`, `fmaChainDec`; every FP8/BF8/FP6/BF6/FP4
+value qualifies).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/mixed.h:397-478 @ e74d2436 -/
 def looseDot (s : MfmaShape) (scaled clamp : Bool) (controls : BitVec 64) (x y : Nat → BitVec 32)
-    (initial : BitVec 32) (exps : Nat → Nat × Nat) : BitVec 32 :=
-  if !scaled then Nat.fold s.k (fun k _ acc => Host.add .f32 acc (Host.mul .f32 (x k) (y k))) initial
+    (xe ye : Nat → Option Exact) (initial : BitVec 32) (exps : Nat → Nat × Nat) : BitVec 32 :=
+  if !scaled then mulAddChainDec ⟨false, fun _ => false⟩ s.k x y xe ye initial
   else
     let initial := if controls &&& scaleAbsC != 0 then initial &&& 0x7fffffff else initial
     let initial := if controls &&& scaleNegC != 0 then initial ^^^ 0x80000000 else initial
     let r := Nat.fold (s.k / 32) (fun blk _ (st : BitVec 32 × Bool) =>
       let sums : BitVec 32 :=
-        fmaChain .f32 .ab 32 (fun i => x (32 * blk + i)) (fun i => y (32 * blk + i)) 0
+        fmaChainDec .ab 32 (fun i => x (32 * blk + i)) (fun i => y (32 * blk + i))
+          (fun i => xe (32 * blk + i)) (fun i => ye (32 * blk + i)) 0
       let e := exps blk
       let scaledSum : BitVec 32 :=
         if e.1 = 255 ∨ e.2 = 255 then 0x7fc00000
@@ -177,9 +180,14 @@ def kernel {ar br cr : Nat} (s : MfmaShape) (scaled exact flag : Bool) (controls
     let yF col k := input s fmtB b col k
     let xs := tabulate2 s.m s.k xF
     let ys := tabulate2 s.m s.k yF
+    let xeF row k := exactProductFactor? (Tab2.get xs xF row k)
+    let yeF col k := exactProductFactor? (Tab2.get ys yF col k)
+    let xes := tabulate2 s.m s.k xeF
+    let yes := tabulate2 s.m s.k yeF
     gather s.outRegs 64 (mfmaOutputCoord s) fun p =>
       looseDot s scaled flag controls (Tab2.get xs xF p.2.1) (Tab2.get ys yF p.2.2)
-        (word c (mfmaOutput s p.2.1 p.2.2 0)) (exps p.2.1 p.2.2)
+        (Tab2.get xes xeF p.2.1) (Tab2.get yes yeF p.2.2) (word c (mfmaOutput s p.2.1 p.2.2 0))
+        (exps p.2.1 p.2.2)
 
 /-- `evaluate<M, K, Scaled>`: the prologue accepts controls `0x3f` (scaled: `0xfff`); a format
 above 4 is INVALID_FLAGS; the exact modes run the exact model (scaled forms only without

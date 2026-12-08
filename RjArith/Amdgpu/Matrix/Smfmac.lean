@@ -44,7 +44,8 @@ followed by `K / 2` steps over the kept A elements of the row (`smfmacSparseLoc`
 elements (`smfmacDenseLoc`) at the selected depths `4 * (t / 2) + selector`, the selectors read
 from `index` shifted right by `shift`: `matrixNanFma` when `preserve` (Compatibility), `fmaf`
 otherwise. With `clamp`, an infinite result of a finite D whose factors are all finite becomes the
-largest finite value of its sign. Each element is decoded once.
+largest finite value of its sign. Each element is widened and decoded (`toExactF32`) once; the
+chains run on the decoded factors (`fmaChainDec`, `nanFmaChainDec`).
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_float.h:48-193 @ e74d2436 -/
 def kernel {dr ar br ir : Nat} (m k bits : Nat) (bfA bfB fnuz preserve clamp : Bool) (shift : Nat)
     (d : Vector (Vgpr 64) dr) (a : Vector (Vgpr 64) ar) (b : Vector (Vgpr 64) br)
@@ -54,21 +55,29 @@ def kernel {dr ar br ir : Nat} (m k bits : Nat) (bfA bfB fnuz preserve clamp : B
     let loc := smfmacDenseLoc lay m depth col
     input bits bfB fnuz b loc.1 loc.2
   let right := tabulate2 k m rightF
+  let rightEF depth col := toExactF32 (Tab2.get right rightF depth col)
+  let rightE := tabulate2 k m rightEF
   let rowF row t :=
     let loc := smfmacSparseLoc lay m k row (t / 2) (t % 2)
     let selector :=
       (word index ⟨0, loc.lane⟩).toNat >>> shift >>> (4 * loc.nibble + 2 * (t % 2)) % 4
     (input bits bfA fnuz a loc.lane loc.element, 4 * (t / 2) + selector)
   let rows := tabulate2 m (k / 2) rowF
+  let rowEF row t := toExactF32 (Tab2.get rows rowF row t).1
+  let rowsE := tabulate2 m (k / 2) rowEF
   let s : MfmaShape := ⟨m, k, 1⟩
   gather (m * m / 64) 64 (mfmaOutputCoord s) fun p =>
     let row := p.2.1
     let col := p.2.2
+    let depth t := (Tab2.get rows rowF row t).2
     let x t := (Tab2.get rows rowF row t).1
-    let y t := Tab2.get right rightF (Tab2.get rows rowF row t).2 col
+    let y t := Tab2.get right rightF (depth t) col
+    let xe t := Tab2.get rowsE rowEF row t
+    let ye t := Tab2.get rightE rightEF (depth t) col
     let initial := word d (mfmaOutput s row col 0)
     let result : BitVec 32 :=
-      if preserve then nanFmaChain (k / 2) x y initial else fmaChain .f32 .ab (k / 2) x y initial
+      if preserve then nanFmaChainDec (k / 2) x y xe ye initial
+      else fmaChainDec .ab (k / 2) x y xe ye initial
     if clamp && Format.isInf .f32 result && Format.isFinite .f32 initial &&
         Nat.fold (k / 2) (fun t _ ok =>
           ok && Format.isFinite .f32 (x t) && Format.isFinite .f32 (y t)) true then
