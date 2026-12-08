@@ -19,3 +19,7 @@ name = "RjArithTest"
 [[lean_exe]]
 name = "rjtest"
 root = "RjArithTest.Main"
+
+[[lean_exe]]
+name = "check_half_log_exp_digests"
+root = "RjArithTest.HalfLogExpDigests"

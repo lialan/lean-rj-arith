@@ -61,7 +61,7 @@ done
 build/oracle/gen_register_sweeps swap_b16_alias > vectors/register_swap_b16_alias.jsonl
 lake env lean --run tools/tests/check_swap_alias.lean vectors/register_swap_b16_alias.jsonl
 # FP16 LOG/EXP (gap G2) against the upstream FNV digests of hardware captures.
-lake env lean --run tools/tests/check_half_log_exp_digests.lean
+lake exe check_half_log_exp_digests
 python3 -I tools/check_lean_tables.py "$RJ"
 
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
