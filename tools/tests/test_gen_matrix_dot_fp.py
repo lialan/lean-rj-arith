@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: MIT
 """Test of tools/gen/gen_matrix_dot_fp.py: the committed RjArith/Api/DotFp.lean and
 RjArith/Api/MatrixOlder.lean are the generator's output (`--check`), generation into an empty
-tree reproduces them byte for byte, and `--check` reports a changed or missing file with exit
-status 1.
+tree reproduces them byte for byte, `--check` reports a changed or missing file with exit
+status 1, and an unsupported `nan_freedom` in the inventory fails closed with exit status 2, also
+under `python3 -O`.
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_gen_matrix_dot_fp.py   (from anywhere)
 """
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -64,6 +67,39 @@ with tempfile.TemporaryDirectory() as tmp:
         assert rc == 1 and f'+{old}' in out and 'differs' in out, out
         with open(target, 'w') as f:
             f.write(committed[rel])
+
+
+
+def run_edited(mode, value):
+    """Run a copy of the tool in a tree whose inventory sets `nan_freedom` of `mode` of ENTRY to
+    `value` (None: unedited), with `python3 -I -O`; the tool reads the inventory of its own tree."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for d in (('tools', 'gen'), ('inventory', 'db'), ('RjArith', 'Api')):
+            os.makedirs(os.path.join(tmp, *d))
+        tool = os.path.join(tmp, 'tools', 'gen', os.path.basename(TOOL))
+        shutil.copy(TOOL, tool)
+        db = os.path.join('inventory', 'db', 'semantic_mapping.jsonl')
+        found = False
+        with open(os.path.join(ROOT, db)) as f, open(os.path.join(tmp, db), 'w') as g:
+            for line in f:
+                r = json.loads(line)
+                if r['entry'] == ENTRY and value is not None:
+                    r['modes'][mode]['nan_freedom'] = value
+                    line = json.dumps(r) + '\n'
+                    found = True
+                g.write(line)
+        assert found or value is None, ENTRY
+        p = subprocess.run([sys.executable, '-I', '-O', tool, rj, '--root', tmp],
+                           capture_output=True, text=True)
+        return p.returncode, p.stdout + p.stderr
+
+
+ENTRY = 'rj_arith_v_dot2_f32_f16_w32'
+rc, out = run_edited('2', None)
+assert rc == 0 and '38 mirrors' in out, out
+for mode, value in (('2', 'per-call'), ('0', 'per-call'), ('1', 'bogus')):
+    rc, out = run_edited(mode, value)
+    assert rc == 2 and 'nan_freedom' in out and repr(value) in out, (mode, value, out)
 
 # Usage errors.
 p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)

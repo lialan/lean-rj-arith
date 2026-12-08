@@ -43,7 +43,14 @@ OUTS = {'dot': os.path.join('RjArith', 'Api', 'DotFp.lean'),
 
 
 class GenError(Exception):
-    """An upstream definition the generator does not recognise."""
+    """An upstream definition or inventory record the generator does not recognise."""
+
+
+def check(cond, what):
+    """Fail closed (also under `python3 -O`, which drops `assert`): raise GenError naming `what`
+    when `cond` does not hold."""
+    if not cond:
+        raise GenError(f'unexpected upstream or inventory data: {what!r}')
 
 
 def lean_bool(s):
@@ -138,7 +145,7 @@ def decl_ranges(rj, recs):
 
 def mnemonic(entry):
     m = re.fullmatch(r'rj_arith_(v_\w+?)_w(32|64)(?:_(gfx\w+))?', entry)
-    assert m, entry
+    check(m, entry)
     return m.group(1).upper(), int(m.group(2)), m.group(3)
 
 
@@ -150,8 +157,16 @@ def extents(rec):
 
 
 def loose_modes(rec):
-    return [int(m) for m in sorted(rec['modes'], key=int)
-            if rec['modes'][m].get('nan_freedom') == 'loose']
+    """The NaN-free modes of an entry. The templates take a fixed mode list, so any `nan_freedom`
+    other than `loose` (free) or `none` (exact), e.g. `per-call` or `unknown`, is an error."""
+    modes = []
+    for m in sorted(rec['modes'], key=int):
+        nf = rec['modes'][m].get('nan_freedom', 'none')
+        if nf not in ('loose', 'none'):
+            raise GenError(f'{rec["entry"]} mode {m}: unsupported nan_freedom {nf!r}')
+        if nf == 'loose':
+            modes.append(int(m))
+    return modes
 
 
 def lean_list(xs):
@@ -192,16 +207,16 @@ def plan_dot(rec, rj):
     where = f'`{mn}`' + (f' ({arch})' if arch else '') + f', Wave{wave}'
     base = os.path.basename(path)
     if base == 'dot.cpp' and fn == f'rj_arith_v_dot2_f32_f16_w{wave}':
-        assert mn == 'V_DOT2ACC_F32_F16' and arch is None and status == 'trapsts', e
+        check(mn == 'V_DOT2ACC_F32_F16' and arch is None and status == 'trapsts', e)
         tmpl, args = f'dot2AccW{wave}', []
         exp_modes, exp_fmt = [0], 'f32'
         doc = 'D is C; any `instruction_flags` bit 0..31 is INVALID_FLAGS (mode 3: UNSUPPORTED_FP_STATUS)'
     elif base in ('dot.cpp', 'half_dot.cpp') and fn in ('dot', 'dot_wave64'):
-        assert fn == ('dot' if wave == 32 else 'dot_wave64') and set(t) == {'Bf16', 'Gfx11'}, e
+        check(fn == ('dot' if wave == 32 else 'dot_wave64') and set(t) == {'Bf16', 'Gfx11'}, e)
         gfx11 = t['Gfx11'] == 'true'
-        assert gfx11 == (arch is None) and status == ('trapsts' if gfx11 else 'excp_flag_user'), e
-        assert mn.endswith('BF16_BF16' if base == 'half_dot.cpp' else 'F32_BF16') == \
-            (t['Bf16'] == 'true'), e
+        check(gfx11 == (arch is None) and status == ('trapsts' if gfx11 else 'excp_flag_user'), e)
+        bf16_name = mn.endswith('BF16_BF16' if base == 'half_dot.cpp' else 'F32_BF16')
+        check(bf16_name == (t['Bf16'] == 'true'), e)
         kind = 'half' if base == 'half_dot.cpp' else 'dot2'
         tmpl, args = f'{kind}W{wave}', [lean_bool(t['Bf16']), lean_bool(t['Gfx11'])]
         exp_modes = [0]
@@ -214,36 +229,36 @@ def plan_dot(rec, rj):
             doc = ('mode 3 UNSUPPORTED_FP_STATUS, the gfx11 dot model' if gfx11
                    else 'mode 3 accepted, the gfx12 dot model')
     elif base == 'fp8_dot.cpp' and fn in ('dot', 'dot_wave64'):
-        assert fn == ('dot' if wave == 32 else 'dot_wave64') and set(t) == {'Bf8A', 'Bf8B'}, e
-        assert status is None, e
+        check(fn == ('dot' if wave == 32 else 'dot_wave64') and set(t) == {'Bf8A', 'Bf8B'}, e)
+        check(status is None, e)
         tmpl, args = f'fp8W{wave}', [lean_bool(t['Bf8A']), lean_bool(t['Bf8B'])]
         exp_modes, exp_fmt = [0], 'f32'
         doc = 'half selectors, NEG_C and ABS_C accepted; no status word'
     elif base == 'cdna_dot.cpp' and fn == 'dot':
-        assert set(t) == {'Bf16', 'Accumulate'} and status == 'trapsts', e
+        check(set(t) == {'Bf16', 'Accumulate'} and status == 'trapsts', e)
         acc = t['Accumulate'] == 'true'
-        assert has_c != acc and mn.startswith('V_DOT2C' if acc else 'V_DOT2_'), e
+        check(has_c != acc and mn.startswith('V_DOT2C' if acc else 'V_DOT2_'), e)
         tmpl, args = ('cdna2c' if acc else 'cdna2'), [str(wave), lean_bool(t['Bf16'])]
         exp_modes, exp_fmt = [0, 1, 7], 'f32'
         doc = ('D is C; every `instruction_flags` bit is rejected' if acc
                else 'NEG/ABS and half selectors accepted') + \
             ', modes 2 and 3 UNSUPPORTED_SEMANTICS, the CDNA host-float model'
     elif base == 'cdna_dot.cpp' and fn == 'dot_f16_gfx950':
-        assert set(t) == {'Accumulate'} and status == 'trapsts' and arch == 'gfx950', e
+        check(set(t) == {'Accumulate'} and status == 'trapsts' and arch == 'gfx950', e)
         acc = t['Accumulate'] == 'true'
-        assert has_c != acc, e
+        check(has_c != acc, e)
         tmpl, args = ('gfx950F16c' if acc else 'gfx950F16'), [str(wave)]
         exp_modes, exp_fmt = [0, 7], 'f32'
         doc = ('D is C; ' if acc else '') + \
             'modes 1 and 2 exact (`gfx950Exact`), mode 3 UNSUPPORTED_FP_STATUS, else the CDNA host-float model'
     else:
         raise GenError(f'unexpected forwarding {fn} in {path}')
-    assert modes == exp_modes, (e, modes)
-    assert fmt == exp_fmt, (e, fmt)
+    check(modes == exp_modes, (e, modes))
+    check(fmt == exp_fmt, (e, fmt))
     exp_ins = {'a': 1, 'b': 1, 'c': 1} if has_c else {'a': 1, 'b': 1}
-    assert ins == exp_ins, (e, ins)
-    assert set(outs) == {'d'} | ({status} if status else set()), (e, outs)
-    assert outs['d']['write_extent'] == [1, wave], (e, outs['d'])
+    check(ins == exp_ins, (e, ins))
+    check(set(outs) == {'d'} | ({status} if status else set()), (e, outs))
+    check(outs['d']['write_extent'] == [1, wave], (e, outs['d']))
     p.update(kind=tmpl, args=args + [lean_list(modes)], status=status, has_c=has_c,
              doc=f'{where}: `{tmpl} {" ".join(args + [lean_list(modes)])}`; {doc}.')
     return p
@@ -345,7 +360,7 @@ def plan_mat(rec, rj):
     p = {'entry': e, 'cite': f'{path}:{start}-{end} @ {SHA}', 'wave': wave}
     reads_d = False
     if base == 'wmma_replicated.cpp' and fn == 'wmma':
-        assert set(t) == {'Bf16', 'Lanes', 'Packed'} and int(t['Lanes']) == n, e
+        check(set(t) == {'Bf16', 'Lanes', 'Packed'} and int(t['Lanes']) == n, e)
         packed = t['Packed'] == 'true'
         ab, cr = 8, 256 // n
         counts = {'a': ab, 'b': ab, 'c': cr}
@@ -356,7 +371,7 @@ def plan_mat(rec, rj):
         doc = ('HIGH_C_D selects the accumulator half and the written half of D'
                if packed else 'FP32 C/D')
     elif base == 'wmma_replicated.cpp' and fn == 'integer_wmma':
-        assert set(t) == {'Bits', 'Lanes'} and int(t['Lanes']) == n, e
+        check(set(t) == {'Bits', 'Lanes'} and int(t['Lanes']) == n, e)
         bits = int(t['Bits'])
         ab, cr = bits // 2, 256 // n
         counts = {'a': ab, 'b': ab, 'c': cr}
@@ -364,7 +379,7 @@ def plan_mat(rec, rj):
         exp_fmt = 'int'
         doc = f'IU{bits}; SIGNED_A/B and CLAMP, any other control INVALID_FLAGS'
     elif base == 'wmma.cpp' and fn == 'wmma':
-        assert set(t) == {'Bf16', 'WaveSize', 'Packed'} and int(t['WaveSize']) == n, e
+        check(set(t) == {'Bf16', 'WaveSize', 'Packed'} and int(t['WaveSize']) == n, e)
         packed = t['Packed'] == 'true'
         ab, cr = 128 // n, (128 if packed else 256) // n
         counts = {'a': ab, 'b': ab, 'c': cr}
@@ -373,7 +388,8 @@ def plan_mat(rec, rj):
         exp_fmt = ('bf16' if t['Bf16'] == 'true' else 'f16') if packed else 'f32'
         doc = 'packed 16-bit C/D' if packed else 'FP32 C/D'
     elif base == 'wmma_fp8_integer.cpp' and fn in ('floating', 'floating_wave64'):
-        assert fn == ('floating' if n == 32 else 'floating_wave64') and set(t) == {'Bf8A', 'Bf8B'}, e
+        check(fn == ('floating' if n == 32 else 'floating_wave64')
+              and set(t) == {'Bf8A', 'Bf8B'}, e)
         ab, cr = 64 // n, 256 // n
         counts = {'a': ab, 'b': ab, 'c': cr}
         tmpl = 'gfx12Fp8'
@@ -381,7 +397,7 @@ def plan_mat(rec, rj):
         exp_fmt = 'f32'
         doc = 'NEG_C/ABS_C accepted and ignored'
     elif base == 'wmma_fp8_integer.cpp' and fn in ('integer', 'integer_wave64'):
-        assert fn == ('integer' if n == 32 else 'integer_wave64') and set(t) == {'Bits', 'K'}, e
+        check(fn == ('integer' if n == 32 else 'integer_wave64') and set(t) == {'Bits', 'K'}, e)
         bits, k = int(t['Bits']), int(t['K'])
         ab, cr = max(1, k * bits // (2 * n)), 256 // n
         counts = {'a': ab, 'b': ab, 'c': cr}
@@ -389,7 +405,7 @@ def plan_mat(rec, rj):
         exp_fmt = 'int'
         doc = f'IU{bits}, K = {k}; SIGNED_A/B, CLAMP saturates after each of the two stages'
     elif base == 'swmmac16.cpp' and fn == 'swmmac':
-        assert set(t) == {'Bf16', 'WaveSize', 'Packed'} and int(t['WaveSize']) == n, e
+        check(set(t) == {'Bf16', 'WaveSize', 'Packed'} and int(t['WaveSize']) == n, e)
         packed = t['Packed'] == 'true'
         dr, ar, br = (128 if packed else 256) // n, 128 // n, 256 // n
         counts = {'a': ar, 'b': br, 'index': 1}
@@ -399,7 +415,7 @@ def plan_mat(rec, rj):
         exp_fmt = ('bf16' if t['Bf16'] == 'true' else 'f16') if packed else 'f32'
         doc = 'sparse A, ' + ('packed 16-bit D' if packed else 'FP32 D') + '; INDEX_KEY selects the metadata'
     elif base == 'swmmac8.cpp' and fn == 'swmmac':
-        assert set(t) == {'Bf8A', 'Bf8B', 'WaveSize'} and int(t['WaveSize']) == n, e
+        check(set(t) == {'Bf8A', 'Bf8B', 'WaveSize'} and int(t['WaveSize']) == n, e)
         dr, ar, br = 256 // n, 64 // n, 128 // n
         counts = {'a': ar, 'b': br, 'index': 1}
         reads_d = True
@@ -410,13 +426,12 @@ def plan_mat(rec, rj):
     else:
         raise GenError(f'unexpected forwarding {fn} in {path}')
     dregs = int(args[2]) if tmpl.startswith(('gfx11', 'gfx12')) else int(args[1])
-    assert params == ['flags', 'instruction_flags', 'd', 'a', 'b'] + list(counts)[2:], (e, params)
-    assert ins == counts, (e, ins, counts)
-    assert set(outs) == {'d'} and d['write_extent'] == [dregs, n], (e, d)
-    assert (d.get('output_read_extent') == dregs) if reads_d else d.get('output_read_extent') is None, \
-        (e, d)
-    assert fmt == exp_fmt, (e, fmt)
-    assert modes == [0], (e, modes)
+    check(params == ['flags', 'instruction_flags', 'd', 'a', 'b'] + list(counts)[2:], (e, params))
+    check(ins == counts, (e, ins, counts))
+    check(set(outs) == {'d'} and d['write_extent'] == [dregs, n], (e, d))
+    check(d.get('output_read_extent') == (dregs if reads_d else None), (e, d))
+    check(fmt == exp_fmt, (e, fmt))
+    check(modes == [0], (e, modes))
     if exp_fmt != 'int':
         args.append(lean_list(modes))
     p.update(kind=tmpl, args=args, counts=counts, reads_d=reads_d, dregs=dregs,
@@ -1015,7 +1030,7 @@ def main(argv):
         usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
     try:
         texts = generate(rj)
-    except (OSError, AssertionError, GenError, KeyError, ValueError) as e:
+    except (OSError, GenError, KeyError, ValueError) as e:
         print(f'gen_matrix_dot_fp: {e!r}', file=sys.stderr)
         sys.exit(2)
     status = 0
