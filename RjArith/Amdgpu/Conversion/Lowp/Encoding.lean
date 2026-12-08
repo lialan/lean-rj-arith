@@ -14,9 +14,9 @@ in specification form on the Float layer:
   encodings (`toF32`: `fp8_to_float`, the FP4/FP6 tables and the E5M3 path; `f16ToF32`:
   `f16_to_float`, whose NaN keeps its payload unquieted);
 - narrowing to FP16 is `round .f16` to nearest even with upstream's overflow choice
-  (`floatToF16Bits`: `float_to_f16`, NaN payload truncated and kept nonzero, unquieted); narrowing to
-  BF16 is the host conversion (`floatToBf16` = `Host.convert .f32 .bf16`: `float_to_bf16` rounds to
-  nearest even and quiets NaNs keeping sign and top payload bits).
+  (`floatToF16Bits`: `float_to_f16`, NaN payload truncated and kept nonzero, unquieted); narrowing
+  to BF16 is upstream's integer code, translated bit for bit (`floatToBf16`: `float_to_bf16`
+  rounds the bit pattern to nearest even and quiets NaNs keeping sign and top payload bits).
 
 The FP8/BF8/FP6/FP4 *narrowing* procedures are bit-level translations in `RjArith.Float.Narrow`.
 This module also holds the result type of the conversion kernels (`Out`: destination VGPRs and
@@ -89,10 +89,13 @@ def floatToF16Bits (x : BitVec 32) (saturate : Bool) : BitVec 16 :=
   | .inf neg => Format.f16.infBits neg
   | .finite v => (round .f16 { overflow := if saturate then .saturate else .ieee } v).bits
 
-/-- `float_to_bf16`: FP32 bits to BF16 rounded to nearest even (overflow to infinity); NaNs are
-quieted keeping the sign and the top 7 payload bits. This is the host conversion model.
+/-- `float_to_bf16`, integer code on the FP32 bits: a NaN keeps its top half with the quiet bit
+(`0x40`) set; anything else adds `0x7fff` plus the lowest kept bit and keeps the top half, which
+rounds to nearest even (a carry out of the largest finite values gives the infinity).
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:79-86 @ e74d2436 -/
-def floatToBf16 (x : BitVec 32) : BitVec 16 := Host.convert .f32 .bf16 x
+def floatToBf16 (x : BitVec 32) : BitVec 16 :=
+  if x &&& 0x7fffffff > 0x7f800000 then ((x >>> 16) ||| 0x40).setWidth 16
+  else ((x + 0x7fff + ((x >>> 16) &&& 1)) >>> 16).setWidth 16
 
 /-! ## Results and EXEC -/
 
@@ -146,7 +149,8 @@ theorem writeExec_inactive {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) 
 /-- FP8/BF8 widening (OCP E4M3 448 and NaN, BF8 infinity and NaN, FNUZ NaN and largest value,
 E5M3 smallest subnormal and NaN), FP4/FP6 decoding (6.0, −0), `f16_to_float` keeps a signaling
 NaN, `float_to_f16` ties to even, saturates and keeps the NaN payload nonzero, `float_to_bf16`
-rounds to nearest even and quiets. -/
+ties to even (subnormals included), overflows to infinity, keeps infinities and quiets NaNs of
+either sign. -/
 theorem encoding_examples :
     toF32 .fp8E4M3 (0x7e : BitVec 8) = 0x43e00000 ∧ toF32 .fp8E4M3 (0xff : BitVec 8) = 0xffc00000 ∧
     toF32 .bf8E5M2 (0x7c : BitVec 8) = 0x7f800000 ∧ toF32 .bf8E5M2 (0x7d : BitVec 8) = 0x7fc00000 ∧
@@ -160,7 +164,9 @@ theorem encoding_examples :
     floatToF16Bits 0x7f800000 true = 0x7c00 ∧ floatToF16Bits 0xff800001 false = 0xfc01 ∧
     floatToF16Bits 0x33000000 false = 0x0000 ∧ floatToF16Bits 0x33000001 false = 0x0001 ∧
     floatToBf16 0x3f808000 = 0x3f80 ∧ floatToBf16 0x3f818000 = 0x3f82 ∧
-    floatToBf16 0x7f800001 = 0x7fc0 := by
+    floatToBf16 0x7f800001 = 0x7fc0 ∧ floatToBf16 0xff812345 = 0xffc1 ∧
+    floatToBf16 0x7f7fffff = 0x7f80 ∧ floatToBf16 0xff800000 = 0xff80 ∧
+    floatToBf16 0x00018000 = 0x0002 ∧ floatToBf16 0x80008000 = 0x8000 := by
   decide +kernel
 
 end RjArith.Amdgpu.Conversion.Lowp
