@@ -160,16 +160,20 @@ def asStrict (flags : BitVec 64) : BitVec 64 := (flags &&& ~~~semanticsMask) |||
 Upstream: @SRC@conversion16.cpp:85-99 @ @SHA@ -/
 def highHalf (inst : BitVec 64) (e : Nat) : Bool := e == (if inst &&& aluHighD != 0 then 1 else 0)
 
-/-- A source operand the entry point does not have.
-Upstream: @HEADER_SRC@:@DECL@ @ @SHA@
+/-- A source operand the entry point does not have: the shared kernel's unused source, which
+upstream passes as a null pointer and never reads.
+Upstream: @SRC@float16_conversion.cpp:161-164 @ @SHA@
+Upstream: @SRC@integer_conversion.cpp:118 @ @SHA@
 Spec: docs/SPEC.md §3 "Observable result" -/
 def zero (n : Nat) : Vgpr n := Vector.replicate n 0
 
 /-- The result of a conversion entry: `d` (`regs` VGPRs of format `fmt`) from `run` at the
 call's flags, free on the `written` elements of written lanes when the call is NaN-free (its mode
 in `loose`, or mode 1 with `perCall` and `run` failing at strict semantics), and the status word
-`status` unchanged when the record has it.
-Upstream: @HEADER_SRC@:@DECL@ @ @SHA@
+`status` unchanged when the record has it (inactive lanes and every output on error are
+unchanged; modes 0 to 2 do not access status storage, and no entry here reports FP status).
+Upstream: @COMMON@:97-99 @ @SHA@
+Upstream: @COMMON@:103-116 @ @SHA@
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
 def out {n r : Nat} (f : Frame) (fmt : ElemFormat) (loose : List Nat) (perCall : Bool)
     (written : Nat → Bool) (status : Option String)

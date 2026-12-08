@@ -45,16 +45,20 @@ def asStrict (flags : BitVec 64) : BitVec 64 := (flags &&& ~~~semanticsMask) |||
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/conversion16.cpp:85-99 @ e74d2436 -/
 def highHalf (inst : BitVec 64) (e : Nat) : Bool := e == (if inst &&& aluHighD != 0 then 1 else 0)
 
-/-- A source operand the entry point does not have.
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:25-2119 @ e74d2436
+/-- A source operand the entry point does not have: the shared kernel's unused source, which
+upstream passes as a null pointer and never reads.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/float16_conversion.cpp:161-164 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/integer_conversion.cpp:118 @ e74d2436
 Spec: docs/SPEC.md §3 "Observable result" -/
 def zero (n : Nat) : Vgpr n := Vector.replicate n 0
 
 /-- The result of a conversion entry: `d` (`regs` VGPRs of format `fmt`) from `run` at the
 call's flags, free on the `written` elements of written lanes when the call is NaN-free (its mode
 in `loose`, or mode 1 with `perCall` and `run` failing at strict semantics), and the status word
-`status` unchanged when the record has it.
-Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:25-2119 @ e74d2436
+`status` unchanged when the record has it (inactive lanes and every output on error are
+unchanged; modes 0 to 2 do not access status storage, and no entry here reports FP status).
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:97-99 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:103-116 @ e74d2436
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)" -/
 def out {n r : Nat} (f : Frame) (fmt : ElemFormat) (loose : List Nat) (perCall : Bool)
     (written : Nat → Bool) (status : Option String)

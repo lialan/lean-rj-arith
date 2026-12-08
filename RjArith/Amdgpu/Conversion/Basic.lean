@@ -69,7 +69,9 @@ def wave64Plain {r : Nat} (exec : BitVec 64) (d : Vector (Vgpr 64) r)
   return Result.ofHalves lo hi
 
 /-- Whether resolved semantics are strict or stricter (`(flags & SEMANTICS_MASK) >=
-RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT`). -/
+RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT`).
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/conversion16.cpp:50-53 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/packed_conversion.cpp:73-76 @ e74d2436 -/
 def strictOrAbove (flags : BitVec 64) : Bool := semStrict ≤ flags &&& semanticsMask
 
 /-- The target an entry point belongs to: `_gfx12` (`gfx12`), the unsuffixed RDNA3 spelling
