@@ -21,8 +21,8 @@ masked). Values are correctly rounded (IEEE 754) and the NaN results follow the 
 The operand order of a commutative operation is the compiler's choice (gap G4); where a NaN can
 reach a bit-exact output through these models, the rule must be checked against the pinned binary.
 On NaN-free calls (docs/SPEC.md §3) the NaN chosen is irrelevant. `fma` models glibc 2.35's
-`fmaf`/`fma` (the C++ `__builtin_fmaf`/`fma` at the x86-64 baseline): a correctly rounded value,
-and NaNs as the double-precision evaluation `x * y + z` produces them.
+`fmaf`/`fma` (the C++ `__builtin_fmaf`/`fma` at the x86-64 baseline) as the oracle host executes
+it: a correctly rounded value, NaNs as the x86 FMA instructions choose them.
 
 Every operation is generic over IEEE formats (`Format.specials = .ieee`); `f32`/`f64` instances
 are the C++ `float`/`double`.
@@ -97,27 +97,28 @@ def sqrt (f : Format) (x : BitVec f.width) : BitVec f.width :=
       else roundRne f (a.sqrt (f.manBits + 1))
     | _ => defaultNaN f
 
-/-- `fma(x, y, z)` as glibc 2.35 computes it: the correctly rounded `x * y + z`; a NaN `x` or `y`
-(first in that order) gives its quiet copy, then an invalid product (0 × ∞) the default NaN, then a
-NaN `z` its quiet copy, then ∞ − ∞ the default NaN. -/
+/-- `fma(x, y, z)` (C `fmaf`/`fma`, glibc 2.35 on the oracle host, which dispatches to the x86
+FMA instructions): the correctly rounded `x * y + z`; a NaN operand gives a quiet copy of the
+first NaN of `x`, `y`, `z`; otherwise an invalid product (0 × ∞) or ∞ − ∞ gives the default NaN.
+The NaN choice was observed on the oracle host (all combinations of quiet, signaling, infinite,
+zero and finite operands); glibc's software `fmaf` would instead return the default NaN for
+0 × ∞ + NaN. -/
 def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
-  match sse.select f [x, y] with
+  match sse.select f [x, y, z] with
   | some r => r
   | none =>
     let invalidProduct := (f.isInf x && f.isZero y) || (f.isZero x && f.isInf y)
     if invalidProduct then defaultNaN f
-    else match sse.select f [z] with
-      | some r => r
-      | none =>
-        let pInf := f.isInf x || f.isInf y
-        let pNeg := f.neg x != f.neg y
-        if pInf then
-          (if f.isInf z && f.neg z != pNeg then defaultNaN f else f.infBits pNeg)
-        else if f.isInf z then z
-        else
-          match f.toExact? x, f.toExact? y, f.toExact? z with
-          | some a, some b, some c => roundRne f (Exact.fma .nearestEven a b c)
-          | _, _, _ => defaultNaN f
+    else
+      let pInf := f.isInf x || f.isInf y
+      let pNeg := f.neg x != f.neg y
+      if pInf then
+        (if f.isInf z && f.neg z != pNeg then defaultNaN f else f.infBits pNeg)
+      else if f.isInf z then z
+      else
+        match f.toExact? x, f.toExact? y, f.toExact? z with
+        | some a, some b, some c => roundRne f (Exact.fma .nearestEven a b c)
+        | _, _, _ => defaultNaN f
 
 /-- Format conversion (`float` ↔ `double`, `cvtss2sd`/`cvtsd2ss`): values rounded to nearest
 even; NaNs quieted, keeping the sign and the payload's top bits. -/
@@ -199,7 +200,8 @@ theorem nan_examples :
     mulF32 0x00000000 0xff800000 = 0xffc00000 ∧
     divF32 0x00000000 0x80000000 = 0xffc00000 ∧
     sqrt .f32 0xbf800000 = 0xffc00000 ∧
-    fma .f32 0x00000000 0x7f800000 0x7fc00009 = 0xffc00000 ∧
+    fma .f32 0x00000000 0x7f800000 0x7fc00009 = 0x7fc00009 ∧
+    fma .f32 0x00000000 0x7f800000 0x3f800000 = 0xffc00000 ∧
     fma .f32 0x3f800000 0x3f800000 0x7f800009 = 0x7fc00009 := by
   decide +kernel
 
