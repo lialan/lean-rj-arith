@@ -141,10 +141,6 @@ def interp16RtzHalf (a b c : BitVec 32) (clamp : Bool) : BitVec 16 :=
         (Format.f32.finiteValue b) (Format.f32.finiteValue c))).bits
   if clamp then Fp.HalfFmaScalar.halfFmaClamp result else result
 
-/-- Replace the FP16 half of `old` at bit `shift` (0 or 16) by `h`. -/
-def writeHalf (old : BitVec 32) (h : BitVec 16) (shift : Nat) : BitVec 32 :=
-  (old &&& ~~~((0xffff : BitVec 32) <<< shift)) ||| (h.setWidth 32 <<< shift)
-
 /-- One lane of `run<P2, Rtz>` of `interp16.cpp` at CPU level 0 on decoded sources `x`, `y`, `z`
 (A and P10's C widened from FP16, NEG applied).
 P2, Loose: host `fmaf`; with RTZ or FP16_OVFL an infinite result of finite sources becomes the
@@ -173,7 +169,7 @@ def interp16Lane (p2 rtz exact : Bool) (g gOvfl : GuestFp) (mode : BitVec 64)
         else Half.floatToF16 v g.fp16Ovfl
       else if rtz then interp16RtzHalf x y z clamp
       else Fp.Mixed.mixedFmaHalfValue x y z clamp gOvfl
-    writeHalf old h (if mode &&& aluHighD != 0 then 16 else 0)
+    Half.writeHalf old (mode &&& aluHighD != 0) h
   else clampOut (if rtz && exact then interp16RtzFloat x y z else Host.fma .f32 x y z)
 
 /-- `run<P2, Rtz>` of `interp16.cpp` on one Wave32: NEG, CLAMP, HIGH_A and HIGH_D (P2) or HIGH_C
@@ -355,8 +351,8 @@ def interpGfx10 {n : Nat} (stage : InterpStage) (qualified unfused : Bool) (mix 
   let ga := GuestFp.ofFlags arithmetic
   let nativeMode := if halfOut then mixedMode else mixedMode &&& ~~~aluClamp
   let halfInput (bits : BitVec 32) : BitVec 32 :=
-    let v : BitVec 16 := (bits >>> (if highA then 16 else 0)).setWidth 16
-    let v := if g.flushInF16.getD false && v &&& 0x7c00 == 0 then v &&& 0x8000 else v
+    let v := Half.halfOf bits highA
+    let v := if g.flushInF16.getD false then Half.flushF16 v else v
     RjArith.Float.Half.f16ToF32 v
   let clamp := mode &&& aluClamp != 0
   let outputFlags := if unfused then flags ||| fpFlushOutputDenormals else flags
@@ -377,8 +373,8 @@ def interpGfx10 {n : Nat} (stage : InterpStage) (qualified unfused : Bool) (mix 
         else if unfused && !loose then unfusedMadF32Gfx1010 x y z g.rounding g.ieee
         else fmaF32 x y z g.rounding g.flushIn g.flushOut g.ieee
       if halfOut then
-        let value := if g.flushOut && value &&& 0x7c00 == 0 then value &&& 0x8000 else value
-        writeHalf d[i] (value.setWidth 16) (if mode &&& aluHighD != 0 then 16 else 0)
+        let value := if g.flushOut then Half.flushF16 value else value
+        Half.writeHalf d[i] (mode &&& aluHighD != 0) (value.setWidth 16)
       else
         let value := scaleOmodF32Bits value omod g.rounding
         if clamp then clampF32Bits value g.dx10ClampOff else value

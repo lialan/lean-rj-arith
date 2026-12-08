@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.Exponent
+import RjArith.Amdgpu.Fp.Fp64
 import RjArith.Amdgpu.Math.Models
 
 /-!
@@ -43,9 +44,6 @@ open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrow halfFmaClamp)
 `cvtss2sd` does).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_binary.cpp:160 @ e74d2436 -/
 def f16ToF64 (h : BitVec 16) : BitVec 64 := Host.f32ToF64 (f16ToF32 h)
-
-/-- Whether FP64 bits are a NaN (`__builtin_isnan` on a `double`). -/
-def isNaNF64 (x : BitVec 64) : Bool := x &&& 0x7fffffffffffffff > 0x7ff0000000000000
 
 /-- Whether FP16 bits are a NaN. -/
 def isNaNF16 (x : BitVec 16) : Bool := x &&& 0x7fff > 0x7c00
@@ -182,7 +180,7 @@ def arithmeticModesLane (op : BinaryOp) (g : GuestFp) (inst : BitVec 64)
       if Host.eq .f64 v 0 && (x ^^^ y) &&& 0x8000 != 0 then
         (if g.rounding == .towardNeg then f64NegZero else 0)
       else v
-  let value := if exact then (if isNaNF64 lhs then lhs else if isNaNF64 rhs then rhs else value)
+  let value := if exact then (if F64.isNaN lhs then lhs else if F64.isNaN rhs then rhs else value)
     else value
   let narrow (v : BitVec 64) : BitVec 16 := halfFmaNarrow v g.fp16Ovfl g.rounding
   let tiny : Bool :=
@@ -201,11 +199,11 @@ def arithmeticModesLane (op : BinaryOp) (g : GuestFp) (inst : BitVec 64)
       Host.mulF64 value (f64OmodScale omod)
     else value
   let value :=
-    if exact && isNaNF64 value then
-      if out.negativeInvalidQNaN && !isNaNF64 lhs && !isNaNF64 rhs then 0xfff8000000000000
+    if exact && F64.isNaN value then
+      if out.negativeInvalidQNaN && !F64.isNaN lhs && !F64.isNaN rhs then 0xfff8000000000000
       else value ||| 0x0008000000000000
     else value
-  let nan := isNaNF64 value
+  let nan := F64.isNaN value
   let value :=
     if inst &&& aluClamp != 0 && !(nan && g.dx10ClampOff) then
       (if !Host.gt .f64 value 0 then 0 else if Host.gt .f64 value f64One then f64One else value)

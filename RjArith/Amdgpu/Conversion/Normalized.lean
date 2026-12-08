@@ -30,8 +30,8 @@ def normalized (unsigned half : Bool) (raw : BitVec 32) (mode : BitVec 64) (flus
     BitVec 32 :=
   let value : Value :=
     if half then
-      let bits : BitVec 16 := (raw >>> (if mode &&& aluHighA != 0 then 16 else 0)).setWidth 16
-      let bits := if flushInput && bits &&& 0x7fff < 0x400 then bits &&& 0x8000 else bits
+      let bits := RjArith.Float.Half.halfOf raw (mode &&& aluHighA != 0)
+      let bits := if flushInput then RjArith.Float.Half.flushF16 bits else bits
       Format.f16.decode bits
     else Format.f32.decode raw
   let sign (neg : Bool) : Bool :=

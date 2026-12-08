@@ -30,7 +30,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/half_mad.cpp:1-274 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Fp.HalfFma
 open RjArith.Float RjArith.Amdgpu.Fp.Half
-open RjArith.Float.Half (f16ToF32 floatToF16 halfOf writeHalf)
+open RjArith.Float.Half (f16ToF32 floatToF16 halfOf writeHalf flushF16)
 open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrow halfFmaClamp)
 
 /-! ## Shared helpers -/
@@ -101,7 +101,7 @@ def halfFmaValue (rdna3 : Bool) (a b c : BitVec 16) (inst : BitVec 64) (g : Gues
   let input (x : BitVec 16) (i : Nat) : BitVec 16 :=
     let x := if inst &&& (aluAbsA <<< i) != 0 then x &&& 0x7fff else x
     let x := if inst &&& (aluNegA <<< i) != 0 then x ^^^ 0x8000 else x
-    if g.flushIn && x &&& 0x7fff < 0x400 then x &&& 0x8000 else x
+    if g.flushIn then flushF16 x else x
   let a := input a 0
   let b := input b 1
   let c := input c 2

@@ -25,7 +25,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:1-1626 @ e74d2436
 -/
 namespace RjArith.Amdgpu.Math
 open RjArith.Float
-open RjArith.Float.Half (f16ToF32 floatToF16)
+open RjArith.Float.Half (f16ToF32 floatToF16 flushF16)
 open RjArith.Amdgpu.Fp.HalfFmaScalar (halfFmaNarrow)
 open UnaryLane
 
@@ -56,17 +56,15 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (g : Gues
   let flushOut := g.flushOut
   let ovfl := g.fp16Ovfl
   let ieee := g.ieee
-  let flushOutput (v : BitVec 32) : BitVec 32 := if flushOut && v &&& 0x7fff < 0x400 then
-      v &&& 0x8000
-    else v
+  let flushOutput (v : BitVec 32) : BitVec 32 := if flushOut then flushF16 v else v
   let value : BitVec 32 ← match op with
     | .exp | .log =>
       if magnitude > 0x7c00 then pure (input ||| if !rdna3 || ieee then 0x200 else 0)
       else if magnitude == 0x7c00 then
         pure <| if input &&& 0x8000 != 0 then (if op == .log then 0xfe00 else 0) else input
       else
-        let (input, magnitude) := if flushIn && magnitude < 0x400 then (input &&& 0x8000, 0)
-          else (input, magnitude)
+        let input := if flushIn then flushF16 input else input
+        let magnitude := input &&& 0x7fff
         let v ←
           if op == .log then
             if magnitude == 0 then pure (if ovfl then 0xfbff else 0xfc00)
@@ -75,7 +73,7 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (g : Gues
           else (·.setWidth 32) <$> correctExp2F16 (input.setWidth 16) ovfl
         pure (flushOutput v)
     | .rcp | .rsq | .sqrt =>
-      let input := if flushIn && magnitude < 0x400 then input &&& 0x8000 else input
+      let input := if flushIn then flushF16 input else input
       let wide := f16ToF32 (input.setWidth 16)
       let quiet := !rdna3 || ieee
       let wideResult := match op with
@@ -90,7 +88,7 @@ def halfUnaryExactValue (op : UnaryOp) (rdna3 preserveClampNan : Bool) (g : Gues
     | .fract =>
       if magnitude ≥ 0x7c00 then pure (if magnitude == 0x7c00 then 0xfe00 else input ||| 0x200)
       else
-        let input := if flushIn && magnitude < 0x400 then input &&& 0x8000 else input
+        let input := if flushIn then flushF16 input else input
         let v := (halfFmaNarrow (fractF64Bits (f16ToF32 (input.setWidth 16))) false
           g.rounding).setWidth 32 &&& 0x7fff
         let v : BitVec 32 := if v > 0x3bff then 0x3bff else v
@@ -184,8 +182,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary.cpp:190-302 @ e74d243
 def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool) (g : GuestFp)
     (modifiers : BitVec 64) (word : BitVec 32) : Except RjError (BitVec 16) := do
   let raw : BitVec 32 := (readHalf modifiers word).setWidth 32
-  let input := if (op.flushes || op == .fract) && guestDenormals && g.flushIn &&
-      raw &&& 0x7fff < 0x400 then raw &&& 0x8000
+  let input := if (op.flushes || op == .fract) && guestDenormals && g.flushIn then flushF16 raw
     else raw
   if op == .exp || op == .log then
     let input := if modifiers &&& aluAbsA != 0 then input &&& 0x7fff else input
@@ -215,7 +212,7 @@ def halfLooseLane (op : UnaryOp) (guestDenormals preserveClampNan : Bool) (g : G
   let value := if guestDenormals && g.flushOut && Host.lt .f32 (Host.fabs .f32 value) 0x38800000 then
       value &&& 0x80000000
     else value
-  let outputMode := if preserveClampNan && isNaN32 value then modifiers &&& ~~~aluClamp
+  let outputMode := if preserveClampNan && Fp.isNaNF32 value then modifiers &&& ~~~aluClamp
     else modifiers
   let output := aluOutputF16 false value outputMode
   let result := if g.rounding != .nearestEven && Host.isFinite .f32 output then

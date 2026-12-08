@@ -19,7 +19,8 @@ FP16 result in a 32-bit register widens it with `setWidth 32` (high half zero).
 - `floatToBf16`: `float_to_bf16`, FP32 to BF16 rounding to nearest even; NaNs quieted.
 - `fp8ToF32`: `fp8_to_float<Bf8>` (OCP, not FNUZ), exact FP8 E4M3 / BF8 E5M2 widening.
 - `halfOf`, `writeHalf`: read or replace the low or high 16-bit half of a register word.
-- `flushF16`: an FP16 subnormal replaced by the zero of its sign (guest flushing).
+- `flushF16`: an FP16 subnormal replaced by the zero of its sign (guest flushing), also on the
+  low half of a wider word.
 
 The functions are upstream's integer code, translated bit for bit; `floatToF16` equals
 `Convert.narrow .f32 .f16 { saturate }` on every non-NaN input.
@@ -140,8 +141,11 @@ def writeHalf (old : BitVec 32) (high : Bool) (v : BitVec 16) : BitVec 32 :=
   if high then (old &&& 0x0000ffff) ||| (v.setWidth 32 <<< 16)
   else (old &&& 0xffff0000) ||| v.setWidth 32
 
-/-- Replace an FP16 subnormal by the zero of its sign (guest input or output flushing). -/
-def flushF16 (x : BitVec 16) : BitVec 16 := if x &&& 0x7fff < 0x400 then x &&& 0x8000 else x
+/-- Replace an FP16 subnormal by the zero of its sign (guest input or output flushing,
+`if (!(x & 0x7c00)) x &= 0x8000`); on a wider word `x` holds the encoding in its low 16 bits and a
+flushed word keeps only bit 15. -/
+@[inline] def flushF16 {w : Nat} (x : BitVec w) : BitVec w :=
+  if x &&& 0x7fff < 0x400 then x &&& 0x8000 else x
 
 /-! ## Examples -/
 
@@ -204,8 +208,10 @@ theorem writeHalf_halves (old : BitVec 32) (v : BitVec 16) :
 
 /-- Flushing keeps normals, infinities and NaNs and maps subnormals to the zero of their sign. -/
 theorem flushF16_examples :
-    flushF16 0x03ff = 0x0000 ∧ flushF16 0x8001 = 0x8000 ∧ flushF16 0x0400 = 0x0400 ∧
-    flushF16 0xfc00 = 0xfc00 ∧ flushF16 0x7e00 = 0x7e00 := by
+    flushF16 (0x03ff : BitVec 16) = 0x0000 ∧ flushF16 (0x8001 : BitVec 16) = 0x8000 ∧
+    flushF16 (0x0400 : BitVec 16) = 0x0400 ∧ flushF16 (0xfc00 : BitVec 16) = 0xfc00 ∧
+    flushF16 (0x7e00 : BitVec 16) = 0x7e00 ∧ flushF16 (0xabcd8001 : BitVec 32) = 0x8000 ∧
+    flushF16 (0xabcd0400 : BitVec 32) = 0xabcd0400 := by
   decide +kernel
 
 end RjArith.Float.Half

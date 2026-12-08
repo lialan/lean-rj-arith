@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.Wave
 import RjArith.Amdgpu.Policy
+import RjArith.Float.Half
 
 /-!
 # Source and output modifiers
@@ -324,10 +325,8 @@ def sdwaScaleWord (output : SdwaOutput) (bits : BitVec 32) (mode : BitVec 64) (p
   | .f32Nearest => p.apply .f32 bits
   | .f32Mode => p.clampBits .f32 (sdwaScaleF32 bits p)
   | .f16 =>
-    let shift := if mode &&& aluHighD != 0 then 16 else 0
-    let half : BitVec 16 := (bits >>> shift).setWidth 16
-    let field := p.apply .f16 half
-    (bits &&& ~~~((0xffff : BitVec 32) <<< shift)) ||| (field.setWidth 32 <<< shift)
+    let high := mode &&& aluHighD != 0
+    RjArith.Float.Half.writeHalf bits high (p.apply .f16 (RjArith.Float.Half.halfOf bits high))
 
 /-- SDWA finalization of an already rounded FP16 result (`sdwa_finalize_f16`): an active OMOD
 turns zeros and subnormals into `+0`; then CLAMP (`OutputPolicy.clampBits`).

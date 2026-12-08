@@ -75,7 +75,7 @@ sign), quieting of a NaN, then ABS and NEG at operand A's positions of `mode`.
 Upstream: emulation/rocjitsu/lib/arith/src/conversion/pack.cpp:79-106 @ e74d2436 -/
 def packHalf (raw : BitVec 32) (mode : BitVec 64) (flushIn quietNaN : Bool) : BitVec 32 :=
   let x := (raw >>> (if mode &&& aluHighA != 0 then 16 else 0)) &&& 0xffff
-  let x := if flushIn && x &&& 0x7fff < 0x400 then x &&& 0x8000 else x
+  let x := if flushIn then RjArith.Float.Half.flushF16 x else x
   let x := if quietNaN && x &&& 0x7fff > 0x7c00 then x ||| 0x200 else x
   let x := if mode &&& aluAbsA != 0 then x &&& 0x7fff else x
   if mode &&& aluNegA != 0 then x ^^^ 0x8000 else x

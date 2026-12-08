@@ -47,7 +47,7 @@ def fpWord (half : Bool) (x : BitVec 32) : BitVec 32 := if half then x &&& 0xfff
 /-- Guest input flushing of a scalar operand: a zero exponent field keeps only the sign
 (`if (!(x & inf)) x &= sign`); FP32 is `flush_denorm_f32`. -/
 def flushInput (half : Bool) (x : BitVec 32) : BitVec 32 :=
-  if half then (if x &&& 0x7c00 == 0 then x &&& 0x8000 else x) else flushDenormF32 x
+  if half then RjArith.Float.Half.flushF16 x else flushDenormF32 x
 
 /-- Whether the operand bits encode a NaN (`(x & magnitude) > infinity`). -/
 def isNaNBits (half : Bool) (x : BitVec 32) : Bool :=

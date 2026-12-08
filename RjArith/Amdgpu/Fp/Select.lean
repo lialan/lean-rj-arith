@@ -291,8 +291,7 @@ def packedFinish (propagate gfx950 compatibility : Bool) (g : GuestFp) (mode : B
     if mode &&& pkClamp != 0 && !(nan && g.dx10ClampOff) then
       (if nan || value &&& 0x8000 != 0 then 0 else if value > 0x3c00 then 0x3c00 else value)
     else value
-  if inherited && compatibility && g.flushOut && value &&& 0x7c00 == 0 then value &&& 0x8000
-  else value
+  if inherited && compatibility && g.flushOut then flushF16 value else value
 
 /-- Both result halves of one 32-lane block: the FP16 `minmax3` with the half's controls (CLAMP
 removed, arithmetic flags without DX10_CLAMP_OFF and FP16_OVFL) into a zeroed buffer, then
