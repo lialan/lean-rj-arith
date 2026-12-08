@@ -672,7 +672,9 @@ def report(fname, args, infos, configs, excluded, results, items, notes, verdict
             m = models[(r['entry'], r['config'])]
             it = next(x for x in modelled
                       if re.fullmatch(x['entries'], r['entry']) and x['config'] == r['config'])
-            mirror = next((x for x in it['mirrors'].split() if r['entry'] in x), it['mirrors'])
+            short = r['entry'].removeprefix('rj_arith_') + '_aliased'
+            mirror = next((x for x in it['mirrors'].split() if x.endswith('.' + short)),
+                          it['mirrors'])
             lines.append(f'| `{r["entry"]}` | `{r["config"]}` | `{mirror}` | {fmt(r["checked"])} '
                          f'| {fmt(r["mismatch"])} | {fmt(m["records"])} | {fmt(m["match"])} |')
             if m['match'] != m['records']:

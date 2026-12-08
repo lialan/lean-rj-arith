@@ -125,31 +125,31 @@ namespace SwapAlias
 
 /-- `rj_arith_v_swap_b16_w32` with D and A the same VGPR.
 Upstream: emulation/rocjitsu/lib/arith/src/register/swap.cpp:181-190 @ e74d2436 -/
-def rj_arith_v_swap_b16_w32_aliased (flags inst : BitVec 64) (exec : BitVec 32) (r : Vgpr 32) :
+def v_swap_b16_w32_aliased (flags inst : BitVec 64) (exec : BitVec 32) (r : Vgpr 32) :
     Except RjError (Vgpr 32) := do
   Lane.SwapAlias.swapHalfShared (← resolveAndValidate flags semStrict) inst exec r
 
 /-- `rj_arith_v_swap_b16_w64` with D and A the same VGPR.
 Upstream: emulation/rocjitsu/lib/arith/src/register/swap.cpp:192-201 @ e74d2436 -/
-def rj_arith_v_swap_b16_w64_aliased (flags inst : BitVec 64) (exec : BitVec 64) (r : Vgpr 64) :
+def v_swap_b16_w64_aliased (flags inst : BitVec 64) (exec : BitVec 64) (r : Vgpr 64) :
     Except RjError (Vgpr 64) := do
   Lane.SwapAlias.swapHalfShared (← resolveAndValidate flags semStrict) inst exec r
 
 /-- `rj_arith_v_permlane16_swap_b32_w32` with D and A the same VGPR.
 Upstream: emulation/rocjitsu/lib/arith/src/register/swap.cpp:229-238 @ e74d2436 -/
-def rj_arith_v_permlane16_swap_b32_w32_aliased (flags inst : BitVec 64) (exec : BitVec 32)
+def v_permlane16_swap_b32_w32_aliased (flags inst : BitVec 64) (exec : BitVec 32)
     (r : Vgpr 32) : Except RjError (Vgpr 32) := do
   Lane.SwapAlias.swapRowsShared 16 (← resolveAndValidate flags semStrict) inst exec r
 
 /-- `rj_arith_v_permlane16_swap_b32_w64` with D and A the same VGPR.
 Upstream: emulation/rocjitsu/lib/arith/src/register/swap.cpp:240-249 @ e74d2436 -/
-def rj_arith_v_permlane16_swap_b32_w64_aliased (flags inst : BitVec 64) (exec : BitVec 64)
+def v_permlane16_swap_b32_w64_aliased (flags inst : BitVec 64) (exec : BitVec 64)
     (r : Vgpr 64) : Except RjError (Vgpr 64) := do
   Lane.SwapAlias.swapRowsShared 16 (← resolveAndValidate flags semStrict) inst exec r
 
 /-- `rj_arith_v_permlane32_swap_b32_w64` with D and A the same VGPR.
 Upstream: emulation/rocjitsu/lib/arith/src/register/swap.cpp:262-271 @ e74d2436 -/
-def rj_arith_v_permlane32_swap_b32_w64_aliased (flags inst : BitVec 64) (exec : BitVec 64)
+def v_permlane32_swap_b32_w64_aliased (flags inst : BitVec 64) (exec : BitVec 64)
     (r : Vgpr 64) : Except RjError (Vgpr 64) := do
   Lane.SwapAlias.swapRowsShared 32 (← resolveAndValidate flags semStrict) inst exec r
 
@@ -759,74 +759,74 @@ lower row of each row pair from `a'`, the upper row from `d'`); both fail with `
 by lane: `Lane.SwapAlias.swapHalfShared_exchange`, `Lane.SwapAlias.swapHalfShared_same`,
 `Lane.SwapAlias.swapRowsShared_pair`. -/
 
-theorem rj_arith_v_swap_b16_w32_aliased_rule (flags inst : BitVec 64) (exec : BitVec 32)
+theorem v_swap_b16_w32_aliased_rule (flags inst : BitVec 64) (exec : BitVec 32)
     (r : Vgpr 32) :
     rj_arith_v_swap_b16_w32 (.complete flags (some inst) (some exec.toNat)
         [("d", .ofVgpr r), ("a", .ofVgpr r)]) =
       (fun p => Lane.outSwap p.1 p.2) <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Lane.swapHalf flags inst exec r r) ∧
-    rj_arith_v_swap_b16_w32_aliased flags inst exec r =
+    v_swap_b16_w32_aliased flags inst exec r =
       (fun p => Lane.SwapAlias.mergeHalves inst p.1 p.2) <$>
         (resolveAndValidate flags semStrict >>= fun flags =>
           Lane.swapHalf flags inst exec r r) := by
   refine ⟨by frame_simp [rj_arith_v_swap_b16_w32], ?_⟩
-  simp only [rj_arith_v_swap_b16_w32_aliased, Lane.SwapAlias.swapHalfShared_eq_merge]
+  simp only [v_swap_b16_w32_aliased, Lane.SwapAlias.swapHalfShared_eq_merge]
   cases resolveAndValidate flags semStrict <;> rfl
 
-theorem rj_arith_v_swap_b16_w64_aliased_rule (flags inst : BitVec 64) (exec : BitVec 64)
+theorem v_swap_b16_w64_aliased_rule (flags inst : BitVec 64) (exec : BitVec 64)
     (r : Vgpr 64) :
     rj_arith_v_swap_b16_w64 (.complete flags (some inst) (some exec.toNat)
         [("d", .ofVgpr r), ("a", .ofVgpr r)]) =
       (fun p => Lane.outSwap p.1 p.2) <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Lane.swapHalf flags inst exec r r) ∧
-    rj_arith_v_swap_b16_w64_aliased flags inst exec r =
+    v_swap_b16_w64_aliased flags inst exec r =
       (fun p => Lane.SwapAlias.mergeHalves inst p.1 p.2) <$>
         (resolveAndValidate flags semStrict >>= fun flags =>
           Lane.swapHalf flags inst exec r r) := by
   refine ⟨by frame_simp [rj_arith_v_swap_b16_w64], ?_⟩
-  simp only [rj_arith_v_swap_b16_w64_aliased, Lane.SwapAlias.swapHalfShared_eq_merge]
+  simp only [v_swap_b16_w64_aliased, Lane.SwapAlias.swapHalfShared_eq_merge]
   cases resolveAndValidate flags semStrict <;> rfl
 
-theorem rj_arith_v_permlane16_swap_b32_w32_aliased_rule (flags inst : BitVec 64) (exec : BitVec 32)
+theorem v_permlane16_swap_b32_w32_aliased_rule (flags inst : BitVec 64) (exec : BitVec 32)
     (r : Vgpr 32) :
     rj_arith_v_permlane16_swap_b32_w32 (.complete flags (some inst) (some exec.toNat)
         [("d", .ofVgpr r), ("a", .ofVgpr r)]) =
       (fun p => Lane.outSwap p.1 p.2) <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Lane.swapRows 16 flags inst exec r r) ∧
-    rj_arith_v_permlane16_swap_b32_w32_aliased flags inst exec r =
+    v_permlane16_swap_b32_w32_aliased flags inst exec r =
       (fun p => Lane.SwapAlias.mergeRows 16 p.1 p.2) <$>
         (resolveAndValidate flags semStrict >>= fun flags =>
           Lane.swapRows 16 flags inst exec r r) := by
   refine ⟨by frame_simp [rj_arith_v_permlane16_swap_b32_w32], ?_⟩
-  simp only [rj_arith_v_permlane16_swap_b32_w32_aliased, Lane.SwapAlias.swapRowsShared_eq_merge]
+  simp only [v_permlane16_swap_b32_w32_aliased, Lane.SwapAlias.swapRowsShared_eq_merge]
   cases resolveAndValidate flags semStrict <;> rfl
 
-theorem rj_arith_v_permlane16_swap_b32_w64_aliased_rule (flags inst : BitVec 64) (exec : BitVec 64)
+theorem v_permlane16_swap_b32_w64_aliased_rule (flags inst : BitVec 64) (exec : BitVec 64)
     (r : Vgpr 64) :
     rj_arith_v_permlane16_swap_b32_w64 (.complete flags (some inst) (some exec.toNat)
         [("d", .ofVgpr r), ("a", .ofVgpr r)]) =
       (fun p => Lane.outSwap p.1 p.2) <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Lane.swapRows 16 flags inst exec r r) ∧
-    rj_arith_v_permlane16_swap_b32_w64_aliased flags inst exec r =
+    v_permlane16_swap_b32_w64_aliased flags inst exec r =
       (fun p => Lane.SwapAlias.mergeRows 16 p.1 p.2) <$>
         (resolveAndValidate flags semStrict >>= fun flags =>
           Lane.swapRows 16 flags inst exec r r) := by
   refine ⟨by frame_simp [rj_arith_v_permlane16_swap_b32_w64], ?_⟩
-  simp only [rj_arith_v_permlane16_swap_b32_w64_aliased, Lane.SwapAlias.swapRowsShared_eq_merge]
+  simp only [v_permlane16_swap_b32_w64_aliased, Lane.SwapAlias.swapRowsShared_eq_merge]
   cases resolveAndValidate flags semStrict <;> rfl
 
-theorem rj_arith_v_permlane32_swap_b32_w64_aliased_rule (flags inst : BitVec 64) (exec : BitVec 64)
+theorem v_permlane32_swap_b32_w64_aliased_rule (flags inst : BitVec 64) (exec : BitVec 64)
     (r : Vgpr 64) :
     rj_arith_v_permlane32_swap_b32_w64 (.complete flags (some inst) (some exec.toNat)
         [("d", .ofVgpr r), ("a", .ofVgpr r)]) =
       (fun p => Lane.outSwap p.1 p.2) <$> (resolveAndValidate flags semStrict >>= fun flags =>
         Lane.swapRows 32 flags inst exec r r) ∧
-    rj_arith_v_permlane32_swap_b32_w64_aliased flags inst exec r =
+    v_permlane32_swap_b32_w64_aliased flags inst exec r =
       (fun p => Lane.SwapAlias.mergeRows 32 p.1 p.2) <$>
         (resolveAndValidate flags semStrict >>= fun flags =>
           Lane.swapRows 32 flags inst exec r r) := by
   refine ⟨by frame_simp [rj_arith_v_permlane32_swap_b32_w64], ?_⟩
-  simp only [rj_arith_v_permlane32_swap_b32_w64_aliased, Lane.SwapAlias.swapRowsShared_eq_merge]
+  simp only [v_permlane32_swap_b32_w64_aliased, Lane.SwapAlias.swapRowsShared_eq_merge]
   cases resolveAndValidate flags semStrict <;> rfl
 
 end SwapAlias

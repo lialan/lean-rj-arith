@@ -45,14 +45,14 @@ def Model.of (n : Nat)
 
 /-- Every aliased-call mirror, by entry. -/
 def models : List (String × Model) :=
-  [("rj_arith_v_swap_b16_w32", .of 32 Api.SwapAlias.rj_arith_v_swap_b16_w32_aliased),
-   ("rj_arith_v_swap_b16_w64", .of 64 Api.SwapAlias.rj_arith_v_swap_b16_w64_aliased),
+  [("rj_arith_v_swap_b16_w32", .of 32 Api.SwapAlias.v_swap_b16_w32_aliased),
+   ("rj_arith_v_swap_b16_w64", .of 64 Api.SwapAlias.v_swap_b16_w64_aliased),
    ("rj_arith_v_permlane16_swap_b32_w32",
-     .of 32 Api.SwapAlias.rj_arith_v_permlane16_swap_b32_w32_aliased),
+     .of 32 Api.SwapAlias.v_permlane16_swap_b32_w32_aliased),
    ("rj_arith_v_permlane16_swap_b32_w64",
-     .of 64 Api.SwapAlias.rj_arith_v_permlane16_swap_b32_w64_aliased),
+     .of 64 Api.SwapAlias.v_permlane16_swap_b32_w64_aliased),
    ("rj_arith_v_permlane32_swap_b32_w64",
-     .of 64 Api.SwapAlias.rj_arith_v_permlane32_swap_b32_w64_aliased)]
+     .of 64 Api.SwapAlias.v_permlane32_swap_b32_w64_aliased)]
 
 def parseHex (what : String) (j : Json) : Except String Nat := do
   let s ← j.getStr?
