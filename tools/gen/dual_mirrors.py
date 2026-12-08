@@ -424,9 +424,9 @@ def theorem(e):
         call = f'{D}.rdna_eq {t} .{ctl} {lean_args(args)} f h hv'
         if plain:
             rhs = f'{t} {{ f with flags := resolveCompatibility f.flags semStrict }}'
-            proof = f'({call}).trans ({D}.call_nil_self {t} _ f 0 h)'
+            proof = f'({call}).trans ({D}.forward_nil_self {t} _ f 0 h)'
         else:
-            rhs = (f'{D}.call {t} .{ctl} {lean_args(args)} (resolveCompatibility f.flags '
+            rhs = (f'{D}.forward {t} .{ctl} {lean_args(args)} (resolveCompatibility f.flags '
                    'semStrict) f.exec? 0 f')
             proof = call
     elif b == 'gfx1150':
@@ -434,9 +434,9 @@ def theorem(e):
         call = f'{D}.gfx1150_eq {t} .{ctl} {lean_args(args)} f h'
         if plain:
             rhs = f'{t} f'
-            proof = f'({call}).trans ({D}.call_nil_self {t} _ f 0 h)'
+            proof = f'({call}).trans ({D}.forward_nil_self {t} _ f 0 h)'
         else:
-            rhs = f'{D}.call {t} .{ctl} {lean_args(args)} f.flags f.exec? 0 f'
+            rhs = f'{D}.forward {t} .{ctl} {lean_args(args)} f.flags f.exec? 0 f'
             proof = call
     elif b == 'gfx1250':
         hyps = ['(inst : BitVec 64) (h : f.instructionFlags? = some inst)',
@@ -444,9 +444,9 @@ def theorem(e):
         call = f'{D}.gfx1250_eq {t} .{ctl} {lean_args(args)} {e["allowed"]} f inst h ha'
         if plain:
             rhs = f'{t} f'
-            proof = f'({call}).trans ({D}.call_nil_self {t} _ f inst h)'
+            proof = f'({call}).trans ({D}.forward_nil_self {t} _ f inst h)'
         else:
-            rhs = f'{D}.call {t} .{ctl} {lean_args(args)} f.flags f.exec? inst f'
+            rhs = f'{D}.forward {t} .{ctl} {lean_args(args)} f.flags f.exec? inst f'
             proof = call
     elif b == 'mulGfx12':
         hyps = ['(h : f.instructionFlags? = some 0)',
@@ -460,7 +460,7 @@ def theorem(e):
                 '(hs : f.flags &&& semanticsMask ≠ semStrict ∧',
                 '  f.flags &&& semanticsMask ≠ semStrictWithFpStatus)',
                 '(hf : f.flags &&& fpFlushOutputDenormals = 0)']
-        rhs = f'{D}.call {t} .inst {lean_args(args)} f.flags f.exec? 0 f'
+        rhs = f'{D}.forward {t} .inst {lean_args(args)} f.flags f.exec? 0 f'
         proof = f'{D}.mulDx9ZeroGfx1150_eq {t} {lean_args(args)} f h hs hf'
     out = [f'theorem {n}_eq (f : Frame)']
     for h in hyps:

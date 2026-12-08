@@ -48,7 +48,7 @@ theorem rj_arith_v_dual_fmac_f32_w32_eq (f : Frame)
     rj_arith_v_dual_fmac_f32_w32 f =
       rj_arith_v_fmac_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_fmac_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_fmac_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_fmac_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_FMAC_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_fmac_f32_w32_gfx12` with zero controls.
@@ -62,7 +62,7 @@ theorem rj_arith_v_dual_fmac_f32_w32_gfx12_eq (f : Frame)
     rj_arith_v_dual_fmac_f32_w32_gfx12 f =
       rj_arith_v_fmac_f32_w32_gfx12 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_fmac_f32_w32_gfx12 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_fmac_f32_w32_gfx12 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_fmac_f32_w32_gfx12 _ f 0 h)
 
 /-- `V_DUAL_FMAAK_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_fmaak_f32_w32` with zero controls.
@@ -76,7 +76,7 @@ theorem rj_arith_v_dual_fmaak_f32_w32_eq (f : Frame)
     rj_arith_v_dual_fmaak_f32_w32 f =
       rj_arith_v_fmaak_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_fmaak_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_fmaak_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_fmaak_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_FMAAK_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_fmaak_f32_w32_gfx12` with zero controls.
@@ -90,7 +90,7 @@ theorem rj_arith_v_dual_fmaak_f32_w32_gfx12_eq (f : Frame)
     rj_arith_v_dual_fmaak_f32_w32_gfx12 f =
       rj_arith_v_fmaak_f32_w32_gfx12 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_fmaak_f32_w32_gfx12 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_fmaak_f32_w32_gfx12 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_fmaak_f32_w32_gfx12 _ f 0 h)
 
 /-- `V_DUAL_FMAMK_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_fmamk_f32_w32` with zero controls.
@@ -104,7 +104,7 @@ theorem rj_arith_v_dual_fmamk_f32_w32_eq (f : Frame)
     rj_arith_v_dual_fmamk_f32_w32 f =
       rj_arith_v_fmamk_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_fmamk_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_fmamk_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_fmamk_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_FMAMK_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_fmamk_f32_w32_gfx12` with zero controls.
@@ -118,7 +118,7 @@ theorem rj_arith_v_dual_fmamk_f32_w32_gfx12_eq (f : Frame)
     rj_arith_v_dual_fmamk_f32_w32_gfx12 f =
       rj_arith_v_fmamk_f32_w32_gfx12 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_fmamk_f32_w32_gfx12 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_fmamk_f32_w32_gfx12 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_fmamk_f32_w32_gfx12 _ f 0 h)
 
 /-- `V_DUAL_MUL_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_mul_f32_w32` with zero controls.
@@ -132,7 +132,7 @@ theorem rj_arith_v_dual_mul_f32_w32_eq (f : Frame)
     rj_arith_v_dual_mul_f32_w32 f =
       rj_arith_v_mul_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_mul_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_mul_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_mul_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_MUL_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_mul_f32_w32_gfx12`, and in Compatibility the inherited FMA causes of the staged result
@@ -162,7 +162,7 @@ theorem rj_arith_v_dual_add_f32_w32_eq (f : Frame)
     rj_arith_v_dual_add_f32_w32 f =
       rj_arith_v_add_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_add_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_add_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_add_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_ADD_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_add_f32_w32_gfx12` with zero controls.
@@ -176,7 +176,7 @@ theorem rj_arith_v_dual_add_f32_w32_gfx12_eq (f : Frame)
     rj_arith_v_dual_add_f32_w32_gfx12 f =
       rj_arith_v_add_f32_w32_gfx12 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_add_f32_w32_gfx12 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_add_f32_w32_gfx12 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_add_f32_w32_gfx12 _ f 0 h)
 
 /-- `V_DUAL_SUB_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_sub_f32_w32` with zero controls.
@@ -190,7 +190,7 @@ theorem rj_arith_v_dual_sub_f32_w32_eq (f : Frame)
     rj_arith_v_dual_sub_f32_w32 f =
       rj_arith_v_sub_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_sub_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_sub_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_sub_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_SUB_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_sub_f32_w32_gfx12` with zero controls.
@@ -204,7 +204,7 @@ theorem rj_arith_v_dual_sub_f32_w32_gfx12_eq (f : Frame)
     rj_arith_v_dual_sub_f32_w32_gfx12 f =
       rj_arith_v_sub_f32_w32_gfx12 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_sub_f32_w32_gfx12 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_sub_f32_w32_gfx12 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_sub_f32_w32_gfx12 _ f 0 h)
 
 /-- `V_DUAL_SUBREV_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_subrev_f32_w32` with zero controls.
@@ -218,7 +218,7 @@ theorem rj_arith_v_dual_subrev_f32_w32_eq (f : Frame)
     rj_arith_v_dual_subrev_f32_w32 f =
       rj_arith_v_subrev_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_subrev_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_subrev_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_subrev_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_SUBREV_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_subrev_f32_w32_gfx12` with zero controls.
@@ -232,7 +232,7 @@ theorem rj_arith_v_dual_subrev_f32_w32_gfx12_eq (f : Frame)
     rj_arith_v_dual_subrev_f32_w32_gfx12 f =
       rj_arith_v_subrev_f32_w32_gfx12 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_subrev_f32_w32_gfx12 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_subrev_f32_w32_gfx12 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_subrev_f32_w32_gfx12 _ f 0 h)
 
 /-- `V_DUAL_MUL_DX9_ZERO_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_mul_dx9_zero_f32_w32` with zero controls.
@@ -246,7 +246,7 @@ theorem rj_arith_v_dual_mul_dx9_zero_f32_w32_eq (f : Frame)
     rj_arith_v_dual_mul_dx9_zero_f32_w32 f =
       rj_arith_v_mul_dx9_zero_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_mul_dx9_zero_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_mul_dx9_zero_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_mul_dx9_zero_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_MUL_DX9_ZERO_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_mul_dx9_zero_f32_w32_gfx12` with zero controls.
@@ -261,7 +261,7 @@ theorem rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12_eq (f : Frame)
       rj_arith_v_mul_dx9_zero_f32_w32_gfx12
         { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_mul_dx9_zero_f32_w32_gfx12 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_mul_dx9_zero_f32_w32_gfx12 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_mul_dx9_zero_f32_w32_gfx12 _ f 0 h)
 
 /-- `V_DUAL_MOV_B32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_mov_b32_w32` with zero controls.
@@ -275,7 +275,7 @@ theorem rj_arith_v_dual_mov_b32_w32_eq (f : Frame)
     rj_arith_v_dual_mov_b32_w32 f =
       rj_arith_v_mov_b32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_mov_b32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_mov_b32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_mov_b32_w32 _ f 0 h)
 
 /-- `V_DUAL_CNDMASK_B32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_cndmask_b32_w32` with zero controls.
@@ -289,7 +289,7 @@ theorem rj_arith_v_dual_cndmask_b32_w32_eq (f : Frame)
     rj_arith_v_dual_cndmask_b32_w32 f =
       rj_arith_v_cndmask_b32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_cndmask_b32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_cndmask_b32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_cndmask_b32_w32 _ f 0 h)
 
 /-- `V_DUAL_MAX_NUM_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_max_num_f32_w32` with zero controls.
@@ -303,7 +303,7 @@ theorem rj_arith_v_dual_max_num_f32_w32_eq (f : Frame)
     rj_arith_v_dual_max_num_f32_w32 f =
       rj_arith_v_max_num_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_max_num_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_max_num_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_max_num_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_MIN_NUM_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_min_num_f32_w32` with zero controls.
@@ -317,7 +317,7 @@ theorem rj_arith_v_dual_min_num_f32_w32_eq (f : Frame)
     rj_arith_v_dual_min_num_f32_w32 f =
       rj_arith_v_min_num_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_min_num_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_min_num_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_min_num_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_MAX_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_max_f32_w32` with zero controls.
@@ -331,7 +331,7 @@ theorem rj_arith_v_dual_max_f32_w32_eq (f : Frame)
     rj_arith_v_dual_max_f32_w32 f =
       rj_arith_v_max_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_max_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_max_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_max_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_MIN_F32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_min_f32_w32` with zero controls.
@@ -345,7 +345,7 @@ theorem rj_arith_v_dual_min_f32_w32_eq (f : Frame)
     rj_arith_v_dual_min_f32_w32 f =
       rj_arith_v_min_f32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_min_f32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_min_f32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_min_f32_w32 _ f 0 h)
 
 /-- `V_DUAL_ADD_NC_U32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_add_nc_u32_w32` with zero controls.
@@ -359,7 +359,7 @@ theorem rj_arith_v_dual_add_nc_u32_w32_eq (f : Frame)
     rj_arith_v_dual_add_nc_u32_w32 f =
       rj_arith_v_add_nc_u32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_add_nc_u32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_add_nc_u32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_add_nc_u32_w32 _ f 0 h)
 
 /-- `V_DUAL_LSHLREV_B32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_lshlrev_b32_w32` with zero controls.
@@ -373,7 +373,7 @@ theorem rj_arith_v_dual_lshlrev_b32_w32_eq (f : Frame)
     rj_arith_v_dual_lshlrev_b32_w32 f =
       rj_arith_v_lshlrev_b32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_lshlrev_b32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_lshlrev_b32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_lshlrev_b32_w32 _ f 0 h)
 
 /-- `V_DUAL_AND_B32`, RDNA VOPDXY slot, Wave32: Compatibility resolves to strict;
 `rj_arith_v_and_b32_w32` with zero controls.
@@ -387,7 +387,7 @@ theorem rj_arith_v_dual_and_b32_w32_eq (f : Frame)
     rj_arith_v_dual_and_b32_w32 f =
       rj_arith_v_and_b32_w32 { f with flags := resolveCompatibility f.flags semStrict } :=
   (Amdgpu.Dual.rdna_eq rj_arith_v_and_b32_w32 .inst [] f h hv).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_and_b32_w32 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_and_b32_w32 _ f 0 h)
 
 /-- `V_DUAL_ADD_F32`, gfx1150 VOPDXY slot, Wave32: nonzero controls are `INVALID_FLAGS`;
 `rj_arith_v_add_f32_w32_gfx1150` with zero controls.
@@ -400,7 +400,7 @@ theorem rj_arith_v_dual_add_f32_w32_gfx1150_eq (f : Frame)
     rj_arith_v_dual_add_f32_w32_gfx1150 f =
       rj_arith_v_add_f32_w32_gfx1150 f :=
   (Amdgpu.Dual.gfx1150_eq rj_arith_v_add_f32_w32_gfx1150 .inst [] f h).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_add_f32_w32_gfx1150 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_add_f32_w32_gfx1150 _ f 0 h)
 
 /-- `V_DUAL_SUB_F32`, gfx1150 VOPDXY slot, Wave32: nonzero controls are `INVALID_FLAGS`;
 `rj_arith_v_sub_f32_w32_gfx1150` with zero controls.
@@ -413,7 +413,7 @@ theorem rj_arith_v_dual_sub_f32_w32_gfx1150_eq (f : Frame)
     rj_arith_v_dual_sub_f32_w32_gfx1150 f =
       rj_arith_v_sub_f32_w32_gfx1150 f :=
   (Amdgpu.Dual.gfx1150_eq rj_arith_v_sub_f32_w32_gfx1150 .inst [] f h).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_sub_f32_w32_gfx1150 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_sub_f32_w32_gfx1150 _ f 0 h)
 
 /-- `V_DUAL_SUBREV_F32`, gfx1150 VOPDXY slot, Wave32: nonzero controls are `INVALID_FLAGS`;
 `rj_arith_v_subrev_f32_w32_gfx1150` with zero controls.
@@ -426,7 +426,7 @@ theorem rj_arith_v_dual_subrev_f32_w32_gfx1150_eq (f : Frame)
     rj_arith_v_dual_subrev_f32_w32_gfx1150 f =
       rj_arith_v_subrev_f32_w32_gfx1150 f :=
   (Amdgpu.Dual.gfx1150_eq rj_arith_v_subrev_f32_w32_gfx1150 .inst [] f h).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_subrev_f32_w32_gfx1150 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_subrev_f32_w32_gfx1150 _ f 0 h)
 
 /-- `V_DUAL_MUL_F32`, gfx1150 VOPDXY slot, Wave32: nonzero controls are `INVALID_FLAGS`;
 `rj_arith_v_mul_f32_w32_gfx1150` with zero controls.
@@ -439,7 +439,7 @@ theorem rj_arith_v_dual_mul_f32_w32_gfx1150_eq (f : Frame)
     rj_arith_v_dual_mul_f32_w32_gfx1150 f =
       rj_arith_v_mul_f32_w32_gfx1150 f :=
   (Amdgpu.Dual.gfx1150_eq rj_arith_v_mul_f32_w32_gfx1150 .inst [] f h).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_mul_f32_w32_gfx1150 _ f 0 h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_mul_f32_w32_gfx1150 _ f 0 h)
 
 /-- `V_DUAL_FMAC_F32`, gfx1150 VOPDXY slot, Wave32: nonzero controls are `INVALID_FLAGS`;
 `rj_arith_v_fma_f32_w32_gfx1150` (`c` is `d`) with zero controls.
@@ -450,8 +450,8 @@ def rj_arith_v_dual_fmac_f32_w32_gfx1150 : Mirror :=
 theorem rj_arith_v_dual_fmac_f32_w32_gfx1150_eq (f : Frame)
     (h : f.instructionFlags? = some 0) :
     rj_arith_v_dual_fmac_f32_w32_gfx1150 f =
-      Amdgpu.Dual.call rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .alias "d")] f.flags f.exec? 0 f
-        :=
+      Amdgpu.Dual.forward rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .alias "d")] f.flags f.exec? 0
+        f :=
   Amdgpu.Dual.gfx1150_eq rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .alias "d")] f h
 
 /-- `V_DUAL_FMAAK_F32`, gfx1150 VOPDXY slot, Wave32: nonzero controls are `INVALID_FLAGS`;
@@ -463,7 +463,7 @@ def rj_arith_v_dual_fmaak_f32_w32_gfx1150 : Mirror :=
 theorem rj_arith_v_dual_fmaak_f32_w32_gfx1150_eq (f : Frame)
     (h : f.instructionFlags? = some 0) :
     rj_arith_v_dual_fmaak_f32_w32_gfx1150 f =
-      Amdgpu.Dual.call rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .broadcast "literal")] f.flags
+      Amdgpu.Dual.forward rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .broadcast "literal")] f.flags
         f.exec? 0 f :=
   Amdgpu.Dual.gfx1150_eq rj_arith_v_fma_f32_w32_gfx1150 .inst [("c", .broadcast "literal")] f h
 
@@ -477,7 +477,7 @@ def rj_arith_v_dual_fmamk_f32_w32_gfx1150 : Mirror :=
 theorem rj_arith_v_dual_fmamk_f32_w32_gfx1150_eq (f : Frame)
     (h : f.instructionFlags? = some 0) :
     rj_arith_v_dual_fmamk_f32_w32_gfx1150 f =
-      Amdgpu.Dual.call rj_arith_v_fma_f32_w32_gfx1150 .inst [("b", .broadcast "literal"),
+      Amdgpu.Dual.forward rj_arith_v_fma_f32_w32_gfx1150 .inst [("b", .broadcast "literal"),
         ("c", .alias "b")] f.flags f.exec? 0 f :=
   Amdgpu.Dual.gfx1150_eq rj_arith_v_fma_f32_w32_gfx1150 .inst [("b", .broadcast "literal"),
     ("c", .alias "b")] f h
@@ -496,7 +496,7 @@ theorem rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150_eq (f : Frame)
       f.flags &&& semanticsMask ≠ semStrictWithFpStatus)
     (hf : f.flags &&& fpFlushOutputDenormals = 0) :
     rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1150 f =
-      Amdgpu.Dual.call rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12 .inst
+      Amdgpu.Dual.forward rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12 .inst
         [("excp_flag_user", .alias "trapsts")] f.flags f.exec? 0 f :=
   Amdgpu.Dual.mulDx9ZeroGfx1150_eq rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx12
     [("excp_flag_user", .alias "trapsts")] f h hs hf
@@ -515,7 +515,7 @@ theorem rj_arith_v_dual_add_f32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_add_f32_w32_gfx12 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_add_f32_w32_gfx12 .inst [] (aluNegA ||| aluNegB) f inst h
     ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_add_f32_w32_gfx12 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_add_f32_w32_gfx12 _ f inst h)
 
 /-- `V_DUAL_SUB_F32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB)` are
 rejected; `rj_arith_v_sub_f32_w32_gfx12`.
@@ -531,7 +531,7 @@ theorem rj_arith_v_dual_sub_f32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_sub_f32_w32_gfx12 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_sub_f32_w32_gfx12 .inst [] (aluNegA ||| aluNegB) f inst h
     ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_sub_f32_w32_gfx12 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_sub_f32_w32_gfx12 _ f inst h)
 
 /-- `V_DUAL_SUBREV_F32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB)` are
 rejected; `rj_arith_v_subrev_f32_w32_gfx12`.
@@ -547,7 +547,7 @@ theorem rj_arith_v_dual_subrev_f32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_subrev_f32_w32_gfx12 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_subrev_f32_w32_gfx12 .inst [] (aluNegA ||| aluNegB) f inst h
     ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_subrev_f32_w32_gfx12 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_subrev_f32_w32_gfx12 _ f inst h)
 
 /-- `V_DUAL_MUL_F32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB)` are
 rejected; `rj_arith_v_mul_f32_w32_gfx1250`.
@@ -563,7 +563,7 @@ theorem rj_arith_v_dual_mul_f32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_mul_f32_w32_gfx1250 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_mul_f32_w32_gfx1250 .inst [] (aluNegA ||| aluNegB) f inst h
     ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_mul_f32_w32_gfx1250 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_mul_f32_w32_gfx1250 _ f inst h)
 
 /-- `V_DUAL_MUL_DX9_ZERO_F32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB)`
 are rejected; `rj_arith_v_mul_dx9_zero_f32_w32_gfx1250`.
@@ -579,7 +579,7 @@ theorem rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_mul_dx9_zero_f32_w32_gfx1250 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_mul_dx9_zero_f32_w32_gfx1250 .inst [] (aluNegA ||| aluNegB) f
     inst h ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_mul_dx9_zero_f32_w32_gfx1250 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_mul_dx9_zero_f32_w32_gfx1250 _ f inst h)
 
 /-- `V_DUAL_MIN_NUM_F32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB)` are
 rejected; `rj_arith_v_min_num_f32_w32`.
@@ -595,7 +595,7 @@ theorem rj_arith_v_dual_min_num_f32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_min_num_f32_w32 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_min_num_f32_w32 .inst [] (aluNegA ||| aluNegB) f inst h
     ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_min_num_f32_w32 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_min_num_f32_w32 _ f inst h)
 
 /-- `V_DUAL_MAX_NUM_F32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB)` are
 rejected; `rj_arith_v_max_num_f32_w32`.
@@ -611,7 +611,7 @@ theorem rj_arith_v_dual_max_num_f32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_max_num_f32_w32 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_max_num_f32_w32 .inst [] (aluNegA ||| aluNegB) f inst h
     ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_max_num_f32_w32 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_max_num_f32_w32 _ f inst h)
 
 /-- `V_DUAL_FMAC_F32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB)` are
 rejected; `rj_arith_v_fmac_f32_w32_gfx12`.
@@ -627,7 +627,7 @@ theorem rj_arith_v_dual_fmac_f32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_fmac_f32_w32_gfx12 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_fmac_f32_w32_gfx12 .inst [] (aluNegA ||| aluNegB) f inst h
     ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_fmac_f32_w32_gfx12 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_fmac_f32_w32_gfx12 _ f inst h)
 
 /-- `V_DUAL_FMA_F32`, gfx1250 VOPD3 slot, Wave32: controls outside `(aluNegA ||| aluNegB |||
 aluNegC)` are rejected; `rj_arith_v_fma_f32_w32_gfx12`.
@@ -643,7 +643,7 @@ theorem rj_arith_v_dual_fma_f32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_fma_f32_w32_gfx12 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_fma_f32_w32_gfx12 .inst [] (aluNegA ||| aluNegB ||| aluNegC) f
     inst h ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_fma_f32_w32_gfx12 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_fma_f32_w32_gfx12 _ f inst h)
 
 /-- `V_DUAL_SUB_NC_U32`, gfx1250 VOPD3 slot, Wave32: nonzero controls are rejected (no modifiers are
 encoded); `rj_arith_v_sub_nc_u32_w32`.
@@ -658,7 +658,7 @@ theorem rj_arith_v_dual_sub_nc_u32_w32_eq (f : Frame)
     rj_arith_v_dual_sub_nc_u32_w32 f =
       rj_arith_v_sub_nc_u32_w32 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_sub_nc_u32_w32 .inst [] 0 f inst h ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_sub_nc_u32_w32 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_sub_nc_u32_w32 _ f inst h)
 
 /-- `V_DUAL_LSHRREV_B32`, gfx1250 VOPD3 slot, Wave32: nonzero controls are rejected (no modifiers
 are encoded); `rj_arith_v_lshrrev_b32_w32`.
@@ -673,7 +673,7 @@ theorem rj_arith_v_dual_lshrrev_b32_w32_eq (f : Frame)
     rj_arith_v_dual_lshrrev_b32_w32 f =
       rj_arith_v_lshrrev_b32_w32 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_lshrrev_b32_w32 .inst [] 0 f inst h ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_lshrrev_b32_w32 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_lshrrev_b32_w32 _ f inst h)
 
 /-- `V_DUAL_ASHRREV_I32`, gfx1250 VOPD3 slot, Wave32: nonzero controls are rejected (no modifiers
 are encoded); `rj_arith_v_ashrrev_i32_w32`.
@@ -688,7 +688,7 @@ theorem rj_arith_v_dual_ashrrev_i32_w32_eq (f : Frame)
     rj_arith_v_dual_ashrrev_i32_w32 f =
       rj_arith_v_ashrrev_i32_w32 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_ashrrev_i32_w32 .inst [] 0 f inst h ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_ashrrev_i32_w32 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_ashrrev_i32_w32 _ f inst h)
 
 /-- `V_DUAL_MIN_I32`, gfx1250 VOPD3 slot, Wave32: nonzero controls are rejected (no modifiers are
 encoded); `rj_arith_v_min_i32_w32` (the controls are its `mode`).
@@ -701,7 +701,7 @@ theorem rj_arith_v_dual_min_i32_w32_eq (f : Frame)
     (inst : BitVec 64) (h : f.instructionFlags? = some inst)
     (ha : inst &&& ~~~0 = 0) :
     rj_arith_v_dual_min_i32_w32 f =
-      Amdgpu.Dual.call rj_arith_v_min_i32_w32 .mode [] f.flags f.exec? inst f :=
+      Amdgpu.Dual.forward rj_arith_v_min_i32_w32 .mode [] f.flags f.exec? inst f :=
   Amdgpu.Dual.gfx1250_eq rj_arith_v_min_i32_w32 .mode [] 0 f inst h ha
 
 /-- `V_DUAL_MAX_I32`, gfx1250 VOPD3 slot, Wave32: nonzero controls are rejected (no modifiers are
@@ -715,7 +715,7 @@ theorem rj_arith_v_dual_max_i32_w32_eq (f : Frame)
     (inst : BitVec 64) (h : f.instructionFlags? = some inst)
     (ha : inst &&& ~~~0 = 0) :
     rj_arith_v_dual_max_i32_w32 f =
-      Amdgpu.Dual.call rj_arith_v_max_i32_w32 .mode [] f.flags f.exec? inst f :=
+      Amdgpu.Dual.forward rj_arith_v_max_i32_w32 .mode [] f.flags f.exec? inst f :=
   Amdgpu.Dual.gfx1250_eq rj_arith_v_max_i32_w32 .mode [] 0 f inst h ha
 
 /-- `V_DUAL_BITOP2_B32`, gfx1250 VOPD3 slot, Wave32: controls outside `Int.bitop3TableMask` are
@@ -729,7 +729,7 @@ theorem rj_arith_v_dual_bitop2_b32_w32_eq (f : Frame)
     (inst : BitVec 64) (h : f.instructionFlags? = some inst)
     (ha : inst &&& ~~~Int.bitop3TableMask = 0) :
     rj_arith_v_dual_bitop2_b32_w32 f =
-      Amdgpu.Dual.call rj_arith_v_bitop3_b32_w32 .inst [("c", .zeros)] f.flags f.exec? inst f :=
+      Amdgpu.Dual.forward rj_arith_v_bitop3_b32_w32 .inst [("c", .zeros)] f.flags f.exec? inst f :=
   Amdgpu.Dual.gfx1250_eq rj_arith_v_bitop3_b32_w32 .inst [("c", .zeros)] Int.bitop3TableMask f inst
     h ha
 
@@ -747,7 +747,7 @@ theorem rj_arith_v_dual_cndmask_b32_w32_gfx1250_eq (f : Frame)
       rj_arith_v_cndmask_b32_w32 f :=
   (Amdgpu.Dual.gfx1250_eq rj_arith_v_cndmask_b32_w32 .inst [] (aluNegA ||| aluNegB) f inst h
     ha).trans
-    (Amdgpu.Dual.call_nil_self rj_arith_v_cndmask_b32_w32 _ f inst h)
+    (Amdgpu.Dual.forward_nil_self rj_arith_v_cndmask_b32_w32 _ f inst h)
 
 namespace Dual
 

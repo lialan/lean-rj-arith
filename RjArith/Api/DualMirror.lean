@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Core.Frame
+import RjArith.Lane.Common
 import RjArith.Amdgpu.Dual
 
 /-!
@@ -8,7 +9,7 @@ import RjArith.Amdgpu.Dual
 Each entry point of `src/dual/` evaluates one decoded VOPD slot by calling an ordinary Wave32
 entry point (`rj_arith_v_add_f32_w32`, `rj_arith_v_fma_f32_w32_gfx1150`, ...). The mirrors in
 `RjArith.Api.Dual` therefore call the ordinary entry's mirror on the frame of that C call
-(`call`): the same operands by name, except where the C call passes another pointer (`Arg`:
+(`forward`): the same operands by name, except where the C call passes another pointer (`Arg`:
 FMAC and DOT2ACC pass `d` as the accumulator, the gfx1150 literal forms a filled array, BITOP2 a
 zero array), and the controls as the ordinary entry takes them (`Controls`). The three upstream
 prologues are the builders:
@@ -62,7 +63,7 @@ structure Bound where
 
 /-- The operands `args` binds, read from the dual call's frame `f` (a broadcast reads its scalar).
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:74-79 @ e74d2436 -/
-def bind (f : Frame) (args : List (String × Arg)) : Except RjError (List Bound) :=
+def bindArgs (f : Frame) (args : List (String × Arg)) : Except RjError (List Bound) :=
   args.mapM fun (p, arg) => match arg with
     | .alias src => pure ⟨p, f.find? src, src⟩
     | .broadcast src => do
@@ -74,7 +75,7 @@ def bind (f : Frame) (args : List (String × Arg)) : Except RjError (List Bound)
 operand `mode`) as given, the bound operands, and every other operand of `f` by name. Storage
 outside the record of an alias is its source's.
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual.cpp:479-487 @ e74d2436 -/
-def retarget (f : Frame) (ctl : Controls) (bound : List Bound) (flags : BitVec 64)
+def retargetEntry (f : Frame) (ctl : Controls) (bound : List Bound) (flags : BitVec 64)
     (exec : Option Nat) (inst : BitVec 64) : Frame :=
   let kept := f.operands.filter fun (k, _) => !(bound.any (·.name == k))
   let ops := bound.filterMap (fun b => b.op.map (b.name, ·)) ++ kept
@@ -98,7 +99,7 @@ def renameOutput {n : Nat} (name : String) : Output n → Output n
 aliased operand of the dual call (the gfx1150 MUL_DX9_ZERO slot passes its `trapsts` as the gfx12
 entry's `excp_flag_user`).
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:113 @ e74d2436 -/
-def rename (bound : List Bound) (m : MirrorOut) : MirrorOut :=
+def renameOut (bound : List Bound) (m : MirrorOut) : MirrorOut :=
   ⟨m.lanes, m.outs.map fun o =>
     match bound.find? (fun b => b.name == o.name && b.storage != b.name) with
     | some b => renameOutput b.storage o
@@ -108,11 +109,11 @@ def rename (bound : List Bound) (m : MirrorOut) : MirrorOut :=
 and controls `inst`, the operands of `f` with `args` bound; outputs bound to an alias come back
 under the aliased name.
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual.cpp:479-487 @ e74d2436 -/
-def call (target : Mirror) (ctl : Controls) (args : List (String × Arg)) (flags : BitVec 64)
+def forward (target : Mirror) (ctl : Controls) (args : List (String × Arg)) (flags : BitVec 64)
     (exec : Option Nat) (inst : BitVec 64) (f : Frame) : Except RjError MirrorOut := do
-  let bound ← bind f args
-  let m ← target (retarget f ctl bound flags exec inst)
-  return rename bound m
+  let bound ← bindArgs f args
+  let m ← target (retargetEntry f ctl bound flags exec inst)
+  return renameOut bound m
 
 /-- RDNA3/RDNA4 VOPDXY (`dual.cpp`): resolve Compatibility to strict and reject reserved modes;
 nonzero `instruction_flags` return the ordinary entry's error from an empty-EXEC call with zero
@@ -122,16 +123,16 @@ def rdna (target : Mirror) (ctl : Controls) (args : List (String × Arg)) : Mirr
   let flags ← resolveAndValidate f.flags semStrict
   let inst ← f.instructionFlags
   if inst != 0 then
-    let _ ← call target ctl args flags (some 0) 0 f
+    let _ ← forward target ctl args flags (some 0) 0 f
     throw .invalidFlags
-  call target ctl args flags f.exec? 0 f
+  forward target ctl args flags f.exec? 0 f
 
 /-- gfx1150 (`dual_gfx1150.cpp`): nonzero `instruction_flags` are `INVALID_FLAGS` before anything
 else; otherwise the ordinary entry runs on the unchanged flags with zero controls.
 Upstream: emulation/rocjitsu/lib/arith/src/dual/dual_gfx1150.cpp:11-19 @ e74d2436 -/
 def gfx1150 (target : Mirror) (ctl : Controls) (args : List (String × Arg)) : Mirror := fun f => do
   if (← f.instructionFlags) != 0 then throw .invalidFlags
-  call target ctl args f.flags f.exec? 0 f
+  forward target ctl args f.flags f.exec? 0 f
 
 /-- gfx1250 CDNA5 VOPD3 (`execute`): controls outside `allowed` (the modifiers the slot encodes)
 return the ordinary entry's error from an empty-EXEC call with zero controls, else
@@ -141,9 +142,9 @@ def gfx1250 (target : Mirror) (ctl : Controls) (args : List (String × Arg)) (al
     Mirror := fun f => do
   let inst ← f.instructionFlags
   if inst &&& ~~~allowed != 0 then
-    let _ ← call target ctl args f.flags (some 0) 0 f
+    let _ ← forward target ctl args f.flags (some 0) 0 f
     throw .invalidFlags
-  call target ctl args f.flags f.exec? inst f
+  forward target ctl args f.flags f.exec? inst f
 
 /-! ## Result plumbing of the two computing bodies -/
 
@@ -196,12 +197,12 @@ def mulGfx12 (target : Mirror) : Mirror := fun f => do
   let flags ← resolveAndValidate f.flags semStrict
   let inst ← f.instructionFlags
   if inst != 0 then
-    let _ ← call target .inst [] flags (some 0) 0 f
+    let _ ← forward target .inst [] flags (some 0) 0 f
     throw .invalidFlags
   let exec ← f.exec 32
-  if !compatibility || exec == 0 then call target .inst [] flags f.exec? 0 f
+  if !compatibility || exec == 0 then forward target .inst [] flags f.exec? 0 f
   else
-    let staged ← call target .inst [] flags f.exec? 0 f
+    let staged ← forward target .inst [] flags f.exec? 0 f
     let some results := vgpr32? staged "d" | throw (missing "VGPR output d")
     let a ← f.vgpr "a" 32
     let b ← f.vgpr "b" 32
@@ -224,9 +225,9 @@ def mulDx9ZeroGfx1150 (target : Mirror) (args : List (String × Arg)) : Mirror :
   if semantics == semStrict || semantics == semStrictWithFpStatus then
     throw .unsupportedSemantics
   if semantics == semLoose || f.flags &&& fpFlushOutputDenormals == 0 then
-    call target .inst args f.flags f.exec? 0 f
+    forward target .inst args f.flags f.exec? 0 f
   else
-    let m ← call target .inst args (f.flags &&& ~~~fpFlushOutputDenormals) f.exec? 0 f
+    let m ← forward target .inst args (f.flags &&& ~~~fpFlushOutputDenormals) f.exec? 0 f
     let exec ← f.exec 32
     if exec == 0 then return m
     let some m := mapVgpr? m "d" (fun i w => if exec.getLsbD i then flushDx9 w else w)
@@ -234,9 +235,6 @@ def mulDx9ZeroGfx1150 (target : Mirror) (args : List (String × Arg)) : Mirror :
     return m
 
 /-! ## Lemmas: the success paths are the ordinary entry points -/
-
-theorem error_bind {ε α β : Type} (e : ε) (f : α → Except ε β) :
-    (Except.error e >>= f : Except ε β) = .error e := rfl
 
 theorem throw_eq {ε α : Type} (e : ε) : (throw e : Except ε α) = .error e := rfl
 
@@ -246,21 +244,21 @@ theorem bind_ne_ok {ε α β : Type} (x : Except ε α) (g : α → Except ε β
   | error e => intro h; cases h
   | ok a => exact hg a
 
-theorem rename_nil (m : MirrorOut) : rename [] m = m := by
+theorem renameOut_nil (m : MirrorOut) : renameOut [] m = m := by
   obtain ⟨n, outs⟩ := m
-  simp [rename]
+  simp [renameOut]
 
-theorem rename_nil_fun : rename [] = id := funext rename_nil
+theorem renameOut_nil_fun : renameOut [] = id := funext renameOut_nil
 
 /-- Without bound operands and with `instruction_flags` controls, the forwarded frame is `f` with
 the given flags, EXEC and controls. -/
-theorem call_nil (target : Mirror) (flags : BitVec 64) (exec : Option Nat) (inst : BitVec 64)
+theorem forward_nil (target : Mirror) (flags : BitVec 64) (exec : Option Nat) (inst : BitVec 64)
     (f : Frame) :
-    call target .inst [] flags exec inst f =
+    forward target .inst [] flags exec inst f =
       target { f with flags, exec? := exec, instructionFlags? := some inst } := by
   obtain ⟨_, _, _, ops, fill⟩ := f
   have hf : ops.filter (fun _ => true) = ops := List.filter_eq_self.mpr (by simp)
-  cases fill <;> simp [call, bind, retarget, hf, rename_nil_fun]
+  cases fill <;> simp [forward, bindArgs, retargetEntry, hf, renameOut_nil_fun]
 
 theorem frame_inst_eq (f : Frame) (inst : BitVec 64) (h : f.instructionFlags? = some inst) :
     { f with flags := f.flags, exec? := f.exec?, instructionFlags? := some inst } = f := by
@@ -269,10 +267,10 @@ theorem frame_inst_eq (f : Frame) (inst : BitVec 64) (h : f.instructionFlags? = 
 
 /-- Forwarding `f`'s own EXEC and controls without bound operands calls the ordinary entry on `f`
 with the given flags. -/
-theorem call_nil_self (target : Mirror) (flags : BitVec 64) (f : Frame) (inst : BitVec 64)
+theorem forward_nil_self (target : Mirror) (flags : BitVec 64) (f : Frame) (inst : BitVec 64)
     (h : f.instructionFlags? = some inst) :
-    call target .inst [] flags f.exec? inst f = target { f with flags } := by
-  rw [call_nil]
+    forward target .inst [] flags f.exec? inst f = target { f with flags } := by
+  rw [forward_nil]
   obtain ⟨_, _, _, _, _⟩ := f
   simp_all
 
@@ -282,7 +280,7 @@ theorem rdna_eq (target : Mirror) (ctl : Controls) (args : List (String × Arg))
     (h : f.instructionFlags? = some 0)
     (hv : validateSemantics (resolveCompatibility f.flags semStrict) = .ok ()) :
     rdna target ctl args f =
-      call target ctl args (resolveCompatibility f.flags semStrict) f.exec? 0 f := by
+      forward target ctl args (resolveCompatibility f.flags semStrict) f.exec? 0 f := by
   simp [rdna, resolveAndValidate, hv, Frame.instructionFlags, h, Frame.ok_bind]
 
 /-- `rdna` never succeeds with nonzero `instruction_flags`. -/
@@ -291,7 +289,7 @@ theorem rdna_ne_ok (target : Mirror) (ctl : Controls) (args : List (String × Ar
     rdna target ctl args f ≠ .ok m := by
   simp only [rdna, resolveAndValidate, Frame.instructionFlags, h]
   cases validateSemantics (resolveCompatibility f.flags semStrict) with
-  | error e => simp [error_bind]
+  | error e => simp [Lane.error_bind]
   | ok u =>
     simp only [Frame.ok_bind, pure_bind]
     split
@@ -301,7 +299,7 @@ theorem rdna_ne_ok (target : Mirror) (ctl : Controls) (args : List (String × Ar
 /-- `gfx1150` with zero controls is the forwarded call on the unchanged flags. -/
 theorem gfx1150_eq (target : Mirror) (ctl : Controls) (args : List (String × Arg)) (f : Frame)
     (h : f.instructionFlags? = some 0) :
-    gfx1150 target ctl args f = call target ctl args f.flags f.exec? 0 f := by
+    gfx1150 target ctl args f = forward target ctl args f.flags f.exec? 0 f := by
   simp [gfx1150, Frame.instructionFlags, h, Frame.ok_bind]
 
 /-- `gfx1150` never succeeds with nonzero `instruction_flags`. -/
@@ -317,7 +315,7 @@ theorem gfx1150_ne_ok (target : Mirror) (ctl : Controls) (args : List (String ×
 theorem gfx1250_eq (target : Mirror) (ctl : Controls) (args : List (String × Arg))
     (allowed : BitVec 64) (f : Frame) (inst : BitVec 64) (h : f.instructionFlags? = some inst)
     (ha : inst &&& ~~~allowed = 0) :
-    gfx1250 target ctl args allowed f = call target ctl args f.flags f.exec? inst f := by
+    gfx1250 target ctl args allowed f = forward target ctl args f.flags f.exec? inst f := by
   simp [gfx1250, Frame.instructionFlags, h, ha, Frame.ok_bind]
 
 /-- `gfx1250` never succeeds with controls outside `allowed`. -/
@@ -339,7 +337,7 @@ theorem mulGfx12_eq (target : Mirror) (f : Frame) (h : f.instructionFlags? = som
     mulGfx12 target f =
       (f.exec 32 >>= fun _ =>
         target { f with flags := resolveCompatibility f.flags semStrict }) := by
-  simp [mulGfx12, resolveAndValidate, hv, Frame.instructionFlags, h, hc, Frame.ok_bind, call_nil]
+  simp [mulGfx12, resolveAndValidate, hv, Frame.instructionFlags, h, hc, Frame.ok_bind, forward_nil]
 
 /-- Strict modes of the gfx1150 MUL_DX9_ZERO slot are unsupported (with zero controls). -/
 theorem mulDx9ZeroGfx1150_strict (target : Mirror) (args : List (String × Arg)) (f : Frame)
@@ -348,7 +346,8 @@ theorem mulDx9ZeroGfx1150_strict (target : Mirror) (args : List (String × Arg))
       f.flags &&& semanticsMask = semStrictWithFpStatus) :
     mulDx9ZeroGfx1150 target args f = .error .unsupportedSemantics := by
   rcases hs with hs | hs <;>
-    simp [mulDx9ZeroGfx1150, Frame.instructionFlags, h, hs, Frame.ok_bind, throw_eq, error_bind]
+    simp [mulDx9ZeroGfx1150, Frame.instructionFlags, h, hs, Frame.ok_bind, throw_eq,
+      Lane.error_bind]
 
 /-- Without output flushing (and outside the strict modes) the gfx1150 MUL_DX9_ZERO slot is the
 forwarded call of the gfx12 dual entry on the unchanged flags. -/
@@ -357,7 +356,7 @@ theorem mulDx9ZeroGfx1150_eq (target : Mirror) (args : List (String × Arg)) (f 
     (hs : f.flags &&& semanticsMask ≠ semStrict ∧
       f.flags &&& semanticsMask ≠ semStrictWithFpStatus)
     (hf : f.flags &&& fpFlushOutputDenormals = 0) :
-    mulDx9ZeroGfx1150 target args f = call target .inst args f.flags f.exec? 0 f := by
+    mulDx9ZeroGfx1150 target args f = forward target .inst args f.flags f.exec? 0 f := by
   simp [mulDx9ZeroGfx1150, Frame.instructionFlags, h, hs.1, hs.2, hf, Frame.ok_bind]
 
 end RjArith.Amdgpu.Dual
