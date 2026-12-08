@@ -86,4 +86,16 @@ def bf16Run (op : Bf16Op) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 
     pure (writeHalf mode d[i] (bf16Narrow r mode))
   return ⟨d, exec, 0⟩
 
+/-! ## Checks -/
+
+-- OMOD ×2 of 1.0; CLAMP makes a NaN +0; narrowing truncates; with OMOD a subnormal result is +0.
+-- RCP(2) = 0.5 through the FP32 model; TANH is gap G1.
+example : bf16Narrow 0x3f800000 aluOmod2 = 0x4000 := by decide +kernel
+example : bf16Narrow 0x7fc00000 aluClamp = 0 := by decide +kernel
+example : bf16Narrow 0x3fffffff 0 = 0x3fff := by decide +kernel
+example : bf16Narrow 0x00ff0000 aluOmodHalf = 0 := by decide +kernel
+example : (bf16Evaluate .rcp 0x40000000).toOption = some 0x3f000000 := by decide +kernel
+example : bf16Evaluate .tanh 0x3f800000 matches .error (.notTranslated "G1 tanhf") := by
+  decide +kernel
+
 end RjArith.Amdgpu.Math

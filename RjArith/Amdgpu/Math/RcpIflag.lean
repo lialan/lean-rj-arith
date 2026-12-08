@@ -202,4 +202,20 @@ def rcpIflagEntryWave64 (entry : RcpIflagEntry) (flags inst exec : BitVec 64) (d
   rcpIflagEntryCore entry flags inst exec fun cfg flags g mode =>
     rcpIflagWave64 cfg flags g exec mode d a
 
+/-! ## Checks -/
+
+-- Loose lanes: a zero or tiny input gives an infinity of its sign; CLAMP makes a NaN +0; OMOD
+-- halving scales the host quotient. In FP-status semantics a zero input reports INT_DIV0: gfx12
+-- only without CLAMP, gfx11 also with it.
+example : rcpIflagLooseLane (.ofFlags 0) 0 0 = 0x7f800000 := by decide +kernel
+example : rcpIflagLooseLane (.ofFlags 0) 0 0x80000001 = 0xff800000 := by decide +kernel
+example : rcpIflagLooseLane (.ofFlags 0) aluClamp 0xffc00000 = 0 := by decide +kernel
+example : rcpIflagLooseLane (.ofFlags 0) aluOmodHalf 0x40000000 = 0x3e800000 := by decide +kernel
+example : (rcpIflagEntry (.rdna false) semStrictWithFpStatus 0 1 (Vector.replicate 32 0)
+    (Vector.replicate 32 0)).toOption.map (·.causes) = some exceptionIntDiv0 := by decide +kernel
+example : (rcpIflagEntry (.rdna false) semStrictWithFpStatus aluClamp 1 (Vector.replicate 32 0)
+    (Vector.replicate 32 0)).toOption.map (·.causes) = some 0 := by decide +kernel
+example : (rcpIflagEntry (.rdna true) semStrictWithFpStatus aluClamp 1 (Vector.replicate 32 0)
+    (Vector.replicate 32 0)).toOption.map (·.causes) = some exceptionIntDiv0 := by decide +kernel
+
 end RjArith.Amdgpu.Math

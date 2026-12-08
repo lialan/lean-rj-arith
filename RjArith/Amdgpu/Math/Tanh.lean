@@ -50,4 +50,16 @@ def tanhRun (half : Bool) (flags : BitVec 64) (exec : BitVec 32) (mode : BitVec 
     else pure (selectionOutput .f32 bits mode g)
   return ⟨d, exec, 0⟩
 
+/-! ## Checks -/
+
+-- A signaling NaN is quieted without `tanhf`; any other input is gap G1. An FP16 NaN in the low
+-- half of A goes to the high half of D (`ALU_HIGH_D`), keeping the low half. Strict semantics are
+-- rejected.
+example : (tanhBits 0x7f800001).toOption = some 0x7fc00001 := by decide +kernel
+example : tanhBits 0x3f800000 matches .error (.notTranslated "G1 tanhf") := by decide +kernel
+example : (tanhRun true semLoose 1 aluHighD (Vector.replicate 32 0x12345678)
+    (Vector.replicate 32 0x7e01)).toOption.map (·.d[0]) = some 0x7e015678 := by decide +kernel
+example : tanhRun false semStrict 1 0 (Vector.replicate 32 0) (Vector.replicate 32 0) matches
+    .error .unsupportedSemantics := by decide +kernel
+
 end RjArith.Amdgpu.Math

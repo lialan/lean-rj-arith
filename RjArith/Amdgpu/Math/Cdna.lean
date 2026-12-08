@@ -234,4 +234,24 @@ def cdnaHalfEntryWave64 (target : CdnaTarget) (op : CdnaOp) (flags inst exec : B
     inheritedHalfMath true (fun flags mode => cdnaHalfCalleeWave64 op d a flags exec mode) flags
       inst exec
 
+/-! ## Checks -/
+
+-- gfx942 rejects strict semantics. gfx950 LOG with an uncaptured effective OMOD (output flushing
+-- outside IEEE mode) rejects strict semantics and runs loose in best effort, where LOG calls glibc
+-- `log2f` (G3); in IEEE mode the OMOD is not effective and best effort is exact. gfx942 FP16
+-- COS(0) writes 1.0 to the high half.
+example : cdnaEntry .gfx942 (.unary .rcp) semStrict 0 1 (Vector.replicate 32 0)
+    (Vector.replicate 32 0) matches .error .unsupportedSemantics := by decide +kernel
+example : cdnaEntry .gfx950 (.unary .log) (semStrict ||| fpFlushOutputDenormals) aluOmod2 1
+    (Vector.replicate 32 0) (Vector.replicate 32 0x3f800000) matches
+    .error .unsupportedSemantics := by decide +kernel
+example : cdnaEntry .gfx950 (.unary .log) (semBestEffort ||| fpFlushOutputDenormals) aluOmod2 1
+    (Vector.replicate 32 0) (Vector.replicate 32 0x3f800000) matches
+    .error (.notTranslated "G3: loose FP32 LOG calls glibc log2f") := by decide +kernel
+example : (cdnaEntry .gfx950 (.unary .log) (semBestEffort ||| fpFlushOutputDenormals |||
+    fpIeeeMode) aluOmod2 1 (Vector.replicate 32 0)
+    (Vector.replicate 32 0x3f800000)).toOption.map (·.d[0]) = some 0 := by decide +kernel
+example : (cdnaHalfEntry .gfx942 (.trig true) semBestEffort aluHighD 1 (Vector.replicate 32 0)
+    (Vector.replicate 32 0)).toOption.map (·.d[0]) = some 0x3c000000 := by decide +kernel
+
 end RjArith.Amdgpu.Math
