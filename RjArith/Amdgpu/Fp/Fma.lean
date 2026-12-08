@@ -15,8 +15,11 @@ binary family calls: `binary_exact` evaluates ADD as `FMA(A, 1, B)` and MUL as
 mode, with tininess judged after rounding with an unbounded exponent, so that output flushing
 keeps a value that rounds up to the smallest normal. Upstream computes the same value through an
 integer round-to-odd FP64 intermediate (`fma_finite_round_odd`, 53 ≥ 24 + 2 bits) narrowed by
-`fma_narrow_f32`; rounding the exact value directly is the specification form of that pipeline
-(`RjArith.Float.Exact.roundOdd`).
+`fma_narrow_f32`; rounding the exact value directly is the specification form of that pipeline:
+narrowing the binary64 encoding of `RjArith.Float.Exact.roundOdd 53` of the exact value equals
+rounding the exact value, in every mode and option (`RjArith.Float.round_f64_roundOdd_fma_f32`),
+and the integer algorithm computes exactly that encoding for nonzero results
+(`RjArith.Float.fmaFiniteRoundOdd_eq`).
 
 The loose branch of `fma` (host `fmaf`) is modelled with `RjArith.Float.Host.fma`; the binary
 family never reaches it (it always passes exact semantics).
@@ -51,6 +54,30 @@ def fmaValueF32 (a b c : BitVec 32) (g : GuestFp) (t : Fp32Target) : BitVec 32 :
       let opts : RoundOpts :=
         { mode := g.rounding, tininess := .unboundedExponent, flushOutput := g.flushOut }
       (round .f32 opts x).bits
+
+/-- `fmaValueF32` as compiled (`fmaValueF32_csimp`): the sum through `Exact.addR`. -/
+def fmaValueF32Impl (a b c : BitVec 32) (g : GuestFp) (t : Fp32Target) : BitVec 32 :=
+  let ma := a &&& 0x7fffffff
+  let mb := b &&& 0x7fffffff
+  let mc := c &&& 0x7fffffff
+  if (ma == 0 && mb == 0x7f800000) || (mb == 0 && ma == 0x7f800000) then defaultNaNF32
+  else match (fmaNaN t g).select [a, b, c] with
+  | some n => n
+  | none =>
+    if ma == 0x7f800000 || mb == 0x7f800000 then
+      let r := ((a ^^^ b) &&& 0x80000000) ||| 0x7f800000
+      if mc == 0x7f800000 && (r ^^^ c) &&& 0x80000000 != 0 then defaultNaNF32 else r
+    else if mc == 0x7f800000 then c
+    else
+      let x := Exact.addR (Format.f32.manBits + 1) g.rounding
+        ((Format.f32.finiteValue a).mul (Format.f32.finiteValue b)) (Format.f32.finiteValue c)
+      let opts : RoundOpts :=
+        { mode := g.rounding, tininess := .unboundedExponent, flushOutput := g.flushOut }
+      (round .f32 opts x).bits
+
+@[csimp] theorem fmaValueF32_csimp : @fmaValueF32 = @fmaValueF32Impl := by
+  funext a b c g t
+  simp only [fmaValueF32, fmaValueF32Impl, round_fma_addR]
 
 /-- CLAMP of an FMA result, keeping NaNs only under DX10_CLAMP_OFF (`fma_clamp_f32`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_scalar.h:95-98 @ e74d2436 -/

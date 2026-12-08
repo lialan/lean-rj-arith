@@ -2,7 +2,8 @@
 """Test of tools/gen/conversion_basic_mirrors.py: the committed RjArith/Api/ConversionBasic.lean
 is the generator's output (`--check`), generation into an empty tree reproduces it byte for
 byte, `--check` reports a changed or missing file with exit status 1, and an inventory that
-disagrees with the table or the upstream definitions is an input error (exit status 2).
+disagrees with the table or the upstream definitions, or is malformed, is an input error (exit
+status 2, also under `python3 -O`).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_conversion_basic_mirrors.py   (from anywhere)
@@ -62,29 +63,32 @@ with tempfile.TemporaryDirectory() as tmp:
     assert rc == 1 and '+    fun flags exec => Conversion.cvt16W32 .gfx12 .signedToHalf' in out, out
     assert 'differs' in out, out
 
-    # The NaN freedom follows the inventory: dropping mode 0's loose freedom of an entry changes
-    # its mirror.
+    # The NaN freedom follows the inventory: loose freedom in mode 1 changes an entry's mirror.
     with open(os.path.join(ROOT, MAPPING)) as f:
         rows = [json.loads(line) for line in f]
     for e in rows:
         if e['entry'] == 'rj_arith_v_cvt_f16_f32_w32_gfx12':
-            e['modes']['0']['nan_freedom'] = 'none'
+            e['modes']['1']['nan_freedom'] = 'loose'
     with open(os.path.join(tmp, MAPPING), 'w') as f:
         f.writelines(json.dumps(e) + '\n' for e in rows)
     rc, out = run('--check', '--root', tmp)
-    assert rc == 1 and '+  ConversionBasic.out f exec .f16 [] false' in out, out
+    assert rc == 1 and '+  ConversionBasic.out f exec .f16 [0, 1] false' in out, out
+    for e in rows:
+        if e['entry'] == 'rj_arith_v_cvt_f16_f32_w32_gfx12':
+            del e['modes']['1']['nan_freedom']
 
-    # NaN freedom the mirrors cannot state is an input error: loose freedom in a strict mode, a
-    # per-call freedom outside mode 1, and any value other than loose, per-call or none.
+    # NaN freedom the mirrors cannot state is an input error: mode 0 not loose (it always runs
+    # the loose model), loose freedom in a strict mode, a per-call freedom outside mode 1, and any
+    # value outside the mode's allowed set.
     entry = 'rj_arith_v_cvt_f16_f32_w32_gfx12'
-    for mode, value, msg in (('2', 'loose', 'loose NaN freedom in strict mode 2'),
-                             ('3', 'loose', 'loose NaN freedom in strict mode 3'),
-                             ('7', 'per-call', "per-call NaN freedom outside mode 1"),
-                             ('1', 'unknown', "mode 1: nan_freedom 'unknown' is not loose"),
-                             ('0', 'sometimes', "mode 0: nan_freedom 'sometimes' is not loose")):
+    for mode, value, msg in (('0', 'none', "mode 0: nan_freedom 'none', expected one of loose"),
+                             ('2', 'loose', "mode 2: nan_freedom 'loose', expected"),
+                             ('3', 'loose', "mode 3: nan_freedom 'loose', expected"),
+                             ('7', 'per-call', "mode 7: nan_freedom 'per-call', expected"),
+                             ('1', 'unknown', "mode 1: nan_freedom 'unknown', expected"),
+                             ('0', 'sometimes', "mode 0: nan_freedom 'sometimes', expected")):
         for e in rows:
             if e['entry'] == entry:
-                e['modes']['0']['nan_freedom'] = 'loose'
                 saved = e['modes'][mode].get('nan_freedom')
                 e['modes'][mode]['nan_freedom'] = value
         with open(os.path.join(tmp, MAPPING), 'w') as f:
@@ -101,7 +105,6 @@ with tempfile.TemporaryDirectory() as tmp:
     # An inventory entry without a table row, or a moved definition, is an input error.
     for e in rows:
         if e['entry'] == 'rj_arith_v_cvt_f16_f32_w32_gfx12':
-            e['modes']['0']['nan_freedom'] = 'loose'
             e['defined_at'] = e['defined_at'].rsplit(':', 1)[0] + ':1'
     with open(os.path.join(tmp, MAPPING), 'w') as f:
         f.writelines(json.dumps(e) + '\n' for e in rows)
@@ -116,4 +119,10 @@ p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)
 assert p.returncode == 2, p.stdout + p.stderr
 rc, out = run('--root')
 assert rc == 2, out
+# Fail closed on a doctored or malformed inventory (the entry bodies are not parsed).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+gen_cli.Generator(TOOL, OUT, rj).fail_closed(
+    'rj_arith_v_cvt_f16_f32_w32_gfx12', drops=('modes', 'operands', 'defined_at'))
+
 print('test_conversion_basic_mirrors: ok')

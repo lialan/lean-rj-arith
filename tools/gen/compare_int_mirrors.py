@@ -5,17 +5,23 @@ source emulation/rocjitsu/lib/arith/src/compare/integer_compare.cpp.
 
 Every entry point there is `resolve_compatibility(flags, STRICT)`, `validate_semantics(flags)` and a
 call of `compare_wave32` or `compare_wave64<Bits, Signed, Predicate>`. The generator checks that
-shape for each definition, takes the template arguments and the definition's lines (its `Upstream:`
-citation) and writes one mirror per entry (`CompareInt.mirrorWave32`/`mirrorWave64` at the template
-arguments), the per-entry `_eq` theorems and the registry. The pinned short commit comes from
-inventory/upstream.lock.json.
+shape for each definition word for word (a full match after whitespace normalisation), takes the
+template arguments and the definition's lines (its `Upstream:` citation) and writes one mirror per
+entry (`CompareInt.mirrorWave32`/`mirrorWave64` at the template arguments), the per-entry `_eq`
+theorems and the registry. The pinned short commit comes from inventory/upstream.lock.json.
+
+The mirrors write exact integer words (lane masks) in every semantics mode, so each entry's row of
+inventory/db/semantic_mapping.jsonl must have exactly the modes 0, 1, 2, 3 and 7 with the
+`nan_freedom` of NAN_FREEDOM (mode 0 `loose`, which frees no integer word; the others `none` or
+absent); a missing or extra mode or any other value is an error.
 
 Usage: compare_int_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/CompareInt.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
-  --root   repository root (default: this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+  --root   repository root (default: this repository); the inventory is read from it
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
+errors.
 """
 import difflib
 import json
@@ -34,6 +40,16 @@ PRED = {'CompareLess': ('less', '<', 'LT'), 'CompareEqual': ('equal', '=', 'EQ')
         'CompareNotEqual': ('notEqual', '≠', 'NE'),
         'CompareGreaterEqual': ('greaterEqual', '≥', 'GE')}
 WIDTH = {'16': '.b16', '32': '.b32', '64': '.b64'}
+# The whitespace-normalised body (`norm`) of every entry point.
+BODY = re.compile(
+    r'\{ flags = rocjitsu::arith::resolve_compatibility\(flags, '
+    r'RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT\);'
+    r' if \(int error = rocjitsu::arith::validate_semantics\(flags\)\) \{ return error; \}'
+    r' return compare_wave(32|64)<(16|32|64), (true|false), rocjitsu::arith::(\w+)>'
+    r'\(flags, exec_mask, instruction_flags, d, a, b\); \}')
+# The inventory `nan_freedom` of each semantics mode (None: absent).
+NAN_FREEDOM = {'0': ('loose',), '1': ('none', None), '2': ('none', None), '3': ('none', None),
+               '7': ('none', None)}
 
 # Everything before the per-entry mirrors. @SHA@, @W32@ and @W64@ are filled in by generate().
 HEADER = '''-- SPDX-License-Identifier: MIT
@@ -118,6 +134,11 @@ def fail(msg):
     sys.exit(2)
 
 
+def norm(text):
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text.replace('( ', '(').replace(' )', ')')
+
+
 def parse(rj):
     """(name, first line, last line, (wave, bits, signed, predicate)) per entry definition."""
     path = os.path.join(rj, 'lib', 'arith', 'src', 'compare', 'integer_compare.cpp')
@@ -136,10 +157,9 @@ def parse(rj):
             j += 1
         if j == len(lines):
             fail(f'{m.group(1)}: no closing brace after {SRC}:{i + 1}')
-        body = ' '.join(x.strip() for x in lines[i:j + 1])
-        t = re.search(r'compare_wave(32|64)<(\d+), (true|false), rocjitsu::arith::(\w+)>', body)
-        if (not t or 'resolve_compatibility(flags, RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT)' not in body
-                or 'validate_semantics(flags)' not in body):
+        _, sep, body = norm(' '.join(lines[i:j + 1])).partition(') { ')
+        t = BODY.fullmatch('{ ' + body) if sep else None
+        if not t:
             fail(f'{m.group(1)}: unexpected definition at {SRC}:{i + 1}')
         name = m.group(1)
         wave, bits, signed, pred = t.groups()
@@ -152,6 +172,38 @@ def parse(rj):
     if len(entries) != ENTRIES:
         fail(f'expected {ENTRIES} entry points in {SRC}, found {len(entries)}')
     return entries
+
+
+def nan_freedom(name, row):
+    """Check the `nan_freedom` of every semantics mode of an inventory row against NAN_FREEDOM."""
+    modes = row.get('modes')
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        fail(f'{name}: inventory modes {sorted(modes) if isinstance(modes, dict) else modes!r}, '
+             f'expected {sorted(NAN_FREEDOM)}')
+    for m, allowed in NAN_FREEDOM.items():
+        v = modes[m].get('nan_freedom') if isinstance(modes[m], dict) else modes[m]
+        if not isinstance(modes[m], dict) or v not in allowed:
+            fail(f'{name}: mode {m} nan_freedom {v!r}, expected one of '
+                 f'{", ".join("absent" if a is None else a for a in allowed)} (the mirrors '
+                 'write exact integer words)')
+
+
+def check_inventory(repo, entries):
+    """Every entry has an inventory row whose NaN freedom the mirrors model."""
+    path = os.path.join(repo, 'inventory', 'db', 'semantic_mapping.jsonl')
+    wanted, rows = {e[0] for e in entries}, {}
+    try:
+        with open(path) as f:
+            for line in f:
+                r = json.loads(line)
+                if r.get('entry') in wanted:
+                    rows[r['entry']] = r
+    except (OSError, ValueError) as e:
+        fail(f'cannot read {path}: {e}')
+    for name, _, _, _ in entries:
+        if name not in rows:
+            fail(f'{name}: missing from {path}')
+        nan_freedom(name, rows[name])
 
 
 def pinned(repo):
@@ -227,7 +279,9 @@ def main(argv):
     if len(args) != 1 or args[0].startswith('-'):
         print(__doc__, file=sys.stderr)
         return 2
-    text = generate(parse(args[0]), pinned(repo))
+    entries = parse(args[0])
+    check_inventory(repo, entries)
+    text = generate(entries, pinned(repo))
     out = os.path.join(repo, OUT)
     if not check:
         with open(out, 'w') as f:
@@ -253,4 +307,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        fail(f'{type(e).__name__}: {e}')

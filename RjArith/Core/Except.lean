@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: MIT
+import RjArith.Core.BitVecRuntime
 
 /-!
 # `Except` lemmas

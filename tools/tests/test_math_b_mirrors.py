@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Test of tools/gen/math_b_mirrors.py: the committed RjArith/Api/MathB.lean is exactly what the
 generator produces (--check), and --check reports a difference, a write restores the file, and an
-inventory that disagrees with the upstream definitions is an input error.
+inventory that disagrees with the upstream definitions, has a NaN freedom outside a mode's allowed
+set or a missing or extra mode, or is malformed, is an input error (exit 2, also under
+`python3 -O`).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout).
 Usage: test_math_b_mirrors.py   (from anywhere)
@@ -58,5 +60,15 @@ with tempfile.TemporaryDirectory() as tmp:
                      if '"entry":"rj_arith_v_tanh_f16_w32_gfx1250"' not in r.replace(' ', ''))
     rc, out = run('--check', '--root', tmp)
     assert rc == 2 and "missing ['rj_arith_v_tanh_f16_w32_gfx1250'], extra []" in out, out
+
+# Fail closed on a doctored or malformed inventory (the entry bodies are not parsed).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+cli = gen_cli.Generator(TOOL, OUT, RJ, needs=[os.path.join('inventory', 'db', name)
+                                              for name in ('entry_points.jsonl', 'gaps.jsonl')])
+cli.fail_closed('rj_arith_v_rcp_f32_w32_gfx942', drops=('modes', 'defined_at', 'category'))
+cli.check('mode 7 per-call', lambda name, row: (
+    row['modes']['7'].update(nan_freedom='per-call') if name == 'rj_arith_v_rcp_f32_w32_gfx942'
+    else None) or row, needle="mode 7 nan_freedom 'per-call'")
 
 print('test_math_b_mirrors: ok')

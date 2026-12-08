@@ -100,9 +100,11 @@ for k, entry in enumerate(entries, 1):
         total[key] += counts[key]
     print(f'{entry} pass {counts["pass"]} fail {counts["fail"]} '
           f'notTranslated {counts["notTranslated"]}')
-    if runner == '1' and not counts['fail']:
+    # rjtest also exits 1 on notTranslated records.
+    malformed = runner == '1' and not counts['fail'] and not counts['notTranslated']
+    if malformed:
         print(f'run_exhaustive: {entry}: malformed records (see the runner log)', file=sys.stderr)
-    if status < 2 and (runner == '1' or counts['fail'] or strict and counts['notTranslated']):
+    if status < 2 and (malformed or counts['fail'] or strict and counts['notTranslated']):
         status = 1
 print(f'run_exhaustive: {len(entries)} entries, pass {total["pass"]}, fail {total["fail"]}, '
       f'notTranslated {total["notTranslated"]}')

@@ -131,13 +131,43 @@ partial def hexDigits (b : ByteArray) (stop j v : Nat) : Nat × Nat :=
     else (j, v)
   else (j, v)
 
+/-- Where a run of hex digits from `j` stops and its value (`hexDigitsU`). -/
+structure HexRun where
+  stop : USize
+  value : UInt64
+  deriving Inhabited
+
+/-- `hexDigits` on `USize` indices (`stop ≤ b.size`) with the value in a `UInt64`, up to index
+`lim`: at most 16 digits, so the value is exact. -/
+partial def hexDigitsU (b : ByteArray) (stop : USize) (hs : stop.toNat ≤ b.size) (lim j : USize)
+    (v : UInt64) : HexRun :=
+  if h : j < stop then
+    if j < lim then
+      let c := b.uget j (Nat.lt_of_lt_of_le h hs)
+      if 48 ≤ c && c ≤ 57 then hexDigitsU b stop hs lim (j + 1) (v * 16 + (c - 48).toUInt64)
+      else if 97 ≤ c && c ≤ 102 then hexDigitsU b stop hs lim (j + 1) (v * 16 + (c - 87).toUInt64)
+      else ⟨j, v⟩
+    else ⟨j, v⟩
+  else ⟨j, v⟩
+
+/-- `hexDigits b stop j 0`: the first 16 digits in a `UInt64` (`hexDigitsU`), any further ones
+in `Nat`. -/
+def hexDigits0 (b : ByteArray) (stop j : Nat) : Nat × Nat :=
+  if hs : j < stop ∧ stop ≤ b.size ∧ stop < USize.size then
+    let lim := if j + 16 < stop then j + 16 else stop
+    let r := hexDigitsU b stop.toUSize
+      (by rw [Nat.toUSize, USize.toNat_ofNat_of_lt' hs.2.2]; exact hs.2.1) lim.toUSize j.toUSize 0
+    if r.stop.toNat == j + 16 then hexDigits b stop (j + 16) r.value.toNat
+    else (r.stop.toNat, r.value.toNat)
+  else hexDigits b stop j 0
+
 /-- Fast path for an array body (after `[`) whose elements are all canonical hex strings;
 `none` as soon as one is not, and the caller reparses the array generically. -/
 partial def hexArray (b : ByteArray) (stop i : Nat) (acc : Array Nat) : Option (Array Nat × Nat) :=
   let i := skipWs b stop i
   if i + 3 ≥ stop || b.get! i != 34 || b.get! (i + 1) != 48 || b.get! (i + 2) != 120 then none
   else
-    let (e, v) := hexDigits b stop (i + 3) 0
+    let (e, v) := hexDigits0 b stop (i + 3)
     if e == i + 3 || (e > i + 4 && b.get! (i + 3) == 48) || e ≥ stop || b.get! e != 34 then none
     else
       let j := skipWs b stop (e + 1)
@@ -220,6 +250,36 @@ def parseJV (b : ByteArray) (start stop : Nat) : Except String JV := do
   if Parse.skipWs b stop i != stop then throw "JSON: trailing characters"
   return v
 
+/-- `findByte` on `USize` indices (`stop ≤ b.size`), without bounds checks. -/
+partial def findByteU (b : ByteArray) (c : UInt8) (stop : USize) (hs : stop.toNat ≤ b.size)
+    (i : USize) : USize :=
+  if h : i < stop then
+    if b.uget i (Nat.lt_of_lt_of_le h hs) == c then i else findByteU b c stop hs (i + 1)
+  else stop
+
+/-- `findByte` on `Nat` indices (any `stop`). -/
+partial def findByteN (b : ByteArray) (c : UInt8) (stop i : Nat) : Nat :=
+  if i < stop then (if b.get! i == c then i else findByteN b c stop (i + 1)) else stop
+
+/-- The index of the first byte `c` of `b` in `[i, stop)`, else `stop`. -/
+def findByte (b : ByteArray) (c : UInt8) (stop i : Nat) : Nat :=
+  if i < stop then
+    if hs : stop ≤ b.size ∧ stop < USize.size then
+      (findByteU b c stop.toUSize (by rw [Nat.toUSize, USize.toNat_ofNat_of_lt' hs.2]; exact hs.1)
+        i.toUSize).toNat
+    else findByteN b c stop i
+  else stop
+
+/-- Call `f buf start i` for every line `[start, i)` of `buf` that ends with a newline, from line
+start `start` (no newline in `[start, scan)`); the start of the unterminated rest. -/
+partial def eachLine (buf : ByteArray) (f : ByteArray → Nat → Nat → IO Unit) (start scan : Nat) :
+    IO Nat := do
+  let i := findByte buf 10 buf.size scan
+  if i < buf.size then
+    f buf start i
+    eachLine buf f (i + 1) (i + 1)
+  else return start
+
 /-- Call `f buf start stop` for every line of a stream, reading it in 1 MiB chunks. -/
 partial def forEachLine (h : IO.FS.Stream) (f : ByteArray → Nat → Nat → IO Unit) : IO Unit := do
   let rec loop (pending : ByteArray) : IO Unit := do
@@ -228,11 +288,8 @@ partial def forEachLine (h : IO.FS.Stream) (f : ByteArray → Nat → Nat → IO
       if pending.size > 0 then f pending 0 pending.size
       return
     let buf := pending ++ chunk
-    let mut start := 0
-    for i in [0:buf.size] do
-      if buf.get! i == 10 then
-        f buf start i
-        start := i + 1
+    -- `pending` holds no newline.
+    let start ← eachLine buf f 0 pending.size
     loop (buf.extract start buf.size)
   loop .empty
 

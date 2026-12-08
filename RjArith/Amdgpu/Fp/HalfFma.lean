@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.Half
+import RjArith.Float.FmaInteger
 
 /-!
 # FP16 FMA, packed FP16 FMA and half MAD
@@ -58,13 +59,30 @@ def halfFmaReportingUnsupported (flags : BitVec 64) (rdna3 : Bool) : Bool :=
 (`fma_finite_round_odd` of the widened sources): the exact value rounded to odd at 53 bits (all
 values lie in FP64's normal range); exact zeros follow IEEE 754 in `rm` (matching zero terms keep
 their sign, cancellation gives `-0` only toward −∞), which is upstream's integer zero rule followed
-by its `rounding == 2` correction.
+by its `rounding == 2` correction. Upstream's integer algorithm computes these bits for nonzero
+results (`halfFmaIntermediate_eq_fmaFiniteRoundOdd`). Narrowing its value in any mode equals
+rounding the exact value (`RjArith.Float.round_f64_roundOdd_fma_f16`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_integer.h:26-87 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:142-151 @ e74d2436 -/
 def halfFmaIntermediate (rm : RoundingMode) (a b c : BitVec 16) : BitVec 64 :=
   let x := Exact.fma rm (Format.f16.finiteValue a) (Format.f16.finiteValue b)
     (Format.f16.finiteValue c)
   (round .f64 {} (Exact.roundOdd 53 x)).bits
+
+/-- P37: for finite sources with a nonzero exact `a * b + c`, `halfFmaIntermediate` is upstream's
+integer `fma_finite_round_odd` (`RjArith.Float.fmaFiniteRoundOdd`) of the sources widened by
+`f16_to_float` (`Host.convert .f16 .f32` on finite values). An exact zero is `+0` there and gets
+its sign from `half_fma_value` afterwards.
+Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:147-148 @ e74d2436 -/
+theorem halfFmaIntermediate_eq_fmaFiniteRoundOdd (rm : RoundingMode) {a b c : BitVec 16}
+    (ha : Format.f16.isFinite a = true) (hb : Format.f16.isFinite b = true)
+    (hc : Format.f16.isFinite c = true)
+    (hs : (Exact.fma rm (Format.f16.finiteValue a) (Format.f16.finiteValue b)
+      (Format.f16.finiteValue c)).sig ≠ 0) :
+    halfFmaIntermediate rm a b c = fmaFiniteRoundOdd (Host.convert .f16 .f32 a)
+      (Host.convert .f16 .f32 b) (Host.convert .f16 .f32 c) :=
+  (fmaFiniteRoundOdd_eq_of_equiv rm (finiteValue_convert_f16_f32 ha)
+    (finiteValue_convert_f16_f32 hb) (finiteValue_convert_f16_f32 hc) hs).symm
 
 /-- One FP16 FMA (`half_fma_value<Rdna3>`), returning the result and, when `report` (the lane
 reports FP status), its causes. Per source: ABS, NEG, input flushing. A CLAMP suppresses every

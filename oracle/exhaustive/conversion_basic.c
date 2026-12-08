@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Exhaustive oracle vectors for the exhaustive candidates of the basic conversion unit
-// (inventory/db/semantic_mapping.jsonl `verification.exhaustive_candidate`: per-lane inputs of
-// 16, 8 or 4 bits, the 96 entries of the table below) at CPU level 0, as JSONL in vector format v1
+// Exhaustive oracle vectors for the exhaustive candidates of the basic conversion unit and of the
+// older-CDNA `_gfx9` wrappers of its gfx942 entries (inventory/db/semantic_mapping.jsonl
+// `verification.exhaustive_candidate`: per-lane inputs of 16, 8 or 4 bits, the 110 entries of the
+// table below) at CPU level 0, as JSONL in vector format v1
 // (docs/vector-format.md). For each entry, each semantics mode 0, 1, 2, 3, 7 and each guest FP
 // combination of rounding (0..3), input flushing and output flushing, the per-lane input runs
 // through its whole space (lane-major across consecutive calls, full EXEC):
@@ -141,6 +142,20 @@ static const struct entry entries[] = {
     {"rj_arith_v_sat_pk4_u4_u8_w32", (entry_fn)rj_arith_v_sat_pk4_u4_u8_w32, 32, NULL, 1, 8, 0x1100u, 0x80000u},
     {"rj_arith_v_sat_pk4_i4_i8_w64", (entry_fn)rj_arith_v_sat_pk4_i4_i8_w64, 64, NULL, 1, 8, 0x1100u, 0x80000u},
     {"rj_arith_v_sat_pk4_u4_u8_w64", (entry_fn)rj_arith_v_sat_pk4_u4_u8_w64, 64, NULL, 1, 8, 0x1100u, 0x80000u},
+    {"rj_arith_v_cvt_f16_i16_w32_gfx9", (entry_fn)rj_arith_v_cvt_f16_i16_w32_gfx9, 32, "trapsts", 0, 16, 0x113c0u, 0x3f80000u},
+    {"rj_arith_v_cvt_f16_i16_w64_gfx9", (entry_fn)rj_arith_v_cvt_f16_i16_w64_gfx9, 64, "trapsts", 0, 16, 0x113c0u, 0x3f80000u},
+    {"rj_arith_v_cvt_f16_u16_w32_gfx9", (entry_fn)rj_arith_v_cvt_f16_u16_w32_gfx9, 32, "trapsts", 0, 16, 0x113c0u, 0x3f80000u},
+    {"rj_arith_v_cvt_f16_u16_w64_gfx9", (entry_fn)rj_arith_v_cvt_f16_u16_w64_gfx9, 64, "trapsts", 0, 16, 0x113c0u, 0x3f80000u},
+    {"rj_arith_v_cvt_i16_f16_w32_gfx9", (entry_fn)rj_arith_v_cvt_i16_f16_w32_gfx9, 32, "trapsts", 0, 16, 0x13c9u, 0x3f80000u},
+    {"rj_arith_v_cvt_i16_f16_w64_gfx9", (entry_fn)rj_arith_v_cvt_i16_f16_w64_gfx9, 64, "trapsts", 0, 16, 0x13c9u, 0x3f80000u},
+    {"rj_arith_v_cvt_u16_f16_w32_gfx9", (entry_fn)rj_arith_v_cvt_u16_f16_w32_gfx9, 32, "trapsts", 0, 16, 0x13c9u, 0x3f80000u},
+    {"rj_arith_v_cvt_u16_f16_w64_gfx9", (entry_fn)rj_arith_v_cvt_u16_f16_w64_gfx9, 64, "trapsts", 0, 16, 0x13c9u, 0x3f80000u},
+    {"rj_arith_v_cvt_f32_f16_w32_gfx9", (entry_fn)rj_arith_v_cvt_f32_f16_w32_gfx9, 32, "trapsts", 0, 16, 0x103c9u, 0x3f80000u},
+    {"rj_arith_v_cvt_f32_f16_w64_gfx9", (entry_fn)rj_arith_v_cvt_f32_f16_w64_gfx9, 64, "trapsts", 0, 16, 0x103c9u, 0x3f80000u},
+    {"rj_arith_v_cvt_norm_i16_f16_w32_gfx9", (entry_fn)rj_arith_v_cvt_norm_i16_f16_w32_gfx9, 32, NULL, 0, 16, 0x13c9u, 0x780000u},
+    {"rj_arith_v_cvt_norm_i16_f16_w64_gfx9", (entry_fn)rj_arith_v_cvt_norm_i16_f16_w64_gfx9, 64, NULL, 0, 16, 0x13c9u, 0x780000u},
+    {"rj_arith_v_cvt_norm_u16_f16_w32_gfx9", (entry_fn)rj_arith_v_cvt_norm_u16_f16_w32_gfx9, 32, NULL, 0, 16, 0x13c9u, 0x780000u},
+    {"rj_arith_v_cvt_norm_u16_f16_w64_gfx9", (entry_fn)rj_arith_v_cvt_norm_u16_f16_w64_gfx9, 64, NULL, 0, 16, 0x13c9u, 0x780000u},
 };
 
 static uint32_t state = 1;

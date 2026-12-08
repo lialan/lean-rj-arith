@@ -3,9 +3,11 @@ import RjArith.Amdgpu.Matrix.Accumulate
 
 /-!
 Checks the decode-once multiply-add step `MulAddOrder.stepDec` of the gfx1250 FP WMMA kernels
-(`RjArith/Amdgpu/Matrix/Accumulate.lean`), whose equality with `MulAddOrder.step` is not proved:
-with factors decoded by `exactProductFactor?` it rounds the exact `acc + x * y` once, which is
-`MulAddOrder.step`'s rounded product then rounded sum only when the product is exact in binary32.
+(`RjArith/Amdgpu/Matrix/Accumulate.lean`) against `MulAddOrder.step` in compiled code. The equality
+is proved (`MulAddOrder.stepDec_eq`, `mulAddChainDec_eq`): with factors decoded by
+`exactProductFactor?` it rounds the exact `acc + x * y` once, which is `MulAddOrder.step`'s rounded
+product then rounded sum because the product is exact in binary32; this check is a smoke test of
+the compiled kernels.
 Every step below compares the two for both product operand orders and both sum orders:
 
 * every FP16, FP8/BF8, FP6 and FP4 value widened to FP32 against random factors of every pool;
