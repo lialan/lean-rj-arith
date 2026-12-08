@@ -49,8 +49,11 @@ word is instruction_flags, or the controls/mode parameter of matrix and CDNA FP8
                  mode and EXEC kind once). This covers the instruction's validation of its low
                  controls, which execute_dpp runs on a zero-EXEC pass before routing
   random         the rest of the budget: random mode (supported 3:1), controls and FP flags
+  nan_pair       entries with a bit-exact G4 row (below), after the budget: calls whose FP
+                 inputs hold distinct NaNs in the same element positions
 The fixed categories come first (round-robin across them when they exceed the budget), then
-random calls up to --budget. EXEC (entries with exec_mask): all ones, random, zero,
+random calls up to --budget; nan_pair calls follow the budgeted plan, so the other categories
+keep their draws and plan positions. EXEC (entries with exec_mask): all ones, random, zero,
 alternating, single lane; Wave64 adds low half, high half, random low half, random high half.
 Inputs: per call a fresh seed; every input word random, then each element of the operand's
 format replaced by a special value with probability 0, 1/4, 3/4 or 1 (density); or, for the
@@ -60,6 +63,29 @@ multi-type mnemonics such as MAD/DOT/MFMA accumulators; FP8/BF8 are FNUZ on gfx9
 read before written (reads_output) use their nan_layout, other outputs get random pre-call
 contents, scalar value parameters keep the probe's domain shapes and struct inputs the probe's
 fills (oracle/probe/probe_inputs.h).
+
+nan_pair (G4 NaN-input verification, docs/SPEC.md section 3 "Effect on gaps"). The rows are
+the (entry, mode) pairs of modes 2 and 3 whose semantic_mapping modes[m].g4 holds "candidate"
+(host FP arithmetic on a bit-exact path). An entry's FP inputs (nan_inputs: the operands whose
+fill is f16, bf16, f32, f64, fp8, bf8, fp8n or bf8n, plus the read destination of an
+accumulating mnemonic (fmac, dot2acc, smfmac), with the formats the upstream headers state
+where the mnemonic tokens are not the operand types: gfx950 SCALEF32 conversions (the last of
+a/b/c is the FP32 scale, SR's b a seed, data in the source type), FMA_MIX/MAD_MIX sources (FP32
+words; MIX_F16 reads their halves), mixed FP16 interpolation (A FP16, B FP32, C FP32 for P2 and
+FP16 otherwise), V_CVT_F32_UBYTE* A and V_LDEXP B (integers), and FNUZ FP8/BF8 for the
+unsuffixed MFMA/SMFMAC forms) are paired: every pair, and all of them when there are three or
+more; an entry with one FP input gets the same calls with that input alone. Per row mode, subset,
+control variant and NaN pattern one call with all-ones EXEC: the subset's operands hold a NaN in
+every element, the other operands their usual fill with input set 0. Control variants: default
+controls; FP_IEEE_MODE; FP_ROUND_ZERO; FP_FLUSH_INPUT_DENORMALS with FP_FLUSH_OUTPUT_DENORMALS;
+NEG_A/B/C (instruction_flags bits 0..2); MIX_F16_A/B/C (bits 13..15, MIX mnemonics); each only
+when strict (mode 2) accepts all its bits alone in the M8 probe (semantic_mapping
+controls.accepted["2"]; NEG and MIX need the instruction_flags word). Patterns
+(oracle/gen/gen_vectors.cpp NAN_* tables alternate quiet and signalling NaNs with varied signs
+and payloads): element k of the subset's s-th operand holds NaN[(k + base + s * step) mod n],
+(base, step) = (0, 1), (1, 1), (2, 2), (3, 2); scalar entries use all four, entries with lanes
+(0, 1) and (2, 2), whose lanes alternate the quiet/signalling combinations. The FP32 NaNs'
+16-bit halves are FP16 NaNs, so MIX_F16 sources hold distinct NaNs too.
 
 --entries (a Python regular expression searched in each entry name, re.search, as
 scripts/run_vectors.sh --entries; anchor with ^...$ for exact names) and --family select
@@ -251,6 +277,7 @@ class Info:
         self.fields = [(n, lo, w, vals) for n, lo, w, vals in FP_FIELDS
                        if all(b in self.fp_accepted for b in range(lo, lo + w))]
         self.fills = [operand_fill(ep, sm, probe, op) for op in self.ops]
+        self.nan_pair = nan_pair_facts(self, sm)
 
 
 def mnemonic_fills(sm):
@@ -493,14 +520,114 @@ def plan_entry(info, budget, seed):
 def plan_text(info, budget, seed):
     """(plan lines of one entry, planned calls by category)."""
     s = entry_seed(info.name, seed)
-    plan = plan_entry(info, budget, s)
+    plan = plan_entry(info, budget, s) + plan_nan_pair(info)
     lines = [f'E {info.index} {info.name} {s} ' + ' '.join(info.fills)]
     cats = {}
     for k, (cat, flags, ctrl, exec_, density) in enumerate(plan):
         assert flags & 0xf == 0 and ctrl >> 64 == 0
-        lines.append(f'C {k} {flags:x} {ctrl:x} {exec_:x} {density}')
+        if isinstance(density, tuple):
+            lines.append(nan_pair_line(k, flags, ctrl, exec_, density))
+        else:
+            lines.append(f'C {k} {flags:x} {ctrl:x} {exec_:x} {density}')
         cats[cat] = cats.get(cat, 0) + 1
     return '\n'.join(lines) + '\n', cats
+
+
+# ---------------------------------------------------------------- nan_pair
+NAN_PAIR_MODES = (2, 3)
+NAN_FORMATS = ('f16', 'bf16', 'f32', 'f64', 'fp8', 'bf8', 'fp8n', 'bf8n')
+NAN_ACCUMULATOR = re.compile(r'(?:^|_)(?:fmac|dot2acc|smfmac)(?:_|$)')
+NAN_MIX = re.compile(r'^v_(?:fma|mad)_mix')
+NAN_MATRIX_FNUZ = re.compile(r'^v_(?:mfma|smfmac)_')
+NAN_UBYTE = re.compile(r'^v_cvt_f32_ubyte[0-3]$')
+# Control variants: (control-word bits, flags bits), each kept when strict accepts all its bits.
+NAN_VARIANTS = [((), ()), ((), (22,)), ((), (24, 25)), ((), (20, 21)), ((0, 1, 2), ()),
+                ((13, 14, 15), ())]
+
+
+def nan_inputs(ops, fills, sm):
+    """[(operand index, NaN format)] of an entry's floating-point inputs (module docstring,
+    nan_pair); the format is one of NAN_FORMATS."""
+    mn = sm['mnemonic']
+    toks = mn.split('_')
+    acc = bool(NAN_ACCUMULATOR.search(mn))
+    fmt = {}
+    for (name, kind, *_), fill in zip(ops, fills):
+        if kind in ('K_VIN', 'K_SIN', 'K_PIN') or (acc and kind in ('K_VOUT', 'K_SOUT')):
+            fmt[name] = fill
+    abc = [n for n in ('a', 'b', 'c') if n in fmt]
+    if 'scalef32' in toks and abc:
+        # rj_arith_conversion.h: data in the source type (the last type token), the last of
+        # A/B/C the FP32 scale, SR's B a seed.
+        for n in abc:
+            fmt[n] = TYPE_FILL.get(toks[-1])
+        fmt[abc[-1]] = 'f32'
+        if 'sr' in toks:
+            fmt['b'] = None
+    elif NAN_MIX.match(mn):
+        for n in abc:
+            fmt[n] = 'f32'
+    elif mn.startswith('v_interp_') and 'f16' in toks:
+        # rj_arith_graphics.h: A FP16, B FP32; P2 reads FP32 C, P10/P1LL/P1LV FP16 C.
+        fmt.update({'a': 'f16', 'b': 'f32', 'c': 'f32' if 'p2' in toks else 'f16'})
+    elif NAN_UBYTE.match(mn):
+        fmt['a'] = None
+    elif mn.startswith('v_ldexp_'):
+        fmt['b'] = None
+    if NAN_MATRIX_FNUZ.match(mn) and sm.get('arch_suffix') != 'gfx950':
+        # rj_arith_mfma.h: unsuffixed FP8/BF8 MFMA/SMFMAC forms use gfx942 FNUZ.
+        fmt = {n: {'fp8': 'fp8n', 'bf8': 'bf8n'}.get(f, f) for n, f in fmt.items()}
+    return [(i, fmt[op[0]]) for i, op in enumerate(ops) if fmt.get(op[0]) in NAN_FORMATS]
+
+
+def nan_pair_facts(info, sm):
+    """The nan_pair plan inputs of an entry, or None without a bit-exact G4 row."""
+    modes = [m for m in NAN_PAIR_MODES if 'candidate' in sm['modes'][str(m)].get('g4', [])]
+    inputs = nan_inputs(info.ops, info.fills, sm)
+    if not modes or not inputs:
+        return None
+    acc = (sm.get('controls') or {}).get('accepted') or {}
+    strict = acc.get('2') if isinstance(acc.get('2'), list) else None
+    ctrl_ok = int(strict[0], 16) if strict else 0
+    fp_ok = int(strict[1], 16) if strict else 0
+    iflags = any(k == 'K_IFLAGS' for _, k, *_ in info.ops)
+    variants = []
+    for cbits, fbits in NAN_VARIANTS:
+        ctrl, fp = sum(1 << b for b in cbits), sum(1 << b for b in fbits)
+        if ctrl & ~ctrl_ok or fp & ~fp_ok or (ctrl and not iflags):
+            continue
+        if 13 in cbits and not NAN_MIX.match(sm['mnemonic']):
+            continue
+        variants.append((ctrl, fp))
+    if len(inputs) == 1:
+        subsets = [inputs]
+    else:
+        subsets = [[x, y] for k, x in enumerate(inputs) for y in inputs[k + 1:]]
+        if len(inputs) > 2:
+            subsets.append(inputs)
+    patterns = [0, 2] if info.wave else [0, 1, 2, 3]
+    return {'modes': modes, 'subsets': subsets, 'variants': variants, 'patterns': patterns}
+
+
+def plan_nan_pair(info):
+    """The nan_pair calls of an entry (module docstring): (category, flags, control, exec,
+    (pattern, subset, operand count)); deterministic, no draws."""
+    f = info.nan_pair
+    if not f:
+        return []
+    full = (1 << info.exec_bits) - 1 if info.has_exec else 0
+    return [('nan_pair', m << 16 | fp, ctrl, full, (p, tuple(sub), len(info.ops)))
+            for m in f['modes'] for sub in f['subsets'] for ctrl, fp in f['variants']
+            for p in f['patterns']]
+
+
+def nan_pair_line(k, flags, ctrl, exec_, nan):
+    """The harness plan line of a nan_pair call: N <index> <flags> <control> <exec> <pattern>
+    then per operand "-" or <format>.<slot> (oracle/gen/gen_vectors.cpp)."""
+    pattern, subset, nop = nan
+    slot = {i: (fmt, s) for s, (i, fmt) in enumerate(subset)}
+    toks = [f'{slot[i][0]}.{slot[i][1]}' if i in slot else '-' for i in range(nop)]
+    return f'N {k} {flags:x} {ctrl:x} {exec_:x} {pattern} ' + ' '.join(toks)
 
 
 # ---------------------------------------------------------------- build and run
