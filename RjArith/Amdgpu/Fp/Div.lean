@@ -42,6 +42,34 @@ def divWrite {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r) (value : Fi
     Vector (Vgpr n) r :=
   Vector.ofFn fun k => Vgpr.mapExec exec old[k] fun i => BitVec.ofNat 32 (value i / 2 ^ (32 * k.val))
 
+/-- `divWrite` evaluating `value` once per lane of EXEC (`divWrite` evaluates it once per VGPR);
+compiled code uses it (`divWrite_csimp`). -/
+def divWriteOnce {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r) (value : Fin n → Nat) :
+    Vector (Vgpr n) r :=
+  let vals : Vector Nat n := Vector.ofFn fun i => if exec[i.val] then value i else 0
+  Vector.ofFn fun k => Vgpr.mapExec exec old[k] fun i => BitVec.ofNat 32 (vals[i] / 2 ^ (32 * k.val))
+
+/-- `divWrite` reads `value` only on the lanes of EXEC. -/
+theorem divWrite_congr {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r)
+    (v w : Fin n → Nat) (h : ∀ i : Fin n, exec[i.val] = true → v i = w i) :
+    divWrite exec old v = divWrite exec old w := by
+  unfold divWrite
+  apply Vector.ext
+  intro k hk
+  simp only [Vector.getElem_ofFn]
+  apply Vector.ext
+  intro i hi
+  simp only [Vgpr.mapExec, Vector.getElem_ofFn]
+  by_cases he : exec[i] = true
+  · simp only [he, ite_true, h ⟨i, hi⟩ he]
+  · simp only [he]; rfl
+
+@[csimp] theorem divWrite_csimp : @divWrite = @divWriteOnce := by
+  funext n r exec old value
+  show divWrite exec old value = divWrite exec old (fun i =>
+    (Vector.ofFn fun i : Fin n => if exec[i.val] then value i else 0)[i])
+  exact divWrite_congr exec old _ _ (fun i h => by simp [h])
+
 /-- Lanes `32h .. 32h + 31` of every VGPR of a Wave64 operand (`d[reg] + half * 32`). -/
 def divHalf {r : Nat} (v : Vector (Vgpr 64) r) (h : Nat) : Vector (Vgpr 32) r := v.map (·.half h)
 
@@ -169,6 +197,21 @@ def divScaleRun {r : Nat} (f : Format) (rdna3 cdna : Bool) (flags : BitVec 64) (
   let lane (i : Fin 32) : Nat × Bool :=
     divisionScale f (divLane a i) (divLane b i) (divLane c i) mode (!rdna3) g (!cdna)
   return (divWrite exec d fun i => (lane i).1, laneMask (fun i => (lane i).2) &&& exec)
+
+/-- `divScaleRun` computing `divisionScale` once per lane (`divScaleRun` evaluates it for the
+value and again for the condition mask); compiled code uses it (`divScaleRun_csimp`). -/
+def divScaleRunOnce {r : Nat} (f : Format) (rdna3 cdna : Bool) (flags : BitVec 64) (g : GuestFp)
+    (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
+    Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
+  let mode ← divScaleControls rdna3 flags g inst
+  if exec == 0 then return (d, 0)
+  let lanes : Vector (Nat × Bool) 32 := Vector.ofFn fun i =>
+    divisionScale f (divLane a i) (divLane b i) (divLane c i) mode (!rdna3) g (!cdna)
+  return (divWrite exec d fun i => lanes[i].1, laneMask (fun i => lanes[i].2) &&& exec)
+
+@[csimp] theorem divScaleRun_csimp : @divScaleRun = @divScaleRunOnce := by
+  funext r f rdna3 cdna flags g exec inst d a b c
+  simp only [divScaleRun, divScaleRunOnce, Fin.getElem_fin, Vector.getElem_ofFn]
 
 /-- `run_wave64<Width, Rdna3, Cdna>`: the controls (an EXEC-0 run), then each half; the
 condition mask is the two halves' masks (zero for an empty EXEC).
@@ -385,6 +428,53 @@ def divFmasScalar {r : Nat} (f : Format) (exec : BitVec 32) (mode : BitVec 64)
     if flushOutput then ieeeFlush f v else v
   let causes := Fin.foldl 32 (fun acc i => if exec.getLsbD i.val then acc ||| (lane i).2 else acc) 0
   (divWrite exec d value, causes)
+
+/-- `divFmasScalar` computing `divisionFmas` once per lane of EXEC (`divFmasScalar` evaluates
+it for the value and again for the causes); compiled code uses it (`divFmasScalar_csimp`). -/
+def divFmasScalarOnce {r : Nat} (f : Format) (exec : BitVec 32) (mode : BitVec 64)
+    (d a b c : Vector (Vgpr 32) r) (condition : BitVec 32) (flushOutput : Bool)
+    (rounding : RoundingMode) (dx10ClampOff quietNaN gradualBeforeOmod : Bool) :
+    Vector (Vgpr 32) r × BitVec 32 :=
+  let lanes : Vector (Nat × BitVec 32) 32 := Vector.ofFn fun i =>
+    if exec.getLsbD i.val then
+      divisionFmas f (divLane a i) (divLane b i) (divLane c i) (condition.getLsbD i.val) mode
+        rounding dx10ClampOff quietNaN flushOutput gradualBeforeOmod
+    else (0, 0)
+  let value (i : Fin 32) : Nat :=
+    let v := lanes[i].1
+    if flushOutput then ieeeFlush f v else v
+  let causes :=
+    Fin.foldl 32 (fun acc i => if exec.getLsbD i.val then acc ||| lanes[i].2 else acc) 0
+  (divWrite exec d value, causes)
+
+/-- Reading per-lane results from a table that agrees with them on the lanes of EXEC changes
+neither the writes nor the folded causes. -/
+theorem divScalar_tabulate {r : Nat} (exec : BitVec 32) (d : Vector (Vgpr 32) r)
+    (lane : Fin 32 → Nat × BitVec 32) (value : Nat → Nat) (lanes : Vector (Nat × BitVec 32) 32)
+    (hl : ∀ i : Fin 32, exec.getLsbD i.val = true → lanes[i] = lane i) :
+    (divWrite exec d (fun i => value (lane i).1),
+      Fin.foldl 32 (fun acc i => if exec.getLsbD i.val then acc ||| (lane i).2 else acc) 0) =
+    (divWrite exec d (fun i => value lanes[i].1),
+      Fin.foldl 32 (fun acc i => if exec.getLsbD i.val then acc ||| lanes[i].2 else acc) 0) := by
+  have hw : divWrite exec d (fun i => value (lane i).1) =
+      divWrite exec d (fun i => value lanes[i].1) :=
+    divWrite_congr exec d _ _ fun i h => by
+      rw [hl i (by simpa [BitVec.getLsbD_eq_getElem] using h)]
+  have hc : (fun acc (i : Fin 32) => if exec.getLsbD i.val then acc ||| (lane i).2 else acc) =
+      (fun acc (i : Fin 32) => if exec.getLsbD i.val then acc ||| lanes[i].2 else acc) := by
+    funext acc i
+    cases h : exec.getLsbD i.val
+    · simp
+    · simp [hl i h]
+  rw [hw, hc]
+
+@[csimp] theorem divFmasScalar_csimp : @divFmasScalar = @divFmasScalarOnce := by
+  funext r f exec mode d a b c condition flushOutput rounding dx10ClampOff quietNaN
+    gradualBeforeOmod
+  exact divScalar_tabulate exec d (fun i => divisionFmas f (divLane a i) (divLane b i)
+    (divLane c i) (condition.getLsbD i.val) mode rounding dx10ClampOff quietNaN flushOutput
+    gradualBeforeOmod) (fun v => if flushOutput then ieeeFlush f v else v) _
+    (fun i h => by simp [h])
 
 /-! ### The Loose path: FP64 FMA and LDEXP entries -/
 
