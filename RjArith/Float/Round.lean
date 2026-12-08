@@ -18,7 +18,10 @@ overflow flags. `RoundOpts` makes every choice explicit:
   thresholds are the FP16 `unboundedExponent` rule; upstream's host-result tests
   (`compatibility_mul_causes`: the delivered `float` below `0x800000`) are `deliveredResult`
   with `underflowNeedsInexact := false`;
-- `flushOutput`: a tiny result becomes a zero of its sign (flags inexact and underflow);
+- `flushOutput`: a tiny result becomes a zero of its sign (flags inexact and underflow); a format
+  without subnormals has no zero and applies `noSubnormalTiny` instead, with underflow per the
+  tininess rule, as without flushing (under `deliveredResult` the delivered smallest normal is not
+  tiny, so flushing raises inexact only);
 - `overflow`: `ieee` gives infinity (or the format's NaN without infinities; the largest finite
   value without either) for nearest rounding and rounding away from zero, and the largest finite
   value otherwise; `saturate` always gives the largest finite value;
@@ -160,17 +163,25 @@ end Format
 
 /-- The result below the smallest normal of a format without subnormals (`noSubnormalTiny`):
 the NaN with invalid, or the smallest normal of sign `neg` with inexact (the exact value is below
-it) and underflow when `tiny`. -/
+it) and underflow when `tiny`. Callers pass `tiny` from the tininess rule applied to that
+delivered value: it is not tiny under `deliveredResult` (`tinyUnderflow`). -/
 def roundTiny (f : Format) (o : RoundOpts) (neg : Bool) (tiny : Bool) : Rounded f :=
   match o.noSubnormalTiny with
   | .nan => ⟨f.nanBits neg, { invalid := true }⟩
   | .smallest => ⟨f.encode neg 0, { inexact := true, underflow := tiny }⟩
 
+/-- Whether delivering the smallest normal in place of a value below it (`roundTiny`) raises
+underflow: not under `deliveredResult`, whose test is the delivered value, a normal. Upstream
+never rounds to a format without subnormals (its only one, the E8M0 scale, is decoded but never
+produced at the pin), so this is the layer's own rule, applied alike to zeros and to flushed and
+unflushed tiny values. -/
+def tinyUnderflow (o : RoundOpts) : Bool := o.tininess != .deliveredResult
+
 /-- `round` for values that the format's sign can carry (see `round`). -/
 def roundSigned (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
   if x.sig = 0 then
     if f.subnormals then ⟨f.zeroBits x.neg, {}⟩
-    else roundTiny f o x.neg (o.tininess != .deliveredResult)
+    else roundTiny f o x.neg (tinyUnderflow o)
   else
     -- Rounded to the format's precision with an unbounded exponent range.
     let qU : Int := x.top - 1 - f.manBits
@@ -190,10 +201,11 @@ def roundSigned (f : Format) (o : RoundOpts) (x : Exact) : Rounded f :=
         | .deliveredResult => tinyDelivered
       if o.flushOutput && tiny then
         if f.subnormals then ⟨f.zeroBits x.neg, { inexact := true, underflow := true }⟩
-        else roundTiny f o x.neg true
+        -- No zero to flush to: the same delivered value, and flags, as without flushing.
+        else roundTiny f o x.neg (tinyUnderflow o)
       else if !f.subnormals && tinyDelivered then
         -- Without subnormals the delivered value cannot be below the smallest normal.
-        roundTiny f o x.neg (tiny && o.tininess != .deliveredResult)
+        roundTiny f o x.neg (tiny && tinyUnderflow o)
       else
         let status := { inexact, underflow := tiny && (inexact || !o.underflowNeedsInexact) }
         if m = 0 then ⟨f.zeroBits x.neg, status⟩
@@ -312,6 +324,12 @@ theorem round_e8m0 :
     (round .e8m0 {} (.zero false)).status = { invalid := true } ∧
     (round .e8m0 { noSubnormalTiny := .smallest, flushOutput := true, tininess := .beforeRounding }
       ⟨false, 3, -129⟩).status = { inexact := true, underflow := true } ∧
+    (round .e8m0 { noSubnormalTiny := .smallest, flushOutput := true, tininess := .deliveredResult }
+      (.pow2 (-129))).bits = 0x00 ∧
+    (round .e8m0 { noSubnormalTiny := .smallest, flushOutput := true, tininess := .deliveredResult }
+      (.pow2 (-129))).status = { inexact := true } ∧
+    (round .e8m0 { noSubnormalTiny := .smallest, flushOutput := true } (.pow2 (-129))).status =
+      { inexact := true, underflow := true } ∧
     (round .e8m0 {} (.pow2 3 true)).bits = 0xff ∧
     (round .e8m0 {} (.pow2 3 true)).status = { invalid := true } ∧
     (round .e8m0 { unsignedNegative := .magnitude } (.pow2 3 true)).bits = 0x82 ∧

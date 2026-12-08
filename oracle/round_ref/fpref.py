@@ -98,7 +98,9 @@ def round_ref(f, neg, v, mode, tin, flush, sat, need_inexact, neg_rule='nan', ti
   tiny = {'before': tb, 'unbounded': tu, 'after': td}[tin]
   if flush and tiny:
     if f['sub']: return zero_bits(f, neg), INX | UNF
-    return tiny_ref(f, neg, True, tiny_rule)
+    # No zero to flush to: the delivered smallest normal is not tiny under 'after' (Round.lean
+    # tinyUnderflow), as without flushing.
+    return tiny_ref(f, neg, tin != 'after', tiny_rule)
   if not f['sub'] and td:
     return tiny_ref(f, neg, tiny and tin != 'after', tiny_rule)
   inexact = rd != v
