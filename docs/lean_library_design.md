@@ -357,7 +357,12 @@ decodes it (`extend8`, an FP decoder).
   Block>`: dense 8-bit WMMA is `perWord = 4, block = 16`, dense 16-bit `2, 8`
   (`gfx1250_half_index`), sparse B `K / 4`, compressed A `K / 8`), `gfx1250Output` (32-bit C/D)
   and its inverse, `gfx1250PackedOutput` (packed 16-bit C/D), `gfx1250SparseSelected` (2:4
-  metadata of compressed position `t`).
+  metadata of compressed position `t`). FP forms: `gfx1250F32Input` (FP32 A/B),
+  `gfx1250PackedOutputPair` (packed 16-bit C/D by row pair), the mixed-format layouts of
+  `src/wmma/gfx1250_mixed.h` (`gfx1250MixedInput`, `gfx1250MixedPiece`, `gfx1250MixedOutput`,
+  M 16 or 32) with `readPacked` (`matrix_read_packed`) and `matrixFormatBits`, the scale operand
+  byte `gfx1250ScaleField`, and the gfx1251 FP64 register pairs `gfx1251F64Input`/
+  `gfx1251F64Output` (`src/common/dense_f64.h`), each output with its bijection lemma.
 - **gfx11/gfx12 WMMA (`src/wmma/layout.h`).** `wmmaHalfInput`, `wmmaHalfOutput`, `wmmaGfx12W32K`,
   `wmmaGfx12PackedLocal`, `wmmaGfx12IntegerStageK`.
 - **gfx12 SWMMAC (`src/wmma/sparse_layout.h`).** `SwmmacIndex.bankBits`/`mask`/`shift`,
@@ -372,10 +377,14 @@ A layout fixes where an element is, never the order in which a kernel combines e
 accumulation order and grouping (the gfx942-exact even/odd grouping, `sparse_float_row`'s order,
 the two CLAMP stages of gfx12 integer SWMMAC) stay in the kernels.
 
+The element decoders are not layouts and sit with the kernels: FP8/BF8 (`fp8ToF32`), FP6/BF6/FP4
+(`matrixDecodeSubbyte`, `matrixDecode`, `src/mfma/mixed_formats.h`) in
+`RjArith/Amdgpu/Matrix/Accumulate.lean`; the gfx1250 scale decoders (`decodeScale`: E8M0, E5M3,
+E4M3) and the FP64 pair read (`f64Read`) in `RjArith/Amdgpu/Matrix/Wmma1250.lean`.
+
 Not covered yet (FP units add them beside the existing definitions): the gfx950 FP32 MFMA lane
-rules (`a_lane_f32_gfx950`, `b_lane_perm_gfx950`), 64-bit elements spread over two VGPRs (MFMA
-F64, gfx1251 WMMA F64), the gfx1250 mixed-format layouts (`src/wmma/gfx1250_mixed.h`), FP8/FP6/FP4
-decoders, scale operands, and `mfma_clamp_overflow`.
+rules (`a_lane_f32_gfx950`, `b_lane_perm_gfx950`), MFMA F64's 64-bit elements spread over two
+VGPRs, and `mfma_clamp_overflow`.
 
 The integer kernels state each output element over logical matrices (`MatrixI8.aElem`/`bElem`):
 `matrixI8Kernel_wrap` (`D[i][j] = C[i][j] + Σ_k A[i][k] * B[k][j]` modulo 2^32 for any output
