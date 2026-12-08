@@ -14,6 +14,9 @@ import RjArith.Int.Boolean
 import RjArith.Int.Shift
 import RjArith.Int.BitCount
 import RjArith.Int.Bitfield
+import RjArith.Matrix.Layout
+import RjArith.Int.Dot
+import RjArith.Int.MatrixI8
 import RjArith.Api.Integer
 import RjArith.Api.IntegerBits
 import RjArith.Int.Compare
@@ -59,4 +62,5 @@ import RjArith.Scalar.Exec
 import RjArith.Scalar.Pack
 import RjArith.Scalar.GuestMode
 import RjArith.Api.ScalarInt
+import RjArith.Api.IntegerMatrix
 import RjArith.Api.Registry

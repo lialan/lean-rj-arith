@@ -282,6 +282,75 @@ sixth of them need the stand-in runs).
   `v_add_co_u32` after VGPR D); it matters only when outputs alias, and V1
   confirmed every recorded aliasing case against a re-execution.
 
+## Matrix layouts
+
+`RjArith/Matrix/Layout.lean` (namespace `RjArith.Matrix`) holds every register layout of the
+matrix entry points that does not depend on the element format, so the integer kernels
+(`RjArith/Int/MatrixI8.lean`, `RjArith/Int/Dot.lean`) and the FP MFMA/WMMA/SWMMAC units use the
+same definitions. A layout maps logical coordinates to storage; the kernel reads the element and
+decodes it (`extend8`, an FP decoder).
+
+- **Addressing.** `Word` (VGPR, lane; upstream `MfmaWord`), `Field` (VGPR, lane, bit offset;
+  `SparseField`), `word v w` (total: zero outside the operand), `Field.read` (the field and the
+  bits above it) and `Field.bits v width`. Upstream decoders flatten operands as
+  `(elem / PerWord * Lanes + lane) * PerWord + elem % PerWord`: `flatIndex lanes perWord lane elem`
+  builds that index and `Field.ofFlat lanes perWord i` decodes it (`p[i / (PerWord * Lanes)][i /
+  PerWord % Lanes] >> (32 / PerWord * (i % PerWord))`); `Field.ofFlat_flatIndex` relates them.
+- **Outputs as bijections.** Upstream kernels store element `x` at `loc x` in a loop over the
+  logical elements. Lean kernels compute each output word from its own coordinates instead:
+  `gather regs lanes coord f` is the operand whose word `w` is `f (coord w)`. For a
+  `Bijection regs lanes inRange loc coord` (loc lands in the operand, `coord` inverts it both
+  ways) the two are equal, and `word_gather` gives the per-element statement
+  `word (gather … f) (loc x) = f x`. Bijections are checked per shape by `decide +kernel` over all
+  words and elements (`Bijection.ofTriples`, `Bijection.ofPairs`): `mfmaOutput_bijection_<M>_<B>`
+  for the five signed-byte MFMA output shapes, `gfx1250Output_bijection`,
+  `swmmacDest_bijection_32`/`_64`. A new shape adds one such lemma.
+- **Tables.** Kernels decode each operand once (`tabulate2`/`tabulate3`) and read it with
+  `Tab2.get`/`Tab3.get`, which fall back to the decoding function outside the table, so
+  `Tab3.get_tabulate : Tab3.get (tabulate3 a b c f) f = f` removes tables from proofs. Tables must
+  be `let`-bound data: a function that returns a closure over a table it builds itself (a
+  "memo" combinator) is eta-expanded by the compiler and rebuilds the table on every call (733 ms
+  instead of 1 ms for one 32x32x4_2b call).
+- **CDNA dense MFMA (Wave64, `src/mfma/layout.h`).** `MfmaShape` (`m`, `k`, `batch`) with
+  `multirows`, `blocksPerReg`, `perLane`, `outRegs`; `mfmaOutput` and its inverse
+  `mfmaOutputCoord`; `mfmaSourceLane`/`mfmaSourceLocal`/`mfmaInputIndex` (`mfma_input_index`) for
+  A and B; lane controls `mfmaASourceLane` (`rj_arith_mfma_a_source_lane`: CBSZ, ABID and the
+  broadcast group width), `mfmaALane`, `mfmaBLane` (BLGP) and `mfmaPermuteInput`. Per target,
+  `MfmaArch.aBlockLanes` gives the A broadcast group width of the signed-byte bindings (gfx908 full
+  wave; gfx90a `M`-lane blocks on every shape; gfx942/gfx950 `M`-lane blocks on batched shapes,
+  full wave on single-batch ones) and `MfmaArch.laneControls` whether CBSZ/ABID/BLGP apply at all
+  (not on gfx950 single-batch forms). FP bindings pass their own `ABlockLanes` template argument;
+  the table documents the integer bindings and the header text, it does not decide FP behaviour.
+- **CDNA sparse SMFMAC (`src/mfma/sparse_layout.h`).** `SmfmacLayout` (CDNA3/CDNA4 × 16-bit/8-bit),
+  `smfmacSparseLoc` (compressed A element and selector nibble), `smfmacDenseLoc` (dense B) and the
+  ABID metadata-set selection `smfmacIndexShift setBits controls` (`set_bits = M * K / 64`); the
+  integer forms' own expression is `smfmacIntegerIndexShift` (`smfmacIndexShift_integer`).
+- **gfx1250 (Wave32).** `gfx1250Input perWord block index k` (`swmmac1250_input_index<Bits,
+  Block>`: dense 8-bit WMMA is `perWord = 4, block = 16`, dense 16-bit `2, 8`
+  (`gfx1250_half_index`), sparse B `K / 4`, compressed A `K / 8`), `gfx1250Output` (32-bit C/D)
+  and its inverse, `gfx1250PackedOutput` (packed 16-bit C/D), `gfx1250SparseSelected` (2:4
+  metadata of compressed position `t`).
+- **gfx11/gfx12 WMMA (`src/wmma/layout.h`).** `wmmaHalfInput`, `wmmaHalfOutput`, `wmmaGfx12W32K`,
+  `wmmaGfx12PackedLocal`, `wmmaGfx12IntegerStageK`.
+- **gfx12 SWMMAC (`src/wmma/sparse_layout.h`).** `SwmmacIndex.bankBits`/`mask`/`shift`,
+  `swmmacAField`, `swmmacIndexSlot`, `swmmacSelectedK`, `swmmacBField` (8- and 16-bit),
+  `swmmac4Position`, `swmmac4IndexSlot`, `swmmac4AField`, `swmmac4BField` (4-bit), and the
+  destination `swmmacDest` (Wave64 32-lane sections), which equals the gfx12 32-bit
+  `wmmaHalfOutput` (`swmmacDest_eq_wmmaHalfOutput`).
+- **Controls.** `mfmaCbszMask`, `mfmaAbidShift`, `mfmaBlgpShift`, `wmmaSignedA`, `wmmaSignedB`,
+  `wmmaClamp`, `swmmacIndexKey1`/`2` and `matrixIgnoredFpFlags` (`kMatrixIgnoredFpFlags`).
+
+Not here yet, because no integer entry reaches them: the gfx1250 mixed-format layouts
+(`src/wmma/gfx1250_mixed.h`), FP8 WMMA decoders, scale operands, and `mfma_clamp_overflow`; FP units
+add them beside the existing definitions.
+
+The integer kernels state each output element over logical matrices (`MatrixI8.aElem`/`bElem`):
+`matrixI8Kernel_wrap` (`D[i][j] = C[i][j] + Σ_k A[i][k] * B[k][j]` modulo 2^32 for any output
+bijection), `matrixI8Elem_sat` (saturated once) and `matrixI8Elem_perPass` (gfx950, per
+16-element K pass); for whole calls `mfmaI8_gfx908_32x32x8_wrap` and `mfmaI8_wmma_wrap`; sparse
+`sparseI8Kernel_word`/`sparseI8Elem_wrap` and gfx12 `swmmacKernel_word`/`swmmacElem_wrap`; DOT
+lanes `dotLane_wrap` and `dotLane_clamp_signed`.
+
 ## Semantics modes
 
 - Mirrors take the raw `flags` and reproduce the upstream validation order;
