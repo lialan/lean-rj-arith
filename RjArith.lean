@@ -82,5 +82,8 @@ import RjArith.Scalar.Round
 import RjArith.Scalar.Fp
 import RjArith.Scalar.Fma
 import RjArith.Scalar.Convert
+import RjArith.Scalar.UnaryTables
+import RjArith.Scalar.UnaryModels
+import RjArith.Scalar.Pseudo
 import RjArith.Api.ScalarFp
 import RjArith.Api.Registry

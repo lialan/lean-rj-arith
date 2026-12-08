@@ -6,7 +6,9 @@ docs/SPEC.md section 5, requirement 3: a lookup table of the core library is all
 copied verbatim from upstream, with a check that regenerates or hashes it from the pinned source.
 Each entry of TABLES names a Lean definition (file, `def` name) whose value is one literal list
 (`#v[...]` or `[...]`) of integers, and the upstream C array (file relative to RJ_DIR, array name)
-it copies; the integer literals of both, in order, must be equal.
+it copies; the integer literals of both, in order, must be equal. A multidimensional C array or
+an array of structures compares in C element order (nested braces flattened); C comments are
+ignored.
 
 Usage: check_lean_tables.py RJ_DIR [--root REPO]
   RJ_DIR  emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -20,7 +22,19 @@ import sys
 TABLES = [
     ('RjArith/Lane/ScreenPartition.lean', 'screenPartitionTable',
      'lib/arith/src/register/screen_partition.cpp', 'screen_partition_table'),
-]
+] + [('RjArith/Scalar/UnaryTables.lean', lean, 'lib/arith/src/math/' + c_file, c)
+     for lean, c_file, c in [
+         ('rcpCoefficients', 'rcp_model.h', 'rcp_coefficients'),
+         ('rcpCorrectionOffsets', 'rcp_model.h', 'kAmdgpuRcpCorrectionOffsets'),
+         ('rcpCorrections', 'rcp_model.h', 'kAmdgpuRcpCorrections'),
+         ('rsqCoefficients', 'rsq_model.h', 'coefficients'),
+         ('rsqCorrectionOffsets', 'rsq_model.h', 'kAmdgpuRsqCorrectionOffsets'),
+         ('rsqCorrections', 'rsq_model.h', 'kAmdgpuRsqCorrections'),
+         ('sqrtCoefficients', 'sqrt_model.h', 'coefficients'),
+         ('sqrtCorrections', 'sqrt_model.h', 'corrections'),
+         ('expCoefficients', 'exp_model.h', 'coefficients'),
+         ('logCoefficients', 'log_model.h', 'coefficients'),
+     ]]
 
 INT = re.compile(r'0[xX][0-9a-fA-F]+|[0-9]+')
 
@@ -39,12 +53,17 @@ def lean_table(path, name):
 
 
 def c_table(path, name):
-    text = open(path).read()
-    m = re.search(re.escape(name) + r'\s*\[[^\]]*\]\s*=\s*\{', text)
+    text = re.sub(r'//[^\n]*|/\*.*?\*/', '', open(path).read(), flags=re.S)
+    m = re.search(re.escape(name) + r'\s*(\[[^\]]*\]\s*)+=\s*\{', text)
     if not m:
         raise ValueError(f'{path}: no array {name}')
-    end = text.index('}', m.end())
-    return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', text[m.end():end]))
+    end, depth = m.end(), 1
+    while depth:
+        if end == len(text):
+            raise ValueError(f'{path}: unterminated array {name}')
+        depth += {'{': 1, '}': -1}.get(text[end], 0)
+        end += 1
+    return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', text[m.end():end - 1]))
 
 
 def main(argv):

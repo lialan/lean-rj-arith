@@ -4,6 +4,7 @@ import RjArith.Scalar.Fp
 import RjArith.Scalar.Fma
 import RjArith.Scalar.Round
 import RjArith.Scalar.Convert
+import RjArith.Scalar.Pseudo
 
 /-!
 # Scalar FP entry points (`rj_arith_scalar.h`)
@@ -1623,6 +1624,146 @@ def rj_arith_s_cvt_pk_rtz_f16_f32_gfx1150 : Mirror := fun f => do
     (← f.word "b" 32) status
   return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 r.1, .status "fp_status" r.2]
 
+/-- `V_S_EXP_F32`: `Pseudo.entry .exp`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:216-229 @ e74d2436 -/
+def rj_arith_v_s_exp_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .exp false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 d, .status "excp_flag_user" status]
+
+/-- `V_S_EXP_F16`: `Pseudo.entry .exp`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:234-247 @ e74d2436 -/
+def rj_arith_v_s_exp_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .exp true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_LOG_F32`: `Pseudo.entry .log`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:252-265 @ e74d2436 -/
+def rj_arith_v_s_log_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .log false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 d, .status "excp_flag_user" status]
+
+/-- `V_S_LOG_F16`: `Pseudo.entry .log`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:270-283 @ e74d2436 -/
+def rj_arith_v_s_log_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .log true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_RCP_F32`: `Pseudo.entry .rcp`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:288-301 @ e74d2436 -/
+def rj_arith_v_s_rcp_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .rcp false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 d, .status "excp_flag_user" status]
+
+/-- `V_S_RCP_F16`: `Pseudo.entry .rcp`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:306-319 @ e74d2436 -/
+def rj_arith_v_s_rcp_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .rcp true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_RSQ_F32`: `Pseudo.entry .rsq`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:324-337 @ e74d2436 -/
+def rj_arith_v_s_rsq_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .rsq false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 d, .status "excp_flag_user" status]
+
+/-- `V_S_RSQ_F16`: `Pseudo.entry .rsq`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:342-355 @ e74d2436 -/
+def rj_arith_v_s_rsq_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .rsq true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_SQRT_F32`: `Pseudo.entry .sqrt`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:360-373 @ e74d2436 -/
+def rj_arith_v_s_sqrt_f32 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .sqrt false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f32 d, .status "excp_flag_user" status]
+
+/-- `V_S_SQRT_F16`: `Pseudo.entry .sqrt`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:378-391 @ e74d2436 -/
+def rj_arith_v_s_sqrt_f16 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entry .sqrt true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_EXP_F16`, gfx1250: `Pseudo.entryGfx1250 .exp`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:394-397 @ e74d2436 -/
+def rj_arith_v_s_exp_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .exp true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_EXP_F32`, gfx1250: `Pseudo.entryGfx1250 .exp`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:400-403 @ e74d2436 -/
+def rj_arith_v_s_exp_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .exp false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f32 d, .status "excp_flag_user" status]
+
+/-- `V_S_LOG_F16`, gfx1250: `Pseudo.entryGfx1250 .log`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:406-409 @ e74d2436 -/
+def rj_arith_v_s_log_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .log true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_LOG_F32`, gfx1250: `Pseudo.entryGfx1250 .log`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:412-415 @ e74d2436 -/
+def rj_arith_v_s_log_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .log false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f32 d, .status "excp_flag_user" status]
+
+/-- `V_S_RCP_F16`, gfx1250: `Pseudo.entryGfx1250 .rcp`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:418-421 @ e74d2436 -/
+def rj_arith_v_s_rcp_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .rcp true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_RCP_F32`, gfx1250: `Pseudo.entryGfx1250 .rcp`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:424-427 @ e74d2436 -/
+def rj_arith_v_s_rcp_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .rcp false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f32 d, .status "excp_flag_user" status]
+
+/-- `V_S_RSQ_F16`, gfx1250: `Pseudo.entryGfx1250 .rsq`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:430-433 @ e74d2436 -/
+def rj_arith_v_s_rsq_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .rsq true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_RSQ_F32`, gfx1250: `Pseudo.entryGfx1250 .rsq`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:436-439 @ e74d2436 -/
+def rj_arith_v_s_rsq_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .rsq false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f32 d, .status "excp_flag_user" status]
+
+/-- `V_S_SQRT_F16`, gfx1250: `Pseudo.entryGfx1250 .sqrt`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:442-445 @ e74d2436 -/
+def rj_arith_v_s_sqrt_f16_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .sqrt true f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f16 d, .status "excp_flag_user" status]
+
+/-- `V_S_SQRT_F32`, gfx1250: `Pseudo.entryGfx1250 .sqrt`; `excp_flag_user` is never written.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:448-451 @ e74d2436 -/
+def rj_arith_v_s_sqrt_f32_gfx1250 : Mirror := fun f => do
+  let status ← f.word "excp_flag_user" 32
+  let d ← Pseudo.entryGfx1250 .sqrt false f.flags (← f.instructionFlags) (← f.word "a" 32)
+  return Scalar.out [ScalarFp.fpOut f.flags [0, 1] .f32 d, .status "excp_flag_user" status]
+
 namespace ScalarFp
 
 /-- The scalar FP registry: every translated entry point of `src/scalar/scalar_compare.cpp`,
@@ -1685,7 +1826,13 @@ def registry : List (String × Mirror) :=
     rj_arith_s_cvt_pk_rtz_f16_f32_gfx1250, rj_arith_s_cvt_f32_i32_gfx1150,
     rj_arith_s_cvt_f32_u32_gfx1150, rj_arith_s_cvt_i32_f32_gfx1150, rj_arith_s_cvt_u32_f32_gfx1150,
     rj_arith_s_cvt_f16_f32_gfx1150, rj_arith_s_cvt_f32_f16_gfx1150,
-    rj_arith_s_cvt_hi_f32_f16_gfx1150, rj_arith_s_cvt_pk_rtz_f16_f32_gfx1150]
+    rj_arith_s_cvt_hi_f32_f16_gfx1150, rj_arith_s_cvt_pk_rtz_f16_f32_gfx1150, rj_arith_v_s_exp_f32,
+    rj_arith_v_s_exp_f16, rj_arith_v_s_log_f32, rj_arith_v_s_log_f16, rj_arith_v_s_rcp_f32,
+    rj_arith_v_s_rcp_f16, rj_arith_v_s_rsq_f32, rj_arith_v_s_rsq_f16, rj_arith_v_s_sqrt_f32,
+    rj_arith_v_s_sqrt_f16, rj_arith_v_s_exp_f16_gfx1250, rj_arith_v_s_exp_f32_gfx1250,
+    rj_arith_v_s_log_f16_gfx1250, rj_arith_v_s_log_f32_gfx1250, rj_arith_v_s_rcp_f16_gfx1250,
+    rj_arith_v_s_rcp_f32_gfx1250, rj_arith_v_s_rsq_f16_gfx1250, rj_arith_v_s_rsq_f32_gfx1250,
+    rj_arith_v_s_sqrt_f16_gfx1250, rj_arith_v_s_sqrt_f32_gfx1250]
 
 end ScalarFp
 
