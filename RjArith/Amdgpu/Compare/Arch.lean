@@ -79,11 +79,13 @@ def signalingClamp {m : Nat} (constant : Bool) (flags mode : BitVec 64)
   let flags := resolveCompatibility flags semStrict
   validateSemantics flags
   if reporting && !constant then throw .unsupportedFpStatus
-  let flags := if reporting then (flags &&& ~~~semanticsMask) ||| semStrict else flags
-  let result ← numeric flags
-  if !signal then return (result, 0)
-  let nans ← unordered flags
-  return (result, if nans != 0 then exceptionInvalid else 0)
+  else
+    let flags := if reporting then (flags &&& ~~~semanticsMask) ||| semStrict else flags
+    let result ← numeric flags
+    if !signal then return (result, 0)
+    else
+      let nans ← unordered flags
+      return (result, if nans != 0 then exceptionInvalid else 0)
 
 /-- A gfx908/gfx10 Wave32 compare of predicate `p`: `signalingClamp` over the unsuffixed
 comparators (`constant` for the gfx10 F and T forms).
@@ -166,8 +168,8 @@ def compareGfx1150 {m : Nat} (flags mode : BitVec 64) (exec : BitVec m)
   if flags &&& semanticsMask == semCompatibility && flags &&& fpDx10ClampOff != 0 then
     let flags := (flags &&& ~~~(fpDx10ClampOff ||| semanticsMask)) ||| semStrict
     let result ← numeric flags
-    let invalid ← if exec == 0 then pure 0
-      else if mode &&& aluClamp != 0 then unordered flags else signalingNans flags
+    let invalid ← (if exec == 0 then pure 0
+      else if mode &&& aluClamp != 0 then unordered flags else signalingNans flags)
     return (result, if invalid != 0 then exceptionInvalid else 0)
   else
     return (← numeric (flags &&& ~~~fpDx10ClampOff), 0)
@@ -241,7 +243,7 @@ def constantGfx950 {m : Nat} (flags : BitVec 64) (numeric : BitVec 64 → Except
   if reportsFpStatus flags then
     let d ← numeric (withoutFpStatus flags)
     return (d, causes flags)
-  return (← numeric flags, 0)
+  else return (← numeric flags, 0)
 
 /-- A gfx950 Wave32 F (`value = false`) or T compare: `constantGfx950` over the unsuffixed
 floating constant compare and `constantCausesWave32`.
@@ -257,5 +259,228 @@ def constantGfx950Wave64 (value : Bool) (w : Width) (flags mode exec : BitVec 64
     (a b : Vector (Vgpr 64) w.words) : Except RjError (BitVec 64 × BitVec 32) :=
   constantGfx950 flags (constantEntryWave64 value w true · mode exec)
     (constantCausesWave64 w · mode exec a b)
+
+/-! ## Lemmas -/
+
+/-- The unsuffixed comparators set only EXEC lanes (CMPX never adds lanes). -/
+theorem numericWave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32)
+    (h : numericWave32 w p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
+  cases p
+  case alwaysFalse | alwaysTrue =>
+    simp only [numericWave32, constantEntryWave32] at h
+    obtain ⟨_, _, h⟩ := bind_eq_ok h
+    exact constantCompareWave32_le_exec _ _ _ _ _ _ _ h
+  all_goals exact compareEntryWave32_le_exec _ _ _ _ _ _ _ _ h
+
+/-- The Wave64 unsuffixed comparators set only EXEC lanes. -/
+theorem numericWave64_le_exec (w : Width) (p : ComparePredicate) (flags mode exec : BitVec 64)
+    (a b : Vector (Vgpr 64) w.words) (r : BitVec 64)
+    (h : numericWave64 w p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
+  cases p
+  case alwaysFalse | alwaysTrue =>
+    simp only [numericWave64, constantEntryWave64] at h
+    obtain ⟨_, _, h⟩ := bind_eq_ok h
+    exact constantCompareWave64_le_exec _ _ _ _ _ _ _ h
+  all_goals exact compareEntryWave64_le_exec _ _ _ _ _ _ _ _ h
+
+/-- `signalingClamp` returns a mask of `numeric`, so it stays within EXEC when `numeric` does. -/
+theorem signalingClamp_le_exec {m : Nat} (constant : Bool) (flags mode : BitVec 64)
+    (exec : BitVec m) (numeric unordered : BitVec 64 → Except RjError (BitVec m))
+    (hn : ∀ fl d, numeric fl = .ok d → d &&& ~~~exec = 0) (r : BitVec m × BitVec 32)
+    (h : signalingClamp constant flags mode numeric unordered = .ok r) : r.1 &&& ~~~exec = 0 := by
+  unfold signalingClamp at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  split at h
+  · cases h
+  · obtain ⟨d, hd, h⟩ := bind_eq_ok h
+    have := hn _ _ hd
+    split at h
+    · cases h
+      exact this
+    · obtain ⟨_, _, h⟩ := bind_eq_ok h
+      cases h
+      exact this
+
+/-- gfx908/gfx10 report at most INVALID, and only with CLAMP. -/
+theorem signalingClamp_causes {m : Nat} (constant : Bool) (flags mode : BitVec 64)
+    (numeric unordered : BitVec 64 → Except RjError (BitVec m)) (r : BitVec m × BitVec 32)
+    (h : signalingClamp constant flags mode numeric unordered = .ok r) :
+    r.2 = 0 ∨ (r.2 = exceptionInvalid ∧ mode &&& aluClamp ≠ 0) := by
+  unfold signalingClamp at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  split at h
+  · cases h
+  · obtain ⟨_, _, h⟩ := bind_eq_ok h
+    split at h
+    · cases h
+      exact .inl rfl
+    · rename_i hs
+      obtain ⟨_, _, h⟩ := bind_eq_ok h
+      cases h
+      split
+      · refine .inr ⟨rfl, ?_⟩
+        simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, bne_iff_ne] at hs
+        exact hs.2
+      · exact .inl rfl
+
+/-- gfx908/gfx10 Wave32 CMPX: the replacement EXEC is a subset of EXEC. -/
+theorem signalingClampWave32_le_exec (constant : Bool) (w : Width) (p : ComparePredicate)
+    (flags mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words)
+    (r : BitVec 32 × BitVec 32) (h : signalingClampWave32 constant w p flags mode exec a b = .ok r) :
+    r.1 &&& ~~~exec = 0 :=
+  signalingClamp_le_exec _ _ _ _ _ _ (fun _ _ hd => numericWave32_le_exec _ _ _ _ _ _ _ _ hd) _ h
+
+/-- gfx908/gfx10 Wave64 CMPX: the replacement EXEC is a subset of EXEC. -/
+theorem signalingClampWave64_le_exec (constant : Bool) (w : Width) (p : ComparePredicate)
+    (flags mode exec : BitVec 64) (a b : Vector (Vgpr 64) w.words) (r : BitVec 64 × BitVec 32)
+    (h : signalingClampWave64 constant w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 :=
+  signalingClamp_le_exec _ _ _ _ _ _ (fun _ _ hd => numericWave64_le_exec _ _ _ _ _ _ _ _ hd) _ h
+
+/-- `compareGfx1150` returns a mask of `numeric`, so it stays within EXEC when `numeric` does. -/
+theorem compareGfx1150_le_exec {m : Nat} (flags mode : BitVec 64) (exec : BitVec m)
+    (numeric unordered signalingNans : BitVec 64 → Except RjError (BitVec m))
+    (hn : ∀ fl d, numeric fl = .ok d → d &&& ~~~exec = 0) (r : BitVec m × BitVec 32)
+    (h : compareGfx1150 flags mode exec numeric unordered signalingNans = .ok r) :
+    r.1 &&& ~~~exec = 0 := by
+  unfold compareGfx1150 at h
+  split at h
+  · obtain ⟨d, hd, h⟩ := bind_eq_ok h
+    obtain ⟨_, _, h⟩ := bind_eq_ok h
+    cases h
+    exact hn _ _ hd
+  · obtain ⟨d, hd, h⟩ := bind_eq_ok h
+    cases h
+    exact hn _ _ hd
+
+/-- gfx1150 reports at most INVALID, and only in Compatibility with `DX10_CLAMP_OFF`. -/
+theorem compareGfx1150_causes {m : Nat} (flags mode : BitVec 64) (exec : BitVec m)
+    (numeric unordered signalingNans : BitVec 64 → Except RjError (BitVec m))
+    (r : BitVec m × BitVec 32)
+    (h : compareGfx1150 flags mode exec numeric unordered signalingNans = .ok r) :
+    r.2 = 0 ∨ (r.2 = exceptionInvalid ∧ flags &&& semanticsMask = semCompatibility ∧
+      flags &&& fpDx10ClampOff ≠ 0) := by
+  unfold compareGfx1150 at h
+  split at h
+  · rename_i hc
+    obtain ⟨_, _, h⟩ := bind_eq_ok h
+    obtain ⟨_, _, h⟩ := bind_eq_ok h
+    cases h
+    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hc
+    split
+    · exact .inr ⟨rfl, hc⟩
+    · exact .inl rfl
+  · obtain ⟨_, _, h⟩ := bind_eq_ok h
+    cases h
+    exact .inl rfl
+
+/-- gfx1150 Wave32 CMPX: the replacement EXEC is a subset of EXEC. -/
+theorem compareGfx1150Wave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32 × BitVec 32)
+    (h : compareGfx1150Wave32 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 :=
+  compareGfx1150_le_exec _ _ _ _ _ _ (fun _ _ hd => numericWave32_le_exec _ _ _ _ _ _ _ _ hd) _ h
+
+/-- gfx1150 Wave64 CMPX: the replacement EXEC is a subset of EXEC. -/
+theorem compareGfx1150Wave64_le_exec (w : Width) (p : ComparePredicate)
+    (flags mode exec : BitVec 64) (a b : Vector (Vgpr 64) w.words) (r : BitVec 64 × BitVec 32)
+    (h : compareGfx1150Wave64 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 :=
+  compareGfx1150_le_exec _ _ _ _ _ _ (fun _ _ hd => numericWave64_le_exec _ _ _ _ _ _ _ _ hd) _ h
+
+/-- Strict with FP status removed never reports. -/
+theorem reportsFpStatus_withoutFpStatus (x : BitVec 64) :
+    reportsFpStatus (withoutFpStatus x) = false := by
+  unfold withoutFpStatus
+  split
+  · simp only [reportsFpStatus, semanticsMask, semStrict, semStrictWithFpStatus]
+    bv_decide
+  · rename_i h
+    simpa using h
+
+/-- Removing FP status does not produce Compatibility. -/
+theorem withoutFpStatus_ne_compat (x : BitVec 64) (h : x &&& semanticsMask ≠ semCompatibility) :
+    withoutFpStatus x &&& semanticsMask ≠ semCompatibility := by
+  unfold withoutFpStatus
+  split
+  · simp only [semanticsMask, semStrict, semCompatibility]
+    bv_decide
+  · exact h
+
+/-- `resolve_gfx950_flags` never leaves Compatibility. -/
+theorem gfx950Flags_ne_compat (flags : BitVec 64) :
+    gfx950Flags flags &&& semanticsMask ≠ semCompatibility := by
+  have h := resolveCompatibility_ne_compat (flags &&& ~~~fpDx10ClampOff) semStrictWithFpStatus
+    (by decide) (by decide)
+  unfold gfx950Flags
+  split
+  · exact h
+  · exact withoutFpStatus_ne_compat _ h
+
+/-- Without `DX10_CLAMP_OFF` (guest `MODE.DX10_CLAMP == 1`) gfx950 never reports FP status. -/
+theorem gfx950Flags_quiet (flags : BitVec 64) (h : flags &&& fpDx10ClampOff = 0) :
+    reportsFpStatus (gfx950Flags flags) = false := by
+  unfold gfx950Flags
+  split
+  · rename_i hd
+    simp [h] at hd
+  · exact reportsFpStatus_withoutFpStatus _
+
+/-- gfx950 relational compares in modes 0..2, or without `DX10_CLAMP_OFF`, report nothing. -/
+theorem compareGfx950Wave32_quiet (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32 × BitVec 32)
+    (hq : reportsFpStatus (gfx950Flags flags) = false)
+    (h : compareGfx950Wave32 w p flags mode exec a b = .ok r) : r.2 = 0 := by
+  refine compareWave32_causes_zero w p (gfx950Flags flags) mode exec a b r ?_
+    (gfx950Flags_ne_compat flags) h
+  simpa [reportsFpStatus] using hq
+
+/-- gfx950 Wave32 CMPX: the replacement EXEC is a subset of EXEC. -/
+theorem compareGfx950Wave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32 × BitVec 32)
+    (h : compareGfx950Wave32 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 :=
+  compareWave32_le_exec _ _ _ _ _ _ _ _ h
+
+/-- gfx950 Wave64 CMPX: the replacement EXEC is a subset of EXEC. -/
+theorem compareGfx950Wave64_le_exec (w : Width) (p : ComparePredicate)
+    (flags mode exec : BitVec 64) (a b : Vector (Vgpr 64) w.words) (r : BitVec 64 × BitVec 32)
+    (h : compareGfx950Wave64 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 :=
+  compareWave64_le_exec _ _ _ _ _ _ _ _ h
+
+/-- `constantGfx950` returns a mask of `numeric`, and causes only when `gfx950Flags` reports. -/
+theorem constantGfx950_spec {m : Nat} (flags : BitVec 64) (exec : BitVec m)
+    (numeric : BitVec 64 → Except RjError (BitVec m)) (causes : BitVec 64 → BitVec 32)
+    (hn : ∀ fl d, numeric fl = .ok d → d &&& ~~~exec = 0) (r : BitVec m × BitVec 32)
+    (h : constantGfx950 flags numeric causes = .ok r) :
+    r.1 &&& ~~~exec = 0 ∧ (reportsFpStatus (gfx950Flags flags) = false → r.2 = 0) := by
+  unfold constantGfx950 at h
+  dsimp only at h
+  split at h
+  · rename_i hr
+    obtain ⟨d, hd, h⟩ := bind_eq_ok h
+    cases h
+    exact ⟨hn _ _ hd, fun hq => by simp_all⟩
+  · obtain ⟨d, hd, h⟩ := bind_eq_ok h
+    cases h
+    exact ⟨hn _ _ hd, fun _ => rfl⟩
+
+/-- gfx950 Wave32 F/T CMPX: the replacement EXEC is a subset of EXEC; without FP status after
+`resolve_gfx950_flags` nothing is reported. -/
+theorem constantGfx950Wave32_spec (value : Bool) (w : Width) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32 × BitVec 32)
+    (h : constantGfx950Wave32 value w flags mode exec a b = .ok r) :
+    r.1 &&& ~~~exec = 0 ∧ (reportsFpStatus (gfx950Flags flags) = false → r.2 = 0) :=
+  constantGfx950_spec _ _ _ _ (fun _ _ hd => by
+    unfold constantEntryWave32 at hd
+    obtain ⟨_, _, hd⟩ := bind_eq_ok hd
+    exact constantCompareWave32_le_exec _ _ _ _ _ _ _ hd) _ h
+
+/-- gfx950 Wave64 F/T, as `constantGfx950Wave32_spec`. -/
+theorem constantGfx950Wave64_spec (value : Bool) (w : Width) (flags mode exec : BitVec 64)
+    (a b : Vector (Vgpr 64) w.words) (r : BitVec 64 × BitVec 32)
+    (h : constantGfx950Wave64 value w flags mode exec a b = .ok r) :
+    r.1 &&& ~~~exec = 0 ∧ (reportsFpStatus (gfx950Flags flags) = false → r.2 = 0) :=
+  constantGfx950_spec _ _ _ _ (fun _ _ hd => by
+    unfold constantEntryWave64 at hd
+    obtain ⟨_, _, hd⟩ := bind_eq_ok hd
+    exact constantCompareWave64_le_exec _ _ _ _ _ _ _ hd) _ h
 
 end RjArith.Amdgpu.Compare
