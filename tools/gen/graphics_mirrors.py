@@ -5,7 +5,9 @@ mullit.cpp, interp32.cpp, interp16.cpp, interp_gfx10.cpp, image_lod.cpp, bvh.cpp
 
 The entries are every entry of inventory/db/semantic_mapping.jsonl defined in one of those files,
 except the two sampler utilities of image_lod.cpp (UTILITIES), which are not
-`int f(uint64_t flags, ...)` entry points and have no mirror. Per entry the generator takes from
+`int f(uint64_t flags, ...)` entry points and have no mirror. Every `rj_arith_*` definition of
+the files must have an inventory row, the unit's directory must have no other source file, and
+each row must have the fields the generator reads (REQUIRED). Per entry the generator takes from
 the inventory the NaN freedom of each mode (`modes[m].nan_freedom`), the element format and
 register count of `d` (`operands.outputs[d].nan_layout`, `write_extent`), the status output (MULLIT
 only), the mnemonic and the wave width; from the pinned upstream source the definition's line
@@ -15,22 +17,21 @@ template arguments, which are cross-checked against the entry name and the inven
 emits one mirror per entry, its complete-frame theorem and the unit registry.
 
 NaN freedom (docs/SPEC.md §3): mode 0 must be `loose`; modes 1 and 7 `loose`, `none`, `unknown` or
-absent; modes 2 and 3 `none` or absent. `unknown` and absent are bit-exact. Any other value is an
-error. MODE1_OVERRIDES replaces the inventory's mode-1 value (and rule) for the entries listed
-there (each cited; an override whose inventory row changed is an error). The resulting loose
-modes must be the ones the body shape implies (LOOSE_MODES): [0] for the strict-resolving
-entries, [0, 1] for the loose-only VOP3 entries (their mode 1 runs a loose model or is NaN-free
-because strict rejects every call), [0, 1, 7] for GET_LOD and BVH (every accepted mode runs the
-loose model).
+absent; modes 2 and 3 `none` or absent; exactly these modes, each a record (a missing or extra mode
+is an error). `unknown` and absent are bit-exact. Any other value is an error. MODE1_OVERRIDES
+replaces the inventory's mode-1 value (and rule) for the entries listed there (each cited; an
+override whose inventory row changed is an error). The resulting loose modes must be the ones
+the body shape implies (LOOSE_MODES): [0] for the strict-resolving entries, [0, 1] for the
+loose-only VOP3 entries (their mode 1 runs a loose model or is NaN-free because strict rejects
+every call), [0, 1, 7] for GET_LOD and BVH (every accepted mode runs the loose model).
 
 Usage: graphics_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/Graphics.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
-  --root   repository root of the output file (default: this repository; the inventory is
-           always read from this repository)
+  --root   repository root (default: this repository): the output file and the inventory
 Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory, upstream
-or parse errors.
+or parse errors (any other failure too: exit status 1 only means a difference).
 """
 import difflib
 import json
@@ -89,19 +90,24 @@ class GenError(Exception):
 
 def freedom(entry, modes):
     """The loose modes of an entry (sorted), after MODE1_OVERRIDES."""
+    if not isinstance(modes, dict) or not all(isinstance(v, dict) for v in modes.values()):
+        raise GenError(f'{entry}: malformed modes {modes!r}')
     for m in modes:
         if m not in ACCEPTED:
             raise GenError(f'{entry}: unexpected mode {m}')
-    nf = {m: modes.get(m, {}).get('nan_freedom') for m in ACCEPTED}
+    missing = sorted(set(ACCEPTED) - set(modes))
+    if missing:
+        raise GenError(f'{entry}: inventory modes lack mode {", ".join(missing)}')
+    nf = {m: modes[m].get('nan_freedom') for m in ACCEPTED}
     if entry in MODE1_OVERRIDES:
         (old, rule), new = MODE1_OVERRIDES[entry][:2]
-        found = (nf['1'], modes.get('1', {}).get('nan_freedom_rule'))
+        found = (nf['1'], modes['1'].get('nan_freedom_rule'))
         if found != (old, rule):
             raise GenError(f'{entry}: mode-1 override expects inventory value {(old, rule)!r}, '
                            f'found {found!r}')
         nf['1'] = new
     for m, v in nf.items():
-        if v not in ACCEPTED[m]:
+        if not (v is None or isinstance(v, str)) or v not in ACCEPTED[m]:
             raise GenError(f'{entry}: unexpected mode {m} NaN freedom {v!r}')
     return sorted(int(m) for m, v in nf.items() if v == 'loose')
 
@@ -281,54 +287,84 @@ def check_outputs(name, r, info):
         raise GenError(f'{name}: unexpected outputs {others!r}')
 
 
-def load_entries(rj):
-    """The mirrored entries: file, definition span, parsed body, loose modes, mnemonic."""
-    out = {}
-    utilities = set()
+REQUIRED = ('modes', 'operands', 'mnemonic', 'wave', 'utility')  # and entry, defined_at
+
+
+def definitions(rj):
+    """file -> its lines and the names of its `rj_arith_*` definitions (any line at column 0
+    that names one); the unit's directory has no other source file."""
     sources = {}
-    with open(os.path.join(ROOT, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
+    src_dir = os.path.join(rj, SRC[len(PREFIX):])
+    extra = sorted(f for f in os.listdir(src_dir) if f.endswith('.cpp') and f not in FILES)
+    if extra:
+        raise GenError(f'{SRC}: source files outside the unit: {", ".join(extra)}')
+    for fn in FILES:
+        with open(os.path.join(src_dir, fn)) as src:
+            lines = src.read().split('\n')
+        names = [m[1] for m in (re.match(r'[A-Za-z].*\b(rj_arith_\w+)\(', line)
+                                for line in lines) if m]
+        sources[fn] = (lines, names)
+    return sources
+
+
+def load_entries(rj, root):
+    """The mirrored entries: file, definition span, parsed body, loose modes, mnemonic."""
+    sources = definitions(rj)
+    rows = {}
+    with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
-            path, _, at = r.get('defined_at', '').rpartition(':')
-            if not path.startswith(SRC):
-                continue
-            fn = path[len(SRC):]
-            name = r['entry']
-            if name in UTILITIES:
-                if UTILITIES[name] != fn:
-                    raise GenError(f'{name}: utility defined in {fn}, expected {UTILITIES[name]}')
-                utilities.add(name)
-                continue
-            if fn not in FILES:
-                raise GenError(f'{name}: defined in {path}, outside the unit')
-            if fn not in sources:
-                with open(os.path.join(rj, path[len(PREFIX):])) as src:
-                    sources[fn] = src.read().split('\n')
-            lines = sources[fn]
-            s = int(at)
-            if not 1 <= s <= len(lines) or not re.search(r'\b' + name + r'\(', lines[s - 1]):
-                raise GenError(f'{name}: {path}:{s} does not define it')
-            k = s - 1
-            while k < len(lines) and lines[k] != '}':
-                k += 1
-            if k == len(lines):
-                raise GenError(f'{name}: no closing brace after {path}:{s}')
-            text = normalise('\n'.join(lines[s - 1:k + 1]))
-            if '{' not in text:
-                raise GenError(f'{name}: no body at {path}:{s}')
-            info = parse_body(fn, name, text[text.index('{'):])
-            check_outputs(name, r, info)
-            loose = freedom(name, r['modes'])
-            if loose != LOOSE_MODES[info['policy']]:
-                raise GenError(f'{name}: loose modes {loose} (after overrides), expected '
-                               f'{LOOSE_MODES[info["policy"]]} for its body')
-            if name in MODE1_OVERRIDES and info['policy'] != 'lenient':
-                raise GenError(f'{name}: mode-1 override on a strict-resolving entry')
-            info.update({'file': fn, 'span': [s, k + 1], 'loose': loose,
-                         'mnemonic': r['mnemonic']})
-            if name in out:
-                raise GenError(f'{name}: duplicate inventory row')
-            out[name] = info
+            if not isinstance(r, dict) or not all(isinstance(r.get(k), str)
+                                                  for k in ('entry', 'defined_at')):
+                raise GenError(f'inventory row without entry or defined_at: {line.strip()[:80]!r}')
+            if r['defined_at'].startswith(SRC):
+                name = r['entry']
+                if name in rows:
+                    raise GenError(f'{name}: duplicate inventory row')
+                rows[name] = r
+    for fn, (_, names) in sources.items():
+        for name in names:
+            if name not in rows:
+                raise GenError(f'{name}: {SRC}{fn} defines it, the inventory has no row')
+    out = {}
+    utilities = set()
+    for name, r in rows.items():
+        lack = [k for k in REQUIRED if k not in r]
+        if lack:
+            raise GenError(f'{name}: inventory row lacks {", ".join(lack)}')
+        path, _, at = r['defined_at'].rpartition(':')
+        fn = path[len(SRC):]
+        if r['utility'] is not (name in UTILITIES):
+            raise GenError(f'{name}: inventory utility {r["utility"]!r} contradicts UTILITIES')
+        if name in UTILITIES:
+            if UTILITIES[name] != fn:
+                raise GenError(f'{name}: utility defined in {fn}, expected {UTILITIES[name]}')
+            utilities.add(name)
+            continue
+        if fn not in FILES:
+            raise GenError(f'{name}: defined in {path}, outside the unit')
+        lines = sources[fn][0]
+        s = int(at)
+        if not 1 <= s <= len(lines) or not re.match(rf'\w+ {re.escape(name)}\(', lines[s - 1]):
+            raise GenError(f'{name}: {path}:{s} does not define it')
+        k = s - 1
+        while k < len(lines) and lines[k] != '}':
+            k += 1
+        if k == len(lines):
+            raise GenError(f'{name}: no closing brace after {path}:{s}')
+        text = normalise('\n'.join(lines[s - 1:k + 1]))
+        if '{' not in text:
+            raise GenError(f'{name}: no body at {path}:{s}')
+        info = parse_body(fn, name, text[text.index('{'):])
+        check_outputs(name, r, info)
+        loose = freedom(name, r['modes'])
+        if loose != LOOSE_MODES[info['policy']]:
+            raise GenError(f'{name}: loose modes {loose} (after overrides), expected '
+                           f'{LOOSE_MODES[info["policy"]]} for its body')
+        if name in MODE1_OVERRIDES and info['policy'] != 'lenient':
+            raise GenError(f'{name}: mode-1 override on a strict-resolving entry')
+        info.update({'file': fn, 'span': [s, k + 1], 'loose': loose, 'mnemonic': r['mnemonic']})
+        out[name] = info
     if utilities != set(UTILITIES):
         raise GenError(f'missing utilities {sorted(set(UTILITIES) - utilities)}')
     if len(out) != MIRRORS:
@@ -960,8 +996,8 @@ def theorem(name, info):
     return f'{head}\n{frame}\n{rhs}\n  frame_simp [{name}, {mirror}]\n'
 
 
-def generate(rj):
-    entries = load_entries(rj)
+def generate(rj, root):
+    entries = load_entries(rj, root)
     order = sorted(entries, key=lambda n: (FILES.index(entries[n]['file']), entries[n]['span'][0]))
     parts = [HEADER]
     for fn in FILES:
@@ -1010,7 +1046,7 @@ def main(argv):
     if not os.path.isdir(os.path.join(rj, 'lib', 'arith')):
         usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
     try:
-        text, count = generate(rj)
+        text, count = generate(rj, root)
     except (OSError, KeyError, AttributeError, IndexError, TypeError, ValueError, GenError) as e:
         print(f'graphics_mirrors: {e!r}', file=sys.stderr)
         sys.exit(2)
@@ -1034,4 +1070,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        print(f'graphics_mirrors: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(2)
