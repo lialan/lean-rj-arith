@@ -29,7 +29,11 @@ matrices `A` and `B` (`MatrixI8.aElem`, `MatrixI8.bElem`):
   (`matrixI8Elem_wrap`, `matrixI8Kernel_wrap`; for whole calls `mfmaI8_gfx908_32x32x8_wrap` and
   `mfmaI8_wmma_wrap`);
 * `D[i][j] = sat32 (C[i][j] + Σ_k …)` when saturating once (`matrixI8Elem_sat`), and per 16-element
-  K pass on gfx950 (`matrixI8Elem_perPass`).
+  K pass on gfx950 (`matrixI8Elem_perPass`);
+* sparse forms: `sparseI8Kernel_word` with `sparseI8Elem_wrap` (old D plus the selected pair
+  products) and the layout bijections `SparseI8.bijection_16`/`_32`/`_wmma`; gfx12 SWMMAC:
+  `swmmacKernel_word` with `swmmacElem_wrap` (old D plus every selected product of both stages,
+  modulo 2^32) on `swmmacDest_bijection_32`/`_64`.
 
 Accumulation wraps or saturates as upstream: dense MFMA saturates under FP16_OVFL (gfx908/gfx90a
 ignore it; gfx950 single-batch forms with K > 16 saturate after every 16-element pass); SMFMAC
@@ -573,5 +577,102 @@ def swmmacI32 {n dr ar br ir : Nat} (cfg : Swmmac) (flags inst : BitVec 64)
   let known := wmmaSignedA ||| wmmaSignedB ||| wmmaClamp ||| SwmmacIndex.mask cfg.bits cfg.k cfg.waveSize
   validate flags (inst &&& ~~~known)
   return swmmacKernel cfg inst d a b index
+
+/-! ### Sparse and gfx12 SWMMAC element statements -/
+
+/-- Every D word of the sparse kernel is `sparseI8Elem` of its element over the decoded pairs and
+dense B, for an output layout that is a bijection onto D. -/
+theorem sparseI8Kernel_word {n dr ar br ir : Nat} (cfg : SparseI8)
+    (h : Bijection dr n (fun x => x.1 < cfg.m ∧ x.2 < cfg.m) (fun x => cfg.output x.1 x.2) cfg.coord)
+    (controls : BitVec 64) (clamp clampPerPass : Bool) (d : Vector (Vgpr n) dr)
+    (a : Vector (Vgpr n) ar) (b : Vector (Vgpr n) br) (index : Vector (Vgpr n) ir) (row col : Nat)
+    (hx : row < cfg.m ∧ col < cfg.m) :
+    word (sparseI8Kernel cfg controls clamp clampPerPass d a b index) (cfg.output row col) =
+      sparseI8Elem cfg clamp clampPerPass (cfg.pair controls a index) (cfg.bElem controls b) d
+        row col := by
+  unfold sparseI8Kernel
+  simp only [Tab2.get_tabulate]
+  exact word_gather h _ (row, col) hx
+
+/-- Without saturation a sparse element is the old D plus the wrapping sum over the `K / 4`
+groups of `a0 * B[k0][col] + a1 * B[k1][col]`. -/
+theorem sparseI8Elem_wrap {n r : Nat} (cfg : SparseI8) (clampPerPass : Bool)
+    (pairs : Nat → Nat → BitVec 32 × BitVec 32 × Nat × Nat) (byK : Nat → Nat → BitVec 32)
+    (d : Vector (Vgpr n) r) (row col : Nat) :
+    sparseI8Elem cfg false clampPerPass pairs byK d row col =
+      word d (cfg.output row col) + (List.range (cfg.k / 4)).foldl (fun s group =>
+        s + ((pairs row group).1 * byK (pairs row group).2.2.1 col +
+          (pairs row group).2.1 * byK (pairs row group).2.2.2 col)) 0 := by
+  simp only [sparseI8Elem, Bool.and_false, Bool.false_eq_true, ite_false]
+  exact BitVec.add_comm _ _
+
+/-- The CDNA sparse output layouts (`M` 16 and 32, any `K`) and the gfx1250 one are bijections. -/
+theorem SparseI8.bijection_16 (k : Nat) :
+    Bijection 4 64 (fun x => x.1 < 16 ∧ x.2 < 16) (fun x => SparseI8.output ⟨16, k, false⟩ x.1 x.2)
+      (SparseI8.coord ⟨16, k, false⟩) :=
+  (Bijection.ofPairs (by decide +kernel) (by decide +kernel) :
+    Bijection 4 64 (fun x => x.1 < 16 ∧ x.2 < 16) (fun x => SparseI8.output ⟨16, 0, false⟩ x.1 x.2)
+      (SparseI8.coord ⟨16, 0, false⟩))
+
+theorem SparseI8.bijection_32 (k : Nat) :
+    Bijection 16 64 (fun x => x.1 < 32 ∧ x.2 < 32) (fun x => SparseI8.output ⟨32, k, false⟩ x.1 x.2)
+      (SparseI8.coord ⟨32, k, false⟩) :=
+  (Bijection.ofPairs (by decide +kernel) (by decide +kernel) :
+    Bijection 16 64 (fun x => x.1 < 32 ∧ x.2 < 32) (fun x => SparseI8.output ⟨32, 0, false⟩ x.1 x.2)
+      (SparseI8.coord ⟨32, 0, false⟩))
+
+theorem SparseI8.bijection_wmma (k : Nat) :
+    Bijection 8 32 (fun x => x.1 < 16 ∧ x.2 < 16) (fun x => SparseI8.output ⟨16, k, true⟩ x.1 x.2)
+      (SparseI8.coord ⟨16, k, true⟩) :=
+  (Bijection.ofPairs (by decide +kernel) (by decide +kernel) :
+    Bijection 8 32 (fun x => x.1 < 16 ∧ x.2 < 16) (fun x => SparseI8.output ⟨16, 0, true⟩ x.1 x.2)
+      (SparseI8.coord ⟨16, 0, true⟩))
+
+/-- Every D word of the gfx12 SWMMAC kernel is `swmmacElem` of its element over the decoded A,
+metadata selection and B. -/
+theorem swmmacKernel_word {n dr ar br ir : Nat} (cfg : Swmmac)
+    (h : Bijection dr n Tile16 (swmmacDestAt cfg.waveSize) (swmmacDestCoord cfg.waveSize))
+    (mode : BitVec 64) (d : Vector (Vgpr n) dr) (a : Vector (Vgpr n) ar) (b : Vector (Vgpr n) br)
+    (index : Vector (Vgpr n) ir) (row col : Nat) (hx : row < 16 ∧ col < 16) :
+    word (swmmacKernel cfg mode d a b index) (swmmacDest cfg.waveSize row col) =
+      swmmacElem cfg (mode &&& wmmaClamp != 0) (cfg.aElem mode a)
+        (cfg.selected (SwmmacIndex.shift cfg.bits cfg.k cfg.waveSize mode) index)
+        (cfg.bElem mode b) d row col := by
+  unfold swmmacKernel
+  simp only [Tab2.get_tabulate]
+  exact word_gather h _ (row, col) hx
+
+private theorem ofInt_foldl_add (l : List Nat) (g : Nat → Int) (init : Int) :
+    BitVec.ofInt 32 (l.foldl (fun acc x => acc + g x) init) =
+      l.foldl (fun acc x => acc + BitVec.ofInt 32 (g x)) (BitVec.ofInt 32 init) := by
+  induction l generalizing init with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.foldl_cons]
+    rw [ih, BitVec.ofInt_add]
+
+private theorem ofInt_foldl_stages (stages : List Nat) (inner : List Nat) (g : Nat → Nat → Int)
+    (init : Int) :
+    BitVec.ofInt 32 (stages.foldl (fun acc s => inner.foldl (fun acc x => acc + g s x) acc) init) =
+      stages.foldl (fun acc s => inner.foldl (fun acc x => acc + BitVec.ofInt 32 (g s x)) acc)
+        (BitVec.ofInt 32 init) := by
+  induction stages generalizing init with
+  | nil => rfl
+  | cons s ss ih =>
+    simp only [List.foldl_cons]
+    rw [ih, ofInt_foldl_add]
+
+/-- Without CLAMP a gfx12 SWMMAC element wraps: the old D plus every selected product of the two
+stages, modulo 2^32. -/
+theorem swmmacElem_wrap {n r : Nat} (cfg : Swmmac) (aVals : Nat → Nat → Int) (sel : Nat → Nat → Nat)
+    (bVals : Nat → Nat → Int) (d : Vector (Vgpr n) r) (row col : Nat) :
+    swmmacElem cfg false aVals sel bVals d row col =
+      (List.range 2).foldl (fun acc stage => (List.range (cfg.k / 4)).foldl (fun acc l =>
+        acc + BitVec.ofInt 32 (aVals row (wmmaGfx12IntegerStageK stage l)) *
+          BitVec.ofInt 32 (bVals (sel row (wmmaGfx12IntegerStageK stage l)) col)) acc)
+        (word d (swmmacDest cfg.waveSize row col)) := by
+  simp only [swmmacElem, Bool.false_eq_true, ite_false]
+  rw [ofInt_foldl_stages, BitVec.ofInt_toInt]
+  simp only [BitVec.ofInt_mul]
 
 end RjArith.Int

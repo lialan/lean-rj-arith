@@ -347,8 +347,9 @@ add them beside the existing definitions.
 The integer kernels state each output element over logical matrices (`MatrixI8.aElem`/`bElem`):
 `matrixI8Kernel_wrap` (`D[i][j] = C[i][j] + Σ_k A[i][k] * B[k][j]` modulo 2^32 for any output
 bijection), `matrixI8Elem_sat` (saturated once) and `matrixI8Elem_perPass` (gfx950, per
-16-element K pass); for whole calls `mfmaI8_gfx908_32x32x8_wrap` and `mfmaI8_wmma_wrap`; DOT lanes
-`dotLane_wrap` and `dotLane_clamp_signed`.
+16-element K pass); for whole calls `mfmaI8_gfx908_32x32x8_wrap` and `mfmaI8_wmma_wrap`; sparse
+`sparseI8Kernel_word`/`sparseI8Elem_wrap` and gfx12 `swmmacKernel_word`/`swmmacElem_wrap`; DOT
+lanes `dotLane_wrap` and `dotLane_clamp_signed`.
 
 ## Semantics modes
 
