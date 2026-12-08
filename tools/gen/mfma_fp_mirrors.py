@@ -5,13 +5,14 @@ points (Batch 6 unit "FP MFMA/SMFMAC").
 
 The entries are every arithmetic entry of inventory/db/semantic_mapping.jsonl defined in
 src/mfma/mfma_f32.cpp, mfma_f64.cpp, mfma_half.cpp, mfma_mixed.cpp, mfma_fp8.cpp or
-smfmac_float.cpp. Per entry the generator binds the inventory's template arguments
-(`forwards_to`) to the dispatcher's template parameters and defaults, parsed from the pinned
-upstream source; reads the control parameter name from the signature, the operand extents from
-the inventory (checked against the shape formulas of the kernels), the `nan_freedom` of every
-mode (checked against the kernels, see `freedom`), and the definition's line range (from
-`defined_at` to the closing brace); and emits one mirror, its `_eq` theorem and the family
-registry.
+smfmac_float.cpp. Per entry the generator requires the upstream body (white space normalised, `//`
+comments dropped) to be exactly the inventory's forward (`forwards_to`: `return <name><<template
+arguments>>(<the entry's parameters>);`), binds its template arguments to the dispatcher's template
+parameters and defaults, parsed from the pinned upstream source; reads the control parameter name
+from the signature, the operand extents from the inventory (checked against the shape formulas of
+the kernels), the `nan_freedom` of every mode (exactly the modes 0, 1, 2, 3 and 7; checked against
+the kernels, see `freedom`), and the definition's line range (from `defined_at` to the closing
+brace); and emits one mirror, its `_eq` theorem and the family registry.
 
 Usage: mfma_fp_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -57,6 +58,16 @@ def def_range(rj, defined_at):
         if src[i] == '}':
             return path, start, i + 1
     raise GenError(f'no closing brace after {defined_at}')
+
+
+def body(rj, path, lo, hi):
+    """(parameter names, body) of the definition at lines lo..hi of `path`: `//` comments
+    dropped, white space collapsed, no spaces inside parentheses."""
+    text = ' '.join(re.sub(r'//.*', '', x) for x in read_lines(rj, path)[lo - 1:hi])
+    text = re.sub(r'\s+', ' ', text).strip().replace('( ', '(').replace(' )', ')')
+    sig, _, rest = text.partition('{')
+    params = [re.findall(r'\w+', p)[-1] for p in sig[sig.index('(') + 1:sig.rindex(')')].split(',')]
+    return params, rest.strip()
 
 
 def template_params(rj, file, name):
@@ -110,9 +121,9 @@ def entries(rj, root=ROOT):
     with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
-            d = r.get('defined_at') or ''
-            if r.get('category') == 'arithmetic' and any(d.startswith(PREFIX + SRC + x + ':')
-                                                         for x in FILES):
+            d = r['defined_at']  # every row has one
+            if r['category'] == 'arithmetic' and any(d.startswith(PREFIX + SRC + x + ':')
+                                                     for x in FILES):
                 rows.append(r)
     order = {x: i for i, x in enumerate(FILES)}
     rows.sort(key=lambda r: (order[r['defined_at'].rsplit('/', 1)[1].split(':')[0]],
@@ -137,9 +148,16 @@ def entries(rj, root=ROOT):
             raise GenError(f'{e}: expected the one output d')
         dregs = outs[0]['write_extent'][0]
         fmt = outs[0]['nan_layout']['format']
-        modes = {m: r['modes'].get(m) or {} for m in MODES}
+        if not isinstance(r['modes'], dict) or sorted(r['modes']) != sorted(MODES):
+            got = sorted(r['modes']) if isinstance(r['modes'], dict) else r['modes']
+            raise GenError(f"{e}: inventory modes {got!r}, expected {', '.join(MODES)}")
+        modes = {m: r['modes'][m] for m in MODES}
         nf = {m: modes[m].get('nan_freedom') for m in MODES}
         path, lo, hi = def_range(rj, r['defined_at'])
+        params, text = body(rj, path, lo, hi)
+        want = f"return {fn}<{', '.join(fw['template_args'])}>({', '.join(params)}); }}"
+        if text != want:
+            raise GenError(f'{e}: the upstream body is not the inventory forward {want!r}: {text}')
         out.append(dict(entry=e, file=file, fn=fn, t=t, targs=fw['template_args'], ctl=sig[1],
                         sig=sig, ins=ins, dregs=dregs, fmt=fmt, nf=nf,
                         rule1=modes['1'].get('nan_freedom_rule'), path=path, lo=lo, hi=hi,
@@ -501,4 +519,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as err:  # fail closed: exit 1 only means that --check found a difference
+        print(f'mfma_fp_mirrors.py: {type(err).__name__}: {err}', file=sys.stderr)
+        sys.exit(2)

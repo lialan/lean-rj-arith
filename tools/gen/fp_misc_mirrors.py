@@ -5,11 +5,13 @@ from the pinned upstream sources and the inventory.
 
 Sources: emulation/rocjitsu/lib/arith/src/fp/{minmax,half_minmax,ldexp,frexp_exp,half_exponent,
 legacy_mul,gfx1150_fp32,gfx908_fp32}.cpp. Every `int rj_arith_*(` definition there is one entry
-point. The generator recognizes the shape of each definition (the template or kernel it calls,
-with its template arguments, or a forward to another entry of the same file), maps it to the Lean
-kernel of RjArith.Amdgpu.Fp (Select, Exponent, Legacy) and fails on any definition it does not
-recognize. The definition's lines are its `Upstream:` citation; the declaration lines in
-rj_arith_fp.h (inventory `declared_at`) form the registry citation.
+point. The generator matches the whole body of each definition (white space normalised, `//`
+comments dropped) against the shapes it knows: the prologue and guards, then the template or
+kernel it calls with its template arguments, or a forward to another entry of the same file. It
+maps the shape to the Lean kernel of RjArith.Amdgpu.Fp (Select, Exponent, Legacy) and fails on any
+definition it does not recognize, including a known call after other statements. The
+definition's lines are its `Upstream:` citation; the declaration lines in rj_arith_fp.h (inventory
+`declared_at`) form the registry citation.
 
 NaN freedom comes from inventory/db/semantic_mapping.jsonl (docs/SPEC.md §3): mode 0 frees the
 written floating-point elements; mode 1 frees them for `loose` entries, for `per-call` entries
@@ -18,15 +20,17 @@ recorded mask and flags mask, which must have no `nan_freedom_control_exceptions
 a NaN source half of the gfx1250 packed MINIMUM3/MAXIMUM3); mode 7 frees them for `loose` entries.
 `per-call` by `strict-combinations` (strict rejects only some control combinations, e.g. gfx950
 MINIMUM3/MAXIMUM3 under an active OMOD, minmax.cpp:786), `unknown` (mode 1 or 7) and an absent
-value are exact; modes 2 and 3 must be `none` or absent; any other value is an error (see
-`mode_rules`). The pinned short commit comes from inventory/upstream.lock.json.
+value are exact; modes 2 and 3 must be `none` or absent; any other value, and a missing or extra
+mode, is an error (see `mode_rules`). The pinned short commit comes from
+inventory/upstream.lock.json.
 
 Usage: fp_misc_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/FpMisc.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
   --root   repository root (default: this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or
+upstream errors.
 """
 import difflib
 import json
@@ -41,10 +45,20 @@ FILES = ['minmax', 'half_minmax', 'ldexp', 'frexp_exp', 'half_exponent', 'legacy
 OUT = os.path.join('RjArith', 'Api', 'FpMisc.lean')
 ENTRIES = 152
 STATUS = ('trapsts', 'excp_flag_user', 'fp_status')
-STRICT_PROLOGUE = ('flags = resolve_compatibility(flags, RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT); '
-                   'if (int error = validate_semantics(flags)) { return error; } '
-                   'if (reports_fp_status(flags)) { return RJ_ARITH_ERROR_UNSUPPORTED_FP_STATUS; }')
+MODES = ['0', '1', '2', '3', '7']
+# The statements before an entry's final return, white space normalised.
+PROLOGUE = ('flags = resolve_compatibility(flags, RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT); '
+            'if (int error = validate_semantics(flags)) { return error; }')
+STRICT_PROLOGUE = (PROLOGUE + ' if (reports_fp_status(flags)) { '
+                   'return RJ_ARITH_ERROR_UNSUPPORTED_FP_STATUS; }')
 RAW_STRICT = '(flags & RJ_ARITH_SEMANTICS_MASK) == RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT'
+RAW_REJECT = f'if ({RAW_STRICT}) {{ return RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS; }}'
+OMOD_REJECT = (f'if ({RAW_STRICT} && (rdna3_output_modifiers(flags, mode) & '
+               'RJ_ARITH_ALU_OMOD_MASK)) { return RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS; }')
+DPP_INVALID = 'if (instruction_flags >> 32) { return RJ_ARITH_ERROR_INVALID_FLAGS; }'
+MODE2 = f'const bool requested_mode2 = {RAW_STRICT};'
+MODE2_DPP = ('if (requested_mode2 && (instruction_flags >> 32)) { '
+             'return RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS; }')
 
 HEADER = '''-- SPDX-License-Identifier: MIT
 import RjArith.Core.Frame
@@ -177,9 +191,10 @@ def parse_file(rj, stem):
             j += 1
         if j == len(lines):
             fail(f'{m.group(1)}: no closing brace after {SRC_DIR}/{stem}.cpp:{i + 1}')
-        text = ' '.join(x.strip() for x in lines[i:j + 1])
+        text = ' '.join(re.sub(r'//.*', '', x).strip() for x in lines[i:j + 1])
         sig, _, body = text.partition('{')
         body = re.sub(r'\s+', ' ', body.replace('rocjitsu::arith::', '')).strip()
+        body = body.replace('( ', '(').replace(' )', ')')
         params = re.findall(r'(\w+)\s*(?:,|\))', sig)
         defs[m.group(1)] = (i + 1, j + 1, body, params)
     return defs
@@ -204,9 +219,19 @@ SHAPES = {
 def classify(stem, name, body, params, defs):
     """(Lean kernel call template, shape, output format, extra) for one definition.
     Templates use {flags} {inst} {exec} {d} {a} {b} {c}; the format is f32, f16, f16pk, f64 or
-    int; `extra` names special freedom rules."""
+    int; `extra` names special freedom rules. Each shape is a full match of the body: the final
+    return (`pre` is everything before it) and the exact statements that precede it."""
     w64 = '_w64' in name
-    strict = STRICT_PROLOGUE in body
+    wave = '64' if w64 else '32'
+    status = params[-1]
+
+    def unexpected(what):
+        fail(f'{name}: {what} in {SRC_DIR}/{stem}.cpp: {body}')
+
+    def want(m, prefix):
+        if m.group('pre') != prefix:
+            unexpected(f'unexpected statements before the return (expected {prefix!r})')
+
     fwd = re.fullmatch(r'return (rj_arith_v_\w+)\(flags, exec_mask, (?:mode|instruction_flags), '
                        r'd, a, b(?:, c)?, trapsts\); \}', body)
     if fwd:
@@ -216,118 +241,155 @@ def classify(stem, name, body, params, defs):
         return classify(stem, target, defs[target][2], defs[target][3], defs)
     if stem in ('minmax', 'half_minmax'):
         f16 = stem == 'half_minmax'
-        m = re.search(r'return minmax3(_wave64)?<Minmax3::(\w+)(, true)?>\(flags, exec_mask, mode, '
-                      r'd, a, b, c\); \}$', body)
+        m = re.fullmatch(r'(?P<pre>.*?)return minmax3(_wave64)?<Minmax3::(\w+)(, true)?>\(flags, '
+                         r'exec_mask, mode, d, a, b, c\); \}', body)
         if m:
-            if bool(m.group(1)) != w64:
-                fail(f'{name}: wave width disagrees with {m.group(0)}')
-            op = lower(m.group(2))
+            if bool(m.group(2)) != w64:
+                unexpected('wave width disagrees with the minmax3 call')
+            op = lower(m.group(3))
             suffix = 'Wave64' if w64 else ''
-            if m.group(3):
-                gate = ('if (' + RAW_STRICT + ' && (rdna3_output_modifiers(flags, mode) & '
-                        'RJ_ARITH_ALU_OMOD_MASK)) { return RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS; }')
-                if f16 or gate not in body or not strict:
-                    fail(f'{name}: unexpected legacy-output minmax3 definition')
+            if m.group(4):
+                if f16:
+                    unexpected('legacy-output FP16 minmax3')
+                want(m, f'{OMOD_REJECT} {STRICT_PROLOGUE} ')
                 return (f'Fp.minimum3EntryGfx950{suffix} .{op} {{flags}} {{inst}} {{exec}} {{d}} '
                         '{a} {b} {c}', 'ter', 'f32', None)
-            if not strict:
-                fail(f'{name}: minmax3 without the strict prologue')
+            want(m, f'{STRICT_PROLOGUE} ')
             kernel = f'Fp.minmax3EntryF{"16" if f16 else "32"}{suffix}'
             return (f'{kernel} .{op} {{flags}} {{inst}} {{exec}} {{d}} {{a}} {{b}} {{c}}', 'ter',
                     'f16' if f16 else 'f32', None)
         m = re.fullmatch(r'return packed_selection<(32|64), (true|false), (true|false)'
                          r'(, /\*Gfx950=\*/true)?>\(flags, exec_mask, mode, d, a, b, c\); \}', body)
         if m and f16:
-            if (m.group(1) == '64') != w64:
-                fail(f'{name}: wave width disagrees with {m.group(0)}')
+            if m.group(1) != wave:
+                unexpected('wave width disagrees with the packed_selection call')
             gfx950 = 'true' if m.group(4) else 'false'
             suffix = 'Wave64' if w64 else ''
             extra = 'packedNaN' if m.group(3) == 'true' and gfx950 == 'false' else None
             return (f'Fp.packedSelection{suffix} {m.group(2)} {m.group(3)} {gfx950} {{flags}} '
                     '{inst} {exec} {d} {a} {b} {c}', 'ter', 'f16pk', extra)
     if stem == 'ldexp':
-        if 'requested_mode2' in body:
-            m = re.search(r'return rj_arith_v_ldexp_f32_w(32|64)\(flags, exec_mask, '
-                          r'instruction_flags, d, a, b, trapsts\); \}$', body)
-            if not m or 'rj_arith_v_ldexp_f32_w32(flags, 0, instruction_flags' not in body:
-                fail(f'{name}: unexpected gfx950 LDEXP definition')
-            suffix = 'Wave64' if m.group(1) == '64' else ''
+        # gfx950 FP32: the w32 entry validates the call, then the wave's entry runs it.
+        m = re.fullmatch(r'(?P<pre>.*?)return rj_arith_v_ldexp_f32_w(32|64)\(flags, exec_mask, '
+                         r'instruction_flags, d, a, b, trapsts\); \}', body)
+        if m:
+            if m.group(2) != wave:
+                unexpected('wave width disagrees with the forward')
+            want(m, f'{MODE2} if (int error = rj_arith_v_ldexp_f32_w32(flags, 0, '
+                    'instruction_flags, nullptr, nullptr, nullptr, trapsts)) { return error; } '
+                    f'{MODE2_DPP} ')
+            suffix = 'Wave64' if w64 else ''
             return (f'Fp.ldexpF32Gfx950{suffix} {{flags}} {{inst}} {{exec}} {{d}} {{a}} {{b}}',
                     'bin', 'f32', None)
-        m = re.search(r'return ldexp(_wave64)?<(true|false)((?:, true)*)>\(', body)
+        m = re.fullmatch(r'(?P<pre>.*?)return ldexp(_wave64)?<(true|false)((?:, true)*)>\('
+                         r'(flags|requested_flags), exec_mask, instruction_flags, d, a, b'
+                         r'(?:, (\w+))?\); \}', body)
         if m:
-            if bool(m.group(1)) != w64:
-                fail(f'{name}: wave width disagrees with {m.group(0)}')
-            target = {'': '.gfx12', ', true': '.rdna3', ', true, true': '.gfx942'}.get(m.group(3))
+            if bool(m.group(2)) != w64:
+                unexpected('wave width disagrees with the ldexp call')
+            target = {'': '.gfx12', ', true': '.rdna3', ', true, true': '.gfx942'}.get(m.group(4))
             if target is None:
-                fail(f'{name}: unexpected template arguments {m.group(0)}')
-            raw = body.startswith('if (' + RAW_STRICT + ') { return RJ_ARITH_ERROR_UNSUPPORTED_'
-                                  'SEMANTICS; }')
-            if raw != (target == '.gfx942'):
-                fail(f'{name}: requested-strict check disagrees with {m.group(0)}')
-            fp64 = m.group(2) == 'true'
+                unexpected('unexpected ldexp template arguments')
+            fp64 = m.group(3) == 'true'
+            # The wave64 kernels take the status operand; the gfx942 wave64 one the flags as
+            # requested (before resolving Compatibility).
+            if m.group(6) != (status if w64 else None):
+                unexpected('unexpected ldexp status operand')
+            if m.group(5) != ('requested_flags' if w64 and target == '.gfx942' else 'flags'):
+                unexpected('unexpected ldexp flags operand')
+            if target == '.gfx942':
+                kept = ' const uint64_t requested_flags = flags;' if w64 else ''
+                want(m, f'{RAW_REJECT}{kept} {STRICT_PROLOGUE} {DPP_INVALID} ')
+            elif w64:
+                want(m, f'{PROLOGUE} ')
+            elif fp64:
+                want(m, f'{STRICT_PROLOGUE} {DPP_INVALID} ')
+            else:
+                want(m, f'{STRICT_PROLOGUE} if (instruction_flags >> 32) {{ return execute_dpp('
+                        'flags, exec_mask, instruction_flags, a, [&](uint32_t exec_mask, const '
+                        'uint32_t *const *source) { return '
+                        f'ldexp<false{m.group(4)}>(flags, exec_mask, uint32_t(instruction_flags), '
+                        'd, source, b); }); } ')
             suffix = 'Wave64Entry' if w64 else 'Entry'
             kernel = f'Fp.ldexpF{"64" if fp64 else "32"}{suffix} {target}'
             return (f'{kernel} {{flags}} {{inst}} {{exec}} {{d}} {{a}} {{b}}',
                     'ldexp64' if fp64 else 'bin', 'f64' if fp64 else 'f32', None)
     if stem == 'frexp_exp':
-        m = re.search(r'return rj_arith_v_frexp_exp_i32_f(32|64)_w(32|64)_gfx12\(flags & '
-                      r'~RJ_ARITH_FP_DX10_CLAMP_OFF, exec_mask, instruction_flags, d, a, '
-                      r'(?:nullptr|trapsts)\); \}$', body)
+        # Pre-gfx12: DX10_CLAMP cleared, then the gfx12 entry.
+        m = re.fullmatch(r'(?P<pre>.*?)return rj_arith_v_frexp_exp_i32_f(32|64)_w(32|64)_gfx12\('
+                         r'flags & ~RJ_ARITH_FP_DX10_CLAMP_OFF, exec_mask, instruction_flags, '
+                         r'd, a, (\w+)\); \}', body)
         if m:
-            if (m.group(2) == '64') != w64 or f'_f{m.group(1)}_' not in name:
-                fail(f'{name}: forward disagrees with {m.group(0)}')
-            fp64 = m.group(1) == '64'
+            if m.group(3) != wave or f'_f{m.group(2)}_' not in name:
+                unexpected('forward disagrees with the entry')
+            fp64 = m.group(2) == '64'
+            want(m, f'{PROLOGUE if fp64 else STRICT_PROLOGUE} ')
+            if m.group(4) != (status if fp64 else 'nullptr'):
+                unexpected('unexpected status operand of the forward')
             suffix = 'Wave64Entry' if w64 else 'Entry'
-            return (f'Fp.frexpF{m.group(1)}{suffix} false {{flags}} {{inst}} {{exec}} {{d}} {{a}}',
+            return (f'Fp.frexpF{m.group(2)}{suffix} false {{flags}} {{inst}} {{exec}} {{d}} {{a}}',
                     'frexp64' if fp64 else 'un', 'int', None)
-        m = re.search(r'return frexp_exp_wave64<(true|false)(, true)?>\(', body)
+        m = re.fullmatch(r'(?P<pre>.*?)return frexp_exp_wave64<(true|false)(, true)?>\(flags, '
+                         r'exec_mask, instruction_flags, d, a, (\w+)\); \}', body)
         if m and w64:
-            fp64 = m.group(1) == 'true'
-            gfx12 = 'true' if fp64 or m.group(2) else 'false'
+            want(m, f'{PROLOGUE} ')
+            if m.group(4) != status:
+                unexpected('unexpected frexp_exp_wave64 status operand')
+            fp64 = m.group(2) == 'true'
+            gfx12 = 'true' if fp64 or m.group(3) else 'false'
             return (f'Fp.frexpF{"64" if fp64 else "32"}Wave64Entry {gfx12} {{flags}} {{inst}} '
                     '{exec} {d} {a}', 'frexp64' if fp64 else 'un', 'int', None)
-        m = re.search(r'return frexp_exp<(true|false)>\(flags, exec_mask, instruction_flags, d, '
-                      r'a\); \}$', body)
-        if m and not w64 and strict:
-            fp64 = m.group(1) == 'true'
-            if fp64 == ('frexp_exp_f32_dpp' in body):
-                fail(f'{name}: unexpected DPP handling')
+        m = re.fullmatch(r'(?P<pre>.*?)return frexp_exp<(true|false)>\(flags, exec_mask, '
+                         r'instruction_flags, d, a\); \}', body)
+        if m and not w64:
+            fp64 = m.group(2) == 'true'
+            dpp = (DPP_INVALID if fp64 else 'if (instruction_flags >> 32) { return '
+                   'frexp_exp_f32_dpp(flags, exec_mask, instruction_flags, d, a); }')
+            want(m, f'{STRICT_PROLOGUE} {dpp} ')
             return (f'Fp.frexpF{"64" if fp64 else "32"}Entry true {{flags}} {{inst}} {{exec}} '
                     '{d} {a}', 'frexp64' if fp64 else 'un', 'int', None)
     if stem == 'half_exponent':
-        if 'requested_mode2' in body:
-            m = re.search(r'return half_exponent(_wave64)?<true>\(flags, exec_mask, '
-                          r'instruction_flags, d, a, b, true\); \}$', body)
-            if not m or bool(m.group(1)) != w64:
-                fail(f'{name}: unexpected gfx950 FP16 LDEXP definition')
+        if body.startswith(MODE2 + ' '):
+            m = re.fullmatch(r'(?P<pre>.*?)return half_exponent(_wave64)?<true>\(flags, exec_mask, '
+                             r'instruction_flags, d, a, b, true\); \}', body)
+            if not m or bool(m.group(2)) != w64:
+                unexpected('unexpected gfx950 FP16 LDEXP definition')
+            want(m, f'{MODE2} {STRICT_PROLOGUE} if (int error = half_exponent<true>(flags, 0, '
+                    'instruction_flags, nullptr, nullptr, nullptr, true)) { return error; } '
+                    f'{MODE2_DPP} ')
             suffix = 'Wave64' if w64 else ''
             return (f'Fp.ldexpF16Gfx950{suffix} {{flags}} {{inst}} {{exec}} {{d}} {{a}} {{b}}',
                     'bin', 'f16', None)
-        m = re.search(r'return rj_arith_v_frexp_exp_i16_f16_w(32|64)_gfx12\(flags & '
-                      r'~RJ_ARITH_FP_DX10_CLAMP_OFF, exec_mask, instruction_flags, d, a, trapsts\); '
-                      r'\}$', body)
+        m = re.fullmatch(r'(?P<pre>.*?)return rj_arith_v_frexp_exp_i16_f16_w(32|64)_gfx12\('
+                         r'flags & ~RJ_ARITH_FP_DX10_CLAMP_OFF, exec_mask, instruction_flags, '
+                         r'd, a, (\w+)\); \}', body)
         if m:
-            if (m.group(1) == '64') != w64:
-                fail(f'{name}: forward disagrees with {m.group(0)}')
+            if m.group(2) != wave:
+                unexpected('forward disagrees with the entry')
+            want(m, f'{PROLOGUE} ')
+            if m.group(3) != status:
+                unexpected('unexpected status operand of the forward')
             suffix = 'Wave64Entry' if w64 else 'Entry'
             return (f'Fp.frexpF16{suffix} false {{flags}} {{inst}} {{exec}} {{d}} {{a}}', 'un', 'int',
                     None)
-        m = re.search(r'return half_exponent(_wave64)?<(true|false)>\(flags, exec_mask, '
-                      r'instruction_flags, d, a, (b|nullptr)((?:, true)*)\); \}$', body)
-        if m and strict:
-            if bool(m.group(1)) != w64:
-                fail(f'{name}: wave width disagrees with {m.group(0)}')
+        m = re.fullmatch(r'(?P<pre>.*?)return half_exponent(_wave64)?<(true|false)>\(flags, '
+                         r'exec_mask, instruction_flags, d, a, (b|nullptr)((?:, true)*)\); \}',
+                         body)
+        if m:
+            if bool(m.group(2)) != w64:
+                unexpected('wave width disagrees with the half_exponent call')
             suffix = 'Wave64Entry' if w64 else 'Entry'
-            raw = (RAW_STRICT + ') { return RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS; }') in body
-            if m.group(2) == 'false':
-                if m.group(3) != 'nullptr' or m.group(4) or raw:
-                    fail(f'{name}: unexpected FP16 FREXP_EXP definition')
+            if m.group(3) == 'false':
+                if m.group(4) != 'nullptr' or m.group(5):
+                    unexpected('unexpected FP16 FREXP_EXP definition')
+                want(m, f'{STRICT_PROLOGUE} ')
                 return (f'Fp.frexpF16{suffix} true {{flags}} {{inst}} {{exec}} {{d}} {{a}}', 'un',
                         'int', None)
-            target = {'': '.gfx12', ', true': '.rdna3', ', true, true': '.gfx942'}.get(m.group(4))
-            if m.group(3) != 'b' or target is None or raw != (target == '.gfx942'):
-                fail(f'{name}: unexpected FP16 LDEXP definition')
+            target = {'': '.gfx12', ', true': '.rdna3', ', true, true': '.gfx942'}.get(m.group(5))
+            if m.group(4) != 'b' or target is None:
+                unexpected('unexpected FP16 LDEXP definition')
+            want(m, f'{RAW_REJECT} {STRICT_PROLOGUE} ' if target == '.gfx942'
+                 else f'{STRICT_PROLOGUE} ')
             return (f'Fp.ldexpF16{suffix} {target} {{flags}} {{inst}} {{exec}} {{d}} {{a}} {{b}}',
                     'bin', 'f16', None)
     if stem == 'legacy_mul':
@@ -335,32 +397,36 @@ def classify(stem, name, body, params, defs):
                          r'd, a, b\); \}', body)
         if m:
             if (m.group(1) == 'wave64') != w64:
-                fail(f'{name}: wave width disagrees with {m.group(0)}')
+                unexpected('wave width disagrees with the legacy multiply')
             kernel = 'Fp.legacyMulWave64' if w64 else 'Fp.legacyMulRun'
             return (f'{kernel} {m.group(2)} {{flags}} {{exec}} {{inst}} {{d}} {{a}} {{b}}', 'bin',
                     'f32', None)
         m = re.fullmatch(r'return run_gfx950\(rj_arith_v_mul_dx9_zero_f32_w(32|64), flags, '
                          r'exec_mask, instruction_flags, d, a, b, trapsts\); \}', body)
         if m:
-            if (m.group(1) == '64') != w64:
-                fail(f'{name}: wave width disagrees with {m.group(0)}')
+            if m.group(1) != wave:
+                unexpected('wave width disagrees with the gfx950 legacy multiply')
             suffix = 'Wave64' if w64 else ''
             return (f'Fp.mulLegacyGfx950{suffix} {{flags}} {{inst}} {{exec}} {{d}} {{a}} {{b}}',
                     'bin', 'f32', None)
     if stem in ('gfx1150_fp32', 'gfx908_fp32'):
         target = '.gfx1150' if stem == 'gfx1150_fp32' else '.gfx908'
         if stem == 'gfx1150_fp32':
-            m = re.search(r'return run(32|64)<Operation::(\w+)>\(flags, exec_mask, '
-                          r'instruction_flags, d, a, b, (nullptr|c), trapsts(, write_mask)?\); \}$',
-                          body)
-            op = lower(m.group(2)) if m else None
+            m = re.fullmatch(r'(?P<pre>.*?)return run(32|64)<Operation::(\w+)>\(flags, exec_mask, '
+                             r'instruction_flags, d, a, b, (nullptr|c), trapsts'
+                             r'(?P<wm>, write_mask)?\); \}', body)
+            op = lower(m.group(3)) if m else None
+            if m and (m.group(4) == 'c') != (op == 'fma'):
+                unexpected('the C operand disagrees with the operation')
         else:
-            m = re.search(r'return run(32|64)<(true|false)>\(flags, exec_mask, instruction_flags, '
-                          r'd, a, b, trapsts(, write_mask)?\); \}$', body)
-            op = ('mul' if m.group(2) == 'true' else 'add') if m else None
+            m = re.fullmatch(r'(?P<pre>.*?)return run(32|64)<(true|false)>\(flags, exec_mask, '
+                             r'instruction_flags, d, a, b, trapsts(?P<wm>, write_mask)?\); \}',
+                             body)
+            op = ('mul' if m.group(3) == 'true' else 'add') if m else None
         if m:
-            if (m.group(1) == '64') != w64:
-                fail(f'{name}: wave width disagrees with {m.group(0)}')
+            if m.group(2) != wave or bool(m.group('wm')) == w64:
+                unexpected('wave width disagrees with the kernel call')
+            want(m, '' if w64 else 'uint32_t write_mask = 0; ')
             kernel = 'Fp.compatRunWave64' if w64 else 'Fp.compatRun'
             if op == 'fma':
                 return (f'{kernel} {target} .fma {{flags}} {{exec}} {{inst}} {{d}} {{a}} {{b}} {{c}}',
@@ -381,9 +447,13 @@ def mode_rules(rec, extra):
     mode 7 `loose`, `none`, `unknown` or absent. `unknown` (the inventory could not decide),
     `strict-combinations` (no mask states which calls strict rejects) and absent are exact, the
     conservative choice: the mirror then accepts only the representative NaN. Any other value is
-    an error."""
+    an error, and so is a mode set other than 0, 1, 2, 3 and 7."""
     modes = rec['modes']
     entry = rec['entry']
+    if not isinstance(modes, dict) or sorted(modes) != MODES or not all(
+            isinstance(v, dict) for v in modes.values()):
+        fail(f'{entry}: inventory modes {sorted(modes) if isinstance(modes, dict) else modes!r}, '
+             f'expected {", ".join(MODES)}')
     if modes.get('0', {}).get('nan_freedom') != 'loose':
         fail(f'{entry}: mode 0 is not loose')
     for mode in ('2', '3'):
@@ -461,14 +531,14 @@ def build(rj, repo):
                 fail(f'{name}: declaration outside {HEADER_SRC}')
             # The records name the operands after the header declaration, which the inventory
             # signature carries (the definitions may name the parameter differently).
-            sig = rec.get('signature', {}).get('params') or []
+            sig = rec['signature']['params']
             control = sig[2][1] if len(sig) > 2 else None
             if control not in ('instruction_flags', 'mode'):
                 fail(f'{name}: unknown control parameter {control}')
             entries.append(dict(name=name, stem=stem, first=first, last=last, call=call,
                                 shape=shape, fmt=fmt, status=status, mode1=mode1, mode7=mode7,
                                 control=control,
-                                mnemonic=rec.get('mnemonic') or '', decl=int(decl.group(1))))
+                                mnemonic=rec['mnemonic'], decl=int(decl.group(1))))
     if len(entries) != ENTRIES:
         fail(f'expected {ENTRIES} entry points, found {len(entries)}')
     return entries
@@ -700,4 +770,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        fail(f'{type(e).__name__}: {e}')

@@ -6,23 +6,25 @@
 The entries are every arithmetic entry of inventory/db/semantic_mapping.jsonl defined in
 src/dot/{dot,half_dot,fp8_dot,cdna_dot}.cpp (DotFp) or
 src/wmma/{wmma_replicated,wmma,wmma_fp8_integer,swmmac16,swmmac8}.cpp (MatrixOlder). Per entry the
-generator reads the forwarding call in the pinned upstream body (`dot<false, true>(...)`,
-`swmmac<true, 64, false>(...)`, ...), binds its template arguments to the parameter names and
-defaults of the forwarded template's declaration in the same file (`template <bool Bf16, int
-WaveSize = 32, bool Packed = false>`), picks the mirror template from the file, the function and
-the bound arguments, and checks against the inventory: the operand VGPR counts (M8 extents) against
-the shape formulas of the upstream sources, the status parameter, the result format (`nan_layout`)
-and the NaN-free modes (`nan_freedom`). It emits one mirror per entry (an application of a
-template), its `_eq` theorem and the family registry, citing each definition's line range (from
-`defined_at` to the closing brace) and the header declarations.
+generator matches the whole pinned upstream body (white space normalised, `//` comments dropped):
+the prologue its file and call expect (`expected_body`), then one forwarding call (`dot<false,
+true>(...)`, `swmmac<true, 64, false>(...)`, ...) with the expected arguments; it binds the call's
+template arguments to the parameter names and defaults of the forwarded template's declaration in
+the same file (`template <bool Bf16, int WaveSize = 32, bool Packed = false>`), picks the mirror
+template from the file, the function and the bound arguments, and checks against the inventory: the
+operand VGPR counts (M8 extents) against the shape formulas of the upstream sources, the status
+parameter, the result format (`nan_layout`) and the NaN-free modes (`nan_freedom`, exactly the modes
+0, 1, 2, 3 and 7, each `loose` or `none`/absent as the template expects). It emits one mirror per
+entry (an application of a template), its `_eq` theorem and the family registry, citing each
+definition's line range (from `defined_at` to the closing brace) and the header declarations.
 
 Usage: gen_matrix_dot_fp.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/{DotFp,MatrixOlder}.lean instead of
            writing them; print a unified diff and exit 1 when one differs (or is missing)
-  --root   repository root of the output files (default: this repository; the inventory is
-           always read from this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+  --root   repository root (default: this repository): the output files and the inventory
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
+errors.
 """
 import difflib
 import json
@@ -55,6 +57,43 @@ def check(cond, what):
 
 def lean_bool(s):
     return {'true': 'true', 'false': 'false'}[s]
+
+
+# The statements an entry body may run before its forwarding call, white space normalised.
+RESOLVE = ('flags = rocjitsu::arith::resolve_compatibility(flags, '
+           'RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT);')
+STRICT = RESOLVE + ' if (int error = rocjitsu::arith::validate_semantics(flags)) { return error; }'
+NO_FP_STATUS = ('if (rocjitsu::arith::reports_fp_status(flags)) { '
+                'return RJ_ARITH_ERROR_UNSUPPORTED_FP_STATUS; }')
+DOT2ACC_FLAGS = ('if (uint32_t(instruction_flags)) { return '
+                 'rocjitsu::arith::reports_fp_status(flags) ? '
+                 'RJ_ARITH_ERROR_UNSUPPORTED_FP_STATUS : RJ_ARITH_ERROR_INVALID_FLAGS; }')
+HIGH_FLAGS = 'if (instruction_flags >> 32) { return RJ_ARITH_ERROR_INVALID_FLAGS; }'
+
+
+def expected_body(base, fn, gfx11, params):
+    """(statements before the forwarding call, the call's arguments) of an entry body in `base`
+    forwarding to `fn`; `params` are the definition's parameter names."""
+    plain = ', '.join(params)
+    if base == 'dot.cpp' and fn.startswith('rj_arith_v_dot2_f32_f16_w'):
+        return (f'{STRICT} {DOT2ACC_FLAGS}',
+                'flags, exec_mask, instruction_flags, d, a, b, d, trapsts')
+    if base in ('dot.cpp', 'half_dot.cpp', 'cdna_dot.cpp'):
+        # The dot kernels take no status word; DOT2C passes no C.
+        args = [x for x in params if x not in ('trapsts', 'excp_flag_user')]
+        args += [] if 'c' in args else ['nullptr']
+        if base == 'cdna_dot.cpp':
+            pre = ''
+        elif base == 'half_dot.cpp' or gfx11:
+            pre = f'{STRICT} {NO_FP_STATUS}'
+        else:
+            pre = STRICT
+        return pre, ', '.join(args)
+    if base == 'fp8_dot.cpp':
+        return STRICT, plain
+    if base in ('swmmac16.cpp', 'swmmac8.cpp'):
+        return f'{STRICT} {HIGH_FLAGS}', plain
+    return RESOLVE, plain
 
 
 def source(rj, path):
@@ -92,12 +131,20 @@ def template_params(src, name):
     return found[0]
 
 
-def forward(rj, path, body):
-    """The forwarding call of an entry body: (function, {template parameter: argument})."""
-    calls = [m for line in body for m in re.finditer(r'return (\w+)(?:<([^>]*)>)?\(', line)]
-    if len(calls) != 1:
-        raise GenError(f'{len(calls)} forwarding calls in {path}')
-    fn, args = calls[0].group(1), calls[0].group(2)
+def forward(rj, path, body, entry, gfx11):
+    """The forwarding call of an entry definition (`body`: its lines): (function, {template
+    parameter: argument}). The body must be exactly `expected_body`'s statements and call."""
+    text = re.sub(r'\s+', ' ', ' '.join(re.sub(r'//.*', '', x) for x in body)).strip()
+    sig, _, rest = text.replace('( ', '(').replace(' )', ')').partition('{')
+    m = re.fullmatch(r'(?:(.*) )?return (\w+)(?:<([^<>]*)>)?\(([^()]*)\); \}', rest.strip())
+    if not m:
+        raise GenError(f'{entry}: no forwarding call ending the body in {path}: {rest.strip()}')
+    params = [re.findall(r'\w+', x)[-1] for x in sig[sig.index('(') + 1:sig.rindex(')')].split(',')]
+    fn, args = m.group(2), m.group(3)
+    pre, call = expected_body(os.path.basename(path), fn, gfx11, params)
+    if (m.group(1) or '') != pre or m.group(4) != call:
+        raise GenError(f'{entry}: unexpected body in {path} (expected {pre!r} before '
+                       f'`return {fn}<...>({call})`): {rest.strip()}')
     if args is None:
         return fn, {}
     args = [a.strip() for a in args.split(',')]
@@ -156,9 +203,16 @@ def extents(rec):
     return ins, outs
 
 
+MODES = ['0', '1', '2', '3', '7']
+
+
 def loose_modes(rec):
     """The NaN-free modes of an entry. The templates take a fixed mode list, so any `nan_freedom`
-    other than `loose` (free) or `none` (exact), e.g. `per-call` or `unknown`, is an error."""
+    other than `loose` (free) or `none` or absent (exact), e.g. `per-call` or `unknown`, and any
+    mode set other than MODES is an error (the caller checks the list against the template)."""
+    if not isinstance(rec['modes'], dict) or sorted(rec['modes']) != MODES:
+        got = sorted(rec['modes']) if isinstance(rec['modes'], dict) else rec['modes']
+        raise GenError(f'{rec["entry"]}: inventory modes {got!r}, expected {", ".join(MODES)}')
     modes = []
     for m in sorted(rec['modes'], key=int):
         nf = rec['modes'][m].get('nan_freedom', 'none')
@@ -197,7 +251,7 @@ def plan_dot(rec, rj):
     path, start, end, body = def_range(rj, rec['defined_at'])
     mn, wave, arch = mnemonic(e)
     ins, outs = extents(rec)
-    fn, t = forward(rj, path, body)
+    fn, t = forward(rj, path, body, e, arch is None)
     params = [p[1] for p in rec['signature']['params']]
     status = params[-1] if params[-1] in ('trapsts', 'excp_flag_user') else None
     has_c = 'c' in params
@@ -349,7 +403,7 @@ def plan_mat(rec, rj):
     path, start, end, body = def_range(rj, rec['defined_at'])
     mn, wave, arch = mnemonic(e)
     ins, outs = extents(rec)
-    fn, t = forward(rj, path, body)
+    fn, t = forward(rj, path, body, e, arch is None)
     params = [p[1] for p in rec['signature']['params']]
     modes = loose_modes(rec)
     d = outs['d']
@@ -970,9 +1024,9 @@ def registry(ns, names, cites, what):
             f'end {ns}\n\nend RjArith.Api\n')
 
 
-def records(files):
+def records(files, root):
     recs = []
-    with open(os.path.join(ROOT, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
+    with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
             if r['category'] == 'arithmetic' and any(
@@ -987,9 +1041,9 @@ def records(files):
     return recs
 
 
-def generate(rj):
-    dot = records(DOT_FILES)
-    mat = records(MAT_FILES)
+def generate(rj, root):
+    dot = records(DOT_FILES, root)
+    mat = records(MAT_FILES, root)
     dplans = [plan_dot(r, rj) for r in dot]
     mplans = [plan_mat(r, rj) for r in mat]
     dtext = DOT_HEADER + ''.join(emit_dot(p) + '\n' for p in dplans) + registry(
@@ -1029,8 +1083,8 @@ def main(argv):
     if not os.path.isdir(os.path.join(rj, 'lib', 'arith')):
         usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
     try:
-        texts = generate(rj)
-    except (OSError, GenError, KeyError, ValueError) as e:
+        texts = generate(rj, root)
+    except (OSError, GenError, KeyError, IndexError, ValueError, TypeError, AttributeError) as e:
         print(f'gen_matrix_dot_fp: {e!r}', file=sys.stderr)
         sys.exit(2)
     status = 0
@@ -1059,4 +1113,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        print(f'gen_matrix_dot_fp: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(2)

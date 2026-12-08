@@ -14,18 +14,17 @@ mnemonic and the wave width; from the pinned upstream source the definition's li
 `defined_at` to the closing brace); and the kernel from the entry name (operation, format, wave,
 target suffix). It emits one mirror per entry and the family registry.
 
-NaN freedom (docs/SPEC.md §3): mode 0 must be `loose`; mode 1 `loose`, `per-call`, `none`,
-`unknown` or absent; modes 2 and 3 `none` or absent; mode 7 `loose`, `none`, `unknown` or absent.
-`unknown` (the inventory could not decide) and absent are bit-exact, the conservative choice.
-`per-call` frees the written elements exactly when the same call with strict semantics (mode 2) is
-rejected. Any other value is an error.
+NaN freedom (docs/SPEC.md §3): mode 0 must be `loose`; mode 1 `loose`, `per-call`, `none`, `unknown`
+or absent; modes 2 and 3 `none` or absent; mode 7 `loose`, `none`, `unknown` or absent; exactly
+these modes (a missing or extra one is an error). `unknown` (the inventory could not decide) and
+absent are bit-exact, the conservative choice. `per-call` frees the written elements exactly when
+the same call with strict semantics (mode 2) is rejected. Any other value is an error.
 
 Usage: fp_fma_div_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/FpFmaDiv.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
-  --root   repository root of the output file (default: this repository; the inventory is
-           always read from this repository)
+  --root   repository root (default: this repository): the output file and the inventory
 Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
 errors.
 """
@@ -60,10 +59,15 @@ class GenError(Exception):
 
 def freedom(entry, modes):
     """The loose and per-call mode lists of an entry."""
+    if not isinstance(modes, dict) or not all(isinstance(v, dict) for v in modes.values()):
+        raise GenError(f'{entry}: malformed modes {modes!r}')
     for m in modes:
         if m not in ACCEPTED:
             raise GenError(f'{entry}: unexpected mode {m}')
-    nf = {m: modes.get(m, {}).get('nan_freedom') for m in ACCEPTED}
+    missing = sorted(set(ACCEPTED) - set(modes))
+    if missing:
+        raise GenError(f'{entry}: inventory modes lack mode {", ".join(missing)}')
+    nf = {m: modes[m].get('nan_freedom') for m in ACCEPTED}
     for m, v in nf.items():
         if v not in ACCEPTED[m]:
             raise GenError(f'{entry}: unexpected mode {m} NaN freedom {v!r}')
@@ -72,15 +76,15 @@ def freedom(entry, modes):
     return loose, per_call
 
 
-def load_entries(rj):
+def load_entries(rj, root):
     """The in-scope entries: file, definition span, NaN-freedom modes, `d` layout, status outputs,
     mnemonic and wave width."""
     out = {}
     sources = {}
-    with open(os.path.join(ROOT, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
+    with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
-            path, _, at = r.get('defined_at', '').rpartition(':')
+            path, _, at = r['defined_at'].rpartition(':')  # every row has one
             if not path.startswith(SRC) or path[len(SRC):] not in FILES:
                 continue
             fn = path[len(SRC):]
@@ -709,8 +713,8 @@ def emit(name, info):
     return doc + f'\ndef {name} : Mirror :=\n' + wrap_call(head, args, kernel) + '\n'
 
 
-def generate(rj):
-    entries = load_entries(rj)
+def generate(rj, root):
+    entries = load_entries(rj, root)
     order = sorted(entries, key=lambda n: (FILES.index(entries[n]['file']), entries[n]['span'][0]))
     parts = [HEADER, '\n'.join(emit(n, entries[n]) for n in order)]
     spans = []
@@ -754,8 +758,8 @@ def main(argv):
     if not os.path.isdir(os.path.join(rj, 'lib', 'arith')):
         usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
     try:
-        text, count = generate(rj)
-    except (OSError, KeyError, AttributeError, IndexError, GenError) as e:
+        text, count = generate(rj, root)
+    except (OSError, GenError, KeyError, IndexError, ValueError, TypeError, AttributeError) as e:
         print(f'fp_fma_div_mirrors: {e!r}', file=sys.stderr)
         sys.exit(2)
     target_path = os.path.join(root, OUT)
@@ -778,4 +782,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        print(f'fp_fma_div_mirrors: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(2)

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Test of tools/gen/mfma_fp_mirrors.py: the committed RjArith/Api/MfmaFp.lean is the generator's
 output (`--check`), generation into another root reproduces it byte for byte, `--check` reports a
-changed or missing file with exit status 1, an inventory/upstream mismatch is an error, and a
-doctored inventory (NaN freedom of any mode, malformed records) exits with status 2.
+changed or missing file with exit status 1, an inventory/upstream mismatch (an upstream body that
+is not exactly the inventory's forward) is an error, and a doctored inventory (NaN freedom of any
+mode, a missing or extra mode, malformed records) exits with status 2, also under `python3 -O`.
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_mfma_fp_mirrors.py   (from anywhere)
@@ -139,7 +140,7 @@ CASES = [
     (set_field(F32, first_arg), 'ValueError: invalid literal'),
     (set_field(F32, lambda r: r['signature'].update(params=r['signature']['params'][:1])),
      'IndexError'),
-    (set_field(F32, lambda r: r.update(modes=None)), 'AttributeError'),
+    (set_field(F32, lambda r: r.update(modes=None)), f'{F32}: inventory modes None'),
     (set_field(F32, lambda r: r.pop('operands')), "KeyError: 'operands'"),
 ]
 for i, (edit, want) in enumerate(CASES):
@@ -154,6 +155,16 @@ with tempfile.TemporaryDirectory() as tmp:
 with tempfile.TemporaryDirectory() as tmp:
     rc, out = run('--check', '--root', tmp)
     assert rc == 2 and 'FileNotFoundError' in out, out
+
+# Fail closed on a doctored or malformed inventory, and on an upstream body with another statement.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+cli = gen_cli.Generator(TOOL, OUT, rj)
+cli.fail_closed(F32, drops=('modes', 'forwards_to', 'defined_at', 'category'))
+FWD = 'return evaluate<16, 8, 1, true, true>(flags, controls, d, a, b, c);'
+cli.check('a statement before the forward', upstream=(
+    'lib/arith/src/mfma/mfma_f32.cpp', FWD, 'flags |= RJ_ARITH_FP16_OVFL;\n  ' + FWD),
+    needle='rj_arith_v_mfma_f32_16x16x8_xf32_w64: the upstream body is not the inventory forward')
 
 # Usage errors.
 p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)

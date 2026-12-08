@@ -8,13 +8,20 @@ scalar_round.cpp, scalar_convert.cpp and pseudo_scalar.cpp each dispatch to one 
 that dispatch from the pinned upstream definition of every entry and renders the mirror that
 calls the matching kernel of RjArith/Scalar/*.lean:
 
+- the whole body (white space normalised, `//` comments dropped) must be one dispatch call of its
+  file (`SHAPES`), after exactly the prologue that file and helper expect, with the entry's own
+  parameters as arguments (the status word dropped and a `0` for a missing operand where the
+  helper takes them so; `S_CMPK_*` forward to the 32-bit compare with the zero- or sign-extended
+  immediate), else the generator fails;
+
 - the entry set is every arithmetic entry of inventory/db/semantic_mapping.jsonl defined in one
   of those files, at the line found upstream;
 - operand names, widths and order come from the entry's parameters in
   inventory/db/entry_points.jsonl;
 - the NaN freedom of the FP result `d` is the inventory's per-mode `nan_freedom` (`loose`
-  frees `d` in that mode; every other value keeps it exact), in the element format of its
-  `nan_layout`;
+  frees `d` in that mode; `none`, `unknown` and absent keep it exact), in the element format of
+  its `nan_layout`; each mode's value must be in NAN_FREEDOM (mode 0 `loose`, modes 2 and 3 exact,
+  no `per-call`) and the modes exactly 0, 1, 2, 3 and 7, else the generator fails;
 - each `Upstream:` citation is the line range of the entry's definition (and of the entry it
   forwards to, for `S_CMPK_*`).
 
@@ -23,7 +30,8 @@ Usage: scalar_fp_mirrors.py RJ_DIR [--check] [--root REPO]
   --check  regenerate in memory and compare with the committed file instead of writing it;
            print a unified diff and exit 1 when they differ
   --root   repository root (default: this repository)
-Exit status: 0 written or identical, 1 different (--check), 2 usage or input errors.
+Exit status: 0 written or identical, 1 different (--check), 2 usage or input errors (any
+unreadable or malformed input).
 """
 import argparse
 import difflib
@@ -52,6 +60,78 @@ PRED_TEXT = {1: '`a < b`', 2: '`a == b`', 3: '`a <= b`', 4: '`a > b`', 5: '`a !=
              14: '`!(a < b)`'}
 INT_TEXT = {1: '`a < b`', 2: '`a == b`', 3: '`a <= b`', 4: '`a > b`', 5: '`a != b`', 6: '`a >= b`'}
 ELEM = {'f32': '.f32', 'f16': '.f16', 'int': None}
+
+# The `nan_freedom` values each mode may have (None: absent). `ScalarFp.fpOut` frees a fixed mode
+# list, so there is no per-call freedom.
+NAN_FREEDOM = {'0': ('loose',), '1': ('loose', 'unknown', 'none', None), '2': ('none', None),
+               '3': ('none', None), '7': ('loose', 'unknown', 'none', None)}
+
+# The entry bodies, white space normalised: per file and dispatch helper, (the statements before
+# the call, whether the call passes the status word, the number of source operands the helper
+# takes, `0` standing in for those the entry lacks, or None). The call's other arguments are the
+# entry's parameters in order.
+RESOLVE = 'flags = rocjitsu::arith::resolve_compatibility(flags, RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT'
+VALIDATE = 'if (int error = rocjitsu::arith::validate_semantics(flags)) { return error; }'
+STRICT = f'{RESOLVE}); {VALIDATE}'
+STRICT_STATUS = f'{RESOLVE}_WITH_FP_STATUS); {VALIDATE}'
+NO_FP_STATUS = ('if (rocjitsu::arith::reports_fp_status(flags)) { '
+                'return RJ_ARITH_ERROR_UNSUPPORTED_FP_STATUS; }')
+HIGH = 'if (instruction_flags >> 32) { return RJ_ARITH_ERROR_INVALID_FLAGS; }'
+SHAPES = {
+    'scalar_compare.cpp': {'integer': (f'{STRICT} {HIGH}', True, None),
+                           'bit': (f'{STRICT} {HIGH}', True, None),
+                           'floating': (f'{STRICT_STATUS} {HIGH}', True, None),
+                           'floating_gfx1250': ('', True, None)},
+    'scalar_fp.cpp': {'run_policy': ('', True, None), 'run_gfx1250': ('', False, None)},
+    'scalar_fma.cpp': {'run_policy': ('', True, 3), 'run_gfx1250': ('', False, 3)},
+    'scalar_round.cpp': {'run': (f'{STRICT_STATUS} {HIGH}', True, None),
+                         'run_gfx1150': ('', True, None), 'run_gfx1250': ('', True, None)},
+    'scalar_convert.cpp': {'run_policy': ('', True, 2), 'run_gfx1150': ('', True, 2),
+                           'run_gfx1250': ('', False, None)},
+    'pseudo_scalar.cpp': {'run': (f'{STRICT} {NO_FP_STATUS} {HIGH}', False, None),
+                          'run_gfx1250': ('', False, None)},
+}
+# S_CMPK_*: the 32-bit compare of `a` with the zero- or sign-extended 16-bit immediate.
+CMPK_IMMEDIATE = ('uint32_t(immediate)',
+                  'uint32_t(immediate) | ((immediate & 0x8000U) ? 0xffff0000U : 0)')
+STATUS_NAMES = ('trapsts', 'excp_flag_user', 'fp_status')
+
+
+def check_body(name, fname, text):
+    """Fail unless the definition `text` of entry `name` in `fname` has one of the SHAPES."""
+    t = re.sub(r'\s+', ' ', ' '.join(re.sub(r'//.*', '', x) for x in text.split('\n'))).strip()
+    sig, _, body = t.replace('( ', '(').replace(' )', ')').partition('{')
+    params = [re.findall(r'\w+', x)[-1] for x in sig[sig.index('(') + 1:sig.rindex(')')].split(',')]
+    m = re.fullmatch(r'(?:(.*) )?return (\w+)(?:<[^<>]*>)?\((.*)\); \}', body.strip())
+    if not m:
+        raise Error(f'{name}: no dispatch call ending the body in {fname}: {body.strip()}')
+    pre, fn, args = m.group(1) or '', m.group(2), m.group(3)
+    if fname == 'scalar_compare.cpp' and re.fullmatch(r'rj_arith_s_cmp_\w+', fn):
+        want = (STRICT, [', '.join(params[:-1] + [imm]) for imm in CMPK_IMMEDIATE])
+    elif fn in SHAPES[fname]:
+        prologue, status, sources = SHAPES[fname][fn]
+        core = params[:-1] if params[-1] in STATUS_NAMES else params
+        call = core + ['0'] * (sources - (len(core) - 3) if sources else 0)
+        call += [params[-1]] if status and params[-1] in STATUS_NAMES else []
+        want = (prologue, [', '.join(call)])
+    else:
+        raise Error(f'{name}: unknown dispatch {fn} in {fname}')
+    if pre != want[0] or args not in want[1]:
+        raise Error(f'{name}: unexpected body in {fname} (expected {want[0]!r} before '
+                    f'`return {fn}<...>({" or ".join(want[1])})`): {body.strip()}')
+
+
+def nan_freedom(name, modes):
+    """Fail unless an entry's `modes` are exactly NAN_FREEDOM's, each value in its set."""
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        raise Error(f'{name}: inventory modes '
+                    f'{sorted(modes) if isinstance(modes, dict) else modes!r}, expected '
+                    f'{", ".join(sorted(NAN_FREEDOM))}')
+    for m, allowed in NAN_FREEDOM.items():
+        value = modes[m].get('nan_freedom') if isinstance(modes[m], dict) else modes[m]
+        if not isinstance(modes[m], dict) or value not in allowed:
+            raise Error(f'{name}: mode {m} nan_freedom {value!r}, expected one of '
+                        f'{", ".join(str(a) for a in allowed)}')
 
 
 class Error(Exception):
@@ -101,7 +181,7 @@ def load(root, rj):
     entries = []
     for line in open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')):
         r = json.loads(line)
-        at = r.get('defined_at') or ''
+        at = r['defined_at']  # every row has one
         if r['category'] != 'arithmetic' or not at.startswith(SRC):
             continue
         fname, lno = at[len(SRC):].split(':')
@@ -113,6 +193,8 @@ def load(root, rj):
                         f'{defs.get(name, ("?", "?"))[:2]}')
         if name not in params:
             raise Error(f'{name}: not in inventory/db/entry_points.jsonl')
+        nan_freedom(name, r['modes'])
+        check_body(name, fname, defs[name][3])
         entries.append(r)
     entries.sort(key=lambda r: (FILES.index(defs[r['entry']][0]), defs[r['entry']][1]))
     return entries, params, defs, sha
@@ -555,6 +637,9 @@ def main(argv):
     except Error as err:
         print(f'scalar_fp_mirrors: {err}', file=sys.stderr)
         return 2
+    except (OSError, KeyError, IndexError, TypeError, ValueError, AttributeError) as err:
+        print(f'scalar_fp_mirrors: malformed input: {type(err).__name__}: {err}', file=sys.stderr)
+        return 2
     count = f'{len(done)} of {len(entries)} entries'
     path = os.path.join(args.root, OUT)
     if args.check:
@@ -577,4 +662,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as err:  # fail closed: exit 1 only means that --check found a difference
+        print(f'scalar_fp_mirrors: {type(err).__name__}: {err}', file=sys.stderr)
+        sys.exit(2)

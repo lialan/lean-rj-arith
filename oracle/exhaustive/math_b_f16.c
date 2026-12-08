@@ -17,16 +17,15 @@
 // gfx908 SIN/COS entries take the controls as the `mode` operand (an `in` scalar) instead of
 // instruction_flags.
 // Usage: math_b_f16 list            entry names, one per line
-//        math_b_f16 ENTRY PASS      records of one entry and pass
+//        math_b_f16 ENTRY [PASS]    records of one entry and pass (default: every pass in turn)
 // Build (one command, from the repository root, RJ and BUILD as for scripts/ci.sh):
 //   gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include"
 //     oracle/exhaustive/math_b_f16.c "$BUILD/lib/arith/src/librj_arith.a"
 //     "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/math_b_f16
-// Run every entry and pass (rjtest exits 1 on a failure and on notTranslated records; the
-// expected ones are G1 TANH in modes 0/1/7 and G3 EXP/LOG in mode 0, plus gfx950 EXP/LOG mode 1
-// with an uncaptured effective OMOD):
-//   for e in $(build/oracle/math_b_f16 list); do for p in default random g2; do
-//     build/oracle/math_b_f16 "$e" "$p" | lake exe rjtest -; done; done
+// Run every entry and pass (without --strict: notTranslated records are expected, G1 TANH in
+// modes 0/1/7 and G3 EXP/LOG in mode 0, plus gfx950 EXP/LOG mode 1 with an uncaptured effective
+// OMOD):
+//   scripts/run_exhaustive.sh build/oracle/math_b_f16
 #include "rj_arith/rj_arith.h"
 
 #include <inttypes.h>
@@ -172,35 +171,16 @@ static void sweep(const Entry *e, uint64_t flags, int random_controls) {
   }
 }
 
-int main(int argc, char **argv) {
-  const size_t count = sizeof entries / sizeof entries[0];
-  if (argc == 2 && strcmp(argv[1], "list") == 0) {
-    for (size_t i = 0; i < count; ++i) printf("%s\n", entries[i].name);
-    return 0;
-  }
-  if (argc != 3) {
-    fprintf(stderr, "usage: math_b_f16 list | math_b_f16 ENTRY default|random|g2\n");
-    return 2;
-  }
-  const Entry *e = 0;
-  size_t index = 0;
-  for (size_t i = 0; i < count; ++i)
-    if (strcmp(entries[i].name, argv[1]) == 0) e = &entries[index = i];
-  const int pass = strcmp(argv[2], "default") == 0 ? 0
-                   : strcmp(argv[2], "random") == 0 ? 1
-                   : strcmp(argv[2], "g2") == 0     ? 2
-                                                    : -1;
-  if (!e || pass < 0) {
-    fprintf(stderr, "math_b_f16: unknown entry or pass\n");
-    return 2;
-  }
+// One pass of one entry: the generator reseeded, record indices from 0.
+static void run(const Entry *e, size_t index, int pass) {
+  index_ = 0;
   state = seed_ = (uint32_t)(1 + 3 * index + (size_t)pass);
   static const uint64_t modes[] = {0, 1, 2, 3, 7};
   if (pass < 2) {
     for (int m = 0; m < 5; ++m) sweep(e, modes[m] << 16, pass);
-    return 0;
+    return;
   }
-  if (!strstr(e->name, "_exp_") && !strstr(e->name, "_log_")) return 0;
+  if (!strstr(e->name, "_exp_") && !strstr(e->name, "_log_")) return;
   static const uint64_t exact[] = {1, 2, 7};
   for (int m = 0; m < 3; ++m)
     for (int c = 0; c < 16; ++c) {
@@ -209,5 +189,32 @@ int main(int argc, char **argv) {
                    (c & 4 ? RJ_ARITH_FP16_OVFL : 0) | (c & 8 ? RJ_ARITH_FP_IEEE_MODE : 0);
       sweep(e, (exact[m] << 16) | (f & e->fp), 0);
     }
+}
+
+int main(int argc, char **argv) {
+  const size_t count = sizeof entries / sizeof entries[0];
+  if (argc == 2 && strcmp(argv[1], "list") == 0) {
+    for (size_t i = 0; i < count; ++i) printf("%s\n", entries[i].name);
+    return 0;
+  }
+  if (argc != 2 && argc != 3) {
+    fprintf(stderr, "usage: math_b_f16 list | math_b_f16 ENTRY [default|random|g2]\n");
+    return 2;
+  }
+  const Entry *e = 0;
+  size_t index = 0;
+  for (size_t i = 0; i < count; ++i)
+    if (strcmp(entries[i].name, argv[1]) == 0) e = &entries[index = i];
+  const int pass = argc == 2                         ? 3
+                   : strcmp(argv[2], "default") == 0 ? 0
+                   : strcmp(argv[2], "random") == 0  ? 1
+                   : strcmp(argv[2], "g2") == 0      ? 2
+                                                     : -1;
+  if (!e || pass < 0) {
+    fprintf(stderr, "math_b_f16: unknown entry or pass\n");
+    return 2;
+  }
+  for (int p = 0; p < 3; ++p)
+    if (pass == 3 || pass == p) run(e, index, p);
   return 0;
 }

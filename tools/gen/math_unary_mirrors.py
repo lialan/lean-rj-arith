@@ -8,13 +8,16 @@ whose `defined_at` is in one of the two files; it must equal the set of `int rj_
 definitions upstream, each at the inventory's line. Per entry, in source order (unary.cpp, then
 half_unary.cpp):
 - the operation, format, wave and architecture come from the name
-  (rj_arith_v_<op>_<f32|f16>_w<32|64>[_<arch>]); the upstream body must use `Unary::<Op>` of that
-  operation, an `exec_mask` of the wave's width, and the template shape of that architecture
-  (KINDS, `classify`), which selects the Lean entry kind (`.gfx908Trans` for the gfx908 FP16
-  RCP/RSQ/SQRT/EXP/LOG forms, which go through `prepare_older_half_trans_flags`);
+  (rj_arith_v_<op>_<f32|f16>_w<32|64>[_<arch>]), which selects the Lean entry kind (KINDS;
+  `.gfx908Trans` for the gfx908 FP16 RCP/RSQ/SQRT/EXP/LOG forms, which go through
+  `prepare_older_half_trans_flags`); the upstream body (comments removed, white space
+  normalised) must equal the body `expected_body` derives from the kind, format, wave and
+  operation word for word: its prologue, the template it calls, `Unary::<Op>` and the remaining
+  template arguments, and the call arguments; and `exec_mask` must have the wave's width;
 - the status operand is the entry's last parameter (the inventory's and upstream's must agree);
 - the NaN rule comes from the inventory's `nan_freedom` of modes 1 and 7 (MODE1, MODE7), mode 0
-  must be `loose` and modes 2 and 3 bit-exact; any other value is an error;
+  must be `loose` and modes 2 and 3 bit-exact, and the row must have exactly the modes 0, 1, 2, 3
+  and 7; any other value or a missing or extra mode is an error;
 - the `Upstream:` citation is the definition's line range through its closing brace.
 The module header (helpers, module doc) is HEADER below; the pinned short commit comes from
 inventory/upstream.lock.json.
@@ -190,30 +193,93 @@ def definitions(rj, src):
             j += 1
         if j == len(lines):
             fail(f'{m.group(1)}: no closing brace after {src}:{i + 1}')
-        text = re.sub(r'\s+', ' ', ' '.join(lines[i:j + 1]))
-        sig, sep, body = text.partition(') {')
+        text = normalise('\n'.join(lines[i:j + 1]))
+        sig, sep, body = text.partition(') { ')
         if not sep:
             fail(f'{m.group(1)}: unexpected signature at {src}:{i + 1}')
         out.append((m.group(1), i + 1, j + 1, sig + ')', body))
     return out
 
 
-def classify(body):
-    """The entry kind of an upstream body, from its template shape (None when unknown)."""
-    if re.search(r'\bgfx950_(unary_f32|half_unary)<', body):
-        return 'gfx950'
-    if 'prepare_older_half_trans_flags(flags)' in body:
-        return 'gfx908-trans'
-    if 'with_sdwa_output<' in body:
-        return 'gfx942'
-    resolve = r'resolve_compatibility\( ?flags, RJ_ARITH_SEMANTICS_(BIT_EXACT_BEST_EFFORT|LOOSE)\)'
-    if re.search(resolve, body):
-        return 'gfx908'
-    m = re.search(r'\b(?:unary|run|unary_wave64)<rocjitsu::arith::Unary::\w+(, (true|false))?[,>]',
-                  body)
-    if m and 'RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT' in body:
-        return 'rdna3' if m.group(2) == 'true' else 'gfx12'
-    return None
+def resolve(semantics):
+    return ('flags = rocjitsu::arith::resolve_compatibility(flags, '
+            f'RJ_ARITH_SEMANTICS_{semantics}); '
+            'if (int error = rocjitsu::arith::validate_semantics(flags)) { return error; } ')
+
+
+NO_STATUS = ('if (rocjitsu::arith::reports_fp_status(flags)) { return '
+             'RJ_ARITH_ERROR_UNSUPPORTED_FP_STATUS; } ')
+MASK = '(flags & RJ_ARITH_SEMANTICS_MASK)'
+UNSUPPORTED = '{ return RJ_ARITH_ERROR_UNSUPPORTED_SEMANTICS; } '
+REJECT_STRICT = f'if ({MASK} == RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT) {UNSUPPORTED}'
+REJECT_AT_LEAST_STRICT = f'if ({MASK} >= RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT) {UNSUPPORTED}'
+REJECT_BOTH_STRICT = (f'if ({MASK} == RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT || {MASK} == '
+                      f'RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT_WITH_FP_STATUS) {UNSUPPORTED}')
+
+
+def normalise(text):
+    """Remove `//` comments, collapse white space, and drop spaces inside parentheses."""
+    text = re.sub(r'//[^\n]*', '', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text.replace('( ', '(').replace(' )', ')')
+
+
+def expected_body(kind, fmt, wave, op):
+    """The normalised body (after the parameter list's brace) of the entry of this kind, format,
+    wave and operation."""
+    half = fmt == 'f16'
+    fn = 'unary_wave64' if wave == 64 else ('run' if half else 'unary')
+    unary = f'rocjitsu::arith::Unary::{OPS[op][0]}'
+
+    def call(targs, args):
+        return f'return {fn}<{unary}{targs}>({args});'
+
+    def sdwa(output, inner):
+        return (f'return rocjitsu::arith::with_sdwa_output<rocjitsu::arith::SdwaOutput::{output}>'
+                '(flags, exec_mask, instruction_flags, d, [&](uint64_t core_mode) { '
+                f'{inner} }}); }}')
+
+    if kind == 'gfx950':
+        return (f'return gfx950_{"half_unary" if half else "unary_f32"}<{unary}>(flags, exec_mask, '
+                'instruction_flags, d, a, trapsts); }')
+    if kind in ('rdna3', 'gfx12'):
+        status = 'trapsts' if kind == 'rdna3' else 'excp_flag_user'
+        targs = {'rdna3': ', true', 'gfx12': ''}[kind]
+        if op == 'fract':
+            targs = {'rdna3': ', true, false, true', 'gfx12': ', false, false, true'}[kind]
+        if half:
+            return resolve('BIT_EXACT_STRICT') + call(targs, 'flags, exec_mask, instruction_flags, '
+                                                      f'd, a, {status}') + ' }'
+        if op == 'sqrt':
+            return resolve('BIT_EXACT_STRICT_WITH_FP_STATUS') + call(
+                targs, f'flags, exec_mask, instruction_flags, d, a, {status}') + ' }'
+        ctl = 'mode' if op == 'frexp_mant' else 'instruction_flags'
+        tail = '' if kind == 'rdna3' else f', {status}'
+        return (resolve('BIT_EXACT_STRICT') + NO_STATUS +
+                call(targs, f'flags, exec_mask, {ctl}, d, a{tail}') + ' }')
+    if kind == 'gfx908':
+        if half:
+            return resolve('BIT_EXACT_BEST_EFFORT') + call(
+                ', false, false, false, true',
+                'flags, exec_mask, instruction_flags, d, a, trapsts') + ' }'
+        if op in ('frexp_mant', 'fract'):
+            return (resolve('LOOSE') + REJECT_BOTH_STRICT +
+                    call(', true, true, false, true', 'flags, exec_mask, mode, d, a') + ' }')
+        return (resolve('BIT_EXACT_BEST_EFFORT') + REJECT_AT_LEAST_STRICT +
+                call(', true, true', 'flags, exec_mask, instruction_flags, d, a, state') + ' }')
+    if kind == 'gfx908-trans':
+        return ('if (int error = prepare_older_half_trans_flags(flags)) { return error; } '
+                'return rocjitsu::arith::with_sdwa_half_finalization(flags, exec_mask, '
+                'instruction_flags, d, [&](uint64_t core_mode) { ' +
+                call(', true', 'flags, exec_mask, core_mode, d, a, trapsts') + ' }); }')
+    # gfx942
+    output = 'F16' if half else 'F32Mode'
+    if op == 'fract':
+        return (resolve('BIT_EXACT_BEST_EFFORT' if half else 'LOOSE') + sdwa(
+            output, call(', true, true', 'flags, exec_mask, core_mode, d, a, trapsts')))
+    return REJECT_STRICT + resolve('BIT_EXACT_STRICT') + sdwa(output, call(
+        ', true, true', 'rocjitsu::arith::sdwa_fixed_round_flags(flags, instruction_flags), '
+        'exec_mask, core_mode, d, a, trapsts'))
 
 
 def inventory(repo):
@@ -241,8 +307,12 @@ def pinned(repo):
 
 
 def freedom(name, row):
-    modes = row['modes']
-    nf = {m: modes.get(m, {}).get('nan_freedom') for m in ('0', '1', '2', '3', '7')}
+    modes = row.get('modes')
+    if not isinstance(modes, dict) or sorted(modes) != ['0', '1', '2', '3', '7'] or not all(
+            isinstance(v, dict) for v in modes.values()):
+        fail(f'{name}: inventory modes {sorted(modes) if isinstance(modes, dict) else modes!r}, '
+             'expected 0, 1, 2, 3 and 7')
+    nf = {m: modes[m].get('nan_freedom') for m in ('0', '1', '2', '3', '7')}
     if nf['0'] != 'loose':
         fail(f'{name}: mode 0 nan_freedom {nf["0"]!r}, expected loose')
     for m in ('2', '3'):
@@ -286,13 +356,10 @@ def entries(rj, repo):
         kind = arch or 'rdna3'
         if arch == 'gfx908' and fmt == 'f16' and op in TRANS:
             kind = 'gfx908-trans'
-        found = classify(body)
-        if found != kind:
-            fail(f'{name}: unexpected definition: body shape {found}, name says {kind} '
-                 f'({src}:{first})')
-        enums = set(re.findall(r'Unary::(\w+)', body))
-        if enums != {OPS[op][0]}:
-            fail(f'{name}: name disagrees with the body operation {sorted(enums)} ({src}:{first})')
+        want = expected_body(kind, fmt, wave, op)
+        if body != want:
+            fail(f'{name}: unexpected definition at {src}:{first} (the {kind} {fmt} shape):\n'
+                 f'  found:    {body}\n  expected: {want}')
         exec_type = re.search(r'\b(uint32_t|uint64_t) exec_mask\b', sig)
         if not exec_type or exec_type.group(1) != ('uint32_t' if wave == 32 else 'uint64_t'):
             fail(f'{name}: exec_mask type disagrees with the wave ({src}:{first})')
@@ -415,4 +482,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        fail(f'{type(e).__name__}: {e}')

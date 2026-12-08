@@ -5,20 +5,27 @@ entry points (Batch 1 unit "integer DOT and integer matrices").
 
 The entries are every arithmetic entry of inventory/db/semantic_mapping.jsonl defined in
 src/dot/integer_dot.cpp, src/mfma/matrix_i8.cpp, src/mfma/sparse_matrix_i8.cpp or
-src/wmma/swmmac_integer.cpp. Per entry the generator takes the template arguments from the
-inventory (`forwards_to.template_args`; for the inline gfx12 SWMMAC bodies the `swmmac<...>` call
-in the upstream source), the operand VGPR counts from the inventory's M8 extents (checked against
-the shape formulas of the upstream headers), and the definition's line range from the pinned
-upstream source (from `defined_at` to the closing brace), and emits one mirror, its `_eq` theorem
-and the family registry.
+src/wmma/swmmac_integer.cpp. Per entry the generator checks the upstream body word for word (a
+full match after whitespace normalisation: `return run<...>(...)` in integer_dot.cpp,
+`return evaluate<...>(...)` in the MFMA files, the strict prologue, the instruction-flags check
+and `return swmmac<...>(...)` in swmmac_integer.cpp) and takes the template arguments from it
+(they must equal the inventory's `forwards_to.template_args` where it has them), the operand VGPR
+counts from the inventory's M8 extents (checked against the shape formulas of the upstream
+headers), and the definition's line range from the pinned upstream source (from `defined_at` to
+the closing brace), and emits one mirror, its `_eq` theorem and the family registry.
+
+The mirrors write exact integer words in every semantics mode, so each entry's row must have
+exactly the modes 0, 1, 2, 3 and 7 with the `nan_freedom` of NAN_FREEDOM (mode 0 `loose`, which
+frees no integer word; the others `none` or absent); a missing or extra mode or any other value is
+an error.
 
 Usage: gen_integer_matrix.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/IntegerMatrix.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
-  --root   repository root of the output file (default: this repository; the inventory is
-           always read from this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+  --root   repository root (default: this repository); the inventory is read from it
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
+errors.
 """
 import difflib
 import json
@@ -35,11 +42,68 @@ FILES = ['src/dot/integer_dot.cpp', 'src/mfma/matrix_i8.cpp', 'src/mfma/sparse_m
 
 
 class GenError(Exception):
-    """An upstream definition the generator does not recognise."""
+    """An upstream definition or inventory record the generator does not recognise."""
+
+
+def check(cond, what):
+    """Fail closed (also under `python3 -O`, which drops `assert`): raise GenError naming `what`
+    when `cond` does not hold."""
+    if not cond:
+        raise GenError(f'unexpected upstream or inventory data: {what!r}')
 
 
 def lean_bool(s):
-    return {'true': 'true', 'false': 'false'}[s]
+    check(s in ('true', 'false'), ('not a bool template argument', s))
+    return s
+
+
+# The inventory `nan_freedom` of each semantics mode (None: absent).
+NAN_FREEDOM = {'0': ('loose',), '1': ('none', None), '2': ('none', None), '3': ('none', None),
+               '7': ('none', None)}
+
+
+def nan_freedom(name, modes):
+    """Check the `nan_freedom` of every semantics mode of an inventory row against NAN_FREEDOM."""
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        raise GenError(f'{name}: inventory modes '
+                       f'{sorted(modes) if isinstance(modes, dict) else modes!r}, '
+                       f'expected {sorted(NAN_FREEDOM)}')
+    for m, allowed in NAN_FREEDOM.items():
+        v = modes[m].get('nan_freedom') if isinstance(modes[m], dict) else modes[m]
+        if not isinstance(modes[m], dict) or v not in allowed:
+            raise GenError(f'{name}: mode {m} nan_freedom {v!r}, expected one of '
+                           f'{", ".join("absent" if a is None else a for a in allowed)} (the '
+                           'mirrors write exact integer words)')
+
+
+TARGS = r'<(\w+(?:, \w+)*)>'
+# The whitespace-normalised bodies (from the brace after the parameter list), per file.
+BODIES = {
+    'integer_dot.cpp': re.compile(
+        r'\{ return run' + TARGS +
+        r'\(flags, exec_mask, instruction_flags, d, a, b, (c|nullptr)\); \}'),
+    'matrix_i8.cpp': re.compile(
+        r'\{ return evaluate' + TARGS + r'\(flags, controls, d, a, b, c\); \}'),
+    'sparse_matrix_i8.cpp': re.compile(
+        r'\{ return evaluate' + TARGS + r'\(flags, controls, d, a, b, index\); \}'),
+    'swmmac_integer.cpp': re.compile(
+        r'\{ flags = rocjitsu::arith::resolve_compatibility\(flags, '
+        r'RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT\); if \(int error = '
+        r'rocjitsu::arith::validate_semantics\(flags\)\) \{ return error; \} if '
+        r'\(instruction_flags >> 32\) \{ return RJ_ARITH_ERROR_INVALID_FLAGS; \} return swmmac' +
+        TARGS + r'\(flags, instruction_flags, d, a, b, index\); \}'),
+}
+
+
+def body_shape(entry, path, lines):
+    """The template arguments (and, for integer_dot.cpp, the C argument) of an entry body that
+    full-matches its file's shape."""
+    text = re.sub(r'\s+', ' ', ' '.join(lines)).strip().replace('( ', '(').replace(' )', ')')
+    _, sep, body = text.partition(') { ')
+    m = BODIES[path.rsplit('/', 1)[1]].fullmatch('{ ' + body) if sep else None
+    if not m:
+        raise GenError(f'{entry}: unexpected definition at {path}: {body[:200]}')
+    return m.group(1).split(', '), m.group(2) if m.lastindex > 1 else None
 
 
 def def_range(rj, defined_at):
@@ -58,7 +122,7 @@ def vg(n):
 
 def mnemonic(entry):
     m = re.fullmatch(r'rj_arith_(v_\w+?)_w(32|64)(?:_(gfx\w+))?', entry)
-    assert m, entry
+    check(m, entry)
     return m.group(1).upper(), int(m.group(2)), m.group(3)
 
 
@@ -75,19 +139,26 @@ def plan(rec, rj):
     path, start, end, body = def_range(rj, rec['defined_at'])
     mn, wave, arch = mnemonic(e)
     ins, outs = extents(rec)
+    check(re.match(r'int ' + e + r'\(', body[0]), (e, 'not defined at', rec['defined_at']))
+    nan_freedom(e, rec['modes'])
     fw = rec['forwards_to']
-    args = fw['template_args']
+    args, c_arg = body_shape(e, path, body)
+    if not path.endswith('swmmac_integer.cpp'):
+        check(fw['template_args'] == args, (e, 'inventory template_args', fw['template_args'],
+                                            'upstream', args))
     where = f'`{mn}`' + (f' ({arch})' if arch else '') + f', Wave{wave}'
     p = {'entry': e, 'cite': f'{path}:{start}-{end} @ {SHA}', 'wave': wave}
     if path.endswith('integer_dot.cpp'):
+        check(len(args) == 5, (e, args))
         bits, unsigned, fixed, acc, ignore = args
-        assert fw['name'] == 'run'
+        check(fw['name'] == 'run' and bits in ('16', '8', '4'), (e, fw['name'], bits))
+        check(c_arg == ('nullptr' if acc == 'true' else 'c'), (e, 'C argument', c_arg))
         p['kind'] = 'dot'
         p['cfg'] = (f'⟨{bits}, {lean_bool(unsigned)}, {lean_bool(fixed)}, {lean_bool(acc)}, '
                     f'{lean_bool(ignore)}⟩')
         p['accumulate'] = acc == 'true'
-        assert ins == ({'a': 1, 'b': 1} if acc == 'true' else {'a': 1, 'b': 1, 'c': 1}), (e, ins)
-        assert outs == {'d': 1}, (e, outs)
+        check(ins == ({'a': 1, 'b': 1} if acc == 'true' else {'a': 1, 'b': 1, 'c': 1}), (e, ins))
+        check(outs == {'d': 1}, (e, outs))
         what = {'16': 'two 16-bit', '8': 'four 8-bit', '4': 'eight 4-bit'}[bits]
         sign = ('unsigned factors and C/D' if unsigned == 'true' else
                 'signed factors' if fixed == 'true' else 'SIGNED_A/SIGNED_B select signed factors')
@@ -100,15 +171,16 @@ def plan(rec, rj):
         p['doc'] = f'{where}: {what} products ({sign}); {mods}.'
         return p
     if path.endswith('matrix_i8.cpp') and 'sparse' not in path:
-        assert fw['name'] == 'evaluate'
+        check(fw['name'] == 'evaluate' and 4 <= len(args) <= 7, (e, fw['name'], args))
         a = args + ['0', 'true', 'false'][len(args) - 4:]
         m, k, batch, wmma, ablock, allow, gfx950 = a
         m, k, batch, ablock = int(m), int(k), int(batch), int(ablock)
+        lean_bool(wmma), lean_bool(allow), lean_bool(gfx950)
         lanes = 32 if wmma == 'true' else 64
         nab = m * k * batch // (4 * lanes)
         ncd = m * m * batch // lanes
-        assert ins == {'controls': None, 'a': nab, 'b': nab, 'c': ncd}, (e, ins, nab, ncd)
-        assert outs == {'d': ncd}, (e, outs)
+        check(ins == {'controls': None, 'a': nab, 'b': nab, 'c': ncd}, (e, ins, nab, ncd))
+        check(outs == {'d': ncd}, (e, outs))
         fields = [f'shape := ⟨{m}, {k}, {batch}⟩']
         if wmma == 'true':
             fields.append('wmma := true')
@@ -125,7 +197,7 @@ def plan(rec, rj):
             # CDNA: the binding table `Int.MfmaI8.binding` by target; `mfmaI8_bindings` (emitted
             # below) checks that the table reproduces the upstream template arguments.
             target = arch or ('gfx950' if gfx950 == 'true' else 'gfx942')
-            assert target in ('gfx908', 'gfx90a', 'gfx942', 'gfx950'), e
+            check(target in ('gfx908', 'gfx90a', 'gfx942', 'gfx950'), e)
             cfg = f'(.binding .{target} ⟨{m}, {k}, {batch}⟩)'
             p['binding'] = (f'Int.MfmaI8.binding .{target} ⟨{m}, {k}, {batch}⟩', literal)
         p.update(kind='mfma', cfg=cfg, lanes=lanes, counts={'a': nab, 'b': nab, 'c': ncd})
@@ -145,17 +217,18 @@ def plan(rec, rj):
                         f'{ctl}.')
         return p
     if path.endswith('sparse_matrix_i8.cpp'):
-        assert fw['name'] == 'evaluate'
+        check(fw['name'] == 'evaluate' and 3 <= len(args) <= 4, (e, fw['name'], args))
         a = args + ['false'][len(args) - 3:]
         m, k, wmma, gfx950 = a
         m, k = int(m), int(k)
+        lean_bool(wmma), lean_bool(gfx950)
         lanes = 32 if wmma == 'true' else 64
         na = m * k // (8 * lanes)
         nb = m * k // (4 * lanes)
         nd = m * m // lanes
         ni = 2 if wmma == 'true' else 1
-        assert ins == {'controls': None, 'a': na, 'b': nb, 'index': ni}, (e, ins)
-        assert outs == {'d': nd}, (e, outs)
+        check(ins == {'controls': None, 'a': na, 'b': nb, 'index': ni}, (e, ins))
+        check(outs == {'d': nd}, (e, outs))
         fields = [f'm := {m}', f'k := {k}']
         if wmma == 'true':
             fields.append('wmma := true')
@@ -173,16 +246,13 @@ def plan(rec, rj):
                         f'index 1 VGPR; CBSZ/ABID select metadata, {sat}.')
         return p
     if path.endswith('swmmac_integer.cpp'):
-        call = [l for l in body if 'swmmac<' in l]
-        assert len(call) == 1, e
-        targs = re.search(r'swmmac<([^>]*)>', call[0]).group(1).split(',')
-        targs = [x.strip() for x in targs]
-        bits, k = int(targs[0]), int(targs[1])
-        ws = int(targs[2]) if len(targs) > 2 else 32
-        assert ws == wave, e
+        check(fw['kind'] == 'inline' and 2 <= len(args) <= 3, (e, fw['kind'], args))
+        bits, k = int(args[0]), int(args[1])
+        ws = int(args[2]) if len(args) > 2 else 32
+        check(ws == wave and bits in (4, 8), (e, ws, bits))
         nd = 256 // ws
-        assert outs == {'d': nd}, (e, outs)
-        assert set(ins) == {'a', 'b', 'index'} and ins['index'] == 1, (e, ins)
+        check(outs == {'d': nd}, (e, outs))
+        check(set(ins) == {'a', 'b', 'index'} and ins['index'] == 1, (e, ins))
         p.update(kind='swmmac', cfg=f'⟨{bits}, {k}, {ws}⟩', lanes=ws,
                  counts={'d': nd, 'a': ins['a'], 'b': ins['b'], 'index': 1})
         p['doc'] = (f'{where}: gfx12 sparse IU{bits}, K = {k}; A {vg(ins["a"])}, B {vg(ins["b"])}, D {vg(nd)}, '
@@ -304,9 +374,9 @@ end IntegerMatrix
 '''
 
 
-def generate(rj):
+def generate(rj, root):
     recs = []
-    with open(os.path.join(ROOT, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
+    with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
             if r['category'] == 'arithmetic' and any(
@@ -378,8 +448,8 @@ def main(argv):
     if not os.path.isdir(os.path.join(rj, 'lib', 'arith')):
         usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
     try:
-        text, count = generate(rj)
-    except (OSError, AssertionError, GenError) as e:
+        text, count = generate(rj, root)
+    except (OSError, GenError, KeyError, IndexError, ValueError, TypeError, AttributeError) as e:
         print(f'gen_integer_matrix: {e!r}', file=sys.stderr)
         sys.exit(2)
     target = os.path.join(root, OUT)
@@ -401,4 +471,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        print(f'gen_integer_matrix: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(2)
