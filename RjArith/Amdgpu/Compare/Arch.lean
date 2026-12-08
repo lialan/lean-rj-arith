@@ -216,20 +216,20 @@ def compareGfx950Wave64 (w : Width) (p : ComparePredicate) (flags mode exec : Bi
 /-- The causes of `compare_constant_gfx950_status` on one Wave32: on a nonempty EXEC, FP16/FP32
 controls with bits 32..63 route A (`Dpp.route`), then the OR over the participating lanes of
 `float_compare_exceptions` of the selected raw encodings (HIGH_A/HIGH_B), with input flushing
-from `flags` and signaling with CLAMP. This is the cause loop of `evaluateWave32` (at reporting
-`flags`); the predicate's mask is not used.
+`g.flushIn` (the decoded guest controls) and signaling with CLAMP. This is the cause loop of
+`evaluateWave32` with reporting on; the predicate's mask is not used.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:39-50,64-104 @ e74d2436 -/
-def constantCausesWave32 (w : Width) (flags mode : BitVec 64) (exec : BitVec 32)
+def constantCausesWave32 (w : Width) (g : GuestFp) (mode : BitVec 64) (exec : BitVec 32)
     (a b : Vector (Vgpr 32) w.words) : BitVec 32 :=
-  (evaluateWave32 w .alwaysFalse flags mode exec a b false).exceptions
+  (evaluateWave32 w .alwaysFalse g true mode exec a b false).exceptions
 
 /-- The causes of `compare_constant_gfx950_status` on a Wave64: the OR of both halves, each with
 its EXEC half and DPP16 rows (`Dpp.halfWaveFlags`).
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:64-104 @ e74d2436 -/
-def constantCausesWave64 (w : Width) (flags mode exec : BitVec 64)
+def constantCausesWave64 (w : Width) (g : GuestFp) (mode exec : BitVec 64)
     (a b : Vector (Vgpr 64) w.words) : BitVec 32 :=
   let half (h : Nat) : BitVec 32 :=
-    constantCausesWave32 w flags (Dpp.halfWaveFlags mode h) (execHalf exec h)
+    constantCausesWave32 w g (Dpp.halfWaveFlags mode h) (execHalf exec h)
       (a.map fun v => v.half h) (b.map fun v => v.half h)
   half 0 ||| half 1
 
@@ -246,19 +246,20 @@ def constantGfx950 {m : Nat} (flags : BitVec 64) (numeric : BitVec 64 → Except
   else return (← numeric flags, 0)
 
 /-- A gfx950 Wave32 F (`value = false`) or T compare: `constantGfx950` over the unsuffixed
-floating constant compare and `constantCausesWave32`.
+floating constant compare and `constantCausesWave32` at the guest controls decoded once from the
+reporting flags (`GuestFp.ofFlags`).
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:126-131 @ e74d2436 -/
 def constantGfx950Wave32 (value : Bool) (w : Width) (flags mode : BitVec 64) (exec : BitVec 32)
     (a b : Vector (Vgpr 32) w.words) : Except RjError (BitVec 32 × BitVec 32) :=
   constantGfx950 flags (constantEntryWave32 value w true · mode exec)
-    (constantCausesWave32 w · mode exec a b)
+    (fun flags => constantCausesWave32 w (GuestFp.ofFlags flags) mode exec a b)
 
 /-- A gfx950 Wave64 F or T compare, as `constantGfx950Wave32`.
 Upstream: emulation/rocjitsu/lib/arith/src/compare/float_compare_gfx950.cpp:134-139 @ e74d2436 -/
 def constantGfx950Wave64 (value : Bool) (w : Width) (flags mode exec : BitVec 64)
     (a b : Vector (Vgpr 64) w.words) : Except RjError (BitVec 64 × BitVec 32) :=
   constantGfx950 flags (constantEntryWave64 value w true · mode exec)
-    (constantCausesWave64 w · mode exec a b)
+    (fun flags => constantCausesWave64 w (GuestFp.ofFlags flags) mode exec a b)
 
 /-! ## Lemmas -/
 
@@ -269,7 +270,7 @@ theorem numericWave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : B
   cases p
   case alwaysFalse | alwaysTrue =>
     simp only [numericWave32, constantEntryWave32] at h
-    obtain ⟨_, _, h⟩ := bind_eq_ok h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     exact constantCompareWave32_le_exec _ _ _ _ _ _ _ h
   all_goals exact compareEntryWave32_le_exec _ _ _ _ _ _ _ _ h
 
@@ -280,7 +281,7 @@ theorem numericWave64_le_exec (w : Width) (p : ComparePredicate) (flags mode exe
   cases p
   case alwaysFalse | alwaysTrue =>
     simp only [numericWave64, constantEntryWave64] at h
-    obtain ⟨_, _, h⟩ := bind_eq_ok h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     exact constantCompareWave64_le_exec _ _ _ _ _ _ _ h
   all_goals exact compareEntryWave64_le_exec _ _ _ _ _ _ _ _ h
 
@@ -290,15 +291,15 @@ theorem signalingClamp_le_exec {m : Nat} (constant : Bool) (flags mode : BitVec 
     (hn : ∀ fl d, numeric fl = .ok d → d &&& ~~~exec = 0) (r : BitVec m × BitVec 32)
     (h : signalingClamp constant flags mode numeric unordered = .ok r) : r.1 &&& ~~~exec = 0 := by
   unfold signalingClamp at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
-  · obtain ⟨d, hd, h⟩ := bind_eq_ok h
+  · obtain ⟨d, hd, h⟩ := Except.bind_eq_ok h
     have := hn _ _ hd
     split at h
     · cases h
       exact this
-    · obtain ⟨_, _, h⟩ := bind_eq_ok h
+    · obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
       cases h
       exact this
 
@@ -308,15 +309,15 @@ theorem signalingClamp_causes {m : Nat} (constant : Bool) (flags mode : BitVec 6
     (h : signalingClamp constant flags mode numeric unordered = .ok r) :
     r.2 = 0 ∨ (r.2 = exceptionInvalid ∧ mode &&& aluClamp ≠ 0) := by
   unfold signalingClamp at h
-  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
   split at h
   · cases h
-  · obtain ⟨_, _, h⟩ := bind_eq_ok h
+  · obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     split at h
     · cases h
       exact .inl rfl
     · rename_i hs
-      obtain ⟨_, _, h⟩ := bind_eq_ok h
+      obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
       cases h
       split
       · refine .inr ⟨rfl, ?_⟩
@@ -345,11 +346,11 @@ theorem compareGfx1150_le_exec {m : Nat} (flags mode : BitVec 64) (exec : BitVec
     r.1 &&& ~~~exec = 0 := by
   unfold compareGfx1150 at h
   split at h
-  · obtain ⟨d, hd, h⟩ := bind_eq_ok h
-    obtain ⟨_, _, h⟩ := bind_eq_ok h
+  · obtain ⟨d, hd, h⟩ := Except.bind_eq_ok h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact hn _ _ hd
-  · obtain ⟨d, hd, h⟩ := bind_eq_ok h
+  · obtain ⟨d, hd, h⟩ := Except.bind_eq_ok h
     cases h
     exact hn _ _ hd
 
@@ -363,14 +364,14 @@ theorem compareGfx1150_causes {m : Nat} (flags mode : BitVec 64) (exec : BitVec 
   unfold compareGfx1150 at h
   split at h
   · rename_i hc
-    obtain ⟨_, _, h⟩ := bind_eq_ok h
-    obtain ⟨_, _, h⟩ := bind_eq_ok h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+    obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at hc
     split
     · exact .inr ⟨rfl, hc⟩
     · exact .inl rfl
-  · obtain ⟨_, _, h⟩ := bind_eq_ok h
+  · obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
     cases h
     exact .inl rfl
 
@@ -455,10 +456,10 @@ theorem constantGfx950_spec {m : Nat} (flags : BitVec 64) (exec : BitVec m)
   dsimp only at h
   split at h
   · rename_i hr
-    obtain ⟨d, hd, h⟩ := bind_eq_ok h
+    obtain ⟨d, hd, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨hn _ _ hd, fun hq => by simp_all⟩
-  · obtain ⟨d, hd, h⟩ := bind_eq_ok h
+  · obtain ⟨d, hd, h⟩ := Except.bind_eq_ok h
     cases h
     exact ⟨hn _ _ hd, fun _ => rfl⟩
 
@@ -470,7 +471,7 @@ theorem constantGfx950Wave32_spec (value : Bool) (w : Width) (flags mode : BitVe
     r.1 &&& ~~~exec = 0 ∧ (reportsFpStatus (gfx950Flags flags) = false → r.2 = 0) :=
   constantGfx950_spec _ _ _ _ (fun _ _ hd => by
     unfold constantEntryWave32 at hd
-    obtain ⟨_, _, hd⟩ := bind_eq_ok hd
+    obtain ⟨_, _, hd⟩ := Except.bind_eq_ok hd
     exact constantCompareWave32_le_exec _ _ _ _ _ _ _ hd) _ h
 
 /-- gfx950 Wave64 F/T, as `constantGfx950Wave32_spec`. -/
@@ -480,7 +481,7 @@ theorem constantGfx950Wave64_spec (value : Bool) (w : Width) (flags mode exec : 
     r.1 &&& ~~~exec = 0 ∧ (reportsFpStatus (gfx950Flags flags) = false → r.2 = 0) :=
   constantGfx950_spec _ _ _ _ (fun _ _ hd => by
     unfold constantEntryWave64 at hd
-    obtain ⟨_, _, hd⟩ := bind_eq_ok hd
+    obtain ⟨_, _, hd⟩ := Except.bind_eq_ok hd
     exact constantCompareWave64_le_exec _ _ _ _ _ _ _ hd) _ h
 
 end RjArith.Amdgpu.Compare
