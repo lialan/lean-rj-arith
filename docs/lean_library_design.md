@@ -268,6 +268,51 @@ after them are covered; a new module that imports neither `Core.Wave` nor `Core.
 it to get the replacements. `Float/Format.lean` likewise replaces `mag`, `expField` and `fracField`
 by division-free versions (`mag_csimp`, `expField_csimp`, `fracField_csimp`).
 
+The runtime's `Nat.shiftLeft` builds a GMP number on every call (about 1100 instructions, even for
+`1 <<< 3`), so `<<<` on `Nat` is replaced the same way, through its instance
+(`instShiftLeftNat_csimp`): `natShiftLeft n k` is `n * pow2 k` for `k < 64` (a scalar product when
+it fits) and the runtime shift otherwise. `BitVec.cons` (each step of `laneMask`) is compiled in the
+core library, out of reach of that replacement, and gets its own (`cons_csimp`, through `ofNat`).
+On nod this removed 7% of the instructions of an FP32 FMA replay and 13% of a DIV_FMAS one.
+
+### Compiled Float layer
+
+The rounding path has its own `@[csimp]` replacements; each states that the definition equals a
+faster one, and the definitions stay the specification:
+
+- `bitLen_csimp` (`Float/Exact`): `bitLen` by a six-step binary search on a `UInt64` for values
+  below `2^62`, the steps summed in `UInt64` (`bitLenU64_eq`, from `bitLenShift_spec` and
+  `bitLen_shift_step`); the runtime's `Nat.log2` tests one bit per iteration.
+- `roundSigned_csimp` (`Float/Round`): `roundMag` runs once when the delivered quantum is the
+  unbounded one, as for every normal result, instead of twice.
+- `maxFinite_csimp`, `isNaN_csimp`, `isInf_csimp`, `isZero_csimp`, `finiteValue_csimp`
+  (`Float/Unpacked`): constants, one mask and compare, or shifts and masks for FP32, FP16 and BF16
+  (each proved by `omega` on the format's literals), the definitions for other formats. The format
+  is tested by its fields (`Format.isIeee`, `eq_of_isIeee`): the derived `DecidableEq Format`
+  costs about 60 instructions per test.
+- `Amdgpu/Fp/Div`: the DIV_FMAS/DIV_SCALE/DIV_FIXUP lane functions are evaluated once per EXEC
+  lane (`divWrite_csimp`, `divFmasScalar_csimp`, `divScaleRun_csimp`: tabulate with
+  `Vector.ofFn`, prove that the consumer reads only EXEC lanes, and prove the tabulation through a
+  lemma that takes the table as a parameter; inline `let`s hit `whnf` timeouts); source modifiers
+  are read with `getLsbD` (`divSource_csimp`), FP64 lanes are joined and split in `UInt64`
+  (`divLane_csimp`, `divWrite_csimp`), Wave64 halves are sliced (`divHalf_csimp`), and the fixup
+  exponent is divided in `Nat` before the `Int` cast (`fixupValue_csimp`; an `Int` outside the
+  32-bit range is a big integer).
+- `Float/RoundEq`: `RoundEq P x y` says `x` and `y` round alike to any precision up to `P` bits in
+  every mode and exponent range (`round_congr`). `Exact.addR P` is `Exact.add` up to `RoundEq P`
+  (`roundEq_addR`): a zero addend is dropped, and an addend wholly below the other's rounding
+  position becomes one sticky bit (`farSum`) instead of shifting the other addend down by the
+  exponent difference (hundreds of bits for random exponents). The proof folds the low bits of the
+  exact sum into a sticky bit (`roundEq_sticky`, from `roundMagS_sticky`) and widens with
+  `roundEq_shiftLeft`. Rounding happens at the call site, so each hot site has a compiled twin
+  that rounds `addR` and a `@[csimp]` proved by `round_fma_addR`/`round_add_addR`: `Host.add`,
+  `Host.fma`, `fmaValueF32`, `mixedFmaHalfValue`, `FmaOrder.stepDec`, `nanFmaStepDec`,
+  `MulAddOrder.stepDec`. A new kernel that rounds an exact sum in a hot loop can do the same.
+- `Float/Host`: `add_csimp`, `mul_csimp` and `fma_csimp` evaluate FP32 on the encoding bits
+  (`addBitsF32`, `mulBitsF32`, `fmaBitsF32`; `add_f32_eq`, `mul_f32_eq`, `fma_f32_eq`): each
+  operand is classified by one mask and compare and decoded once by `finiteValueF32`, where the
+  definitions decode it per predicate.
+
 ### Compiled output comparison (`RjArith/Core/NaN.lean`, "Executable fast path")
 
 `OutOperand.allowed` and `ElemLayout.elem`/`rest` read every element through `laneBits`, which
@@ -319,6 +364,15 @@ unchanged. `--per-entry` prints
 `{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary. Throughput on
 nod: about 36,000 generated BITOP3 records per second, 23,000 for the upstream BITOP3 records (a
 sixth of them need the stand-in runs).
+
+Start-up reads `inventory/db/entry_points.jsonl` once and indexes it by entry name (the last line
+for a name wins); a declaration is parsed when a record first names its entry, then cached. A
+malformed declaration is therefore reported at its entry's first record, and one for an entry
+that no record uses is not reported at all: check the whole inventory with the inventory tools,
+not with `rjtest`. The stand-in `pattern` is computed in `UInt64` (`pattern_eq`: the `Nat`
+definition mod `2^64`); lines are split by a newline search with `USize` indices and hex digits
+decoded in `UInt64` (up to 16 at a time, then `Nat`), neither of which changes results. An empty
+input now costs about 93M instructions (568M before), most of it module initialisation.
 
 
 ## Operands and aliasing
@@ -476,6 +530,7 @@ examples check with `decide +kernel`) and free of `Float`. The FP32 binary famil
 | `Float/Narrow` | the bit-level narrowings of FP32 encodings that upstream's FP8/BF8/FP6/BF6/FP4 conversions use, with nearest-even or stochastic rounding (`Rounding.nearestEven`, `Rounding.stochastic seed`): `narrowFinite` (`narrow_finite`, FP4/FP6/BF6), `narrowFp8` (`narrow_fp8`, policies gfx12, gfx950, FNUZ, OCP, E5M3, saturation, output flushing), `scaledNarrowFp8Gfx950`, `scaledNarrowEncode`, `nextSeed` (`narrow_next_seed`), `sigMask` (`scaled_sig_mask`) ("Stochastic rounding" below); the FP32 to BF16/FP16 rules of `float16_conversion_impl.h`: `narrowBf16`, `narrowF16Sr` (inherited), `narrowBf16Gfx950`, `narrowF16SrGfx950` |
 | `Float/Convert` | the format-generic conversion model of `conversion/model/conversion.h`: `FloatRounding` (direction, `flushTiny`, `saturate`, power-of-two `prescale`) and its `RoundOpts` (unbounded-exponent tininess); `narrow` and `widen` between formats (one rounding of the exact value; NaNs keep sign and top payload bits, quieted, `widen` optionally not), `fromInteger`, `f32ToInteger` (saturating, any `RoundingMode`, `NanResult` zero or saturate by sign) |
 | `Float/Half` | the FP16 encoders shared by many families (`common/float_encoding.h`, `common/half_conversion.h`), on encodings (FP16 as `BitVec 16`: sign bit 15, exponent bits 14-10, fraction bits 9-0): `floatToF16` (`float_to_f16`: nearest even, no flushing, optional saturation, NaN payload truncated but nonzero and unquieted) |
+| `Float/RoundEq` | `RoundEq P x y` (same rounding to every precision up to `P` bits, `round_congr`) and `Exact.addR` (`add` with a far addend folded into a sticky bit, `roundEq_addR`), for the compiled twins of the rounding sites (see "Compiled Float layer") |
 | `Float/Status` | `Status`: invalid, input denormal, div0, overflow, underflow, inexact; `or`; `causes`/`ofCauses` convert to the `RJ_ARITH_EXCEPTION_*` bits |
 | `Float/Host` | the C++ `float`/`double` operations of loose and compatibility code at CPU level 0: `add`, `sub`, `mul`, `div`, `sqrt`, `fma` (glibc 2.35 `fmaf`), `convert` (`cvtss2sd`/`cvtsd2ss`), comparisons, `isFinite`, `fabs`; correctly rounded to nearest even with gradual underflow; NaNs by the x86 SSE rule (quiet copy of the first NaN operand in source order, else the second; invalid operations give the default NaN `0xffc00000`/`0xfff8000000000000`; conversions keep sign and top payload bits) |
 | `Amdgpu/Policy` | `GuestFp` (guest rounding as `RoundingMode`, input/output flushing, IEEE, DX10_CLAMP_OFF, FP16_OVFL, FP16 input-denormal override), decoded once per call by `GuestFp.ofFlags`; `Fp32Target` (`isRdna3`, `isGfx1250`; `gfx11`, `gfx942Legacy`, `gfx12`, `gfx1250`); `defaultNaNF32`; `fmaNaN t g : NaNRule .f32` (order A, B, C; quiet unless RDNA3 without IEEE; 0 × ∞ first); `SelectionNaN` (`number`, `propagate`, `legacy firstNaN`) |

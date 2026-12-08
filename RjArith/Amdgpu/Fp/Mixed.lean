@@ -195,6 +195,25 @@ def mixedFmaHalfValue (a b c : BitVec 32) (clamp : Bool) (g : GuestFp) : BitVec 
   let keepNaN := g.dx10ClampOff && result &&& 0x7fff > 0x7c00
   if clamp && !keepNaN then halfFmaClamp result else result
 
+/-- `mixedFmaHalfValue` as compiled (`mixedFmaHalfValue_csimp`): the sum through `Exact.addR`. -/
+def mixedFmaHalfValueImpl (a b c : BitVec 32) (clamp : Bool) (g : GuestFp) : BitVec 16 :=
+  let result :=
+    if a &&& 0x7fffffff ≥ 0x7f800000 || b &&& 0x7fffffff ≥ 0x7f800000 ||
+        c &&& 0x7fffffff ≥ 0x7f800000 then mixedFmaSpecial a b c
+    else
+      let x := Exact.addR (Format.f16.manBits + 1) g.rounding
+        ((Format.f32.finiteValue a).mul (Format.f32.finiteValue b)) (Format.f32.finiteValue c)
+      let opts : RoundOpts :=
+        { mode := g.rounding, tininess := .unboundedExponent, flushOutput := g.flushOut,
+          overflow := if g.fp16Ovfl then .saturate else .ieee }
+      (round .f16 opts x).bits
+  let keepNaN := g.dx10ClampOff && result &&& 0x7fff > 0x7c00
+  if clamp && !keepNaN then halfFmaClamp result else result
+
+@[csimp] theorem mixedFmaHalfValue_csimp : @mixedFmaHalfValue = @mixedFmaHalfValueImpl := by
+  funext a b c clamp g
+  simp only [mixedFmaHalfValue, mixedFmaHalfValueImpl, round_fma_addR]
+
 /-- One lane of `mixed_fma<Dst, Rdna3>` (`flags` with ROUND already cleared in loose mode): decode
 the sources; an FP32 destination takes `fmaValueF32` and `fmaClampF32` in exact modes, host `fmaf`
 (`mixedFmaHostFma`), output flushing and CLAMP (NaN kept under DX10_CLAMP_OFF) in loose mode; a half

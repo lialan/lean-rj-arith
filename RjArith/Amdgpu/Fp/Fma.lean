@@ -52,6 +52,30 @@ def fmaValueF32 (a b c : BitVec 32) (g : GuestFp) (t : Fp32Target) : BitVec 32 :
         { mode := g.rounding, tininess := .unboundedExponent, flushOutput := g.flushOut }
       (round .f32 opts x).bits
 
+/-- `fmaValueF32` as compiled (`fmaValueF32_csimp`): the sum through `Exact.addR`. -/
+def fmaValueF32Impl (a b c : BitVec 32) (g : GuestFp) (t : Fp32Target) : BitVec 32 :=
+  let ma := a &&& 0x7fffffff
+  let mb := b &&& 0x7fffffff
+  let mc := c &&& 0x7fffffff
+  if (ma == 0 && mb == 0x7f800000) || (mb == 0 && ma == 0x7f800000) then defaultNaNF32
+  else match (fmaNaN t g).select [a, b, c] with
+  | some n => n
+  | none =>
+    if ma == 0x7f800000 || mb == 0x7f800000 then
+      let r := ((a ^^^ b) &&& 0x80000000) ||| 0x7f800000
+      if mc == 0x7f800000 && (r ^^^ c) &&& 0x80000000 != 0 then defaultNaNF32 else r
+    else if mc == 0x7f800000 then c
+    else
+      let x := Exact.addR (Format.f32.manBits + 1) g.rounding
+        ((Format.f32.finiteValue a).mul (Format.f32.finiteValue b)) (Format.f32.finiteValue c)
+      let opts : RoundOpts :=
+        { mode := g.rounding, tininess := .unboundedExponent, flushOutput := g.flushOut }
+      (round .f32 opts x).bits
+
+@[csimp] theorem fmaValueF32_csimp : @fmaValueF32 = @fmaValueF32Impl := by
+  funext a b c g t
+  simp only [fmaValueF32, fmaValueF32Impl, round_fma_addR]
+
 /-- CLAMP of an FMA result, keeping NaNs only under DX10_CLAMP_OFF (`fma_clamp_f32`).
 Upstream: emulation/rocjitsu/lib/arith/src/fp/fma_scalar.h:95-98 @ e74d2436 -/
 def fmaClampF32 (value : BitVec 32) (g : GuestFp) : BitVec 32 :=

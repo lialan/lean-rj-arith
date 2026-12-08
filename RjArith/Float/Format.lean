@@ -109,6 +109,21 @@ def e8m0 : Format :=
   { signed := false, expBits := 8, manBits := 0, bias := 127, specials := .nanAllOnes,
     subnormals := false }
 
+/-- Whether `f` is the signed IEEE format with subnormals of exponent width `e`, fraction width
+`m` and bias `b`, by comparing fields: the compiled fast paths for `f32`, `f16` and `bf16` test
+this (`eq_of_isIeee`) instead of the derived `DecidableEq`, which costs about 60 instructions. -/
+@[inline] def isIeee (f : Format) (e m b : Nat) : Bool :=
+  f.manBits == m && f.expBits == e && f.bias == b && f.signed && f.specials == .ieee &&
+    f.subnormals
+
+theorem eq_of_isIeee {f : Format} {e m b : Nat} (h : f.isIeee e m b = true) :
+    f = { expBits := e, manBits := m, bias := b } := by
+  obtain ⟨signed, e', m', b', sp, sub⟩ := f
+  simp only [isIeee, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
+  subst_vars
+  rfl
+
 /-- The `Format` of an element format of NaN freedom; `none` for `int` and for `fp6`, whose
 `ElemFormat` does not say which of E2M3 and E3M2 it is (neither has a NaN). -/
 def ofElem? : ElemFormat → Option Format

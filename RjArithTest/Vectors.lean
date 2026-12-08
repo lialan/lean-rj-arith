@@ -116,36 +116,103 @@ as the recorder classifies them (`tools/gen_probe.py`, `STATUS_LIKE`). -/
 def Param.isStatus (p : Param) : Bool :=
   p.role == "status_out" || p.name == "fp_status" || p.name == "state"
 
-/-- Parse `entry_points.jsonl`. -/
-def loadSigs (path : System.FilePath) : IO (Std.HashMap String Sig) := do
-  let h ← IO.FS.Handle.mk path .read
-  let sigs ← IO.mkRef ({} : Std.HashMap String Sig)
-  let bad ← IO.mkRef (none : Option String)
-  forEachLine (IO.FS.Stream.ofHandle h) fun buf s e => do
-    if s == e then return
-    match (do
-      let j ← parseJV buf s e
-      let entry ← strVal j "entry"
-      let wave := match j.get? "wave" with
-        | some (.num raw) => raw.toNat?
-        | _ => none
-      let ps ← match ← getVal j "params" with
-        | .arr ps => pure ps
-        | _ => throw "params: expected a list"
-      let mut exec := none
-      let mut hasInst := false
-      let mut params := #[]
-      for p in ps do
-        let .arr #[.str ctype, .str name, .str role] := p
-          | throw s!"{entry}: malformed parameter"
-        if role == "exec" then exec := some (if ctype.endsWith "uint64_t" then 64 else 32)
-        else if role == "instruction_flags" then hasInst := true
-        else if role != "flags" then params := params.push { ctype, name, role }
-      pure (entry, { wave, exec, hasInst, params : Sig }) : Except String (String × Sig)) with
+/-- The declaration on one line of `entry_points.jsonl` (bytes `[s, e)`): the entry name and its
+`Sig`. -/
+def parseSigLine (buf : ByteArray) (s e : Nat) : Except String (String × Sig) := do
+  let j ← parseJV buf s e
+  let entry ← strVal j "entry"
+  let wave := match j.get? "wave" with
+    | some (.num raw) => raw.toNat?
+    | _ => none
+  let ps ← match ← getVal j "params" with
+    | .arr ps => pure ps
+    | _ => throw "params: expected a list"
+  let mut exec := none
+  let mut hasInst := false
+  let mut params := #[]
+  for p in ps do
+    let .arr #[.str ctype, .str name, .str role] := p
+      | throw s!"{entry}: malformed parameter"
+    if role == "exec" then exec := some (if ctype.endsWith "uint64_t" then 64 else 32)
+    else if role == "instruction_flags" then hasInst := true
+    else if role != "flags" then params := params.push { ctype, name, role }
+  pure (entry, { wave, exec, hasInst, params })
+
+/-- Whether bytes `[i, i + lit.size)` of `b` (below `stop`) are `lit`. -/
+def bytesAt (b : ByteArray) (stop i : Nat) (lit : ByteArray) : Bool :=
+  i + lit.size ≤ stop && (List.range lit.size).all fun k => b.get! (i + k) == lit.get! k
+
+/-- The entry name of an inventory line of the usual shape `{"entry": "NAME",` (any whitespace,
+`,` or `}` after the name; no escapes in the name), read without parsing the line; `none` for
+any other shape. A line that parses has that name as its `entry` (a second `entry` key is a
+duplicate-key error). -/
+def quickEntry? (b : ByteArray) (s e : Nat) : Option String := do
+  let i := Parse.skipWs b e s
+  guard (i < e && b.get! i == 123)
+  let i := Parse.skipWs b e (i + 1)
+  guard (bytesAt b e i "\"entry\"".toUTF8)
+  let i := Parse.skipWs b e (i + 7)
+  guard (i < e && b.get! i == 58)
+  let i := Parse.skipWs b e (i + 1)
+  guard (i < e && b.get! i == 34)
+  let n := findByte b 34 e (i + 1)
+  guard (n < e && findByte b 92 n (i + 1) == n)
+  let k := Parse.skipWs b e (n + 1)
+  guard (k < e && (b.get! k == 44 || b.get! k == 125))
+  if let some m := Parse.canonicalHex b (i + 1) n then return hexNat m
+  String.fromUTF8? (b.extract (i + 1) n)
+
+/-- An inventory line: its bytes, or its declaration when it was parsed while indexing. -/
+inductive SigLine where
+  | raw (s e : Nat)
+  | parsed (sig : Sig)
+
+/-- `entry_points.jsonl`, indexed by entry name; declarations are parsed on first use
+(`Inventory.require`). -/
+structure Inventory where
+  path : System.FilePath
+  buf : ByteArray
+  index : Std.HashMap String SigLine
+
+/-- Read and index `entry_points.jsonl`: each non-empty line by its entry name (`quickEntry?`), the
+last line of a name winning; a line of another shape is parsed now, and an error on such a line
+is reported now (the last one), as `path: error`. -/
+def Inventory.load (path : System.FilePath) : IO Inventory := do
+  let buf ← IO.FS.readBinFile path
+  let mut index : Std.HashMap String SigLine := {}
+  let mut bad : Option String := none
+  let mut s := 0
+  while s < buf.size do
+    let e := findByte buf 10 buf.size s
+    if s != e then
+      match quickEntry? buf s e with
+      | some name => index := index.insert name (.raw s e)
+      | none =>
+        match parseSigLine buf s e with
+        | .ok (entry, sig) => index := index.insert entry (.parsed sig)
+        | .error err => bad := some err
+    s := e + 1
+  if let some err := bad then throw (IO.userError s!"{path}: {err}")
+  return { path, buf, index }
+
+/-- Add the declaration of the entry that record `j` names (`entry`, as `runRecord` reads it) to
+`sigs` unless it is there or undeclared; a malformed declaration line is an error
+`path: error`. -/
+def Inventory.require (inv : Inventory) (sigs : IO.Ref (Std.HashMap String Sig)) (j : JV) :
+    IO Unit := do
+  let name? : Option String := match j.get? "entry" with
+    | some (.str n) => some n
+    | some (.hex n) => some (hexNat n)
+    | _ => none
+  let some name := name? | return
+  if (← sigs.get).contains name then return
+  match inv.index[name]? with
+  | none => return
+  | some (.parsed sig) => sigs.modify (·.insert name sig)
+  | some (.raw s e) =>
+    match parseSigLine inv.buf s e with
     | .ok (entry, sig) => sigs.modify (·.insert entry sig)
-    | .error err => bad.set (some err)
-  if let some err ← bad.get then throw (IO.userError s!"{path}: {err}")
-  sigs.get
+    | .error err => throw (IO.userError s!"{inv.path}: {err}")
 
 /-! ## Frames -/
 
@@ -451,9 +518,16 @@ def recordedView (r : Except RjError MirrorOut) (out : JV) : List (String × Arr
           | .elems oe => oe.rep.map (·.toNat)).toArray.flatten
     (o.name, words)
 
-/-- Stand-in storage: a 64-bit pattern that depends on the operand name and word index. -/
+/-- Stand-in storage: a 64-bit pattern that depends on the operand name and word index
+(`(hash name * 0x100000001b3 + (i + 1) * 0x9e3779b97f4a7c15) mod 2^64`, `pattern_eq`), computed
+with wrapping `UInt64` arithmetic. -/
 def pattern (name : String) (i : Nat) : Nat :=
-  (name.hash.toNat * 0x100000001b3 + (i + 1) * 0x9e3779b97f4a7c15) % limit64
+  (name.hash * 0x100000001b3 + (i + 1).toUInt64 * 0x9e3779b97f4a7c15).toNat
+
+theorem pattern_eq (name : String) (i : Nat) :
+    pattern name i = (name.hash.toNat * 0x100000001b3 + (i + 1) * 0x9e3779b97f4a7c15) % limit64 := by
+  simp only [pattern, limit64, UInt64.toNat_add, UInt64.toNat_mul]
+  simp [Nat.add_mod, Nat.mul_mod]
 
 /-- `pattern` for operand `k` (and its fields), zeros elsewhere. -/
 def patternOnly (k : String) (name : String) (i : Nat) : Nat :=

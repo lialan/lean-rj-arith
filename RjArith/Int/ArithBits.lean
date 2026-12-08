@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import Std.Tactic.BVDecide
+import RjArith.Core.BitVecRuntime
 
 /-!
 # Selection and saturation helpers of `bits.h`
