@@ -78,5 +78,8 @@ import RjArith.Api.IntegerMatrix
 import RjArith.Scalar.FpCommon
 import RjArith.Scalar.FpCompare
 import RjArith.Scalar.HalfExpLog
+import RjArith.Scalar.UnaryTables
+import RjArith.Scalar.UnaryModels
+import RjArith.Scalar.Pseudo
 import RjArith.Api.ScalarFp
 import RjArith.Api.Registry
