@@ -9,6 +9,7 @@ changed `execute` template, an operand that is not passed on).
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout).
 Usage: test_dual_mirrors.py   (from anywhere)
 """
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -40,10 +41,19 @@ def expect(cond, what, out):
 if not RJ:
     fail('set RJ to emulation/rocjitsu of the pinned rocm-systems checkout')
 
+spec = importlib.util.spec_from_file_location('dual_mirrors', TOOL)
+gen = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gen)
+try:
+    total = len(gen.load(ROOT, RJ)[0])
+except gen.Error as err:
+    fail(f'cannot load the dual entries: {err}')
+deferred = len(gen.DEFERRED)
+
 # The committed file is the generator's output.
 rc, out = run(RJ, '--check')
-expect(rc == 0 and 'is up to date (49 entries, 9 deferred)' in out, '--check of the committed file',
-       out)
+expect(rc == 0 and f'is up to date ({total - deferred} entries, {deferred} deferred)' in out,
+       '--check of the committed file', out)
 
 with tempfile.TemporaryDirectory() as tmp:
     root = os.path.join(tmp, 'repo')

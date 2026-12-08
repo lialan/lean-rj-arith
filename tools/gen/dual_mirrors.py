@@ -25,8 +25,8 @@ the builders of RjArith/Api/DualMirror.lean, so they are generated from the upst
 - the module that defines each ordinary entry's mirror (`def <entry> : Mirror` in
   RjArith/Api/*.lean) is imported; a missing one is an error unless the entry is in DEFERRED,
   whose entries wait for a translation unit that has not landed and are left unregistered
-  (named in the module docstring). An entry in DEFERRED whose target now exists is reported
-  on stderr; remove it from DEFERRED to register it.
+  (named in the module docstring). An entry in DEFERRED whose target now exists is an error
+  too: remove it from DEFERRED to register it.
 
 Usage: dual_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -557,13 +557,13 @@ def main(argv):
         entries, execute, sha = load(args.root, args.rj)
         modules = mirror_modules(args.root)
         own = {e['name'] for e in entries}
+        landed = [f'{e["name"]} ({e["target"]} in {modules[e["target"]]})' for e in entries
+                  if e['name'] in DEFERRED and e['target'] in modules]
+        if landed:
+            raise Error('DEFERRED entries whose target now has a mirror (remove them from '
+                        f'DEFERRED): {", ".join(landed)}')
         for e in entries:
-            if e['name'] in DEFERRED:
-                if e['target'] in modules:
-                    print(f'dual_mirrors: note: {e["target"]} is now defined in '
-                          f'{modules[e["target"]]}; remove {e["name"]} from DEFERRED',
-                          file=sys.stderr)
-            elif e['target'] not in modules and e['target'] not in own:
+            if e['name'] not in DEFERRED and e['target'] not in modules and e['target'] not in own:
                 raise Error(f'{e["name"]}: no mirror of {e["target"]} in RjArith/Api '
                             '(add the entry to DEFERRED if its unit has not landed)')
         text = render(entries, execute, sha, modules)
