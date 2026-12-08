@@ -162,6 +162,17 @@ lemmas plus the given terms; `_eq` theorems are `by frame_simp [mirror]` (an `ex
 - `.struct name fields`: a struct output (`rj_arith_image_footprint`), fields `OutField.word` and
   `OutField.elems` matched by name (`tools/tests/test_rjtest_outputs.py`).
 
+A status output takes one of two forms:
+
+- an entry that can report FP status always emits it: it reads the pre-call word with
+  `f.word name 32` and returns `.status name (old ||| causes)` (`RjArith.Api.fpBinaryOut`); a
+  record without status storage (modes 0..2) then runs with stand-in storage ("Test runner"
+  below), where the result must equal the stand-in's pre-call value;
+- an entry whose status is never written (every mode rejects FP status reporting, e.g. the basic
+  conversions, `RjArith.Api.ConversionBasic.out`) echoes the recorded word, `.status name old`,
+  only when the record has non-null storage for it (`f.has name && !f.isNull name`), and emits
+  no status output otherwise, so such records need no stand-in run.
+
 `MirrorOut.vgpr name fmt v` is the common single-VGPR result. Errors carry no outputs (the C
 contract leaves every output unchanged). The allowed relation has `Bool` and `Prop` forms with
 agreement lemmas (`Output.allowed_iff`, `MirrorOut.allowed_iff`), `allowed_refl` for outputs and
