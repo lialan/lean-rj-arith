@@ -6,13 +6,16 @@
 // mul_exceptions_f32, gfx12_binary_causes, compatibility_mul_causes, minmax, minmax_legacy,
 // alu.h (alu_input_bits, clamp_f32_bits, scale_omod_f32_bits, scale_omod_f32, alu_output,
 // alu_output_f32, alu_output_f16), float_output.h (float_output, selection_output,
-// division_scale_bits for FP16/FP32/FP64), output_modifier::apply and sdwa_scale_word.
+// division_scale_bits for FP16/FP32/FP64), output_modifier::apply and sdwa_scale_word, and the
+// narrowings of Float/Narrow (narrow_finite, narrow_fp8, scaled_narrow_encode, narrow_next_seed)
+// on FP32 exponent fields 88..160 with SR seeds at the carry thresholds of both SR forms.
 // Build and run on the oracle host (RJ = emulation/rocjitsu of the pinned checkout):
 //   g++-13 -std=c++20 -O1 -ffp-contract=off -march=x86-64 -DRJ_ARITH_IMPL_NAMESPACE=baseline
 //     -I$RJ/lib/arith/src -I$RJ/lib/arith/include -I$RJ/lib/cpu/include
 //     oracle/fp_helpers/gen.cpp -o build/fp_helpers_gen
 //   build/fp_helpers_gen 1000000 > build/fp_helpers.txt
 //   lake env lean --run oracle/fp_helpers/check.lean build/fp_helpers.txt
+// (a separate check, not part of scripts/ci.sh: 1,000,000 cases replay in about 25 s on nod).
 #include "common/alu.h"
 #include "common/sdwa_output.h"
 #include "conversion/finite_narrow.h"
@@ -99,13 +102,15 @@ static uint32_t modifiers() {
 }
 static float F(uint32_t x) { float f; std::memcpy(&f, &x, 4); return f; }
 
-// An FP32 source for the narrow formats: exponents around their ranges, ties and near-ties in the
-// low significand bits, and special encodings.
+// An FP32 source for the narrow formats: exponent fields 88..160 (below every target's subnormal
+// range up to past the top-of-range branch of narrow_fp8 and scaled_narrow_fp8_gfx950: exponent
+// field 135 for FNUZ E4M3, 136 for E4M3, 143 for BF8 and FNUZ BF8, 144 for E5M3), ties and
+// near-ties in the low significand bits, and special encodings.
 static uint32_t narrow_src() {
   static const uint32_t sp[] = {0, 0x80000000u, 1, 0x7f800000u, 0xff800000u, 0x7fc00000u,
                                 0x7f800001u, 0x7f7fffffu, 0x00800000u};
   if (below(16) == 0) return sp[below(9)];
-  uint32_t e = 127 + uint32_t(int(below(44)) - 28);
+  uint32_t e = 88 + below(73);
   uint32_t m = uint32_t(rnd()) & 0x7fffff;
   switch (below(4)) {
   case 0: m &= ~((1u << below(23)) - 1); break;                     // trailing zeros (exact)
@@ -113,6 +118,40 @@ static uint32_t narrow_src() {
   default: break;
   }
   return (uint32_t(rnd()) & 0x80000000u) | (e << 23) | m;
+}
+
+// SR seeds at the carry threshold of a narrowing, half of the time (else a random seed): the
+// smallest seed whose addend `seed >> shift` carries the discarded part `low` (`bits` wide) into
+// the kept bits, or one below it (the largest that does not). No seed carries a zero `low`.
+static uint32_t threshold_seed(uint32_t low, unsigned bits, unsigned shift) {
+  uint64_t seed = (((uint64_t(1) << bits) - low) << shift) - below(2);
+  return seed > 0xffffffffull ? 0xffffffffu : uint32_t(seed);
+}
+static int narrow_exponent(uint32_t raw, int bias) { return int((raw >> 23) & 255) - 127 + bias; }
+static uint32_t narrow_sig(uint32_t raw) { return (raw & 0x7fffffu) | 0x800000u; }
+// Aligned SR (inherited CDNA narrow_fp8, non-gfx950 narrow_finite): the addend `seed >> (32 -
+// shift)` meets the significand's low `shift = 23 - F + alignment` bits.
+static uint32_t aligned_seed(uint32_t raw, int bias, int F) {
+  int exponent = narrow_exponent(raw, bias);
+  unsigned shift = unsigned(23 - F) + (exponent < 1 ? unsigned(1 - exponent) : 0u);
+  if (below(2) || shift > 24) return uint32_t(rnd());
+  return threshold_seed(narrow_sig(raw) & ((1u << shift) - 1), shift, 32 - shift);
+}
+// Fixed-width SR (RDNA narrow_fp8 without a mask and alignments below 32; gfx950 narrow_finite and
+// scaled_narrow_fp8_gfx950 with the source mask and alignments below 25): the addend
+// `seed >> (9 + F)` meets the aligned significand's low `23 - F` bits.
+static uint32_t fixed_seed(uint32_t raw, int bias, int F, uint32_t mask, unsigned limit) {
+  int exponent = narrow_exponent(raw, bias);
+  unsigned alignment = exponent < 1 ? unsigned(1 - exponent) : 0u;
+  if (below(2)) return uint32_t(rnd());
+  uint32_t aligned = alignment < limit ? (narrow_sig(raw) >> alignment) & mask : 0;
+  return threshold_seed(aligned & ((1u << (23 - F)) - 1), unsigned(23 - F), unsigned(9 + F));
+}
+// The seed of narrow_finite<E, F, true, G> (FP4 E2M1, FP6 E2M3, BF6 E3M2 by fmt).
+static uint32_t nfin_seed(int fmt, bool g, uint32_t raw, uint32_t mask) {
+  static const int EF[3][2] = {{2, 1}, {2, 3}, {3, 2}};
+  int E = EF[fmt][0], F = EF[fmt][1], bias = (1 << (E - 1)) - 1;
+  return g ? fixed_seed(raw, bias, F, mask, 25) : aligned_seed(raw, bias, F);
 }
 
 template <bool S, bool G> static uint32_t nfin(int fmt, uint32_t raw, uint32_t seed, uint32_t mask) {
@@ -275,8 +314,9 @@ int main(int argc, char **argv) {
     case 22: case 23: {
       int fmt = below(3);
       bool st = below(2), g = below(2);
-      uint32_t raw = narrow_src(), seed = uint32_t(rnd());
+      uint32_t raw = narrow_src();
       uint32_t mask = scaled_sig_mask(ScaledNarrowSource(below(3)));
+      uint32_t seed = nfin_seed(fmt, g, raw, mask);
       uint32_t r = st ? (g ? nfin<true, true>(fmt, raw, seed, mask) : nfin<true, false>(fmt, raw, seed, mask))
                       : (g ? nfin<false, true>(fmt, raw, seed, mask) : nfin<false, false>(fmt, raw, seed, mask));
       std::printf("nfin %d %d %d %x %x %x %x\n", fmt, st, g, raw, seed, mask, r);
@@ -285,7 +325,9 @@ int main(int argc, char **argv) {
     case 24: case 25: case 26: {
       bool b8 = below(2), st = below(2), sat = below(2), fl = below(3) == 0;
       int pol = below(5);
-      uint32_t raw = narrow_src(), seed = uint32_t(rnd());
+      uint32_t raw = narrow_src();
+      int F = b8 ? 2 : 3, bias = pol == 4 ? 15 : (b8 ? 15 : 7) + int(pol == 2);
+      uint32_t seed = pol <= 1 ? fixed_seed(raw, bias, F, 0xffffffffu, 32) : aligned_seed(raw, bias, F);
       uint32_t r = b8 ? (st ? nfp8<true, true>(raw, seed, sat, pol, fl) : nfp8<true, false>(raw, seed, sat, pol, fl))
                       : (st ? nfp8<false, true>(raw, seed, sat, pol, fl) : nfp8<false, false>(raw, seed, sat, pol, fl));
       std::printf("nfp8 %d %d %d %d %d %x %x %x\n", b8, st, sat, pol, fl, raw, seed, r);
@@ -294,8 +336,12 @@ int main(int argc, char **argv) {
     case 27: case 28: {
       int dst = below(5);
       bool st = below(2), g = below(2), sat = below(2);
-      uint32_t raw = narrow_src(), seed = uint32_t(rnd());
+      uint32_t raw = narrow_src();
       uint32_t mask = scaled_sig_mask(ScaledNarrowSource(below(3)));
+      // FP8/BF8: scaled_narrow_fp8_gfx950 (fixed, masked) or OCP narrow_fp8 (aligned).
+      uint32_t seed = dst >= 2 ? nfin_seed(dst - 2, g, raw, mask)
+                      : g ? fixed_seed(raw, dst ? 15 : 7, dst ? 2 : 3, mask, 25)
+                          : aligned_seed(raw, dst ? 15 : 7, dst ? 2 : 3);
       uint32_t r = st ? (g ? senc_dst<true, true>(dst, raw, seed, sat, mask) : senc_dst<true, false>(dst, raw, seed, sat, mask))
                       : (g ? senc_dst<false, true>(dst, raw, seed, sat, mask) : senc_dst<false, false>(dst, raw, seed, sat, mask));
       std::printf("senc %d %d %d %d %x %x %x %x\n", dst, st, g, sat, raw, seed, mask, r);
