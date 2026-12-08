@@ -1492,13 +1492,13 @@
   {
    "name": "scalar_implementation_audit:lean_status.not-started",
    "report": "scalar_implementation_audit",
-   "numerator": 3853,
+   "numerator": 3698,
    "denominator": 4067
   },
   {
    "name": "scalar_implementation_audit:lean_status.passing",
    "report": "scalar_implementation_audit",
-   "numerator": 214,
+   "numerator": 369,
    "denominator": 4067
   },
   {
@@ -8740,7 +8740,7 @@
   {
    "name": "translation_progress:all.passing",
    "report": "translation_progress",
-   "numerator": 214,
+   "numerator": 369,
    "denominator": 4064
   },
   {
@@ -8758,7 +8758,7 @@
   {
    "name": "translation_progress:all.not-started",
    "report": "translation_progress",
-   "numerator": 3850,
+   "numerator": 3695,
    "denominator": 4064
   },
   {
@@ -8908,7 +8908,7 @@
   {
    "name": "translation_progress:fam.integer.passing",
    "report": "translation_progress",
-   "numerator": 70,
+   "numerator": 225,
    "denominator": 306
   },
   {
@@ -8926,7 +8926,7 @@
   {
    "name": "translation_progress:fam.integer.not-started",
    "report": "translation_progress",
-   "numerator": 236,
+   "numerator": 81,
    "denominator": 306
   },
   {
@@ -9052,7 +9052,7 @@
   {
    "name": "translation_progress:batch.Batch 1.passing",
    "report": "translation_progress",
-   "numerator": 106,
+   "numerator": 182,
    "denominator": 409
   },
   {
@@ -9070,7 +9070,7 @@
   {
    "name": "translation_progress:batch.Batch 1.not-started",
    "report": "translation_progress",
-   "numerator": 303,
+   "numerator": 227,
    "denominator": 409
   },
   {
@@ -9148,7 +9148,7 @@
   {
    "name": "translation_progress:batch.reach.passing",
    "report": "translation_progress",
-   "numerator": 106,
+   "numerator": 182,
    "denominator": 873
   },
   {
@@ -9166,62 +9166,62 @@
   {
    "name": "translation_progress:batch.reach.not-started",
    "report": "translation_progress",
-   "numerator": 767,
+   "numerator": 691,
    "denominator": 873
   },
   {
    "name": "translation_progress:registered",
    "report": "translation_progress",
-   "numerator": 214,
+   "numerator": 369,
    "denominator": 4064
   },
   {
    "name": "translation_progress:vec.upstream.pass",
    "report": "translation_progress",
-   "numerator": 56385,
-   "denominator": 56385
+   "numerator": 114755,
+   "denominator": 114755
   },
   {
    "name": "translation_progress:vec.upstream.fail",
    "report": "translation_progress",
    "numerator": 0,
-   "denominator": 56385
+   "denominator": 114755
   },
   {
    "name": "translation_progress:vec.upstream.notTranslated",
    "report": "translation_progress",
    "numerator": 0,
-   "denominator": 56385
+   "denominator": 114755
   },
   {
    "name": "translation_progress:vec.upstream.notTranslatedDecided",
    "report": "translation_progress",
    "numerator": 0,
-   "denominator": 56385
+   "denominator": 114755
   },
   {
    "name": "translation_progress:vec.oracle.pass",
    "report": "translation_progress",
-   "numerator": 84209,
-   "denominator": 84209
+   "numerator": 143509,
+   "denominator": 143509
   },
   {
    "name": "translation_progress:vec.oracle.fail",
    "report": "translation_progress",
    "numerator": 0,
-   "denominator": 84209
+   "denominator": 143509
   },
   {
    "name": "translation_progress:vec.oracle.notTranslated",
    "report": "translation_progress",
    "numerator": 0,
-   "denominator": 84209
+   "denominator": 143509
   },
   {
    "name": "translation_progress:vec.oracle.notTranslatedDecided",
    "report": "translation_progress",
    "numerator": 0,
-   "denominator": 84209
+   "denominator": 143509
   }
  ]
 }
