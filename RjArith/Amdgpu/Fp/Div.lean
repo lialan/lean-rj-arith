@@ -35,6 +35,27 @@ Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:63-68 @ e74d2436 -/
 def divLane {n r : Nat} (v : Vector (Vgpr n) r) (i : Fin n) : Nat :=
   Fin.foldl r (fun acc k => acc + v[k][i].toNat * 2 ^ (32 * k.val)) 0
 
+/-- `divLane` joining the two words of an FP64 lane in `UInt64` (one allocation for a lane at
+or above `2^63` instead of a big product and a big sum); compiled code uses it
+(`divLane_csimp`). -/
+def divLaneFast {n r : Nat} (v : Vector (Vgpr n) r) (i : Fin n) : Nat :=
+  if h : r = 2 then
+    ((v[0]'(by omega))[i].toNat.toUInt64 + (v[1]'(by omega))[i].toNat.toUInt64 * 4294967296).toNat
+  else divLane v i
+
+@[csimp] theorem divLane_csimp : @divLane = @divLaneFast := by
+  funext n r v i
+  unfold divLaneFast
+  split
+  · subst r
+    have h0 := (v[0])[i].isLt
+    have h1 := (v[1])[i].isLt
+    simp only [divLane, Fin.foldl_succ, Fin.foldl_zero, Nat.toUInt64_eq, UInt64.toNat_add,
+      UInt64.toNat_mul, UInt64.toNat_ofNat'] at *
+    simp at *
+    omega
+  · rfl
+
 /-- The staged stores of the division helpers: lane `i` of EXEC gets `value i` (VGPR `k` taking
 bits `32k .. 32k + 31`), the other lanes keep `old`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/div_scale.cpp:74-80 @ e74d2436 -/
@@ -42,8 +63,81 @@ def divWrite {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r) (value : Fi
     Vector (Vgpr n) r :=
   Vector.ofFn fun k => Vgpr.mapExec exec old[k] fun i => BitVec.ofNat 32 (value i / 2 ^ (32 * k.val))
 
+/-- Word `k < 2` of `v` from `v` as `UInt64` (no big `Nat` division for `v ≥ 2^63`). -/
+theorem divWord_uint64 (v k : Nat) (hk : k < 2) :
+    BitVec.ofNat 32 (v / 2 ^ (32 * k)) =
+      BitVec.ofNat 32 ((v.toUInt64 >>> (32 * k).toUInt64).toUInt32.toNat) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofNat, UInt64.toNat_toUInt32, UInt64.toNat_shiftRight, Nat.toUInt64_eq,
+    UInt64.toNat_ofNat', Nat.shiftRight_eq_div_pow]
+  rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl <;> simp <;> omega
+
+/-- `divWrite` evaluating `value` once per lane of EXEC (`divWrite` evaluates it once per VGPR),
+FP64 words taken from the value as `UInt64`; compiled code uses it (`divWrite_csimp`). -/
+def divWriteOnce {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r) (value : Fin n → Nat) :
+    Vector (Vgpr n) r :=
+  let vals : Vector Nat n := Vector.ofFn fun i => if exec[i.val] then value i else 0
+  if r = 2 then
+    let words : Vector UInt64 n := vals.map Nat.toUInt64
+    Vector.ofFn fun k => Vgpr.mapExec exec old[k] fun i =>
+      BitVec.ofNat 32 ((words[i] >>> (32 * k.val).toUInt64).toUInt32.toNat)
+  else
+    Vector.ofFn fun k => Vgpr.mapExec exec old[k] fun i =>
+      BitVec.ofNat 32 (vals[i] / 2 ^ (32 * k.val))
+
+/-- `divWrite` reads `value` only on the lanes of EXEC. -/
+theorem divWrite_congr {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r)
+    (v w : Fin n → Nat) (h : ∀ i : Fin n, exec[i.val] = true → v i = w i) :
+    divWrite exec old v = divWrite exec old w := by
+  unfold divWrite
+  apply Vector.ext
+  intro k hk
+  simp only [Vector.getElem_ofFn]
+  apply Vector.ext
+  intro i hi
+  simp only [Vgpr.mapExec, Vector.getElem_ofFn]
+  by_cases he : exec[i] = true
+  · simp only [he, ite_true, h ⟨i, hi⟩ he]
+  · simp only [he]; rfl
+
+@[csimp] theorem divWrite_csimp : @divWrite = @divWriteOnce := by
+  funext n r exec old value
+  rw [divWrite_congr exec old value (fun i =>
+    (Vector.ofFn fun i : Fin n => if exec[i.val] then value i else 0)[i]) (fun i h => by simp [h])]
+  unfold divWriteOnce
+  split
+  · next hr =>
+    unfold divWrite
+    apply Vector.ext
+    intro k hk
+    simp only [Vector.getElem_ofFn]
+    congr 1
+    funext i
+    simp only [Fin.getElem_fin, Vector.getElem_map]
+    rw [divWord_uint64 _ _ (by omega)]
+  · rfl
+
 /-- Lanes `32h .. 32h + 31` of every VGPR of a Wave64 operand (`d[reg] + half * 32`). -/
 def divHalf {r : Nat} (v : Vector (Vgpr 64) r) (h : Nat) : Vector (Vgpr 32) r := v.map (·.half h)
+
+/-- `divHalf` slicing each VGPR with `Vector.extract` (`Vgpr.half` builds it lane by lane through a
+closure); compiled code uses it (`divHalf_csimp`). -/
+def divHalfSlice {r : Nat} (v : Vector (Vgpr 64) r) (h : Nat) : Vector (Vgpr 32) r :=
+  if hh : h < 2 then v.map fun a => (a.extract (32 * h) (32 * h + 32)).cast (by omega)
+  else divHalf v h
+
+@[csimp] theorem divHalf_csimp : @divHalf = @divHalfSlice := by
+  funext r v h
+  unfold divHalfSlice
+  split
+  · apply Vector.ext
+    intro k hk
+    apply Vector.ext
+    intro i hi
+    simp only [divHalf, Vector.getElem_map, Vgpr.half, Vgpr.lane, Vector.getElem_ofFn,
+      Vector.getElem_cast, Vector.getElem_extract]
+    simp [show 32 * h + i < 64 by omega]
+  · rfl
 
 /-- A Wave64 operand from its two Wave32 halves. -/
 def divOfHalves {r : Nat} (lo hi : Vector (Vgpr 32) r) : Vector (Vgpr 64) r :=
@@ -74,6 +168,31 @@ def ieeeSource (f : Format) (x : Nat) (abs neg : Bool) : Nat :=
 (`mode & (RJ_ARITH_ALU_ABS_A << k)`, then `mode & (RJ_ARITH_ALU_NEG_A << k)`). -/
 def divSource (f : Format) (mode : BitVec 64) (k : Nat) (x : Nat) : Nat :=
   ieeeSource f x (mode &&& (aluAbsA <<< k) != 0) (mode &&& (aluNegA <<< k) != 0)
+
+/-- `x &&& (2^j <<< k)` is nonzero exactly when bit `j + k` of `x` is set. -/
+theorem and_twoPow_shiftLeft_ne_zero {w : Nat} (x : BitVec w) (j k : Nat) :
+    (x &&& (BitVec.twoPow w j <<< k) != 0) = x.getLsbD (j + k) := by
+  rw [BitVec.twoPow, ← BitVec.shiftLeft_add, ← BitVec.twoPow, BitVec.and_twoPow]
+  cases h : x.getLsbD (j + k)
+  · simp
+  · have hlt := BitVec.lt_of_getLsbD h
+    have hne : BitVec.twoPow w (j + k) ≠ 0#w := by
+      intro he
+      have := congrArg (fun y => y.getLsbD (j + k)) he
+      simp [hlt] at this
+    simpa using hne
+
+/-- `divSource` reading the ABS and NEG bits of source `k` without shifting a mask (a `Nat`
+shift allocates); compiled code uses it (`divSource_csimp`). -/
+def divSourceBits (f : Format) (mode : BitVec 64) (k : Nat) (x : Nat) : Nat :=
+  ieeeSource f x (mode.getLsbD (3 + k)) (mode.getLsbD (0 + k))
+
+@[csimp] theorem divSource_csimp : @divSource = @divSourceBits := by
+  funext f mode k x
+  have ha : aluAbsA = BitVec.twoPow 64 3 := by decide
+  have hn : aluNegA = BitVec.twoPow 64 0 := by decide
+  rw [divSource, divSourceBits, ha, hn, and_twoPow_shiftLeft_ne_zero,
+    and_twoPow_shiftLeft_ne_zero]
 
 /-- A zero or subnormal becomes the zero of its sign (`if (!(x & infinity)) x &= sign`). -/
 def ieeeFlush (f : Format) (x : Nat) : Nat :=
@@ -169,6 +288,21 @@ def divScaleRun {r : Nat} (f : Format) (rdna3 cdna : Bool) (flags : BitVec 64) (
   let lane (i : Fin 32) : Nat × Bool :=
     divisionScale f (divLane a i) (divLane b i) (divLane c i) mode (!rdna3) g (!cdna)
   return (divWrite exec d fun i => (lane i).1, laneMask (fun i => (lane i).2) &&& exec)
+
+/-- `divScaleRun` computing `divisionScale` once per lane (`divScaleRun` evaluates it for the
+value and again for the condition mask); compiled code uses it (`divScaleRun_csimp`). -/
+def divScaleRunOnce {r : Nat} (f : Format) (rdna3 cdna : Bool) (flags : BitVec 64) (g : GuestFp)
+    (exec : BitVec 32) (inst : BitVec 64) (d a b c : Vector (Vgpr 32) r) :
+    Except RjError (Vector (Vgpr 32) r × BitVec 32) := do
+  let mode ← divScaleControls rdna3 flags g inst
+  if exec == 0 then return (d, 0)
+  let lanes : Vector (Nat × Bool) 32 := Vector.ofFn fun i =>
+    divisionScale f (divLane a i) (divLane b i) (divLane c i) mode (!rdna3) g (!cdna)
+  return (divWrite exec d fun i => lanes[i].1, laneMask (fun i => lanes[i].2) &&& exec)
+
+@[csimp] theorem divScaleRun_csimp : @divScaleRun = @divScaleRunOnce := by
+  funext r f rdna3 cdna flags g exec inst d a b c
+  simp only [divScaleRun, divScaleRunOnce, Fin.getElem_fin, Vector.getElem_ofFn]
 
 /-- `run_wave64<Width, Rdna3, Cdna>`: the controls (an EXEC-0 run), then each half; the
 condition mask is the two halves' masks (zero for an empty EXEC).
@@ -385,6 +519,53 @@ def divFmasScalar {r : Nat} (f : Format) (exec : BitVec 32) (mode : BitVec 64)
     if flushOutput then ieeeFlush f v else v
   let causes := Fin.foldl 32 (fun acc i => if exec.getLsbD i.val then acc ||| (lane i).2 else acc) 0
   (divWrite exec d value, causes)
+
+/-- `divFmasScalar` computing `divisionFmas` once per lane of EXEC (`divFmasScalar` evaluates
+it for the value and again for the causes); compiled code uses it (`divFmasScalar_csimp`). -/
+def divFmasScalarOnce {r : Nat} (f : Format) (exec : BitVec 32) (mode : BitVec 64)
+    (d a b c : Vector (Vgpr 32) r) (condition : BitVec 32) (flushOutput : Bool)
+    (rounding : RoundingMode) (dx10ClampOff quietNaN gradualBeforeOmod : Bool) :
+    Vector (Vgpr 32) r × BitVec 32 :=
+  let lanes : Vector (Nat × BitVec 32) 32 := Vector.ofFn fun i =>
+    if exec.getLsbD i.val then
+      divisionFmas f (divLane a i) (divLane b i) (divLane c i) (condition.getLsbD i.val) mode
+        rounding dx10ClampOff quietNaN flushOutput gradualBeforeOmod
+    else (0, 0)
+  let value (i : Fin 32) : Nat :=
+    let v := lanes[i].1
+    if flushOutput then ieeeFlush f v else v
+  let causes :=
+    Fin.foldl 32 (fun acc i => if exec.getLsbD i.val then acc ||| lanes[i].2 else acc) 0
+  (divWrite exec d value, causes)
+
+/-- Reading per-lane results from a table that agrees with them on the lanes of EXEC changes
+neither the writes nor the folded causes. -/
+theorem divScalar_tabulate {r : Nat} (exec : BitVec 32) (d : Vector (Vgpr 32) r)
+    (lane : Fin 32 → Nat × BitVec 32) (value : Nat → Nat) (lanes : Vector (Nat × BitVec 32) 32)
+    (hl : ∀ i : Fin 32, exec.getLsbD i.val = true → lanes[i] = lane i) :
+    (divWrite exec d (fun i => value (lane i).1),
+      Fin.foldl 32 (fun acc i => if exec.getLsbD i.val then acc ||| (lane i).2 else acc) 0) =
+    (divWrite exec d (fun i => value lanes[i].1),
+      Fin.foldl 32 (fun acc i => if exec.getLsbD i.val then acc ||| lanes[i].2 else acc) 0) := by
+  have hw : divWrite exec d (fun i => value (lane i).1) =
+      divWrite exec d (fun i => value lanes[i].1) :=
+    divWrite_congr exec d _ _ fun i h => by
+      rw [hl i (by simpa [BitVec.getLsbD_eq_getElem] using h)]
+  have hc : (fun acc (i : Fin 32) => if exec.getLsbD i.val then acc ||| (lane i).2 else acc) =
+      (fun acc (i : Fin 32) => if exec.getLsbD i.val then acc ||| lanes[i].2 else acc) := by
+    funext acc i
+    cases h : exec.getLsbD i.val
+    · simp
+    · simp [hl i h]
+  rw [hw, hc]
+
+@[csimp] theorem divFmasScalar_csimp : @divFmasScalar = @divFmasScalarOnce := by
+  funext r f exec mode d a b c condition flushOutput rounding dx10ClampOff quietNaN
+    gradualBeforeOmod
+  exact divScalar_tabulate exec d (fun i => divisionFmas f (divLane a i) (divLane b i)
+    (divLane c i) (condition.getLsbD i.val) mode rounding dx10ClampOff quietNaN flushOutput
+    gradualBeforeOmod) (fun v => if flushOutput then ieeeFlush f v else v) _
+    (fun i h => by simp [h])
 
 /-! ### The Loose path: FP64 FMA and LDEXP entries -/
 
@@ -729,6 +910,56 @@ def fixupValue (f : Format) (rdna3 : Bool) (p b c : Nat) (mode : BitVec 64) (sat
     else (result, mode)
   let mode := if dx10ClampOff && ieeeMag f result > inf then mode &&& ~~~aluClamp else mode
   floatOutputNat f result mode overflow
+
+/-- `fixupValue` dividing the magnitudes by `hidden` in `Nat` before the `Int` cast (an `Int` above
+`2^31` is a big integer); compiled code uses it (`fixupValue_csimp`). -/
+def fixupValueNatExp (f : Format) (rdna3 : Bool) (p b c : Nat) (mode : BitVec 64) (saturate : Bool)
+    (rounding : RoundingMode) (flushOutput dx10ClampOff ieee cdna : Bool) : Nat :=
+  let p := divSource f mode 0 p
+  let b := divSource f mode 1 b
+  let c := divSource f mode 2 c
+  let inf := ieeeInf f
+  let bm := ieeeMag f b
+  let cm := ieeeMag f c
+  let pm := ieeeMag f p
+  let neg := ieeeNeg f b != ieeeNeg f c
+  let sign := ieeeSign f neg
+  let half := f.width == 16
+  let overflow := if half && saturate then inf - 1 else divisionOverflow f neg rounding
+  let q := if !rdna3 || ieee then f.quietMask else 0
+  let result :=
+    if cm > inf then c ||| q
+    else if bm > inf then b ||| q
+    else if (bm == 0 && cm == 0) || (bm == inf && cm == inf) then f.signMask + inf + f.quietMask
+    else if bm == 0 || cm == inf then sign + inf
+    else if cm == 0 || bm == inf then sign
+    else if !half && ((cm / f.hidden : Nat) : Int) - ((bm / f.hidden : Nat) : Int) <
+        -((f.bias + f.manBits : Nat) : Int) then
+      sign + (if !flushOutput && rounding.awayFromZero neg then 1 else 0)
+    else
+      let recovery := if half && saturate && !cdna then inf - 1 else divisionOverflow f neg rounding
+      sign + (if pm ≥ inf then recovery else pm)
+  let (result, mode) : Nat × BitVec 64 :=
+    if half && cdna then
+      let omod := omodField mode
+      let result :=
+        if omod != 0 then
+          let finite := ieeeMag f result < inf
+          let r := (divisionScaleBits f (BitVec.ofNat f.width result)
+            (if omod == 3 then -1 else (omod : Int))).toNat
+          let r := if saturate && finite && ieeeMag f r == inf then
+              ieeeSign f (ieeeNeg f r) + (inf - 1)
+            else r
+          if ieeeExp f r == 0 then 0 else r
+        else result
+      (result, mode &&& aluClamp)
+    else (result, mode)
+  let mode := if dx10ClampOff && ieeeMag f result > inf then mode &&& ~~~aluClamp else mode
+  floatOutputNat f result mode overflow
+
+@[csimp] theorem fixupValue_csimp : @fixupValue = @fixupValueNatExp := by
+  funext f rdna3 p b c mode saturate rounding flushOutput dx10ClampOff ieee cdna
+  simp only [fixupValue, fixupValueNatExp, Int.natCast_ediv]
 
 /-- `fixup_legacy_exceptions<Width>` (before CLAMP, on modified sources): input denormal,
 invalid (signaling NaN, `0/0`, `∞/∞`) or division by zero, the extreme-underflow or overflow

@@ -13,7 +13,8 @@ Sources are FP32 words or, with `MIX_F16`/`MIX_BF16`, a selected FP16/BF16 half 
 (`mixedFmaInput`, `bf16Input`). FP32 results use the FMA model of `RjArith.Amdgpu.Fp.Fma`
 (`fmaValueF32`) or host `fmaf` (`RjArith.Float.Host.fma`); FP16 results round the exact
 `a * b + c` once (`mixedFmaHalfValue`: upstream narrows an integer round-to-odd FP64 intermediate,
-which equals rounding the exact value, `RjArith.Float.Exact.roundOdd`) or narrow an FP32
+`RjArith.Float.fmaFiniteRoundOdd_eq`, which equals rounding the exact value,
+`RjArith.Float.round_f64_roundOdd_fma_f32`) or narrow an FP32
 intermediate (`halfNarrowF32`, `half_fma_narrow` of a widened `float`). The written half of `d`
 is selected by the destination (`MixedDst`); the other half is preserved.
 
@@ -194,6 +195,25 @@ def mixedFmaHalfValue (a b c : BitVec 32) (clamp : Bool) (g : GuestFp) : BitVec 
       (round .f16 opts x).bits
   let keepNaN := g.dx10ClampOff && result &&& 0x7fff > 0x7c00
   if clamp && !keepNaN then halfFmaClamp result else result
+
+/-- `mixedFmaHalfValue` as compiled (`mixedFmaHalfValue_csimp`): the sum through `Exact.addR`. -/
+def mixedFmaHalfValueImpl (a b c : BitVec 32) (clamp : Bool) (g : GuestFp) : BitVec 16 :=
+  let result :=
+    if a &&& 0x7fffffff ≥ 0x7f800000 || b &&& 0x7fffffff ≥ 0x7f800000 ||
+        c &&& 0x7fffffff ≥ 0x7f800000 then mixedFmaSpecial a b c
+    else
+      let x := Exact.addR (Format.f16.manBits + 1) g.rounding
+        ((Format.f32.finiteValue a).mul (Format.f32.finiteValue b)) (Format.f32.finiteValue c)
+      let opts : RoundOpts :=
+        { mode := g.rounding, tininess := .unboundedExponent, flushOutput := g.flushOut,
+          overflow := if g.fp16Ovfl then .saturate else .ieee }
+      (round .f16 opts x).bits
+  let keepNaN := g.dx10ClampOff && result &&& 0x7fff > 0x7c00
+  if clamp && !keepNaN then halfFmaClamp result else result
+
+@[csimp] theorem mixedFmaHalfValue_csimp : @mixedFmaHalfValue = @mixedFmaHalfValueImpl := by
+  funext a b c clamp g
+  simp only [mixedFmaHalfValue, mixedFmaHalfValueImpl, round_fma_addR]
 
 /-- One lane of `mixed_fma<Dst, Rdna3>` (`flags` with ROUND already cleared in loose mode): decode
 the sources; an FP32 destination takes `fmaValueF32` and `fmaClampF32` in exact modes, host `fmaf`
@@ -406,7 +426,9 @@ def bf16Input (raw : BitVec 32) (mode : BitVec 64) : BitVec 32 :=
 special sources or non-Compatibility semantics take host `fmaf` and CLAMP (NaN to `+0`); a half
 narrows a NaN by truncation with a sticky LSB and anything else by `float_to_bf16`. Compatibility
 half results of finite sources round the exact `a * b + c` once (upstream's TwoSum round-to-odd
-intermediate) after CLAMP on that value, in the guest rounding mode with gradual underflow.
+intermediate: its residual step is round to odd at a fixed quantum, `RjArith.Float.jam_of_near`;
+host round-to-nearest, TwoSum exactness and the encoding step are not modelled) after CLAMP on
+that value, in the guest rounding mode with gradual underflow.
 `bf16C` (source C is BF16) selects the host operand order (`mixedBf16HostFma`). `g` is the
 decoded guest controls of `flags`.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_bf16.cpp:120-169 @ e74d2436 -/

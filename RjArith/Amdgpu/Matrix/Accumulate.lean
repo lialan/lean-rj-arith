@@ -1,6 +1,7 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Amdgpu.Fp.Binary
 import RjArith.Float.Host
+import RjArith.Float.RoundTheory
 import RjArith.Matrix.Layout
 
 /-!
@@ -332,9 +333,10 @@ each operand (`toExactF32` decodes the accumulator). The fused chains are proved
 reference chains (`fmaChainDec_eq`, `nanFmaChainDec_eq`). The unfused fast step
 (`MulAddOrder.stepDec`) rounds the exact `acc + x * y` once, which equals `MulAddOrder.step` when
 the rounded product is exact: its factors come from `exactProductFactor?`, which accepts only
-values whose pairwise products are exact in binary32. That equality is not proved; the compiled
-check `check_wmma1250_fastpath` (`RjArithTest/Wmma1250FastPath.lean`, run by scripts/ci.sh)
-compares it with `MulAddOrder.step` on boundary and random operands. -/
+values whose pairwise products are exact in binary32 (`roundRne_mul_exactProductFactor`), so the
+unfused chain equals its reference too (`MulAddOrder.stepDec_eq`, `mulAddChainDec_eq`). The
+compiled check `check_wmma1250_fastpath` (`RjArithTest/Wmma1250FastPath.lean`, run by
+scripts/ci.sh) stays as a differential smoke test of the compiled code. -/
 
 /-- `Host.fma` on three finite operands is its finite case: one rounding of the exact
 `x * y + z`. -/
@@ -383,6 +385,20 @@ def FmaOrder.stepDec (o : FmaOrder) (x y : BitVec 32) (a b : Option Exact) (acc 
   | some a, some b, some c => Host.roundRne .f32 (Exact.fma .nearestEven a b c)
   | _, _, _ => o.step .f32 x y acc
 
+/-- `FmaOrder.stepDec` as compiled (`FmaOrder.stepDec_csimp`): the sum through `Exact.addR`. -/
+def FmaOrder.stepDecImpl (o : FmaOrder) (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) :
+    BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c =>
+    Host.roundRne .f32 (Exact.addR (Format.f32.manBits + 1) .nearestEven (a.mul b) c)
+  | _, _, _ => o.step .f32 x y acc
+
+@[csimp] theorem FmaOrder.stepDec_csimp : @FmaOrder.stepDec = @FmaOrder.stepDecImpl := by
+  funext o x y a b acc
+  unfold FmaOrder.stepDec FmaOrder.stepDecImpl
+  cases a <;> cases b <;> cases toExactF32 acc <;>
+    simp only [Host.roundRne, round_fma_addR] <;> rfl
+
 theorem FmaOrder.stepDec_eq (o : FmaOrder) (x y acc : BitVec 32) (a b : Option Exact)
     (ha : ∀ v, a = some v → Format.f32.toExact? x = some v)
     (hb : ∀ v, b = some v → Format.f32.toExact? y = some v) :
@@ -429,6 +445,20 @@ def nanFmaStepDec (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) : Bit
     if Fp.isNaNF32 r then matrixNanFma x y acc else r
   | _, _, _ => matrixNanFma x y acc
 
+/-- `nanFmaStepDec` as compiled (`nanFmaStepDec_csimp`): the sum through `Exact.addR`. -/
+def nanFmaStepDecImpl (x y : BitVec 32) (a b : Option Exact) (acc : BitVec 32) : BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c =>
+    let r := Host.roundRne .f32 (Exact.addR (Format.f32.manBits + 1) .nearestEven (a.mul b) c)
+    if Fp.isNaNF32 r then matrixNanFma x y acc else r
+  | _, _, _ => matrixNanFma x y acc
+
+@[csimp] theorem nanFmaStepDec_csimp : @nanFmaStepDec = @nanFmaStepDecImpl := by
+  funext x y a b acc
+  unfold nanFmaStepDec nanFmaStepDecImpl
+  cases a <;> cases b <;> cases toExactF32 acc <;>
+    simp only [Host.roundRne, round_fma_addR] <;> rfl
+
 theorem nanFmaStepDec_eq (x y acc : BitVec 32) (a b : Option Exact)
     (ha : ∀ v, a = some v → Format.f32.toExact? x = some v)
     (hb : ∀ v, b = some v → Format.f32.toExact? y = some v) :
@@ -469,18 +499,176 @@ theorem nanFmaChainDec_eq (n : Nat) (x y : Nat → BitVec 32) (xe ye : Nat → O
 
 /-- One `mulAddChain .f32` step on factors decoded by `exactProductFactor?`: with a finite
 accumulator, the exact `acc + a * b` rounded once (the product needs no rounding, and the sum is
-symmetric); else `o.step`. Unproved equal to `o.step` (see above); checked by
-`check_wmma1250_fastpath`. -/
+symmetric); else `o.step`. Equal to `o.step` (`MulAddOrder.stepDec_eq`). -/
 def MulAddOrder.stepDec (o : MulAddOrder) (k : Nat) (x y : BitVec 32) (a b : Option Exact)
     (acc : BitVec 32) : BitVec 32 :=
   match a, b, toExactF32 acc with
   | some a, some b, some c => Host.roundRne .f32 (c.add .nearestEven (a.mul b))
   | _, _, _ => o.step .f32 k x y acc
 
+/-- `MulAddOrder.stepDec` as compiled (`MulAddOrder.stepDec_csimp`): the sum through
+`Exact.addR`. -/
+def MulAddOrder.stepDecImpl (o : MulAddOrder) (k : Nat) (x y : BitVec 32) (a b : Option Exact)
+    (acc : BitVec 32) : BitVec 32 :=
+  match a, b, toExactF32 acc with
+  | some a, some b, some c =>
+    Host.roundRne .f32 (c.addR (Format.f32.manBits + 1) .nearestEven (a.mul b))
+  | _, _, _ => o.step .f32 k x y acc
+
+@[csimp] theorem MulAddOrder.stepDec_csimp : @MulAddOrder.stepDec = @MulAddOrder.stepDecImpl := by
+  funext o k x y a b acc
+  unfold MulAddOrder.stepDec MulAddOrder.stepDecImpl
+  cases a <;> cases b <;> cases toExactF32 acc <;>
+    simp only [Host.roundRne, round_add_addR] <;> rfl
+
 /-- `mulAddChain .f32` on factors decoded by `exactProductFactor?` (`MulAddOrder.stepDec`). -/
 def mulAddChainDec (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec 32)
     (xe ye : Nat → Option Exact) (init : BitVec 32) : BitVec 32 :=
   Nat.fold n (fun k _ acc => o.stepDec k (x k) (y k) (xe k) (ye k) acc) init
+
+/-! ### The unfused fast step -/
+
+theorem decode_of_toExact? {f : Format} {x : BitVec f.width} {v : Exact}
+    (h : f.toExact? x = some v) : f.decode x = .finite v := by
+  unfold Format.toExact? Format.isFinite at h
+  unfold Format.decode
+  cases hn : f.isNaN x <;> cases hi : f.isInf x <;> simp_all
+
+/-- `Host.mul` of two finite encodings is the rounded exact product. -/
+theorem host_mul_finite {f : Format} {x y : BitVec f.width} {a b : Exact}
+    (hx : f.decode x = .finite a) (hy : f.decode y = .finite b) :
+    Host.mul f x y = Host.roundRne f (a.mul b) := by
+  have nx := Format.isNaN_of_decode hx
+  have ny := Format.isNaN_of_decode hy
+  unfold Host.mul NaNRule.select
+  simp [List.find?, nx, ny, hx, hy]
+
+/-- `Host.add` of two finite encodings is the rounded exact sum. -/
+theorem host_add_finite {f : Format} {x y : BitVec f.width} {a b : Exact}
+    (hx : f.decode x = .finite a) (hy : f.decode y = .finite b) :
+    Host.add f x y = Host.roundRne f (a.add .nearestEven b) := by
+  have nx := Format.isNaN_of_decode hx
+  have ny := Format.isNaN_of_decode hy
+  unfold Host.add NaNRule.select
+  simp [List.find?, nx, ny, hx, hy]
+
+/-- A factor accepted by `exactProductFactor?` is a zero, or a multiple of `2^13` below `2^24`
+(at most 11 significant bits) at an exponent in `[-47, -8]` (`2^-24 ≤ |x| < 2^16`). -/
+theorem exactProductFactor?_spec {x : BitVec 32} {v : Exact} (h : exactProductFactor? x = some v) :
+    v.sig = 0 ∨ (v.sig % 2 ^ 13 = 0 ∧ v.sig < 2 ^ 24 ∧ -47 ≤ v.exp ∧ v.exp ≤ -8) := by
+  unfold exactProductFactor? toExactF32 at h
+  generalize x.toNat = b at h
+  dsimp only at h
+  split at h
+  · split at h
+    · cases h
+    · split at h
+      · cases h; left; dsimp only; omega
+      · omega
+  · split at h
+    · split at h
+      · cases h
+      · split at h
+        · omega
+        · cases h; right; dsimp only; omega
+    · cases h
+
+/-- The product of two factors accepted by `exactProductFactor?` is exact in binary32: rounding it
+delivers an encoding of the same value (at most 22 significant bits, `2^-48 ≤ |p| < 2^32`). -/
+theorem roundRne_mul_exactProductFactor {x y : BitVec 32} {a b : Exact}
+    (ha : exactProductFactor? x = some a) (hb : exactProductFactor? y = some b) :
+    ∃ p, Format.f32.decode (Host.roundRne .f32 (a.mul b)) = .finite p ∧ p.Equiv (a.mul b) := by
+  unfold Host.roundRne
+  have hf := Format.isIeee_f32
+  by_cases h0 : (a.mul b).sig = 0
+  · refine ⟨_, hf.decode_round_zero {} h0, Exact.equiv_of_zero rfl h0 rfl⟩
+  have ha0 : a.sig ≠ 0 := fun h => h0 (by simp [Exact.mul, h])
+  have hb0 : b.sig ≠ 0 := fun h => h0 (by simp [Exact.mul, h])
+  obtain ⟨ha1, ha2, ha3, ha4⟩ := (exactProductFactor?_spec ha).resolve_left ha0
+  obtain ⟨hb1, hb2, hb3, hb4⟩ := (exactProductFactor?_spec hb).resolve_left hb0
+  -- The factors without their 13 trailing zero bits.
+  let a' : Exact := ⟨a.neg, a.sig / 2 ^ 13, a.exp + 13⟩
+  let b' : Exact := ⟨b.neg, b.sig / 2 ^ 13, b.exp + 13⟩
+  have hra : a'.rescale a.exp = a := by
+    simp only [a', Exact.rescale, show (a.exp + 13 - a.exp).toNat = 13 by omega]
+    congr 1; omega
+  have hrb : b'.rescale b.exp = b := by
+    simp only [b', Exact.rescale, show (b.exp + 13 - b.exp).toNat = 13 by omega]
+    congr 1; omega
+  have hab : a.mul b = (a'.mul b').rescale (a.exp + b.exp) := by
+    rw [← Exact.mul_rescale a' b' (by simp only [a']; omega) (by simp only [b']; omega), hra, hrb]
+  have hA : a.sig / 2 ^ 13 < 2 ^ 11 := by omega
+  have hB : b.sig / 2 ^ 13 < 2 ^ 11 := by omega
+  have hA0 : a.sig / 2 ^ 13 ≠ 0 := by omega
+  have hB0 : b.sig / 2 ^ 13 ≠ 0 := by omega
+  have hsig : (a'.mul b').sig < 2 ^ 22 := by
+    show a.sig / 2 ^ 13 * (b.sig / 2 ^ 13) < 2 ^ 22
+    exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_le hA (Nat.le_of_lt hB) (by omega))
+      (by decide)
+  have hsig0 : (a'.mul b').sig ≠ 0 := by
+    show a.sig / 2 ^ 13 * (b.sig / 2 ^ 13) ≠ 0
+    simp [Nat.mul_eq_zero, hA0, hB0]
+  have hlen : bitLen (a'.mul b').sig ≤ 22 := bitLen_le_iff'.2 hsig
+  have hexp : (a'.mul b').exp = a.exp + b.exp + 26 := by
+    simp only [Exact.mul, a', b']; omega
+  have hfits := hf.decode_round_fits {} rfl hsig0 (by simp only [Format.f32]; omega)
+    (by simp only [Format.emin, Format.f32, Bool.cond_true]; omega)
+    (by simp only [Exact.top, Format.expAllOnes, Format.f32]; omega)
+  refine ⟨(a'.mul b').rescale (max ((a'.mul b').top - 1 - Format.f32.manBits)
+    (Format.f32.emin - Format.f32.manBits)), ?_, Exact.Equiv.trans (Exact.equiv_rescale _ ?_) ?_⟩
+  · rw [hab, round_rescale _ _ (by rw [hexp]; omega)]; exact hfits
+  · simp only [Exact.top, Format.emin, Format.f32, Bool.cond_true]; omega
+  · rw [hab]; exact (Exact.equiv_rescale _ (by rw [hexp]; omega)).symm
+
+/-- The unfused fast step on factors decoded by `exactProductFactor?` is the reference step: the
+rounded product is exact, so rounding `acc + x * y` once is rounding the sum of the rounded
+product (in either product or sum operand order). -/
+theorem MulAddOrder.stepDec_eq (o : MulAddOrder) (k : Nat) (x y acc : BitVec 32)
+    (a b : Option Exact) (ha : ∀ v, a = some v → exactProductFactor? x = some v)
+    (hb : ∀ v, b = some v → exactProductFactor? y = some v) :
+    o.stepDec k x y a b acc = o.step .f32 k x y acc := by
+  unfold MulAddOrder.stepDec
+  cases a with
+  | none => rfl
+  | some a =>
+    cases b with
+    | none => rfl
+    | some b =>
+      cases hc : toExactF32 acc with
+      | none => rfl
+      | some c =>
+        rw [toExactF32_eq] at hc
+        have hfa := ha a rfl
+        have hfb := hb b rfl
+        have hx := decode_of_toExact? (exactProductFactor?_some hfa)
+        have hy := decode_of_toExact? (exactProductFactor?_some hfb)
+        have hacc := decode_of_toExact? hc
+        obtain ⟨p, hp, hpe⟩ := roundRne_mul_exactProductFactor hfa hfb
+        have hprod : (if o.mulBFirst then Host.mul .f32 y x else Host.mul .f32 x y) =
+            Host.roundRne .f32 (a.mul b) := by
+          split
+          · rw [host_mul_finite hy hx, exact_mul_comm]
+          · exact host_mul_finite hx hy
+        have hsum : Host.roundRne .f32 (c.add .nearestEven p) =
+            Host.roundRne .f32 (c.add .nearestEven (a.mul b)) := by
+          unfold Host.roundRne
+          rw [round_congr_equiv _ _ (Exact.add_equiv _ (Exact.Equiv.refl c) hpe)]
+        show Host.roundRne .f32 (c.add .nearestEven (a.mul b)) = o.step .f32 k x y acc
+        unfold MulAddOrder.step
+        simp only [hprod]
+        split
+        · rw [host_add_finite hp hacc, exact_add_comm _ p c, hsum]
+        · rw [host_add_finite hacc hp, hsum]
+
+theorem mulAddChainDec_eq (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec 32)
+    (xe ye : Nat → Option Exact) (init : BitVec 32)
+    (hx : ∀ k v, xe k = some v → exactProductFactor? (x k) = some v)
+    (hy : ∀ k v, ye k = some v → exactProductFactor? (y k) = some v) :
+    mulAddChainDec o n x y xe ye init = mulAddChain .f32 o n x y init := by
+  unfold mulAddChainDec mulAddChain
+  congr 1
+  funext k _ acc
+  exact MulAddOrder.stepDec_eq o k _ _ _ _ _ (hx k) (hy k)
 
 /-! ## Checks -/
 

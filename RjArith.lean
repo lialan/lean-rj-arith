@@ -14,6 +14,9 @@ import RjArith.Float.Status
 import RjArith.Float.Exact
 import RjArith.Float.Unpacked
 import RjArith.Float.Round
+import RjArith.Float.RoundEq
+import RjArith.Float.RoundTheory
+import RjArith.Float.FmaInteger
 import RjArith.Float.Host
 import RjArith.Float.Narrow
 import RjArith.Float.Convert
@@ -22,6 +25,12 @@ import RjArith.Amdgpu.Policy
 import RjArith.Amdgpu.Modifiers
 import RjArith.Amdgpu.Fp.Fma
 import RjArith.Amdgpu.Fp.Binary
+import RjArith.Amdgpu.Graphics.Cube
+import RjArith.Amdgpu.Graphics.Mullit
+import RjArith.Amdgpu.Graphics.Rounding
+import RjArith.Amdgpu.Graphics.Interp
+import RjArith.Amdgpu.Graphics.ImageLod
+import RjArith.Amdgpu.Graphics.Bvh
 import RjArith.Amdgpu.Fp.Select
 import RjArith.Amdgpu.Fp.Exponent
 import RjArith.Amdgpu.Fp.Legacy
@@ -102,6 +111,7 @@ import RjArith.Scalar.Pack
 import RjArith.Scalar.GuestMode
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
+import RjArith.Api.Graphics
 import RjArith.Amdgpu.Math.Tables
 import RjArith.Amdgpu.Math.Models
 import RjArith.Amdgpu.Math.CorrectExp2Log2

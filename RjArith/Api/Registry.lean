@@ -9,6 +9,7 @@ import RjArith.Api.IntegerWide
 import RjArith.Api.Register
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
+import RjArith.Api.Graphics
 import RjArith.Api.MathUnary
 import RjArith.Api.CompareFp
 import RjArith.Api.CompareFpArch
@@ -31,6 +32,6 @@ namespace RjArith.Api
 registered is not translated.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/rj_arith.h:7-21 @ e74d2436 -/
 def registry : List (String × Mirror) :=
-  Integer.registry ++ IntegerBits.registry ++ CompareInt.registry ++ IntegerArith.registry ++ IntegerWide.registry ++ Register.registry ++ ScalarInt.registry ++ IntegerMatrix.registry ++ FpBinary.registry ++ MathUnary.registry ++ CompareFp.registry ++ CompareFpArch.registry ++ FpMisc.registry ++ MathB.registry ++ FpFmaDiv.registry ++ ConversionBasic.registry ++ Dual.registry ++ Wmma1250.registry ++ FpHalf.registry ++ Fp64.registry ++ DotFp.registry ++ MatrixOlder.registry ++ MfmaFp.registry ++ ScalarFp.registry
+  Integer.registry ++ IntegerBits.registry ++ CompareInt.registry ++ IntegerArith.registry ++ IntegerWide.registry ++ Register.registry ++ ScalarInt.registry ++ IntegerMatrix.registry ++ FpBinary.registry ++ MathUnary.registry ++ CompareFp.registry ++ CompareFpArch.registry ++ FpMisc.registry ++ MathB.registry ++ FpFmaDiv.registry ++ ConversionBasic.registry ++ Dual.registry ++ Wmma1250.registry ++ FpHalf.registry ++ Fp64.registry ++ DotFp.registry ++ MatrixOlder.registry ++ MfmaFp.registry ++ ScalarFp.registry ++ Graphics.registry
 
 end RjArith.Api

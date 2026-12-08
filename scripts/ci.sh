@@ -33,6 +33,8 @@ python3 -I tools/tests/test_compare_int_mirrors.py
 python3 -I tools/tests/test_compare_fp_mirrors.py
 python3 -I tools/tests/test_compare_fp_arch_mirrors.py
 python3 -I tools/tests/test_fp_fma_div_mirrors.py
+python3 -I tools/tests/test_graphics_mirrors.py
+python3 -I tools/gen/graphics_mirrors.py "$RJ" --check
 python3 -I tools/tests/test_fp_half_mirrors.py
 python3 -I tools/tests/test_scalar_int_mirrors.py
 python3 -I tools/tests/test_math_unary_mirrors.py
@@ -105,8 +107,8 @@ scripts/run_exhaustive.sh build/oracle/math_b_f16 rj_arith_v_rcp_f16_w64_gfx942 
   rj_arith_v_sin_f16_w32_gfx908 rj_arith_v_exp_bf16_w32_gfx1250
 # FP16 LOG/EXP (gap G2) against the upstream FNV digests of hardware captures.
 lake exe check_half_log_exp_digests
-# The decode-once multiply-add step of the gfx1250 WMMA kernels (unproved) against the reference
-# step.
+# The decode-once multiply-add step of the gfx1250 WMMA kernels against the reference step in
+# compiled code (proved equal: MulAddOrder.stepDec_eq).
 lake exe check_wmma1250_fastpath
 python3 -I tools/tests/test_check_lean_tables.py
 python3 -I tools/check_lean_tables.py "$RJ"
