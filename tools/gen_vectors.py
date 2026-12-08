@@ -70,6 +70,9 @@ not write are deleted; no other file is touched. --out must not be the upstream 
 An entry's records do not depend on the selection. vectors/oracle and
 inventory/oracle_vectors.manifest.json hold the full set (selection null): a selection needs
 another --out and --manifest, and --check rejects the default manifest when it is partial.
+Each family file and the manifest is written to a temporary file in its directory and then
+renamed over the old one (os.replace): a concurrent reader (a replay of vectors/oracle during a
+regeneration) reads the old file or the new one, never a partial one.
 
 --check verifies DIR against the manifest instead: it hashes the uncompressed records of every
 file the manifest lists; when one is missing or differs, or the generator sources changed since
@@ -86,6 +89,7 @@ Environment: RJ (emulation/rocjitsu of the pinned checkout), BUILD (pinned build
 """
 import argparse
 import concurrent.futures
+import contextlib
 import gzip
 import hashlib
 import json
@@ -145,6 +149,28 @@ LAYOUT_FILL = {'f16': 'f16', 'bf16': 'bf16', 'f32': 'f32', 'f64': 'f64', 'fp8_e4
                'bf8_e5m2': 'bf8', 'fp8_e4m3_fnuz': 'fp8n', 'bf8_e5m2_fnuz': 'bf8n'}
 PIN_FILL = {'S_NODES': 'pin:NODES', 'S_RAYS': 'pin:RAYS', 'S_BVHCTL': 'pin:BVHCTL',
             'S_GRAD': 'pin:GRAD', 'S_LODCTL': 'pin:LODCTL'}
+
+
+UMASK = os.umask(0)
+os.umask(UMASK)
+
+
+@contextlib.contextmanager
+def atomic_write(dest, mode='wb'):
+    """Open a temporary file in dest's directory for writing and, when the block completes,
+    os.replace dest with it: a concurrent reader sees the old file or the new one, never a
+    partial one. The temporary file is removed on error."""
+    fd, tmp = tempfile.mkstemp(prefix=f'.{os.path.basename(dest)}.', suffix='.tmp',
+                               dir=os.path.dirname(os.path.abspath(dest)))
+    try:
+        os.fchmod(fd, 0o666 & ~UMASK)
+        with os.fdopen(fd, mode) as f:
+            yield f
+        os.replace(tmp, dest)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
 
 
 def same_path(a, b):
@@ -528,8 +554,7 @@ def write_family(args):
     family, parts, out = args
     stats, crashes, records = [], [], 0
     h = hashlib.sha256()  # uncompressed records
-    tmp = out + '.tmp'
-    with open(tmp, 'wb') as raw:
+    with atomic_write(out) as raw:
         with gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0, compresslevel=6) as gz:
             for part in parts:
                 with open(part, 'rb') as f:
@@ -542,9 +567,9 @@ def write_family(args):
                             gz.write(line)
                             h.update(line)
                             records += 1
-    os.replace(tmp, out)
+        gz_bytes = raw.tell()
     return family, {'records': records, 'content_sha256': h.hexdigest(),
-                    'gz_bytes': os.path.getsize(out)}, stats, crashes
+                    'gz_bytes': gz_bytes}, stats, crashes
 
 
 def content_sha256(p):
@@ -700,7 +725,7 @@ def generate(args, entries, family, seed, budget, manifest_path, previous):
         'records_by_entry': dict(sorted(by_entry.items())),
     }
     os.makedirs(os.path.dirname(os.path.abspath(manifest_path)), exist_ok=True)
-    with open(manifest_path, 'w') as f:
+    with atomic_write(manifest_path, 'w') as f:
         json.dump(manifest, f, indent=1, sort_keys=False)
         f.write('\n')
     total = time.time() - start
