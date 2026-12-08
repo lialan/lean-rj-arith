@@ -306,7 +306,8 @@ def call_args(body, helper):
     m = re.search(r'return ' + helper + r'<([^>]*)>\((.*?)\);', body, re.S)
     if not m:
         return None
-    return [t.strip() for t in m.group(1).split(',')], [a.strip() for a in m.group(2).split(',')]
+    tparams = [t.strip().replace('rocjitsu::arith::', '') for t in m.group(1).split(',')]
+    return tparams, [a.strip() for a in m.group(2).split(',')]
 
 
 FP_OPS = {'Binary::Add': ('add', 'ADD'), 'Binary::Sub': ('sub', 'SUB'), 'Binary::Mul': ('mul', 'MUL'),
@@ -445,7 +446,7 @@ def render_pseudo(c, body, defs, sha):
         if not t:
             continue
         tparams, _ = t
-        op = PSEUDO_OPS[tparams[0].replace('rocjitsu::arith::', '')]
+        op = PSEUDO_OPS[tparams[0]]
         half = tparams[1] == 'true'
         st, lines = status_lines(c)
         doc = (f'{mnemonic(c.name)}{suffix_text(c.name)}: `{k} .{op}`; `{st}` is never written.')

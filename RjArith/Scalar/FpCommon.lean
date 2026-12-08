@@ -14,6 +14,7 @@ Helpers shared by the scalar FP kernels (`RjArith.Scalar.{Fp,FpCompare,Convert,R
   (`half_rtz`, toward zero with saturation);
 - `halfFmaValue`: the FP16 FMA model of `half_fma_value` without instruction modifiers (every
   scalar caller passes `instruction_flags = 0`);
+- `prepareGfx1150` (`prepare_gfx1150_scalar`), the semantics policy of the gfx1150 forms;
 - the scalar FP status classifiers of `scalar/fp_status.h` (`scalarInputCauses`,
   `scalarResultCauses`, `scalarFmaCauses`).
 
@@ -23,6 +24,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:21-77 @ e74d2
 Upstream: emulation/rocjitsu/lib/arith/src/common/half_conversion.h:14-36 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/fp/half_fma_scalar.h:29-201 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/fp_status.h:20-123 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/gfx1150_policy.h:12-19 @ e74d2436
 -/
 namespace RjArith.Scalar
 open RjArith.Float RjArith.Amdgpu
@@ -62,6 +64,15 @@ def fpValue (half : Bool) (bits : BitVec 32) : Exact :=
 /-- The finite value of result bits, `none` for NaNs and infinities. -/
 def fpValue? (half : Bool) (bits : BitVec 32) : Option Exact :=
   if half then Format.f16.toExact? (bits.setWidth 16) else Format.f32.toExact? bits
+
+/-! ## gfx1150 policy -/
+
+/-- `prepare_gfx1150_scalar`: mode 3 is UNSUPPORTED_FP_STATUS; Compatibility resolves to strict;
+reserved modes are INVALID_FLAGS. Returns the resolved flags.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/gfx1150_policy.h:12-19 @ e74d2436 -/
+def prepareGfx1150 (flags : BitVec 64) : Except RjError (BitVec 64) := do
+  if flags &&& semanticsMask == semStrictWithFpStatus then throw .unsupportedFpStatus
+  resolveAndValidate flags semStrict
 
 /-! ## Conversions -/
 

@@ -110,13 +110,6 @@ def entryGfx1250 (op : Op) (half : Bool) (flags inst : BitVec 64) (a status : Bi
   let flags := if compatibility then flags &&& ~~~fpFlushInputDenormals else flags
   run op half flags 0 a status
 
-/-- `prepare_gfx1150_scalar`: mode 3 is UNSUPPORTED_FP_STATUS; Compatibility resolves to strict;
-reserved modes are INVALID_FLAGS. Returns the resolved flags.
-Upstream: emulation/rocjitsu/lib/arith/src/scalar/gfx1150_policy.h:12-19 @ e74d2436 -/
-def prepareGfx1150 (flags : BitVec 64) : Except RjError (BitVec 64) := do
-  if flags &&& semanticsMask == semStrictWithFpStatus then throw .unsupportedFpStatus
-  resolveAndValidate flags semStrict
-
 /-- `run_gfx1150<Op, Half>`: `prepareGfx1150`, validate (flush controls and IEEE mode, the whole
 64-bit `instruction_flags`); a NaN outside IEEE mode is returned unchanged, otherwise
 `roundIntegralBits`; Compatibility ORs `scalar_input_causes` of the input into `fp_status`.
