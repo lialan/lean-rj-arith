@@ -78,14 +78,6 @@ def fromInteger (signed : Bool) (direction : RoundingMode) (a : BitVec 32) : Bit
   let mag := if neg then (0 - a).toNat else a.toNat
   (round .f32 { mode := direction } ⟨neg, mag, 0⟩).bits
 
-/-- `trunc(|v|)`: the magnitude truncated to an integer. -/
-def truncMag (v : Exact) : Nat :=
-  if 0 ≤ v.exp then v.sig * 2 ^ v.exp.toNat else v.sig / 2 ^ (-v.exp).toNat
-
-/-- Whether `v` has a nonzero fractional part (`trunc(v) != v`). -/
-def hasFraction (v : Exact) : Bool :=
-  v.exp < 0 && v.sig % 2 ^ (-v.exp).toNat != 0
-
 /-- `f32_to_integer<Int>(bits, TOWARD_ZERO, NanResult::ZERO)` with `Int` = `int32_t` when
 `signed`, else `uint32_t`: a NaN gives 0; other values truncate toward zero and saturate to
 `Int`'s range (infinities included; a negative value gives 0 for `uint32_t`), as
@@ -98,7 +90,8 @@ def f32ToInteger (signed : Bool) (x : BitVec 32) : BitVec 32 :=
     let highest : Nat := if signed then 2 ^ 31 - 1 else 2 ^ 32 - 1
     let negativeLimit : Nat := if signed then 2 ^ 31 else 0
     -- Infinity is beyond both bounds.
-    let units := if mag == 0x7f800000 then 2 ^ 32 else truncMag (Format.f32.finiteValue x)
+    let v := Format.f32.finiteValue x
+    let units := if mag == 0x7f800000 then 2 ^ 32 else (roundMag .towardZero false v.sig v.exp 0).1
     if x.msb then 0 - BitVec.ofNat 32 (min units negativeLimit)
     else BitVec.ofNat 32 (min units highest)
 
@@ -216,9 +209,10 @@ def conversionCauses (op : Op) (fractionalInexact inherited : Bool) (flags : Bit
       let signed := op == .floatToSigned
       let low : Exact := if signed then ⟨true, 2 ^ 31, 0⟩ else .zero
       let high : Nat := if signed then 2 ^ 31 - 1 else 2 ^ 32 - 1
-      if !finite || exact.cmp low == .lt || (!exact.neg && truncMag exact > high) then
-        exceptionInvalid
-      else if fractionalInexact && hasFraction exact then causes ||| exceptionInexact
+      -- `trunc(exact)` and whether it discards a fraction.
+      let (units, fraction) := roundMag .towardZero exact.neg exact.sig exact.exp 0
+      if !finite || exact.cmp low == .lt || (!exact.neg && units > high) then exceptionInvalid
+      else if fractionalInexact && fraction then causes ||| exceptionInexact
       else causes
     | _ =>
       if inherited then

@@ -53,10 +53,6 @@ def Op.f32Bits : Op → BitVec 32 → Bool → BitVec 32
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:23-24 @ e74d2436 -/
 def kModifiers : BitVec 64 := aluAbsA ||| aluNegA ||| aluOmodMask ||| aluClamp
 
-/-- The OMOD field `(mode >> 6) & 3`: 0 none, 1 `×2`, 2 `×4`, 3 `×0.5`.
-Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:118 @ e74d2436 -/
-def omodOf (mode : BitVec 64) : Nat := ((mode >>> 6) &&& 3).toNat
-
 /-- `nan_result<Half>(raw, mode)`: the word (low half for FP16) with ABS and NEG applied, quieted,
 or `+0` under CLAMP.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:26-37 @ e74d2436 -/
@@ -73,11 +69,6 @@ def infiniteResult (half negative : Bool) (g : GuestFp) (mode : BitVec 64) : Bit
   if mode &&& aluClamp != 0 then (if negative then 0 else fpOne half)
   else (if negative then fpSign half else 0) ||| (if half && g.fp16Ovfl then 0x7bff else fpInf half)
 
-/-- The OMOD multiplier `omod == 1 ? 2 : omod == 2 ? 4 : 0.5f` as an FP32 encoding.
-Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:122 @ e74d2436 -/
-def omodScaleF32 (omod : Nat) : BitVec 32 :=
-  if omod = 1 then 0x40000000 else if omod = 2 then 0x40800000 else 0x3f000000
-
 /-- The OMOD multiplier widened to `double` (exact).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:122 @ e74d2436 -/
 def omodScaleF64 (omod : Nat) : BitVec 64 :=
@@ -92,7 +83,10 @@ the quiet NaN (`+0` under CLAMP). The FP64 operand `x` (exact widening) gives `1
 `1 / sqrt(x)` or `sqrt(x)` in host `double`; EXP/LOG call FP32 libm (gap G3). FP16 scales and
 clamps the `double`, narrows once through `float`, saturates an overflow of a finite input under
 `FP16_OVFL`, and flushes tiny results under OMOD or FLUSH_OUT; FP32 rounds to `float`, flushes,
-scales in `float` (a zero product becomes `+0`), clamps and flushes again.
+scales in `float` (a zero product becomes `+0`), clamps and flushes again, which is
+`alu_output_f32` (`Amdgpu.aluOutputF32`) of the flushed `float`: after the first flush, OMOD's
+host product is subnormal only when halving the lowest binade, which `scaleOmodF32` makes the
+signed zero that the second flush gives.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:50-156 @ e74d2436 -/
 def evaluateLoose (op : Op) (half : Bool) (g : GuestFp) (mode : BitVec 64) (raw : BitVec 32) :
     Except RjError (BitVec 32) := do
@@ -121,7 +115,7 @@ def evaluateLoose (op : Op) (half : Bool) (g : GuestFp) (mode : BitVec 64) (raw 
     | .rcp => pure (Host.div .f64 one x)
     | .rsq => pure (Host.div .f64 one (Host.sqrt .f64 x))
     | .sqrt => pure (Host.sqrt .f64 x)
-  let omod := omodOf mode
+  let omod := omodField mode
   if half then
     let value : BitVec 64 := if omod != 0 then Host.mul .f64 value (omodScaleF64 omod) else value
     let value : BitVec 64 :=
@@ -136,57 +130,23 @@ def evaluateLoose (op : Op) (half : Bool) (g : GuestFp) (mode : BitVec 64) (raw 
     let result :=
       if (omod != 0 || g.flushOut) && result &&& 0x7c00 == 0 then result &&& 0x8000 else result
     return result.setWidth 32
-  else
-    let rounded : BitVec 32 := Host.convert .f64 .f32 value
-    let rounded := if rounded &&& 0x7f800000 == 0 then rounded &&& 0x80000000 else rounded
-    let rounded : BitVec 32 :=
-      if omod != 0 then
-        let product : BitVec 32 := Host.mul .f32 rounded (omodScaleF32 omod)
-        if Host.eq .f32 product 0 then 0 else product
-      else rounded
-    let rounded : BitVec 32 :=
-      if mode &&& aluClamp != 0 then
-        if !Host.gt .f32 rounded 0 then 0
-        else if Host.gt .f32 rounded 0x3f800000 then 0x3f800000 else rounded
-      else rounded
-    return if rounded &&& 0x7f800000 == 0 then rounded &&& 0x80000000 else rounded
-
-/-- `unary_exact_output(flags, mode, value)`: flush a subnormal value to its sign; OMOD on finite
-values (a zero exponent field gives `+0`, halving exponent 1 the signed zero, overflow the
-infinity or, when `rounding` (the `RJ_ARITH_FP_ROUND_*` field) is directed away from it, the
-largest finite value); CLAMP (sign or NaN to `+0`, above one to one), keeping NaNs under
-DX10_CLAMP_OFF.
-Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:23-51 @ e74d2436 -/
-def unaryExactOutput (rounding : Nat) (dx10ClampOff : Bool) (mode : BitVec 64)
-    (value : BitVec 32) : BitVec 32 :=
-  let omod := omodOf mode
-  let value := if value &&& 0x7f800000 == 0 then value &&& 0x80000000 else value
-  let magnitude := value &&& 0x7fffffff
-  let value :=
-    if omod != 0 && magnitude < 0x7f800000 then
-      let exponent := (magnitude >>> 23).toNat
-      if exponent = 0 then 0
-      else if omod = 3 && exponent = 1 then value &&& 0x80000000
-      else if omod != 3 && exponent + omod ≥ 255 then
-        let away := rounding == (if value >>> 31 != 0 then 2 else 1)
-        (value &&& 0x80000000) ||| (if rounding != 0 && !away then 0x7f7fffff else 0x7f800000)
-      else if omod = 3 then value - 0x800000 else value + BitVec.ofNat 32 (omod <<< 23)
-    else value
-  if mode &&& aluClamp != 0 && (!dx10ClampOff || value &&& 0x7fffffff ≤ 0x7f800000) then
-    if value &&& 0x80000000 != 0 || value &&& 0x7fffffff > 0x7f800000 then 0
-    else if value > 0x3f800000 then 0x3f800000 else value
-  else value
+  else return aluOutputF32 (flushDenormF32 (Host.convert .f64 .f32 value)) mode
 
 /-- `unary_exact_value<Op>(flags, mode, input, false)`: ABS/NEG, the FP32 model with
 `quiet_snan` (always set when `rdna3` is false), then `unary_exact_output` with the rounding
-field cleared (every operation here flushes: `unary_flushes_f32`).
-Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:53-97 @ e74d2436
+field cleared (every operation here flushes: `unary_flushes_f32`): flush a subnormal to its sign
+(`flushDenormF32`), OMOD on finite values (`scaleOmodF32Bits` to nearest: a zero exponent field
+gives `+0`, halving exponent 1 the signed zero, overflow infinity), and CLAMP (`clampF32Bits`,
+keeping NaNs under DX10_CLAMP_OFF).
+Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:23-97 @ e74d2436
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.h:14-16 @ e74d2436 -/
 def unaryExactValue (op : Op) (g : GuestFp) (mode : BitVec 64) (input : BitVec 32) :
     BitVec 32 :=
   let input := if mode &&& aluAbsA != 0 then input &&& 0x7fffffff else input
   let input := if mode &&& aluNegA != 0 then input ^^^ 0x80000000 else input
-  unaryExactOutput 0 g.dx10ClampOff mode (op.f32Bits input true)
+  let value := scaleOmodF32Bits (flushDenormF32 (op.f32Bits input true)) (omodField mode)
+    .nearestEven
+  if mode &&& aluClamp != 0 then clampF32Bits value g.dx10ClampOff else value
 
 /-- `half_unary_exact_value<Op, false, false>(flags, mode, raw)`. After ABS/NEG: EXP/LOG quiet
 NaNs, map infinities (`-∞` to `+0` for EXP, to the quiet NaN for LOG), flush the input under
@@ -201,7 +161,7 @@ Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:24-104 @ e74d
 Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:148-182 @ e74d2436 -/
 def halfUnaryExactValue (op : Op) (g : GuestFp) (mode : BitVec 64) (raw : BitVec 16) :
     Except RjError (BitVec 16) := do
-  let omod := omodOf mode
+  let omod := omodField mode
   let input : BitVec 32 := raw.setWidth 32
   let input := if mode &&& aluAbsA != 0 then input &&& 0x7fff else input
   let input := if mode &&& aluNegA != 0 then input ^^^ 0x8000 else input

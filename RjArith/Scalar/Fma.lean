@@ -21,20 +21,6 @@ Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:21-169 @ e74d24
 namespace RjArith.Scalar.Fma
 open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
 
-/-- Whether the exact `x * y + z` of finite FP32 operands, negated when `negative`, is below the
-FMA output-flush threshold (`2^-14 - 2^-26` for FP16 results, `2^-126 - 2^-151` for FP32).
-Upstream decides it with an exact FP64 product, a rounded FP64 sum and its TwoSum residual:
-`absolute < threshold || (absolute == threshold && tail < 0)`; as nearest-even rounding is
-monotone and the threshold is an FP64 value, that is the exact comparison.
-Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:88-99 @ e74d2436 -/
-def exactSumBelow (half negative : Bool) (x y z : BitVec 32) : Bool :=
-  let threshold :=
-    if half then Exact.sub .nearestEven (.pow2 (-14)) (.pow2 (-26))
-    else Exact.sub .nearestEven (.pow2 (-126)) (.pow2 (-151))
-  let e := Exact.fma .nearestEven (Format.f32.finiteValue x) (Format.f32.finiteValue y)
-    (Format.f32.finiteValue z)
-  (if negative then e.negate else e).cmp threshold == .lt
-
 /-- `run<Half, Accumulate, Legacy, Gfx1150>(flags, mode, d, a, b, c)`: validate (flush
 controls, the rounding mode, IEEE mode on gfx1150; no `instruction_flags` bit); C is the old `d`
 when accumulating; cut FP16 operands; input flushing. The loose model runs for gfx1250 FP16
@@ -43,7 +29,10 @@ FP16 outside `legacy` first returns `0xfe00` for 0 × ∞ and the first NaN of A
 unless gfx1150 runs without IEEE mode); then host `fmaf` (`Host.fma`) on the widened operands,
 narrowed by `float_to_f16` (FP16_OVFL saturating); under FLUSH_OUTPUT_DENORMALS a subnormal
 result keeps its sign, and so does a smallest-normal result whose exact value lies below
-the tininess threshold (`exactSumBelow`). Otherwise the exact models: `halfFmaValue` or
+the tininess threshold (`belowFlushThreshold` of the exact `x * y + z` with the result's sign
+folded in; upstream decides it with an exact FP64 product, a rounded FP64 sum and its TwoSum
+residual, `absolute < threshold || (absolute == threshold && tail < 0)`, which is the exact
+comparison as the threshold is an FP64 value). Otherwise the exact models: `halfFmaValue` or
 `fmaValueF32` (RDNA3 NaN rules on gfx1150).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:23-111 @ e74d2436 -/
 def run (half accumulate legacy gfx1150 : Bool) (flags inst : BitVec 64) (d a b c : BitVec 32) :
@@ -77,8 +66,11 @@ def run (half accumulate legacy gfx1150 : Bool) (flags inst : BitVec 64) (d a b 
     if g.flushOut then
       let magnitude := result &&& fpMag half
       if magnitude < fpNormal half then return result &&& s
-      if magnitude == fpNormal half && exactSumBelow half (result &&& s != 0) x y z then
-        return result &&& s
+      if magnitude == fpNormal half then
+        let e := Exact.fma .nearestEven (Format.f32.finiteValue x) (Format.f32.finiteValue y)
+          (Format.f32.finiteValue z)
+        if belowFlushThreshold half (if result &&& s != 0 then e.negate else e) then
+          return result &&& s
     return result
   if half then
     return (halfFmaValue gfx1150 g (a.setWidth 16) (b.setWidth 16) (c.setWidth 16)).setWidth 32

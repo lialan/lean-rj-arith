@@ -53,25 +53,14 @@ def fusedValue (op : Op) (half gfx1150 : Bool) (g : GuestFp) (a b : BitVec 32) :
   if half then (halfFmaValue gfx1150 g (a.setWidth 16) (b.setWidth 16) (c.setWidth 16)).setWidth 32
   else Amdgpu.Fp.fmaValueF32 a b c g ⟨gfx1150, false⟩
 
-/-- Whether `|double(x) * double(y)|` of FP32 bits is below the MUL output-flush threshold
-(`2^-14 - 2^-26` for FP16 results, `2^-126 - 2^-151` for FP32): a quarter subnormal ULP below
-the smallest normal. NaN and infinite products are not below.
-Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:123-130 @ e74d2436 -/
-def productBelowThreshold (half : Bool) (x y : BitVec 32) : Bool :=
-  if Format.f32.isFinite x && Format.f32.isFinite y then
-    let threshold :=
-      if half then Exact.sub .nearestEven (.pow2 (-14)) (.pow2 (-26))
-      else Exact.sub .nearestEven (.pow2 (-126)) (.pow2 (-151))
-    (Exact.mul (Format.f32.finiteValue x) (Format.f32.finiteValue y)).cmpAbs threshold == .lt
-  else false
-
 /-- `run<Op, Half, Gfx1150>(flags, mode, d, a, b)`: validate (flush controls, the rounding mode
 for arithmetic, IEEE mode on gfx1150; no `instruction_flags` bit); cut FP16 operands; input
 flushing; ADD/SUB/MUL with a directed rounding mode, or in an exact mode with a NaN or infinite
 operand, give `fusedValue`; otherwise the host `float` operation (FP16 widened by
 `f16_to_float`) or selection, narrowed by `float_to_f16` (FP16_OVFL saturating), then for
 arithmetic under FLUSH_OUTPUT_DENORMALS a zero-exponent result keeps its sign, and a MUL whose
-exact product is below `productBelowThreshold` flushes too. Returns `d` (FP16 zero-extended).
+exact product of finite operands has a magnitude below `belowFlushThreshold` flushes too.
+Returns `d` (FP16 zero-extended).
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:48-136 @ e74d2436 -/
 def run (op : Op) (half gfx1150 : Bool) (flags inst : BitVec 64) (a b : BitVec 32) :
     Except RjError (BitVec 32) := do
@@ -102,14 +91,16 @@ def run (op : Op) (half gfx1150 : Bool) (flags inst : BitVec 64) (a b : BitVec 3
   let result := if half then floatToF16Word value g.fp16Ovfl else value
   if op.isArithmetic && g.flushOut then
     let result := if result &&& inf == 0 then result &&& s else result
-    return if op == .mul && productBelowThreshold half x y then result &&& s else result
+    let tiny := op == .mul && Format.f32.isFinite x && Format.f32.isFinite y &&
+      belowFlushThreshold half (Exact.mul (Format.f32.finiteValue x) (Format.f32.finiteValue y)).abs
+    return if tiny then result &&& s else result
   return result
 
 /-- `run_policy<Op, Half, Gfx1150>`: gfx1150 first applies `prepareGfx1150`; Compatibility
 resolves to strict; reserved modes are INVALID_FLAGS, mode 3 UNSUPPORTED_FP_STATUS, a high
 `instruction_flags` word INVALID_FLAGS; then `run`. In Compatibility the status ORs the causes
 of the raw operands: `scalarFmaCauses` of the FMA lowering (gfx1150's inherited rule) for
-arithmetic, `floatCompareExceptions` for selections. Returns `d` and the status word.
+arithmetic, `FpCompare.compareExceptions` for selections. Returns `d` and the status word.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:138-175 @ e74d2436 -/
 def policyEntry (op : Op) (half gfx1150 : Bool) (flags inst : BitVec 64) (a b status : BitVec 32) :
     Except RjError (BitVec 32 × BitVec 32) := do
@@ -129,7 +120,7 @@ def policyEntry (op : Op) (half gfx1150 : Bool) (flags inst : BitVec 64) (a b st
         | .sub => b ^^^ s
         | _ => b
       scalarFmaCauses half gfx1150 g a (if op == .mul then b else fpOne half) c d
-    else FpCompare.floatCompareExceptions half a b g.flushIn
+    else FpCompare.compareExceptions half a b g.flushIn
   return (d, status ||| causes)
 
 /-- `run_gfx1250<Op, Half>`: resolve Compatibility to loose, validate (flush controls, the whole
