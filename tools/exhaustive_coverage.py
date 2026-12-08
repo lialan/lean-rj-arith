@@ -397,6 +397,18 @@ def replay(root, name, binary, jobs, env):
     return counts, error
 
 
+def classify(line, entry, decided):
+    """(semantics mode, in a decided gap) of a v1 record line of `entry`; `decided` is the set of
+    its decided-gap modes. As scripts/run_vectors.sh: the mode is flags bits 16..18, and the
+    record is in a decided gap when its mode is one and its reference succeeded (out.rc 0)."""
+    m = RECORD_HEAD.match(line)
+    if not m or m.group(1) != entry.encode():
+        raise Error(f'not a v1 record of {entry}: {line[:200]!r}')
+    mode = int(m.group(2), 16) >> 16 & 7
+    rc = RECORD_RC.search(line)
+    return mode, mode in decided and rc is not None and rc.group(1) == b'0'
+
+
 def split_by_mode(root, name, binary, entry, decided, argv):
     """Replay the records of one entry split by (mode, decided): {(mode, decided): counts}, and
     the first failure line of each failing part."""
@@ -408,15 +420,12 @@ def split_by_mode(root, name, binary, entry, decided, argv):
                                  stdin=subprocess.DEVNULL)
             try:
                 for line in h.stdout:
-                    m = RECORD_HEAD.match(line)
-                    if not m or m.group(1).decode(errors='replace') != entry:
-                        raise Error(f'harness {name} {entry}: not a v1 record of {entry}: '
-                                    f'{line[:200]!r}')
-                    mode = int(m.group(2), 16) >> 16 & 7
-                    rc = RECORD_RC.search(line)
-                    key = (mode, mode in decided and rc is not None and rc.group(1) == b'0')
+                    try:
+                        key = classify(line, entry, decided)
+                    except Error as e:
+                        raise Error(f'harness {name} {entry}: {e}') from None
                     if key not in files:
-                        files[key] = open(os.path.join(work, f'part.{mode}.{int(key[1])}'), 'wb')
+                        files[key] = open(os.path.join(work, f'part.{key[0]}.{int(key[1])}'), 'wb')
                     files[key].write(line)
             finally:
                 for f in files.values():
