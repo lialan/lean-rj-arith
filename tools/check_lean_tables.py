@@ -44,19 +44,7 @@ TABLES = [
     (MATH_TABLES, 'logNearOnePositiveLinears', MATH + 'log_model.h', 'linears'),
     (MATH_TABLES, 'logNearOnePositiveQuadratics', MATH + 'log_model.h', 'quadratics'),
     (MATH_TABLES, 'logNearOnePositiveCubics', MATH + 'log_model.h', 'cubics'),
-] + [('RjArith/Scalar/UnaryTables.lean', lean, 'lib/arith/src/math/' + c_file, c)
-     for lean, c_file, c in [
-         ('rcpCoefficients', 'rcp_model.h', 'rcp_coefficients'),
-         ('rcpCorrectionOffsets', 'rcp_model.h', 'kAmdgpuRcpCorrectionOffsets'),
-         ('rcpCorrections', 'rcp_model.h', 'kAmdgpuRcpCorrections'),
-         ('rsqCoefficients', 'rsq_model.h', 'coefficients'),
-         ('rsqCorrectionOffsets', 'rsq_model.h', 'kAmdgpuRsqCorrectionOffsets'),
-         ('rsqCorrections', 'rsq_model.h', 'kAmdgpuRsqCorrections'),
-         ('sqrtCoefficients', 'sqrt_model.h', 'coefficients'),
-         ('sqrtCorrections', 'sqrt_model.h', 'corrections'),
-         ('expCoefficients', 'exp_model.h', 'coefficients'),
-         ('logCoefficients', 'log_model.h', 'coefficients'),
-     ]]
+]
 
 INT = re.compile(r'0[xX][0-9a-fA-F]+|[0-9]+')
 

@@ -94,13 +94,10 @@ import RjArith.Api.MathUnary
 import RjArith.Api.FpMisc
 import RjArith.Scalar.FpCommon
 import RjArith.Scalar.FpCompare
-import RjArith.Scalar.HalfExpLog
 import RjArith.Scalar.Round
 import RjArith.Scalar.Fp
 import RjArith.Scalar.Fma
 import RjArith.Scalar.Convert
-import RjArith.Scalar.UnaryTables
-import RjArith.Scalar.UnaryModels
 import RjArith.Scalar.Pseudo
 import RjArith.Api.ScalarFp
 import RjArith.Api.Registry

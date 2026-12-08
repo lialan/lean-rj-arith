@@ -1,7 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Scalar.FpCommon
-import RjArith.Scalar.HalfExpLog
-import RjArith.Scalar.UnaryModels
+import RjArith.Amdgpu.Math.HalfUnary
 
 /-!
 # Scalar-result FP16/FP32 transcendentals (`src/scalar/pseudo_scalar.cpp`)
@@ -13,22 +12,20 @@ output is written and the status word is never touched.
 Controls: `flags` accepts the guest flush controls (`validate(flags, mode & ~kModifiers,
 FLUSH_INPUT_DENORMALS | FLUSH_OUTPUT_DENORMALS)`), `instruction_flags` the source ABS/NEG and the
 output OMOD/CLAMP. The unsuffixed forms resolve Compatibility to strict and reject FP status and
-any upper `instruction_flags` word; the exact modes run the integer models of `math/unary_exact.h`
-(FP32, `rdna3 = false`) and `math/half_unary_exact.h` (FP16, `Rdna3 = PreserveClampNan = false`),
-and Loose runs `evaluate_loose`, which narrows host `double` arithmetic (`Host.div`/`Host.sqrt`
-at `.f64`). The gfx1250 forms resolve Compatibility to Loose, reject strict modes, return NaN
+any upper `instruction_flags` word; the exact modes run the inherited unary models
+(`Amdgpu.Math.unaryExactValue` for FP32 with `rdna3 = false`, `Amdgpu.Math.halfUnaryExactValue`
+for FP16 with `rdna3 = preserveClampNan = false`), and Loose runs `evaluate_loose`, which narrows
+host `double` arithmetic (`Host.div`/`Host.sqrt` at `.f64`). The gfx1250 forms resolve Compatibility to Loose, reject strict modes, return NaN
 inputs directly, and run the exact models only for Compatibility requests.
 
 Gaps: Loose EXP/LOG call FP32 libm (`__builtin_exp2f`/`__builtin_log2f`, gap G3) and return
 `notTranslated`, except for the operands whose results C Annex F fixes (`exactLibmValue`); the
-exact FP16 EXP/LOG narrow a host FP64 `exp2`/`log2`
-(`RjArith.Scalar.HalfExpLog`, gap G2) and propagate its result.
+exact FP16 EXP/LOG narrow a host FP64 `exp2`/`log2` (gap G2, `Amdgpu.Math.correctExp2F16` and
+`correctLog2F16`) and propagate its result.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:20-451 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:23-97 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:24-182 @ e74d2436
 -/
 namespace RjArith.Scalar.Pseudo
-open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar RjArith.Scalar.UnaryModels
+open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
 
 /-- The five pseudo-scalar operations (`rocjitsu::arith::Unary::{Exp,Log,Rcp,Rsq,Sqrt}`).
 Upstream: emulation/rocjitsu/lib/arith/src/math/unary.h:12 @ e74d2436 -/
@@ -40,15 +37,13 @@ inductive Op
   | sqrt
   deriving DecidableEq, Repr
 
-/-- The FP32 bit model of an operation (`rcp_f32_bits`, `sqrt_f32_bits`, `rsq_f32_bits`,
-`exp_f32_bits`, `log_f32_bits`), given the input and `quiet_snan`.
-Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:79-89 @ e74d2436 -/
-def Op.f32Bits : Op → BitVec 32 → Bool → BitVec 32
-  | .exp => expF32Bits
-  | .log => logF32Bits
-  | .rcp => rcpF32Bits
-  | .rsq => rsqF32Bits
-  | .sqrt => sqrtF32Bits
+/-- The operation as a `Math.UnaryOp`, for the inherited exact models. -/
+def Op.unary : Op → Math.UnaryOp
+  | .exp => .exp
+  | .log => .log
+  | .rcp => .rcp
+  | .rsq => .rsq
+  | .sqrt => .sqrt
 
 /-- The accepted `instruction_flags`: source ABS/NEG, OMOD and CLAMP.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:23-24 @ e74d2436 -/
@@ -155,95 +150,27 @@ def evaluateLoose (op : Op) (half : Bool) (g : GuestFp) (mode : BitVec 64) (raw 
     return result.setWidth 32
   else return aluOutputF32 (flushDenormF32 (Host.convert .f64 .f32 value)) mode
 
-/-- `unary_exact_value<Op>(flags, mode, input, false)`: ABS/NEG, the FP32 model with
-`quiet_snan` (always set when `rdna3` is false), then `unary_exact_output` with the rounding
-field cleared (every operation here flushes: `unary_flushes_f32`): flush a subnormal to its sign
-(`flushDenormF32`), OMOD on finite values (`scaleOmodF32Bits` to nearest: a zero exponent field
-gives `+0`, halving exponent 1 the signed zero, overflow infinity), and CLAMP (`clampF32Bits`,
-keeping NaNs under DX10_CLAMP_OFF).
-Upstream: emulation/rocjitsu/lib/arith/src/math/unary_exact.h:23-97 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/math/unary.h:14-16 @ e74d2436 -/
-def unaryExactValue (op : Op) (g : GuestFp) (mode : BitVec 64) (input : BitVec 32) :
-    BitVec 32 :=
-  let input := if mode &&& aluAbsA != 0 then input &&& 0x7fffffff else input
-  let input := if mode &&& aluNegA != 0 then input ^^^ 0x80000000 else input
-  let value := scaleOmodF32Bits (flushDenormF32 (op.f32Bits input true)) (omodField mode)
-    .nearestEven
-  if mode &&& aluClamp != 0 then clampF32Bits value g.dx10ClampOff else value
-
-/-- `half_unary_exact_value<Op, false, false>(flags, mode, raw)`. After ABS/NEG: EXP/LOG quiet
-NaNs, map infinities (`-∞` to `+0` for EXP, to the quiet NaN for LOG), flush the input under
-FLUSH_IN, give LOG of zero `-∞` (`0xfbff` under `FP16_OVFL`) and of negatives the quiet NaN, and
-otherwise narrow the FP64 `exp2`/`log2` (`HalfExpLog`, gap G2), flushing under FLUSH_OUT.
-RCP/RSQ/SQRT flush the input under FLUSH_IN, run the FP32 model on the widened input, narrow it
-(`float_to_f16`, `FP16_OVFL` saturating, also an infinity from a finite input), and flush under
-FLUSH_OUT. OMOD then applies to finite results (tiny results of RCP/EXP/LOG become `+0`, halving
-their smallest normals the signed zero; overflow the infinity or `0x7bff` under `FP16_OVFL`),
-CLAMP last. The arithmetic is on the 32-bit `value`, truncated at the end.
-Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:24-104 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/math/half_unary_exact.h:148-182 @ e74d2436 -/
-def halfUnaryExactValue (op : Op) (g : GuestFp) (mode : BitVec 64) (raw : BitVec 16) :
-    Except RjError (BitVec 16) := do
-  let omod := omodField mode
-  let input : BitVec 32 := raw.setWidth 32
-  let input := if mode &&& aluAbsA != 0 then input &&& 0x7fff else input
-  let input := if mode &&& aluNegA != 0 then input ^^^ 0x8000 else input
-  let magnitude := input &&& 0x7fff
-  let value : BitVec 32 ←
-    if op == .exp || op == .log then
-      if magnitude > 0x7c00 then pure (input ||| 0x200)
-      else if magnitude == 0x7c00 then
-        pure (if input &&& 0x8000 != 0 then (if op == .log then 0xfe00 else 0) else input)
-      else do
-        let flush := g.flushIn && magnitude < 0x400
-        let input := if flush then input &&& 0x8000 else input
-        let magnitude := if flush then 0 else magnitude
-        let value : BitVec 32 ←
-          if op == .log then
-            if magnitude == 0 then pure (if g.fp16Ovfl then 0xfbff else 0xfc00)
-            else if input &&& 0x8000 != 0 then pure 0xfe00
-            else (·.setWidth 32) <$> HalfExpLog.log2Half (input.setWidth 16) g.fp16Ovfl
-          else (·.setWidth 32) <$> HalfExpLog.exp2Half (input.setWidth 16) g.fp16Ovfl
-        pure (if g.flushOut && value &&& 0x7fff < 0x400 then value &&& 0x8000 else value)
-    else
-      let input := if g.flushIn && magnitude < 0x400 then input &&& 0x8000 else input
-      let wideResult := op.f32Bits (f16ToF32 (input.setWidth 16)) true
-      let value : BitVec 32 := (floatToF16 wideResult g.fp16Ovfl).setWidth 32
-      let value :=
-        if g.fp16Ovfl && wideResult &&& 0x7fffffff == 0x7f800000 && magnitude < 0x7c00 then
-          (value &&& 0x8000) ||| 0x7bff
-        else value
-      pure (if g.flushOut && value &&& 0x7fff < 0x400 then value &&& 0x8000 else value)
-  -- OMOD: the overflow rounding is 0 (`unary_rounds_f32` is false), so only FP16_OVFL saturates.
-  let magnitude := value &&& 0x7fff
-  let tinyToZero := op == .rcp || op == .exp || op == .log
-  let value :=
-    if omod != 0 && magnitude < 0x7c00 then
-      if magnitude == 0 || (tinyToZero && magnitude < 0x400) then 0
-      else if omod = 3 && tinyToZero && magnitude < 0x800 then value &&& 0x8000
-      else if omod = 3 then value - 0x400
-      else if (magnitude >>> 10).toNat + omod ≥ 31 then
-        (value &&& 0x8000) ||| (if g.fp16Ovfl then 0x7bff else 0x7c00)
-      else value + BitVec.ofNat 32 (omod <<< 10)
-    else value
-  let value :=
-    if mode &&& aluClamp != 0 then
-      if value &&& 0x8000 != 0 || value &&& 0x7fff > 0x7c00 then 0
-      else if value > 0x3c00 then 0x3c00 else value
-    else value
-  return value.setWidth 16
+/-- The exact models as the pseudo-scalar forms call them: `unary_exact_value<Op>(flags, mode, raw,
+false)` (`Math.unaryExactValue` with `rdna3 = false`) or `half_unary_exact_value<Op>(flags, mode,
+raw)` (`Math.halfUnaryExactValue`, `Rdna3 = PreserveClampNan = false`) on the low half, the result
+zero-extended.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:168-175 @ e74d2436 -/
+def exactValue (op : Op) (half : Bool) (g : GuestFp) (mode : BitVec 64) (raw : BitVec 32) :
+    Except RjError (BitVec 32) := do
+  if half then
+    return (← Math.halfUnaryExactValue op.unary false false g mode (raw.setWidth 16)).setWidth 32
+  return Math.unaryExactValue op.unary false g mode raw
 
 /-- `run<Op, Half>(flags, mode, d, raw)` with resolved `flags`: validate the controls, then the
-exact model (exact modes; FP16 zero-extended) or `evaluate_loose`. `mode` is the 32-bit
+exact model (exact modes: `Math.unaryExactValue` / `Math.halfUnaryExactValue`, FP16 zero-extended)
+or `evaluate_loose`. `mode` is the 32-bit
 `instruction_flags`, whose upper word the entries have rejected.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/pseudo_scalar.cpp:158-177 @ e74d2436 -/
 def run (op : Op) (half : Bool) (flags mode : BitVec 64) (raw : BitVec 32) :
     Except RjError (BitVec 32) := do
   validate flags (mode &&& ~~~kModifiers) (fpFlushInputDenormals ||| fpFlushOutputDenormals)
   let g := GuestFp.ofFlags flags
-  if isExact flags then
-    if half then return (← halfUnaryExactValue op g mode (raw.setWidth 16)).setWidth 32
-    return unaryExactValue op g mode raw
+  if isExact flags then return ← exactValue op half g mode raw
   evaluateLoose op half g mode raw
 
 /-- The unsuffixed entries (`rj_arith_v_s_{exp,log,rcp,rsq,sqrt}_f{16,32}`): resolve
@@ -270,9 +197,7 @@ def entryGfx1250 (op : Op) (half : Bool) (flags inst : BitVec 64) (a : BitVec 32
   if semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
   if a &&& fpMag half > fpInf half then return nanResult half a inst
   let g := GuestFp.ofFlags flags
-  if compatibility then
-    if half then return (← halfUnaryExactValue op g inst (a.setWidth 16)).setWidth 32
-    return unaryExactValue op g inst a
+  if compatibility then return ← exactValue op half g inst a
   evaluateLoose op half g inst a
 
 end RjArith.Scalar.Pseudo
