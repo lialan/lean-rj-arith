@@ -315,13 +315,8 @@ def mixedMadRun {n : Nat} (dst : MixedDst) (flags : BitVec 64) (exec : BitVec n)
 (`run_gfx950`'s `unqualified_mode`): IEEE mode off, input and output FP32 flushing differ, or the
 FP16 input policy differs from the FP32 input flushing.
 Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:172-179 @ e74d2436 -/
-def mixedMadGfx950UnqualifiedG (g : GuestFp) : Bool :=
+def mixedMadGfx950Unqualified (g : GuestFp) : Bool :=
   !g.ieee || g.flushIn != g.flushOut || g.flushInF16.getD g.flushIn != g.flushIn
-
-/-- `mixedMadGfx950UnqualifiedG` on the guest controls of `flags`.
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:172-179 @ e74d2436 -/
-def mixedMadGfx950Unqualified (flags : BitVec 64) : Bool :=
-  mixedMadGfx950UnqualifiedG (GuestFp.ofFlags flags)
 
 /-- `run_gfx950(mad, fma)`: Loose and Compatibility run the MAD entry; DPP controls are
 validated by the FMA entry (EXEC 0) and then invalid; an unqualified guest mode is unsupported in
@@ -341,22 +336,13 @@ def mixedMadGfx950 {n : Nat} (dst : MixedDst)
   if inst >>> 32 != 0 then
     let _ ← fma flags 0 (inst &&& 0xffffffff) d a b c
     throw .invalidFlags
-  if mixedMadGfx950UnqualifiedG g then
+  if mixedMadGfx950Unqualified g then
     if semantics == semStrict then
       let _ ← fma flags 0 inst d a b c
       throw .unsupportedSemantics
     if semantics == semBestEffort then
       return ← mixedMadRunG dst ((flags &&& ~~~semanticsMask) ||| semLoose) g exec inst d a b c
   fma flags exec inst d a b c
-
-/-- Whether a gfx950 mixed-MAD call runs the MAD (loose) model with loose or best-effort
-semantics: mode 0, or mode 1 with an unqualified guest mode (Compatibility also runs MAD, with
-the inherited NaN policy, and is not counted).
-Upstream: emulation/rocjitsu/lib/arith/src/fp/mixed_mad.cpp:161-191 @ e74d2436 -/
-def mixedMadGfx950Loose (flags inst : BitVec 64) : Bool :=
-  let semantics := flags &&& semanticsMask
-  semantics == semLoose ||
-    (semantics == semBestEffort && inst >>> 32 == 0 && mixedMadGfx950Unqualified flags)
 
 /-! ## gfx908 MAD_MIX (`mixed_fma_gfx908.cpp`) -/
 
