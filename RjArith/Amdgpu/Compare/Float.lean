@@ -472,5 +472,28 @@ theorem compareWave32_causes_zero (w : Width) (p : ComparePredicate) (flags mode
   obtain ⟨he, hs⟩ := evaluateWave32_quiet w p (GuestFp.ofFlags flags) mode exec a b
   simp [Bool.false_and, hrep, he, hs, CompatibilityStatus.reported]
 
+/-- Only strict-with-status (mode 3) and Compatibility (mode 7) can write `excp_flag_user`: in
+the other modes a Wave64 compare reports no causes. -/
+theorem compareWave64_causes_zero (w : Width) (p : ComparePredicate) (flags mode exec : BitVec 64)
+    (a b : Vector (Vgpr 64) w.words) (r : BitVec 64 × BitVec 32)
+    (h3 : flags &&& semanticsMask ≠ semStrictWithFpStatus)
+    (h7 : flags &&& semanticsMask ≠ semCompatibility)
+    (h : compareWave64 w p flags mode exec a b = .ok r) : r.2 = 0 := by
+  have hc : (flags &&& semanticsMask == semCompatibility) = false := by simpa using h7
+  have hres : resolveCompatibility flags semStrict = flags := by simp [resolveCompatibility, h7]
+  have hrep : reportsFpStatus flags = false := by simp [reportsFpStatus, h3]
+  unfold compareWave64 at h
+  rw [hc, hres] at h
+  obtain ⟨_, _, h⟩ := Except.bind_eq_ok h
+  split at h
+  · cases h
+    rfl
+  · cases h
+    obtain ⟨_, s0⟩ := evaluateWave32_quiet w p (GuestFp.ofFlags flags) (Dpp.halfWaveFlags mode 0)
+      (execHalf exec 0) (a.map fun v => v.half 0) (b.map fun v => v.half 0)
+    obtain ⟨_, s1⟩ := evaluateWave32_quiet w p (GuestFp.ofFlags flags) (Dpp.halfWaveFlags mode 1)
+      (execHalf exec 1) (a.map fun v => v.half 1) (b.map fun v => v.half 1)
+    simp [Bool.false_and, hrep, s0, s1, CompatibilityStatus.or, CompatibilityStatus.reported]
+
 end Amdgpu.Compare
 end RjArith
