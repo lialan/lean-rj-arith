@@ -114,6 +114,39 @@ inductive SelectionNaN where
   | legacy (firstNaN : Bool)
   deriving DecidableEq, Repr
 
+/-- The guest controls read only bits 19..27 of `flags`. -/
+theorem GuestFp.ofFlags_congr {a b : BitVec 64} (h : a.extractLsb' 19 9 = b.extractLsb' 19 9) :
+    GuestFp.ofFlags a = GuestFp.ofFlags b := by
+  have h19 : a.getLsbD 19 = b.getLsbD 19 := by bv_decide
+  have h20 : a.getLsbD 20 = b.getLsbD 20 := by bv_decide
+  have h21 : a.getLsbD 21 = b.getLsbD 21 := by bv_decide
+  have h22 : a.getLsbD 22 = b.getLsbD 22 := by bv_decide
+  have h23 : a.getLsbD 23 = b.getLsbD 23 := by bv_decide
+  have h24 : a.extractLsb' 24 2 = b.extractLsb' 24 2 := by bv_decide
+  have h26 : a.extractLsb' 26 2 = b.extractLsb' 26 2 := by bv_decide
+  simp only [GuestFp.ofFlags, FlagFields.decode, h19, h20, h21, h22, h23, h24, h26]
+
+/-- Resolving Compatibility to a mode (`resolveCompatibility flags s`, `s` inside the semantics
+field) keeps the guest controls: a kernel may decode them before or after resolving. -/
+theorem GuestFp.ofFlags_resolveCompatibility (flags s : BitVec 64)
+    (hs : s &&& ~~~semanticsMask = 0) :
+    GuestFp.ofFlags (resolveCompatibility flags s) = GuestFp.ofFlags flags := by
+  apply GuestFp.ofFlags_congr
+  unfold resolveCompatibility semanticsMask at *
+  split <;> bv_decide
+
+/-- `withoutFpStatus` keeps the guest controls. -/
+theorem GuestFp.ofFlags_withoutFpStatus (flags : BitVec 64) :
+    GuestFp.ofFlags (withoutFpStatus flags) = GuestFp.ofFlags flags := by
+  apply GuestFp.ofFlags_congr
+  unfold withoutFpStatus semanticsMask semStrict
+  split <;> bv_decide
+
+/-- `GuestFp.ofFlags_resolveCompatibility` for strict, the resolution of the FP32 entries. -/
+theorem GuestFp.ofFlags_resolveStrict (flags : BitVec 64) :
+    GuestFp.ofFlags (resolveCompatibility flags semStrict) = GuestFp.ofFlags flags :=
+  GuestFp.ofFlags_resolveCompatibility flags semStrict (by decide)
+
 theorem GuestFp.ofFlags_examples :
     (GuestFp.ofFlags 0x3700000).rounding = .towardZero ∧
     (GuestFp.ofFlags 0x3700000).flushIn = true ∧ (GuestFp.ofFlags 0x3700000).flushOut = true ∧

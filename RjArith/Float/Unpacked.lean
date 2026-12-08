@@ -116,13 +116,17 @@ def minNormal (f : Format) : Exact := .pow2 f.emin
 
 /-- The canonical NaN of sign `neg`: IEEE all-ones exponent with only the quiet bit
 (`0x7fc00000`, or `0xffc00000` negative), the all-ones magnitude of `nanAllOnes` formats, the
-FNUZ `0x80`; formats without NaN give their largest finite value. -/
+FNUZ `0x80`. A format without NaN (`hasNaN` false: `specials := .none`, an IEEE format without
+fraction bits, an unsigned FNUZ format) gives its largest finite value of sign `neg`, which is not
+a NaN: `RjArith.Float.round` reports that case as `Rounded.missingNaN`, and overflow uses it as
+the saturated value. -/
 def nanBits (f : Format) (neg : Bool) : BitVec f.width :=
-  match f.specials with
-  | .ieee => f.encode neg (f.expAllOnes * f.hidden + f.quietMask)
-  | .nanAllOnes => f.encode neg f.magMask
-  | .fnuz => f.encode true 0
-  | .none => f.maxFiniteBits neg
+  if !f.hasNaN then f.maxFiniteBits neg
+  else match f.specials with
+    | .ieee => f.encode neg (f.expAllOnes * f.hidden + f.quietMask)
+    | .nanAllOnes => f.encode neg f.magMask
+    | .fnuz => f.encode true 0
+    | .none => f.maxFiniteBits neg
 
 /-- Set the quiet bit of an IEEE NaN (any other encoding is returned unchanged). -/
 def quiet (f : Format) (x : BitVec f.width) : BitVec f.width :=
@@ -233,6 +237,29 @@ theorem Format.special_boundaries :
     Format.f32.flushSubnormal 0x80000001 = 0x80000000 ∧
     Format.f32.flushSubnormal 0x80000001 (keepSign := false) = 0x00000000 ∧
     Format.f32.flushSubnormal 0x00800000 = 0x00800000 := by
+  decide +kernel
+
+/-- Every predefined format but FP6 and FP4 has a NaN. -/
+theorem Format.hasNaN_predefined :
+    ([Format.f16, .bf16, .f32, .f64, .tf32, .fp8E4M3, .bf8E5M2, .fp8E4M3Fnuz, .bf8E5M2Fnuz,
+      .e8m0].all Format.hasNaN && ![Format.fp6E2M3, .fp6E3M2, .fp4E2M1].any Format.hasNaN) =
+      true := by
+  decide +kernel
+
+/-- A format without a NaN (`hasNaN` false) has no NaN encoding. -/
+theorem Format.isNaN_of_hasNaN_false (f : Format) (h : f.hasNaN = false) (x : BitVec f.width) :
+    f.isNaN x = false := by
+  unfold Format.hasNaN at h
+  unfold Format.isNaN
+  cases hs : f.specials <;> simp_all [Format.neg, Format.fracField, Nat.mod_one]
+
+/-- Without a NaN, `nanBits` is the largest finite value (FP4 `±6`, an unsigned FNUZ E4M3 `0x7f`),
+not a NaN. -/
+theorem Format.nanBits_without_nan :
+    Format.fp4E2M1.nanBits true = 0xf ∧ Format.fp6E3M2.nanBits false = 0x1f ∧
+    ({ signed := false, expBits := 4, manBits := 3, bias := 8, specials := .fnuz } : Format).nanBits
+      false = 0x7f ∧
+    ({ expBits := 5, manBits := 0, bias := 15 } : Format).nanBits false = 0x1e := by
   decide +kernel
 
 end RjArith.Float
