@@ -1198,7 +1198,7 @@ V_PK_MAX3_U16,VALU,VOP3P,rj-arith,rj-arith/exact,True,False,False,False,operand-
 V_PK_MAXIMUM3_F16,VALU,VOP3P,rj-arith,rj-arith/compat-only,True,False,False,False,operand-decoding,rj_arith_v_pk_maximum3_f16_w32,mode 2 data-dependent (some M8 input sets rejected) for rj_arith_v_pk_maximum3_f16_w32
 V_PK_MAXIMUM_F16,VALU,VOP3P,rj-arith,rj-arith/compat-only,False,False,False,False,operand-decoding,rj_arith_v_pk_maximum_f16_w32_gfx1250,mode 2 data-dependent (some M8 input sets rejected) for rj_arith_v_pk_maximum_f16_w32_gfx1250
 V_PK_MAX_I16,VALU,VOP3P,rj-arith,rj-arith/exact,True,False,False,False,operand-decoding,rj_arith_v_pk_max_i16_w32,mode 2 ok for default controls and the VM accepts strict: rj_arith_v_pk_max_i16_w32
-V_PK_MAX_NUM_BF16,VALU,VOP3P,rj-arith,rj-arith/compat-only,True,False,True,True,operand-decoding,rj_arith_v_pk_max_num_bf16_w32,mode 2 rejected: rj_arith_v_pk_max_num_bf16_w32 unsupported_semantics
+V_PK_MAX_NUM_BF16,VALU,VOP3P,rj-arith,rj-arith/compat-only,True,False,True,False,operand-decoding,rj_arith_v_pk_max_num_bf16_w32,mode 2 rejected: rj_arith_v_pk_max_num_bf16_w32 unsupported_semantics
 V_PK_MAX_NUM_F16,VALU,VOP3P,rj-arith,rj-arith/exact,True,False,False,False,operand-decoding,rj_arith_v_pk_max_num_f16_w32,mode 2 ok for default controls and the VM accepts strict: rj_arith_v_pk_max_num_f16_w32
 V_PK_MAX_NUM_F64,VALU,VOP3P,rj-arith,rj-arith/compat-only,True,False,False,False,operand-decoding,rj_arith_v_pk_max_num_f64_w32,mode 2 rejected: rj_arith_v_pk_max_num_f64_w32 unsupported_semantics
 V_PK_MAX_U16,VALU,VOP3P,rj-arith,rj-arith/exact,True,False,False,False,operand-decoding,rj_arith_v_pk_max_u16_w32,mode 2 ok for default controls and the VM accepts strict: rj_arith_v_pk_max_u16_w32
@@ -1208,7 +1208,7 @@ V_PK_MIN3_U16,VALU,VOP3P,rj-arith,rj-arith/exact,True,False,False,False,operand-
 V_PK_MINIMUM3_F16,VALU,VOP3P,rj-arith,rj-arith/compat-only,True,False,False,False,operand-decoding,rj_arith_v_pk_minimum3_f16_w32,mode 2 data-dependent (some M8 input sets rejected) for rj_arith_v_pk_minimum3_f16_w32
 V_PK_MINIMUM_F16,VALU,VOP3P,rj-arith,rj-arith/compat-only,False,False,False,False,operand-decoding,rj_arith_v_pk_minimum_f16_w32_gfx1250,mode 2 data-dependent (some M8 input sets rejected) for rj_arith_v_pk_minimum_f16_w32_gfx1250
 V_PK_MIN_I16,VALU,VOP3P,rj-arith,rj-arith/exact,True,False,False,False,operand-decoding,rj_arith_v_pk_min_i16_w32,mode 2 ok for default controls and the VM accepts strict: rj_arith_v_pk_min_i16_w32
-V_PK_MIN_NUM_BF16,VALU,VOP3P,rj-arith,rj-arith/compat-only,True,False,True,True,operand-decoding,rj_arith_v_pk_min_num_bf16_w32,mode 2 rejected: rj_arith_v_pk_min_num_bf16_w32 unsupported_semantics
+V_PK_MIN_NUM_BF16,VALU,VOP3P,rj-arith,rj-arith/compat-only,True,False,True,False,operand-decoding,rj_arith_v_pk_min_num_bf16_w32,mode 2 rejected: rj_arith_v_pk_min_num_bf16_w32 unsupported_semantics
 V_PK_MIN_NUM_F16,VALU,VOP3P,rj-arith,rj-arith/exact,True,False,False,False,operand-decoding,rj_arith_v_pk_min_num_f16_w32,mode 2 ok for default controls and the VM accepts strict: rj_arith_v_pk_min_num_f16_w32
 V_PK_MIN_NUM_F64,VALU,VOP3P,rj-arith,rj-arith/compat-only,True,False,False,False,operand-decoding,rj_arith_v_pk_min_num_f64_w32,mode 2 rejected: rj_arith_v_pk_min_num_f64_w32 unsupported_semantics
 V_PK_MIN_U16,VALU,VOP3P,rj-arith,rj-arith/exact,True,False,False,False,operand-decoding,rj_arith_v_pk_min_u16_w32,mode 2 ok for default controls and the VM accepts strict: rj_arith_v_pk_min_u16_w32

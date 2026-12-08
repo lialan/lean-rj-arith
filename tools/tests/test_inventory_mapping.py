@@ -213,12 +213,23 @@ m7 = mapping[a]['modes']['7']
 assert free(a, 7) == 'none' and m7['nan_freedom_rule'] == 'helper-strict'
 assert any(x['at'].endswith('src/fp/binary.cpp:338') for x in m7['nan_freedom_evidence'])
 # Helper-level strict resolution hidden from M4 (probe matched only modes 0 and 1):
-# fp/half_minmax.cpp:152 and math/half_trig.cpp:184.
-for e, site in (('rj_arith_v_pk_minimum3_f16_w32', 'src/fp/half_minmax.cpp:152'),
-                ('rj_arith_v_sin_f16_w32_gfx908', 'src/math/half_trig.cpp:184')):
+# math/half_trig.cpp:184.
+for e, site in (('rj_arith_v_sin_f16_w32_gfx908', 'src/math/half_trig.cpp:184'),):
     m7 = mapping[e]['modes']['7']
     assert m7['compat']['matches'] == [0, 1] and m7['nan_freedom_rule'] == 'helper-strict', e
     assert [x['at'].split('arith/')[1] for x in m7['nan_freedom_evidence']] == [site], e
+# half_minmax.cpp:152: V_PK_MINIMUM3_F16 forwards to packed_selection, whose leading statement
+# resolves STRICT, so M4 has the value (strict wins over the probe's [0, 1]).
+m7 = mapping['rj_arith_v_pk_minimum3_f16_w32']['modes']['7']
+assert m7['compat'] == {'probe': 'loose', 'matches': [0, 1], 'static': 'strict',
+                        'consistent': False}, m7['compat']
+assert free('rj_arith_v_pk_minimum3_f16_w32', 7) == 'none' and 'nan_freedom_rule' not in m7
+# MFMA/SMFMAC evaluate resolves LOOSE first (mfma_f32.cpp:402): the gfx950 FP32/FP64 forms, whose
+# default-input probe matched every mode, are loose in mode 7 (static-loose).
+for e in ('rj_arith_v_mfma_f32_32x32x2_f32_w64_gfx950', 'rj_arith_v_mfma_f64_16x16x4_f64_w64_gfx950'):
+    m7 = mapping[e]['modes']['7']
+    assert m7['compat']['static'] == 'loose' and m7['compat']['consistent'] is True, e
+    assert (free(e, 7), m7['nan_freedom_rule']) == ('loose', 'static-loose'), e
 # scalar_fp.cpp:182: gfx1250 S_ADD_F32 Compatibility resolves to Loose (probe and closure agree).
 assert free('rj_arith_s_add_f32_gfx1250', 7) == 'loose'
 assert layout('rj_arith_s_add_f32_gfx1250', 'd') == {'format': 'f32', 'width': 32}

@@ -23,7 +23,7 @@ Instructions: 1,325 / 1,335 (99.3%) in `amdgpu_isa_cdna5.xml`, 9 / 1,335 (0.7%) 
 - Flag `shared` (reaches an entry without `_gfx1250`): 655 / 886 (73.9%) of rj-arith
 - Flag `vm_partial` (VM aspect other than operand decoding): 656 / 886 (74.0%) of rj-arith
 - Instructions whose entries are reached only through shared helpers: 14 / 886 (1.6%)
-- Flag `host_ieee_mode7` (a reachable entry performs host FP arithmetic in mode 7: IEEE-modelable value, binary-dependent NaN payload; G4 candidate; lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0): 220 / 886 (24.8%) of rj-arith, of them classed exact 30 / 220 (13.6%); with a mode-7 candidate row that NaN freedom does not cover (flag `host_ieee_mode7_open`) 119 / 220 (54.1%), all such rows covered 101 / 220 (45.9%)
+- Flag `host_ieee_mode7` (a reachable entry performs host FP arithmetic in mode 7: IEEE-modelable value, binary-dependent NaN payload; G4 candidate; lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0): 220 / 886 (24.8%) of rj-arith, of them classed exact 30 / 220 (13.6%); with a mode-7 candidate row that NaN freedom does not cover (flag `host_ieee_mode7_open`) 117 / 220 (53.2%), all such rows covered 103 / 220 (46.8%)
 
 `rj-arith/host-dependent` means a reachable entry has a mode-7 row of G1, G2 or G3 (non-correctly-rounded libm) or G4 observed (binary-dependent NaN payload seen in M5b) that NaN freedom (SPEC 3) does not cover; G4 candidates only set the flag above. Both are a lower bound: dynamic closures cover default controls and the eight M8 input sets at CPU level 0. Instructions whose mode-7 G4 observed rows are covered: 18 / 886 (2.0%) of rj-arith (named in their reason).
 

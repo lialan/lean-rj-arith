@@ -67,12 +67,47 @@ assert r['compat_resolution'] == STRICT, r
 assert r['forwards_to'] == fwd('explicit-template', 'run',
                                ['rocjitsu::arith::CarryOp::Add', 'false'], True), r
 
+# Leading resolution of a forward target: a top-level resolver statement before any control
+# statement (declarations and validate checks may precede it), with a literal mode.
+LOOSE = 'RJ_ARITH_SEMANTICS_LOOSE'
+for code, want in (
+        ('const bool c = (flags & M) == C; flags = resolve_compatibility(flags, '
+         'RJ_ARITH_SEMANTICS_LOOSE); return run(flags);', LOOSE),
+        ('if (int error = validate_semantics(flags)) { return error; } '
+         'if (int error = loose_only(flags)) { return error; } return 0;', LOOSE),
+        ('auto f = [&](int x) { if (x) { return 1; } return 0; }; '
+         'flags = rocjitsu::arith::resolve_compatibility(flags, RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT);',
+         STRICT),
+        ('if (omod) { flags = resolve_compatibility(flags, RJ_ARITH_SEMANTICS_LOOSE); } return 0;',
+         None),
+        ('if constexpr (A) { return 1; } flags = resolve_compatibility(flags, RJ_ARITH_SEMANTICS_LOOSE);',
+         None),
+        ('const uint64_t f = resolve_compatibility(flags, RJ_ARITH_SEMANTICS_LOOSE); return 0;', None),
+        ('flags = resolve_compatibility(flags, sdwa ? RJ_ARITH_SEMANTICS_LOOSE : '
+         'RJ_ARITH_SEMANTICS_BIT_EXACT_STRICT);', None)):
+    got = resolve_impl.Body(code).leading_resolution()
+    assert got == want, (code, got)
+
 # wmma_gfx1250_half.cpp:107: the body is only `return evaluate<Wmma1250Form::F32F16>(...)`;
-# the LOOSE resolution sits inside the file-local template `evaluate` (line 26), outside M4's rule.
+# the file-local template `evaluate` (line 26) resolves LOOSE before anything else.
 r = rows['rj_arith_v_wmma_f32_16x16x32_f16_w32']
 assert r['defined_at'] == SRC + 'wmma/wmma_gfx1250_half.cpp:107', r['defined_at']
 assert r['forwards_to'] == fwd('explicit-template', 'evaluate', ['Wmma1250Form::F32F16'], True), r
-assert (r['compat_resolution'], r['compat_source']) == (None, 'none'), r
+assert (r['compat_resolution'], r['compat_source'], r['compat_via_helper']) == (
+    LOOSE, 'forward-target', True), r
+# Every MFMA/SMFMAC evaluate starts with resolve_compatibility(flags, LOOSE) (mfma_f32.cpp:42 and
+# :402 for gfx950, mfma_half.cpp:48, mfma_fp8.cpp:36, mfma_f64.cpp:17 and :206, mfma_mixed.cpp:34,
+# smfmac_float.cpp:19); the integer forms resolve STRICT_WITH_FP_STATUS (matrix_i8.cpp).
+mfma = [r for e, r in rows.items() if e.startswith(('rj_arith_v_mfma_', 'rj_arith_v_smfmac_'))]
+fp = [r for r in mfma if not r['entry'].startswith(('rj_arith_v_mfma_i32_', 'rj_arith_v_smfmac_i32_'))]
+assert len(mfma) == 158 and len(fp) == 133, (len(mfma), len(fp))
+assert all((r['compat_resolution'], r['compat_source']) == (LOOSE, 'forward-target') for r in fp)
+assert all(r['compat_resolution'] == STRICT + '_WITH_FP_STATUS' for r in mfma if r not in fp)
+assert rows['rj_arith_v_mfma_f64_16x16x4_f64_w64_gfx950']['compat_resolution'] == LOOSE
+# fp64.cpp:1596: gfx950_trans_f64 decides on the unresolved semantics before calling the public
+# entry, so the value comes from that entry's chain (STRICT), not from a leading statement.
+r = rows['rj_arith_v_rcp_f64_w32_gfx950']
+assert (r['compat_resolution'], r['compat_source']) == (STRICT, 'forwarded'), r
 
 # cdna_unary.cpp:182: `return inherited_math(rj_arith_v_exp_f32_w32_gfx12, ...)`. inherited_math
 # (template, line 19) passes Compatibility through; the gfx12 entry (unary.cpp:673) resolves STRICT.

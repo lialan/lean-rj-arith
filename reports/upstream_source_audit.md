@@ -78,7 +78,7 @@ Manifest `inventory/upstream_vectors.manifest.json` (format 1, commit `e74d24360
 | Method | Explained rows / rows |
 |---|---|
 | M2M3 | 1 / 1 (100.0%) |
-| M4 | 1,293 / 1,293 (100.0%) |
+| M4 | 602 / 602 (100.0%) |
 | M5 | 8 / 8 (100.0%) |
 | M5b | 13 / 13 (100.0%) |
 | M7 | 5 / 5 (100.0%) |

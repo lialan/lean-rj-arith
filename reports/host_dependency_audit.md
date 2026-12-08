@@ -101,7 +101,7 @@ A call is NaN-free when it executes the loose model; its written floating-point 
 | 1 | 675 / 4,064 (16.6%) | 111 / 4,064 (2.7%) | 3,191 / 4,064 (78.5%) | 87 / 4,064 (2.1%) |
 | 2 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 3 | - | - | 4,064 / 4,064 (100.0%) | - |
-| 7 | 495 / 4,064 (12.2%) | - | 3,457 / 4,064 (85.1%) | 112 / 4,064 (2.8%) |
+| 7 | 504 / 4,064 (12.4%) | - | 3,457 / 4,064 (85.1%) | 103 / 4,064 (2.5%) |
 
 Rules behind the written mode-1 and mode-7 values (none is written only with a rule):
 
@@ -111,17 +111,17 @@ Rules behind the written mode-1 and mode-7 values (none is written only with a r
 | 1 | per-call | `strict-controls` | 103 / 4,064 (2.5%) |
 | 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
 | 1 | unknown | `closure-differs` | 87 / 4,064 (2.1%) |
-| 7 | loose | `probe-loose` | 266 / 4,064 (6.5%) |
+| 7 | loose | `probe-loose` | 59 / 4,064 (1.5%) |
 | 7 | loose | `static-best-effort` | 22 / 4,064 (0.5%) |
-| 7 | loose | `static-loose` | 207 / 4,064 (5.1%) |
-| 7 | none | `helper-strict` | 693 / 4,064 (17.1%) |
+| 7 | loose | `static-loose` | 423 / 4,064 (10.4%) |
+| 7 | none | `helper-strict` | 329 / 4,064 (8.1%) |
 | 7 | none | `upstream-nan-priority` | 109 / 4,064 (2.7%) |
-| 7 | unknown | `best-effort-only` | 6 / 4,064 (0.1%) |
-| 7 | unknown | `closure-differs` | 30 / 4,064 (0.7%) |
-| 7 | unknown | `dedicated` | 53 / 4,064 (1.3%) |
-| 7 | unknown | `helper-mixed` | 4 / 4,064 (0.1%) |
-| 7 | unknown | `probe-ambiguous` | 7 / 4,064 (0.2%) |
-| 7 | unknown | `static-loose-differs` | 12 / 4,064 (0.3%) |
+| 7 | unknown | `best-effort-only` | 4 / 4,064 (0.1%) |
+| 7 | unknown | `closure-differs` | 15 / 4,064 (0.4%) |
+| 7 | unknown | `dedicated` | 30 / 4,064 (0.7%) |
+| 7 | unknown | `helper-mixed` | 2 / 4,064 (0.0%) |
+| 7 | unknown | `static-best-effort-differs` | 6 / 4,064 (0.1%) |
+| 7 | unknown | `static-loose-differs` | 46 / 4,064 (1.1%) |
 
 ## Output element layouts (`nan_layout`)
 
@@ -160,7 +160,7 @@ SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or
 | 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 425 / 1,143 (37.2%) | 718 / 1,143 (62.8%) |
 | 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) |
 | 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) |
-| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 292 / 1,180 (24.7%) | 888 / 1,180 (75.3%) |
+| 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 301 / 1,180 (25.5%) | 879 / 1,180 (74.5%) |
 
 ## Correctly rounded libm (modelable notes)
 

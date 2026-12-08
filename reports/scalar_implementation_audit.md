@@ -67,26 +67,27 @@ Probe label from `entry_probe.mode7_matches` (the explicit modes whose rc and ev
 
 | Probe | Static (M4) | Entries |
 |---|---|---|
+| best-effort | best-effort | 2 / 4,064 (0.0%) |
 | best-effort | loose | 4 / 4,064 (0.1%) |
 | best-effort | strict | 26 / 4,064 (0.6%) |
 | best-effort | strict+status | 3 / 4,064 (0.1%) |
-| best-effort | unknown | 19 / 4,064 (0.5%) |
-| dedicated | loose | 2 / 4,064 (0.0%) |
-| dedicated | strict | 4 / 4,064 (0.1%) |
-| dedicated | unknown | 172 / 4,064 (4.2%) |
-| loose | best-effort | 31 / 4,064 (0.8%) |
-| loose | loose | 218 / 4,064 (5.4%) |
-| loose | strict | 46 / 4,064 (1.1%) |
-| loose | unknown | 365 / 4,064 (9.0%) |
-| strict | loose | 8 / 4,064 (0.2%) |
-| strict | strict | 2,377 / 4,064 (58.5%) |
-| strict | strict+status | 8 / 4,064 (0.2%) |
-| strict | unknown | 734 / 4,064 (18.1%) |
+| best-effort | unknown | 17 / 4,064 (0.4%) |
+| dedicated | loose | 56 / 4,064 (1.4%) |
+| dedicated | strict | 8 / 4,064 (0.2%) |
+| dedicated | unknown | 114 / 4,064 (2.8%) |
+| loose | best-effort | 35 / 4,064 (0.9%) |
+| loose | loose | 474 / 4,064 (11.7%) |
+| loose | strict | 50 / 4,064 (1.2%) |
+| loose | unknown | 101 / 4,064 (2.5%) |
+| strict | loose | 15 / 4,064 (0.4%) |
+| strict | strict | 2,710 / 4,064 (66.7%) |
+| strict | strict+status | 35 / 4,064 (0.9%) |
+| strict | unknown | 367 / 4,064 (9.0%) |
 | strict+status | strict | 1 / 4,064 (0.0%) |
 | strict+status | strict+status | 44 / 4,064 (1.1%) |
 | strict+status | unknown | 2 / 4,064 (0.0%) |
 
-Static resolution inside the probe match set: 2,680 / 2,772 (96.7%) of the entries with a static value; static value unknown for 1,292 / 4,064 (31.8%).
+Static resolution inside the probe match set: 3,309 / 3,463 (95.6%) of the entries with a static value; static value unknown for 601 / 4,064 (14.8%).
 
 ## Planned Lean kernels
 
