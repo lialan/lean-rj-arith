@@ -180,7 +180,9 @@ inputs (old destination for inactive lanes, DPP bound-control preservation,
 accumulating forms such as SWMMAC that read `d`, DOT2C) and (b) the documented
 write order when two outputs alias (e.g. `v_add_co_u32` writes the scalar carry
 after VGPR D). The oracle harness tests aliasing configurations to confirm the
-functional model rather than assuming it.
+functional model rather than assuming it: `oracle/alias/alias_check.py` runs every
+entry in the configurations its contract allows, and `oracle/alias/status.md` lists
+them with the classified mismatches (aliased swaps that need explicit semantics).
 
 **Best-effort (mode 1)** is rj-arith's own documented semantics ("exact where
 supported for these controls, loose otherwise"). Modeling it faithfully is

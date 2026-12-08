@@ -21,5 +21,31 @@
    "title": "V_PERMLANE32_SWAP (Wave64) with D and A in one VGPR exchanges its two 32-lane halves",
    "evidence": "As V_PERMLANE16_SWAP with 32-lane rows (src/register/swap.cpp:142-150 through swap_rows<64, 32>, swap.cpp:270): A writes lanes 0..31, D lanes 32..63, the composition holds on every mismatching call. Minimal input (flags 0, EXEC all ones, lane l holds l): aliased R = [32..63, 0..31]; separate storage gives D = [0..31, 0..31] and A = [32..63, 32..63]. Explicit alias semantics for the mirror (`Lane.swapRows 32` with d = a): R'[i] = R[i + 32] if EXEC[i], R'[i + 32] = R[i] if EXEC[i + 32], i < 32. The Wave32 form never accesses its operands (M8 extent 0; its configuration is excluded)."
   }
+ ],
+ "observations": [
+  {
+   "title": "SCC written after d (ss `d=scc`, 46 entries)",
+   "text": "The scalar entries with a 32-bit d and an SCC output (rj_arith_s_add_u32, rj_arith_s_and_b32, rj_arith_s_bcnt1_i32_b64, ...) have write_order `unknown` in inventory/db/semantic_mapping.jsonl. SCC was stored last on every call, as the headers document per block (rj_arith_scalar.h:21, :671, :771, :913: SCC is written after d and wins on overlap). Class ii (missing write order); no mismatch."
+  },
+  {
+   "title": "SAVEEXEC/WREXEC Wave64 forms (ss `d=exec`, 9 entries)",
+   "text": "rj_arith_s_or_not1_saveexec_b64, rj_arith_s_and_not0_wrexec_b64, rj_arith_s_and_not1_wrexec_b64 and the andn1/andn2/orn1/orn2 SAVEEXEC and andn1/andn2 WREXEC b64 forms (rj_arith_scalar.h:165-191) have write_order `unknown`, while their siblings carry the quote of rj_arith_scalar.h:100-101 (`Writes occur in order d, exec, scc; outputs may alias and later writes win`), whose comment block covers them too. exec was stored after d for the 5 SAVEEXEC forms; for the 4 WREXEC forms d and exec receive the same value, so the orders agree. Class ii (missing write order); no mismatch."
+  },
+  {
+   "title": "V_MAD_U64_U32 / V_MAD_I64_I32 Wave32 carry (sx `carry@d`, 2 entries)",
+   "text": "rj_arith_v_mad_u64_u32_w32 and rj_arith_v_mad_i64_i32_w32 have write_order `unknown`; their contract (rj_arith_integer.h:85-86, `Same carry, CLAMP, aliasing and execution-mask contract as rj_arith_v_mad_co_u64_u32_w32`) refers to rj_arith_integer.h:72-73 (`D0, then D1, then carry are written`). The carry was stored last on every call. Class ii (missing write order); no mismatch. Conversely the inventory gives the Wave64 V_MAD_U32_U16 / I32_I16 / U32_U24 / I32_I24 forms (for example rj_arith_v_mad_u32_u16_w64) the rj_arith_integer.h:585 quote about the 64-bit-result forms' carry, though they have no carry output (imprecise, harmless here: no configuration uses it)."
+  },
+  {
+   "title": "DIV_SCALE gfx942/gfx950 condition (sx `condition@d`, 8 entries)",
+   "text": "The gfx942 and gfx950 DIV_SCALE comment blocks (rj_arith_fp.h:2257-2261, :2282-2284) state no write order, and the inventory has `unknown`. The condition was stored after D on every call, as the RDNA DIV_SCALE block documents (rj_arith_fp.h:236, `The condition is written after VGPR outputs`). An upstream documentation gap rather than an inventory error; no mismatch."
+  },
+  {
+   "title": "Two VGPRs of one output (vs `D[0]=D[1]`, 648 configurations)",
+   "text": "Where write_order does not document the order (all but 36 configurations), the VGPRs of the output were stored in ascending order on every call of 639 configurations (the higher VGPR wins), as the headers state per family (for example rj_arith_fp.h:1404, `FP64 writes low then high`). In the other 9 (register-file operations: V_MOVRELD, V_MOVRELS, V_MOVRELSD, V_SWAPREL) no call told the orders apart. Class ii (missing write order); no mismatch."
+  },
+  {
+   "title": "V_SWAP_B32 and V_SWAPREL with D and A in one storage (vo `d=a`, 4 entries)",
+   "text": "V_SWAP_B32 with D = A swaps a VGPR with itself: both orders give the unchanged VGPR. V_SWAPREL with D and A the same register file swaps two of its VGPRs (rj_arith_register.h:225-232, `Whole VGPRs may alias`); every call matched one of the two whole-operand orders, because each output's store covers only its accessed prefix, and storing last the output whose prefix ends below the other's register reproduces the swap. No mismatch."
+  }
  ]
 }

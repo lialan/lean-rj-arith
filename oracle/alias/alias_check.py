@@ -48,7 +48,8 @@ entry runs every selected call.
 Classification (oracle/alias/classification.json): known mismatches, each with its class
 (i: upstream writes a destination before reading an aliased source; ii: the inventory's write
 order or reads_output is wrong or missing; iii: the functional prediction is wrong) and evidence.
-A mismatch that no item matches fails the run, and so does an item whose (entry,
+Its observations (notes on undocumented orders, rendered in the report) do not affect the exit
+status. A mismatch that no item matches fails the run, and so does an item whose (entry,
 configuration) ran --calls 32 or more calls without a mismatch (a stale item; smaller runs may
 miss the mismatching call).
 
@@ -435,14 +436,19 @@ def run(exe, blocks, jobs):
 def load_classification():
     p = path('oracle', 'alias', 'classification.json')
     try:
-        items = json.load(open(p))['mismatches']
+        data = json.load(open(p))
+        items, notes = data['mismatches'], data.get('observations', [])
         for it in items:
             re.compile(it['entries'])
-            if it['class'] not in ('i', 'ii', 'iii') or not isinstance(it['config'], str):
+            if (it['class'] not in ('i', 'ii', 'iii') or
+                    not all(isinstance(it[k], str) for k in ('config', 'title', 'evidence'))):
                 raise ValueError(f'bad item {it}')
+        for n in notes:
+            if not isinstance(n['title'], str) or not isinstance(n['text'], str):
+                raise ValueError(f'bad observation {n}')
     except (OSError, ValueError, KeyError, TypeError, re.error) as e:
         raise Error(f'cannot read {p}: {e}')
-    return items
+    return items, notes
 
 
 def classify(items, entry, cid):
@@ -470,7 +476,7 @@ def fmt(n):
     return f'{n:,}'
 
 
-def report(fname, args, infos, configs, excluded, results, items, verdicts, elapsed):
+def report(fname, args, infos, configs, excluded, results, items, notes, verdicts, elapsed):
     fam = {i.name: i.family for i in infos}
     cfg = {(e, c['id']): c for e, cs in configs.items() for c in cs}
     head = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'], capture_output=True,
@@ -580,6 +586,9 @@ def report(fname, args, infos, configs, excluded, results, items, verdicts, elap
                      f'{fmt(cnt["x last"])} | {fmt(cnt["indistinguishable"])} | '
                      f'{fmt(cnt["per call"])} | {fmt(cnt["composition"])} | '
                      f'{fmt(cnt["neither"])} |')
+    if notes:
+        lines += ['', 'Observations (oracle/alias/classification.json):', '']
+        lines += [f'- **{n["title"]}.** {n["text"]}' for n in notes]
     # Mismatches.
     mism = [r for r in results if r['mismatch']]
     lines += ['', '## Mismatches', '']
@@ -616,7 +625,8 @@ def report(fname, args, infos, configs, excluded, results, items, verdicts, elap
             hits = [r for r in mism if verdicts.get((r['entry'], r['config'])) is it]
             if not hits:
                 continue
-            lines += [f'**({it["class"]}) {it["title"]}** ({len(hits)} configurations: '
+            lines += [f'**({it["class"]}) {it["title"]}** ({len(hits)} '
+                      f'configuration{"s" if len(hits) != 1 else ""}: '
                       f'`{it["config"]}` of `{it["entries"]}`)', '', it['evidence'], '']
     os.makedirs(os.path.dirname(os.path.abspath(fname)), exist_ok=True)
     with open(fname, 'w') as fh:
@@ -662,7 +672,7 @@ def main():
                 for x in excluded[info.name]:
                     print(f'{info.name}\texcluded\t{x["pair"]}\t\t\t{x["reason"]}')
             return 0
-        items = load_classification()
+        items, notes = load_classification()
         sel = smoke_selection(infos, configs) if args.smoke else [i for i in infos
                                                                   if configs[i.name]]
         seed, budget = plan_params()
@@ -707,7 +717,8 @@ def main():
             for r in sorted(results, key=lambda r: (r['entry'], r['config'])):
                 fh.write(json.dumps(r, sort_keys=True) + '\n')
     if args.report:
-        report(args.report, args, infos, configs, excluded, results, items, verdicts, elapsed)
+        report(args.report, args, infos, configs, excluded, results, items, notes, verdicts,
+               elapsed)
     calls = sum(r['calls'] for r in results)
     checked = sum(r['checked'] for r in results)
     mism = sum(1 for r in results if r['mismatch'])
