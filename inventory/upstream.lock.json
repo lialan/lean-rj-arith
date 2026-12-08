@@ -30,11 +30,17 @@
     "cpu": "AMD Ryzen Threadripper PRO 7975WX 32-Cores",
     "libm_dispatch": {
       "cpu_flags": {
-        "avx2": true,
-        "fma": true
+        "fma": true,
+        "fma4": false
       },
+      "glibc": "glibc 2.35",
       "glibc_tunables": null,
-      "requirement": "glibc on its FMA-instruction fmaf/fma path: CPU fma and avx2, GLIBC_TUNABLES unset (docs/SPEC.md section 3)"
+      "probe": {
+        "fma(0, inf, qNaN 0x7ff8000000000009)": "0x7ff8000000000009",
+        "fmaf(1, qNaN 0x7fc00009, sNaN 0x7f800005)": "0x7fc00009"
+      },
+      "requirement": "glibc on its fma3 fmaf/fma path (FMA usable; glibc 2.35 tests the CPU fma bit alone), as the probe shows (docs/SPEC.md section 3)",
+      "selected": "__fmaf_fma3/__fma_fma3 (fma3 path)"
     },
     "uname": "Linux Shark19 6.8.0-149-generic #149~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Wed Oct 28 20:58:45 UTC  x86_64 x86_64"
   },
