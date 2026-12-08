@@ -36,16 +36,18 @@ residual, `absolute < threshold || (absolute == threshold && tail < 0)`, which i
 comparison as the threshold is an FP64 value). Otherwise the exact models: `halfFmaValue` or
 `fmaValueF32` (RDNA3 NaN rules on gfx1150).
 
-Binary-observed NaN rule (docs/SPEC.md §10 G4): with NaN operands the host `fmaf` returns the
-quieted NaN of B before A before C for FP32 (`s_fmaak_f32(0x7fc00001, 0x7fc00002, 0x7fc00003)`
-gives `0x7fc00002` in mode 0; glibc 2.35's FMA3 `fmaf` on the oracle host returns its second
-argument's NaN first, `fmaf(0x7fc00111, 0x7fc00222, 1.0f) = 0x7fc00222`), and of A before B
-before C for the gfx1250 FP16 form (`s_fmac_f16_gfx1250(d = 0x7e03, 0x7e01, 0x7e02)` gives
-`0x7e01`), whose compiled call passes the widened multiplicands the other way round. Observed on
-the oracle build `build-e74d2436` for every combination of quiet and signaling NaN operands of
-`s_fmac_f32`, `s_fmaak_f32` and `s_fmamk_f32` (base, gfx1150, gfx1250) in mode 0 and
-`s_fmac_f16_gfx1250` in modes 0 and 7. `Host.fma` returns the first NaN of its arguments, so the
-model passes `y x z` for FP32 and `x y z` for FP16 (the product is commutative).
+Binary-observed argument order (docs/SPEC.md §10 G4): `Host.fma` is glibc 2.35's FMA3 `fmaf`
+(the first NaN of `y`, `x`, `z`), and the model passes the operands in the order of the compiled
+call. The FP32 instantiations call `fmaf(x, y, z)` (`rj_arith_s_fmaak_f32_gfx1250`: A in `%xmm0`,
+B in `%xmm1`), so with NaN operands they return the quieted NaN of B before A before C
+(`s_fmaak_f32(0x7fc00001, 0x7fc00002, 0x7fc00003)` gives `0x7fc00002` in mode 0); the gfx1250
+FP16 instantiation calls `fmaf(y, x, z)` (`rj_arith_s_fmac_f16_gfx1250`: the widened B in
+`%xmm0`, A in `%xmm1`, C in `%xmm2`), so it returns that of A before B before C
+(`s_fmac_f16_gfx1250(d = 0x7e03, 0x7e01, 0x7e02)` gives `0x7e01`). Observed on the oracle build
+`build-e74d2436` for every combination of quiet and signaling NaN operands of `s_fmac_f32`,
+`s_fmaak_f32` and `s_fmamk_f32` (base, gfx1150, gfx1250) in mode 0 and `s_fmac_f16_gfx1250` in
+modes 0 and 7; the other FP16 forms return their NaN before the call. The product is
+commutative, so only the NaN choice depends on the order.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fma.cpp:23-111 @ e74d2436 -/
 def runG (half accumulate legacy gfx1150 : Bool) (flags : BitVec 64) (g : GuestFp)
     (inst : BitVec 64) (d a b c : BitVec 32) : Except RjError (BitVec 32) := do
@@ -72,7 +74,7 @@ def runG (half accumulate legacy gfx1150 : Bool) (flags : BitVec 64) (g : GuestF
     let x := if half then wordF16ToF32 a else a
     let y := if half then wordF16ToF32 b else b
     let z := if half then wordF16ToF32 c else c
-    let value := if half then Host.fma .f32 x y z else Host.fma .f32 y x z
+    let value := if half then Host.fma .f32 y x z else Host.fma .f32 x y z
     let result := if half then floatToF16Word value g.fp16Ovfl else value
     if g.flushOut then
       let magnitude := result &&& fpMag half
