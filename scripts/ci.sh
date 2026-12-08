@@ -61,6 +61,11 @@ build/oracle/gen_register_sweeps swap_b16_alias > vectors/register_swap_b16_alia
 lake env lean --run tools/tests/check_swap_alias.lean vectors/register_swap_b16_alias.jsonl
 python3 -I tools/check_lean_tables.py "$RJ"
 
+# Gap G2: RjArith.Scalar.HalfExpLog against upstream's FP16 exp2/log2 formula on every input.
+gcc-13 -std=c2x -O2 -Wall -Werror oracle/gen_half_exp_log.c -lm -o build/oracle/gen_half_exp_log
+build/oracle/gen_half_exp_log > build/oracle/half_exp_log.txt
+lake env lean --run tools/tests/check_half_exp_log.lean build/oracle/half_exp_log.txt
+
 # Oracle vectors of every entry, reproduced when missing or stale, against the committed manifest
 # of the full set (the default manifest must have selection null; --check enforces it).
 git diff --exit-code -- inventory/oracle_vectors.manifest.json
