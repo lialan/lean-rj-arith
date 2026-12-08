@@ -306,9 +306,18 @@ def compareOne (frame : Frame) (n : Nat) (o : Output n) (x : JV) : Except String
           (BitVec.ofNat ow.width v))
       return some s!"operand {ow.name}: Lean {hexBits ow.rep}, oracle {hexNat v}"
   | .status name rep =>
-    let v ← hexOf 32 s!"out.{name}" x
-    return if v == rep.toNat then none
-      else some s!"status {name}: Lean {hexBits rep}, oracle {hexNat v}"
+    match x with
+    | .null =>
+      -- A null status pointer (upstream tests pass one where the call must not report): the
+      -- reference did not access it, so the mirror must leave its storage unchanged.
+      match frame.word name 32 with
+      | .ok pre => return if pre == rep then none
+          else some s!"status {name}: null pointer, but Lean changes {hexBits pre} to {hexBits rep}"
+      | .error _ => return some s!"status {name}: null pointer, but Lean writes it"
+    | _ =>
+      let v ← hexOf 32 s!"out.{name}" x
+      return if v == rep.toNat then none
+        else some s!"status {name}: Lean {hexBits rep}, oracle {hexNat v}"
   | .struct name fs =>
     match x with
     | .null =>

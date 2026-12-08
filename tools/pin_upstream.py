@@ -69,6 +69,22 @@ def arith_flag_sets(build):
     return sets
 
 
+def libm_dispatch():
+    """CPU features and glibc tunables that select libm's fmaf/fma implementation at run time."""
+    flags = set()
+    with open('/proc/cpuinfo') as f:
+        for line in f:
+            if line.startswith('flags'):
+                flags = set(line.split(':', 1)[1].split())
+                break
+    return {
+        'cpu_flags': {name: name in flags for name in ('avx2', 'fma')},
+        'glibc_tunables': os.environ.get('GLIBC_TUNABLES'),
+        'requirement': 'glibc on its FMA-instruction fmaf/fma path: CPU fma and avx2, '
+                       'GLIBC_TUNABLES unset (docs/SPEC.md section 3)',
+    }
+
+
 def main():
     up, build, repo = (os.path.abspath(p) for p in sys.argv[1:4])
     rs = os.path.join(up, 'rocm-systems')
@@ -104,6 +120,7 @@ def main():
             'uname': ' '.join(platform.uname()),
             'cpu': next((l.split(':', 1)[1].strip() for l in open('/proc/cpuinfo')
                          if l.startswith('model name')), 'unknown'),
+            'libm_dispatch': libm_dispatch(),
         },
         'reference_model': {
             'cpu_level': 'RJ_CPU_BASELINE (flags[3:0] = 0)',

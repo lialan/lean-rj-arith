@@ -146,7 +146,20 @@ For entry point `e` and semantics mode `m`, the reference `R(e, m)` is:
   semantics field is `m`, all other `flags` and `instruction_flags` bits being
   inputs,
 - on an x86-64 host in the default FP environment (round-to-nearest-even,
-  denormals enabled, exceptions masked), which the library contract requires.
+  denormals enabled, exceptions masked), which the library contract requires,
+  whose glibc runs its FMA-instruction `fmaf`/`fma` (CPU `fma` and `avx2`,
+  `GLIBC_TUNABLES` unset).
+
+**Host libm dispatch**: glibc 2.35 selects its `fmaf`/`fma` implementation at
+run time from the CPU features and `GLIBC_TUNABLES`. Every implementation is
+correctly rounded, but the NaN results differ: the FMA-instruction path returns
+the first NaN of x, y, z, while the software paths (no FMA/AVX2, or
+`GLIBC_TUNABLES=glibc.cpu.hwcaps=-AVX2,-FMA`) can return another NaN operand
+and, for double `fma`, the default NaN for 0 × ∞ + NaN. The reference is
+defined on the FMA path with default tunables; `inventory/upstream.lock.json`
+(`host.libm_dispatch`) records the oracle host's features and tunables,
+`oracle/host_ieee` refuses to run elsewhere, and `RjArith.Float.Host.fma`
+models that path.
 
 **Observable result**: the return code; on success, every destination word
 (including inactive lanes, which must be unchanged), every scalar output (carry
@@ -307,16 +320,18 @@ lean-rj-arith/
     Core/Basic.lean             RjError (Lean-only notTranslated, badFrame), Semantics; BitVecRuntime.lean
     Core/Flags.lean             total decoding of flags/instruction_flags, upstream validation order
     Core/Wave.lean              Vgpr n = Vector (BitVec 32) n, EXEC lifting, multi-VGPR operands
-    Core/Status.lean            exception cause bits, OR accumulation
     Core/Dpp.lean               DPP8/DPP16 source routing, bound control, FI
     Core/Frame.lean, Output.lean call frames, Mirror, MirrorOut (Validation.lean re-exports Flags)
     Int/*.lean                  integer kernels: BITOP3, carry/borrow, saturation, bit counts, bitfield, funnel, mul-hi
-    Float/Format.lean           binary16/32/64, bf16, tf32/xf32, OCP/FNUZ fp8 e4m3/e5m2, fp6, fp4, e8m0
-    Float/Unpacked.lean         classify, decode/encode, exact (sign, Nat significand, Int exponent)
-    Float/Round.lean            rounding with mode, tininess rule, unbounded exponent, sticky
-    Float/Ops.lean              exact add/mul/fma/div/sqrt; Host.* IEEE models of C++ float/double ops
-    Amdgpu/Policy.lean          per-target FP policy records (NaN priority, sNaN quieting, flush, OMOD/CLAMP order, ...)
-    Amdgpu/Modifiers.lean       NEG/ABS/OMOD/CLAMP, opsel/high halves, packed selectors, SDWA where accepted
+    Float/Format.lean           binary16/32/64, bf16, tf32, OCP/FNUZ fp8 e4m3/e5m2, fp6, fp4, e8m0
+    Float/Exact.lean            exact values (sign, Nat significand, Int exponent): add/mul/fma, div/sqrt proxies
+    Float/Unpacked.lean         classify, decode/encode, special encodings, NaN rules
+    Float/Round.lean            rounding with mode, tininess rule, flush, overflow, round to odd
+    Float/Status.lean           exception flags and their cause bits, OR accumulation
+    Float/Host.lean             IEEE models of the C++ float/double operations (x86 SSE NaN rule)
+    Float/Narrow.lean           bit-level FP8/BF8/FP6/FP4 narrowing, nearest-even and stochastic
+    Amdgpu/Policy.lean          guest FP controls (GuestFp), targets, NaN policies
+    Amdgpu/Modifiers.lean       NEG/ABS/OMOD/CLAMP, output processing, SDWA where accepted
     Amdgpu/<Family>/*.lean      FP-family kernels: Compare, Fp, Scalar, Conversion, Math, Dot, Wmma, Mfma, Dual, Graphics, Register
     Api/<Family>.lean           one Mirror per rj_arith_* entry point, Api.<Family>.registry; Registry.lean
   RjArithTest/                  rjtest: generic runner over frames and the registry, test-only entries
@@ -343,11 +358,16 @@ Design rules:
   the hot path). Wide FP and matrix kernels may use `Nat`/`Int` internally for
   readability; when the prover needs them in SAT form, a bit-level variant is
   added with an equality proof.
-- **Proof-facing spec layer.** For FP, `Float/Ops` exposes exact-value
-  specifications (`round (exact a + exact b)`) next to the implementations,
-  with theorems relating them; generic IEEE behavior can additionally be
-  cross-checked against `fp-lean` (opencompl/bitwuzla) for small formats in a
-  separate test package, never as a core dependency.
+- **Proof-facing spec layer.** FP kernels compute in specification form where
+  upstream's integer model allows it: one `round` of an exact value
+  (`Float/Exact`, `Float/Round`), e.g. the FP32 FMA is `round` of the exact
+  `a * b + c` where upstream narrows a round-to-odd FP64 intermediate. The
+  agreement with upstream is established by differential tests against the
+  pinned binary and its headers (`oracle/`, `docs/lean_library_design.md`
+  "Float layer"), and by closed `decide` examples; general theorems relating
+  kernels to `round` (§8 4(b)) are still to be written. Generic IEEE behavior
+  can additionally be cross-checked against `fp-lean` (opencompl/bitwuzla) for
+  small formats in a separate test package, never as a core dependency.
 - **Data representation**: lane words `BitVec 32`; VGPR `Vector (BitVec 32) n`;
   multi-VGPR operands `Vector (Vgpr n) k`; EXEC `BitVec n`; status deltas
   `BitVec 32` that callers OR into the old register.
