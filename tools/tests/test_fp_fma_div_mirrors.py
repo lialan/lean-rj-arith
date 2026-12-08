@@ -3,12 +3,14 @@
 generator's output (`--check`), generation into an empty tree reproduces it byte for byte,
 `--check` reports a changed or missing file with exit status 1, and the NaN-freedom rules accept
 the documented inventory values (`per-call` included), reject any other value, and reject a mode-1
-override whose inventory row changed.
+override whose inventory row changed; the gfx950 DIV_FMAS and DIV_FIXUP rows are per-call in mode 1
+straight from the inventory.
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout), like scripts/ci.sh.
 Usage: test_fp_fma_div_mirrors.py   (from anywhere)
 """
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -89,6 +91,24 @@ for name, (old, new, _) in gen.MODE1_OVERRIDES.items():
         pass
     else:
         raise AssertionError(f'stale override of {name} accepted')
+
+# The gfx950 DIV_FMAS and DIV_FIXUP rows are per-call in mode 1 by the inventory's strict-fallback
+# rule, with no override.
+div950 = {f'rj_arith_v_div_fmas_{f}_w{w}_gfx950' for f in ('f32', 'f64') for w in ('32', '64')}
+div950 |= {f'rj_arith_v_div_fixup_{f}_w{w}_gfx950'
+           for f in ('f16', 'legacy_f16', 'f32', 'f64') for w in ('32', '64')}
+rows = {}
+with open(os.path.join(ROOT, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
+    for line in f:
+        r = json.loads(line)
+        if r['entry'] in div950:
+            rows[r['entry']] = r['modes']
+assert set(rows) == div950, sorted(div950 - set(rows))
+for name, m in sorted(rows.items()):
+    assert name not in gen.MODE1_OVERRIDES, name
+    assert (m['1'].get('nan_freedom'), m['1'].get('nan_freedom_rule')) == \
+        ('per-call', 'strict-fallback'), (name, m['1'])
+    assert 1 in gen.freedom(name, m)[1], name
 
 # Usage errors.
 p = subprocess.run([sys.executable, '-I', TOOL], capture_output=True, text=True)

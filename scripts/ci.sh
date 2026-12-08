@@ -44,6 +44,7 @@ python3 -I tools/tests/test_rjtest_scalar_int.py
 python3 -I tools/tests/test_gen_integer_matrix.py
 python3 -I tools/tests/test_fp_misc_mirrors.py
 python3 -I tools/tests/test_dual_mirrors.py
+python3 -I tools/tests/test_fp64_mirrors.py
 python3 -I tools/tests/test_check_lean_citations.py
 # Every `Upstream:` citation resolves, and the text it cites matches
 # inventory/upstream_citations.manifest.json (after reviewing new or changed cited text, e.g. on a

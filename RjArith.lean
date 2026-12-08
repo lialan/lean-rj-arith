@@ -36,6 +36,9 @@ import RjArith.Amdgpu.Conversion.F16
 import RjArith.Amdgpu.Fp.Half
 import RjArith.Amdgpu.Fp.HalfFma
 import RjArith.Amdgpu.Fp.Packed
+import RjArith.Amdgpu.Fp.Fp64Trans
+import RjArith.Amdgpu.Fp.Fp64
+import RjArith.Amdgpu.Fp.PackedF64
 import RjArith.Int.Bitop3
 import RjArith.Int.Bitop3Wave64
 import RjArith.Int.Boolean
@@ -123,4 +126,5 @@ import RjArith.Amdgpu.Matrix.Accumulate
 import RjArith.Amdgpu.Matrix.Wmma1250
 import RjArith.Amdgpu.Matrix.Swmmac1250
 import RjArith.Api.Wmma1250
+import RjArith.Api.Fp64
 import RjArith.Api.Registry
