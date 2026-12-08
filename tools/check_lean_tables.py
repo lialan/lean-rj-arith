@@ -8,8 +8,9 @@ Each entry of TABLES names a Lean definition (file, `def` name) whose value is o
 (`#v[...]`, `#[...]` or `[...]`) of integers, and the upstream C array (file relative to RJ_DIR,
 array name) it copies; the integer literals of both, in order, must be equal. Multi-dimensional C
 arrays and arrays of structures are flattened in source order (the Lean copy is one flat list), C
-comments are ignored, and an initializer written as an expression (`65462U | (1925U << 16)`) is
-copied as the same expression, so its literals compare in order.
+comments are ignored, a minus sign directly after `[`, `{`, `(` or `,` belongs to its literal, and
+an initializer written as an expression (`65462U | (1925U << 16)`) is copied as the same
+expression, so its literals compare in order.
 
 Usage: check_lean_tables.py RJ_DIR [--root REPO]
   RJ_DIR  emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -35,13 +36,18 @@ TABLES = [
     (MODELS, 'rsqCorrections', MATH + 'rsq_model.h', 'kAmdgpuRsqCorrections'),
     (MODELS, 'sqrtCoefficients', MATH + 'sqrt_model.h', 'coefficients'),
     (MODELS, 'sqrtCorrections', MATH + 'sqrt_model.h', 'corrections'),
+    ('RjArith/Amdgpu/Math/Trig.lean', 'trigCoefficients', MATH + 'trig_coefficients.h',
+     'coefficients'),
+    ('RjArith/Amdgpu/Math/TrigPreop.lean', 'twoOverPiChunks', MATH + 'trig_preop.cpp', 'chunks'),
+    ('RjArith/Amdgpu/Math/TrigPreop.lean', 'twoOverPiChunks', MATH + 'cdna_trig_preop.cpp',
+     'chunks'),
 ]
 
-INT = re.compile(r'0[xX][0-9a-fA-F]+|[0-9]+')
+INT = re.compile(r'(?:(?:\A|[\[{,(])\s*(-)\s*)?(0[xX][0-9a-fA-F]+|[0-9]+)')
 
 
 def ints(text):
-    return [int(t, 0) for t in INT.findall(text)]
+    return [-int(t, 0) if neg else int(t, 0) for neg, t in INT.findall(text)]
 
 
 def lean_table(path, name):
