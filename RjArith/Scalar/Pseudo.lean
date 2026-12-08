@@ -140,7 +140,7 @@ def evaluateLoose (op : Op) (half : Bool) (g : GuestFp) (mode : BitVec 64) (raw 
       if mode &&& aluClamp != 0 then
         if !Host.gt .f64 value 0 then 0 else if Host.gt .f64 value one then one else value
       else value
-    let result := floatToF16 (Host.convert .f64 .f32 value) g.fp16Ovfl
+    let result := Float.Half.floatToF16 (Host.convert .f64 .f32 value) g.fp16Ovfl
     let result :=
       if g.fp16Ovfl && finite && value &&& 0x7fffffffffffffff == 0x7ff0000000000000 then
         (if value.msb then 0x8000 else 0) ||| 0x7bff

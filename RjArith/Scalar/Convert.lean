@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: MIT
 import RjArith.Scalar.FpCommon
+import RjArith.Amdgpu.Conversion.Basic
 
 /-!
 # Scalar FP conversions (`src/scalar/scalar_convert.cpp`)
@@ -8,12 +9,15 @@ import RjArith.Scalar.FpCommon
 `S_CVT_HI_F32_F16` and `S_CVT_PK_RTZ_F16_F32` on scalar words (`run`):
 
 - integer → FP32 rounds once in the guest rounding mode (host `float(int)` to nearest even, the
-  conversion model's `from_integer` otherwise; both are `fromInteger`);
-- FP32 → integer truncates and saturates, a NaN giving 0 (`f32ToInteger`);
-- FP32 → FP16 to nearest even uses `float_to_f16` (`floatToF16`, FP16_OVFL saturating) with
-  upstream's output flush; a directed mode uses the conversion model's `narrow` (`narrowF16`);
-- FP16 → FP32 is exact (`f16_to_float`);
-- the packed form converts both words toward zero (`half_rtz`), flushing each half separately.
+  VALU lane `convert32` otherwise; both are `Amdgpu.Conversion.convert32Lane`);
+- FP32 → integer truncates and saturates, a NaN giving 0 (`convert32Lane` without guest
+  controls);
+- FP32 → FP16 to nearest even uses `float_to_f16` (`Float.Half.floatToF16`, FP16_OVFL
+  saturating) with upstream's output flush; a directed mode uses the VALU lane `convert16`
+  (`Amdgpu.Conversion.convert16Lane`);
+- FP16 → FP32 is exact (`f16_to_float`, `wordF16ToF32`);
+- the packed form converts both words toward zero (`half_rtz`, `halfRtz`), flushing each half
+  separately.
 
 Inputs are flushed under FLUSH_INPUT_DENORMALS; the unsuffixed forms quiet a NaN source first,
 the gfx1250 forms keep legacy NaN payloads.
@@ -22,78 +26,24 @@ Entry policies: the unsuffixed forms (`policyEntry`) resolve Compatibility to st
 3 (UNSUPPORTED_FP_STATUS) and in Compatibility OR the conversion causes (`conversionCauses`)
 into the status (the packed form reports nothing); the gfx1250 forms (`entryGfx1250`) resolve
 Compatibility to loose (dropping both flush controls), reject strict modes and report nothing;
-the gfx1150 forms (`entryGfx1150`) evaluate the conversion model (`ToFloat`) with MODE.IEEE
-choosing NaN quieting for FP16 → FP32, and in Compatibility OR the inherited causes.
-
-The conversion-model pieces (`narrowF16`, `widenF16`, `fromInteger`, `f32ToInteger`) are
-unit-owned scalar copies of `conversion/model/conversion.h` (the VALU conversion unit translates
-the same header for its lanes).
+the gfx1150 forms (`entryGfx1150`) evaluate the conversion model through
+`Amdgpu.Conversion.floatPolicy` with MODE.IEEE choosing NaN quieting for FP16 → FP32, and in
+Compatibility OR the inherited causes.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:26-268 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:83-130 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:153-460 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/float_conversion.h:21-96 @ e74d2436
 -/
 namespace RjArith.Scalar.Convert
 open RjArith RjArith.Float RjArith.Amdgpu RjArith.Scalar
 
-/-! ## Conversion model (`conversion/model/conversion.h`) -/
+/-! ## FP16 narrowing toward zero -/
 
-/-- A `FloatRounding` as `RjArith.Float.round` options: one rounding in `direction` with
-unbounded-exponent tininess (`round_magnitude`); `flushTiny` makes a tiny result a zero of its
-sign; on overflow `resolve_overflow` gives infinity to nearest and toward the value's sign, the
-largest finite value otherwise and always with `saturate`.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:153-172 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:205-269 @ e74d2436 -/
-def roundOpts (direction : RoundingMode) (flushTiny saturate : Bool) : RoundOpts :=
-  { mode := direction, tininess := .unboundedExponent, flushOutput := flushTiny,
-    overflow := if saturate then .saturate else .ieee }
-
-/-- `narrow<F32, F16>`: a finite FP32 encoding rounded once to FP16 (`round_finite`,
-`resolve_overflow`); infinity stays infinite; a NaN is quieted and keeps its sign and top ten
-payload bits.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:279-321 @ e74d2436 -/
-def narrowF16 (o : RoundOpts) (x : BitVec 32) : BitVec 16 :=
-  let sign : BitVec 16 := (x >>> 16).setWidth 16 &&& 0x8000
-  let fraction := x &&& 0x7fffff
-  if x &&& 0x7f800000 == 0x7f800000 then
-    let nan : BitVec 16 := 0x7e00 ||| (fraction >>> 13).setWidth 16
-    sign ||| (if fraction == 0 then 0x7c00 else nan)
-  else (round .f16 o (Format.f32.finiteValue x)).bits
-
-/-- `widen<F16, F32>` as `ToFloat` applies it: exact; a NaN keeps its payload and is quieted
-when `quietNaN` (a signaling NaN otherwise keeps its quiet bit clear, as `f16_to_float` does).
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:326-351 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:446-456 @ e74d2436 -/
-def widenF16 (quietNaN : Bool) (x : BitVec 16) : BitVec 32 :=
-  let w := f16ToF32 x
-  if quietNaN && x &&& 0x7fff > 0x7c00 then w ||| 0x400000 else w
-
-/-- `ToFloat<I32/U32, F32>` (`from_integer`): the 32-bit integer (two's complement when
-`signed`) rounded once to FP32 in `direction`; zero is `+0`. Host `float(int32_t)` /
-`float(uint32_t)` is the nearest-even case.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:355-370 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:427-441 @ e74d2436 -/
-def fromInteger (signed : Bool) (direction : RoundingMode) (a : BitVec 32) : BitVec 32 :=
-  let neg := signed && a.msb
-  let mag := if neg then (0 - a).toNat else a.toNat
-  (round .f32 { mode := direction } ⟨neg, mag, 0⟩).bits
-
-/-- `f32_to_integer<Int>(bits, TOWARD_ZERO, NanResult::ZERO)` with `Int` = `int32_t` when
-`signed`, else `uint32_t`: a NaN gives 0; other values truncate toward zero and saturate to
-`Int`'s range (infinities included; a negative value gives 0 for `uint32_t`), as
-two's-complement bits.
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:83-130 @ e74d2436 -/
-def f32ToInteger (signed : Bool) (x : BitVec 32) : BitVec 32 :=
-  let mag := x &&& 0x7fffffff
-  if mag > 0x7f800000 then 0
-  else
-    let highest : Nat := if signed then 2 ^ 31 - 1 else 2 ^ 32 - 1
-    let negativeLimit : Nat := if signed then 2 ^ 31 else 0
-    -- Infinity is beyond both bounds.
-    let v := Format.f32.finiteValue x
-    let units := if mag == 0x7f800000 then 2 ^ 32 else (roundMag .towardZero false v.sig v.exp 0).1
-    if x.msb then 0 - BitVec.ofNat 32 (min units negativeLimit)
-    else BitVec.ofNat 32 (min units highest)
+/-- `half_rtz<QuietNaN>`: FP32 to FP16 toward zero, finite overflow giving the largest finite
+value; a NaN keeps its sign and top ten payload bits, quieted (`quietNaN`, as the conversion
+model's `narrow` does) or else unquieted with payload 1 when those bits are zero (as
+`float_to_f16`).
+Upstream: emulation/rocjitsu/lib/arith/src/common/half_conversion.h:14-36 @ e74d2436 -/
+def halfRtz (quietNaN : Bool) (raw : BitVec 32) : BitVec 16 :=
+  if !quietNaN && raw &&& 0x7fffffff > 0x7f800000 then Float.Half.floatToF16 raw
+  else Float.Convert.narrow .f32 .f16 { direction := .towardZero } raw
 
 /-! ## Scalar conversions -/
 
@@ -126,31 +76,30 @@ def Op.halfSource : Op → Bool
 the caller: validate (flush controls, the rounding mode for rounded conversions; no
 `instruction_flags` bit), then:
 
-- integer → FP32: `fromInteger` in the guest rounding mode;
-- FP32 → FP16 with a directed mode: `narrowF16` of the flushed source (FP16_OVFL saturating,
+- integer → FP32: `convert32Lane` in the guest rounding mode;
+- FP32 → FP16 with a directed mode: `convert16Lane` (input flushing, FP16_OVFL saturating,
   FLUSH_OUTPUT_DENORMALS flushing tiny results);
 - FP32 → FP16 to nearest even: flush, quiet a NaN unless `legacyNaN`, `float_to_f16`, then under
   FLUSH_OUTPUT_DENORMALS a zero-exponent result, or the smallest normal reached from below
   `0x387ff000`, keeps only its sign;
 - otherwise the source (the high half for `HI`, the low half for FP16) and `b` are flushed, a NaN
-  source quieted unless `legacyNaN`; FP32 → integer gives `f32ToInteger`, FP16 → FP32
+  source quieted unless `legacyNaN`; FP32 → integer gives `convert32Lane` without guest
+  controls, FP16 → FP32
   `f16_to_float`, and the packed form `half_rtz(a) | half_rtz(b) << 16` (quieting NaNs unless
   `legacyNaN`) with each half of zero exponent flushed under FLUSH_OUTPUT_DENORMALS.
 
 Returns `d` (FP16 results zero-extended).
-Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:37-125 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/float_conversion.h:21-96 @ e74d2436 -/
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:37-125 @ e74d2436 -/
 def runG (op : Op) (legacyNaN : Bool) (flags : BitVec 64) (g : GuestFp) (inst : BitVec 64)
     (a b : BitVec 32) : Except RjError (BitVec 32) := do
   validate flags inst (fpFlushInputDenormals ||| fpFlushOutputDenormals |||
     (if op.rounded then fpRoundMask else 0))
   match op with
-  | .signedToFloat => return fromInteger true g.rounding a
-  | .unsignedToFloat => return fromInteger false g.rounding a
+  | .signedToFloat => return Amdgpu.Conversion.convert32Lane .signedToFloat g 0 a
+  | .unsignedToFloat => return Amdgpu.Conversion.convert32Lane .unsignedToFloat g 0 a
   | .floatToHalf =>
     if g.rounding != .nearestEven then
-      let x := if g.flushIn then flushInput false a else a
-      return (narrowF16 (roundOpts g.rounding g.flushOut g.fp16Ovfl) x).setWidth 32
+      return Amdgpu.Conversion.convert16Lane .floatToHalf g 0 true a
     let x := if g.flushIn then flushInput false a else a
     let x := if !legacyNaN && isNaNBits false x then x ||| fpQuiet false else x
     let result := floatToF16Word x g.fp16Ovfl
@@ -166,8 +115,9 @@ def runG (op : Op) (legacyNaN : Bool) (flags : BitVec 64) (g : GuestFp) (inst : 
     let b := if g.flushIn then flushInput false b else b
     let a := if !legacyNaN && isNaNBits half a then a ||| fpQuiet half else a
     match op with
-    | .floatToSigned => return f32ToInteger true a
-    | .floatToUnsigned => return f32ToInteger false a
+    | .floatToSigned => return Amdgpu.Conversion.convert32Lane .floatToSigned (.ofFlags 0) 0 a
+    | .floatToUnsigned =>
+      return Amdgpu.Conversion.convert32Lane .floatToUnsigned (.ofFlags 0) 0 a
     | .packedHalfRtz =>
       let result := (halfRtz (!legacyNaN) a).setWidth 32 |||
         ((halfRtz (!legacyNaN) b).setWidth 32 <<< 16)
@@ -260,17 +210,15 @@ def entryGfx1250 (op : Op) (flags inst : BitVec 64) (a b : BitVec 32) :
   runG op true flags g 0 a b
 
 /-- `run_gfx1150<Op>`: `prepareGfx1150`, validate (flush controls, IEEE mode, the rounding mode
-for rounded conversions; no `instruction_flags` bit), then the conversion model `ToFloat` with
-the guest controls (`float_policy`: input flush, rounding mode, FLUSH_OUTPUT_DENORMALS flushing
-tiny results, FP16_OVFL saturating FP16): integer → FP32 `fromInteger`, FP32 → FP16
-`narrowF16`, FP16 → FP32 `widenF16` quieting NaNs under MODE.IEEE, the packed form `narrowF16`
-of both words toward zero; FP32 → integer is `runG` without IEEE mode (cleared in the
-validated `flags` and in `g`). In Compatibility the
-status ORs `conversionCauses` with gfx1150's inherited rule and fractional INEXACT (the packed
-form classifies each half as FP32 → FP16 toward zero). Returns `d` and the status word.
-Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:223-268 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/float_conversion.h:21-39 @ e74d2436
-Upstream: emulation/rocjitsu/lib/arith/src/conversion/model/conversion.h:395-460 @ e74d2436 -/
+for rounded conversions; no `instruction_flags` bit), then the conversion model `ToFloat` of
+`float_policy(flags, 0, quiet)` (`Amdgpu.Conversion.floatPolicy`: input flush, rounding mode,
+FLUSH_OUTPUT_DENORMALS flushing tiny results, FP16_OVFL saturating FP16, MODE.IEEE quieting NaNs
+of FP16 → FP32) for integer → FP32, FP32 → FP16, FP16 → FP32 and the packed form (both words
+toward zero); FP32 → integer is `runG` without IEEE mode (cleared in the validated `flags` and in
+`g`). In Compatibility the status ORs `conversionCauses` with gfx1150's inherited rule and
+fractional INEXACT (the packed form classifies each half as FP32 → FP16 toward zero). Returns `d`
+and the status word.
+Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_convert.cpp:223-268 @ e74d2436 -/
 def entryGfx1150 (op : Op) (flags inst : BitVec 64) (a b status : BitVec 32) :
     Except RjError (BitVec 32 × BitVec 32) := do
   let compatibility := flags &&& semanticsMask == semCompatibility
@@ -279,16 +227,16 @@ def entryGfx1150 (op : Op) (flags inst : BitVec 64) (a b status : BitVec 32) :
     (if op.rounded then fpRoundMask else 0))
   let g := GuestFp.ofFlags flags
   let g := if op == .packedHalfRtz then { g with rounding := .towardZero } else g
-  let flush (half : Bool) (x : BitVec 32) : BitVec 32 := if g.flushIn then flushInput half x else x
   let toHalf (x : BitVec 32) : BitVec 32 :=
-    (narrowF16 (roundOpts g.rounding g.flushOut g.fp16Ovfl) (flush false x)).setWidth 32
-  let d ← match op with
-    | .signedToFloat => pure (fromInteger true g.rounding a)
-    | .unsignedToFloat => pure (fromInteger false g.rounding a)
+    ((Amdgpu.Conversion.floatPolicy g 0 g.fp16Ovfl g.ieee).float .f32 .f16 x).setWidth 32
+  let d : BitVec 32 ← match op with
+    | .signedToFloat | .unsignedToFloat =>
+      pure ((Amdgpu.Conversion.floatPolicy g 0 false g.ieee).integer (op == .signedToFloat) 32
+        .f32 a)
     | .floatToHalf => pure (toHalf a)
     | .halfToFloat | .highHalfToFloat =>
       let input := if op == .highHalfToFloat then a >>> 16 else a
-      pure (widenF16 g.ieee ((flush true (input &&& 0xffff)).setWidth 16))
+      pure ((Amdgpu.Conversion.floatPolicy g 0 false g.ieee).float .f16 .f32 (input.setWidth 16))
     | .packedHalfRtz => pure (toHalf a ||| (toHalf b <<< 16))
     | _ =>
       runG op false (flags &&& ~~~fpIeeeMode) { g with ieee := false } (inst &&& 0xffffffff) a b
@@ -300,22 +248,10 @@ def entryGfx1150 (op : Op) (flags inst : BitVec 64) (a b status : BitVec 32) :
 
 /-! ## Examples -/
 
-theorem model_examples :
-    fromInteger true .nearestEven 0xffffffff = 0xbf800000 ∧
-    fromInteger false .nearestEven 0xffffffff = 0x4f800000 ∧
-    fromInteger false .towardZero 0xffffffff = 0x4f7fffff ∧
-    f32ToInteger true 0x4f000000 = 0x7fffffff ∧
-    f32ToInteger true 0xcf000000 = 0x80000000 ∧
-    f32ToInteger true 0xbfc00000 = 0xffffffff ∧
-    f32ToInteger false 0xbf800000 = 0 ∧
-    f32ToInteger true 0xff800000 = 0x80000000 ∧
-    f32ToInteger false 0x7fc00000 = 0 ∧
-    narrowF16 (roundOpts .towardZero false false) 0x47800000 = 0x7bff ∧
-    narrowF16 (roundOpts .towardPos false false) 0x47800000 = 0x7c00 ∧
-    narrowF16 (roundOpts .towardPos true false) 0x33800001 = 0 ∧
-    narrowF16 (roundOpts .towardZero false false) 0x7f800001 = 0x7e00 ∧
-    widenF16 false 0x7c01 = 0x7f802000 ∧
-    widenF16 true 0x7c01 = 0x7fc02000 := by
+theorem halfRtz_examples :
+    halfRtz true 0x3f800000 = 0x3c00 ∧ halfRtz true 0x477fffff = 0x7bff ∧
+    halfRtz true 0x7f800001 = 0x7e00 ∧ halfRtz false 0x7f800001 = 0x7c01 ∧
+    halfRtz true 0x387fffff = 0x03ff ∧ halfRtz true 0xc7800000 = 0xfbff := by
   decide +kernel
 
 theorem run_examples :
@@ -323,7 +259,15 @@ theorem run_examples :
     (run .floatToHalf true 0 0 0x7f800001 0).toOption = some 0x7c01 ∧
     (run .highHalfToFloat false 0 0 0x3c000000 0).toOption = some 0x3f800000 ∧
     (run .packedHalfRtz false 0 0 0x3f800000 0x477fffff).toOption = some 0x7bff3c00 ∧
-    (run .floatToSigned false 0 0 0x4f800000 0).toOption = some 0x7fffffff := by
+    (run .floatToSigned false 0 0 0x4f800000 0).toOption = some 0x7fffffff ∧
+    (run .floatToSigned false 0 0 0xbfc00000 0).toOption = some 0xffffffff ∧
+    (run .floatToUnsigned false 0 0 0xbf800000 0).toOption = some 0 ∧
+    (run .floatToUnsigned false 0 0 0x7fc00000 0).toOption = some 0 ∧
+    (run .signedToFloat false 0 0 0xffffffff 0).toOption = some 0xbf800000 ∧
+    (run .unsignedToFloat false fpRoundZero 0 0xffffffff 0).toOption = some 0x4f7fffff ∧
+    (run .floatToHalf false fpRoundZero 0 0x47800000 0).toOption = some 0x7bff ∧
+    (run .floatToHalf false fpRoundUp 0 0x47800000 0).toOption = some 0x7c00 ∧
+    (run .floatToHalf false fpRoundZero 0 0x7f800001 0).toOption = some 0x7e00 := by
   decide +kernel
 
 end RjArith.Scalar.Convert
