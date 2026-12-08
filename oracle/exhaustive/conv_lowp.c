@@ -25,6 +25,13 @@
 //            (in each element) x every scale exponent with both FLUSH_INPUT settings in mode 0,
 //            random seeds, and modes 1, 2, 3, 7 on every 16th exponent (Wave32)
 // Usage: conv_lowp GROUP [w32|w64|all] [SUBSTRING]   (only entries whose name contains it)
+// Build (one command, from the repository root, RJ and BUILD as for scripts/ci.sh):
+//   gcc-13 -std=c2x -O2 -Wall -Werror -I"$RJ/lib/arith/include" -I"$RJ/lib/cpu/include"
+//     oracle/exhaustive/conv_lowp.c "$BUILD/lib/arith/src/librj_arith.a"
+//     "$BUILD/lib/cpu/librj_cpu.a" -lm -o build/oracle/conv_lowp
+// Run every group (rjtest exits 1 on a failure and on notTranslated records; none are expected):
+//   for g in fp8 fp8pk scaled scaledpk wide sr narrow16; do
+//     build/oracle/conv_lowp "$g" | lake exe rjtest -; done
 #include "rj_arith/rj_arith.h"
 
 #include <inttypes.h>
