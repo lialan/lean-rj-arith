@@ -49,6 +49,9 @@ python3 -I tools/tests/test_dual_mirrors.py
 python3 -I tools/tests/test_fp64_mirrors.py
 python3 -I tools/tests/test_mfma_fp_mirrors.py
 python3 -I tools/tests/test_check_lean_citations.py
+# Every `Upstream:` citation resolves, and the text it cites matches
+# inventory/upstream_citations.manifest.json (after reviewing new or changed cited text, e.g. on a
+# re-pin or a merge that adds citations: `python3 tools/check_lean_citations.py "$RJ" --update`).
 python3 -I tools/check_lean_citations.py "$RJ"
 python3 -I tools/tests/test_run_vectors.py
 

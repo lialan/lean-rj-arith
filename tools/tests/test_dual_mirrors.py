@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Test of tools/gen/dual_mirrors.py: the committed RjArith/Api/Dual.lean is exactly what the
 generator produces (--check); --check reports a difference and a write restores the file; and
-the generator fails closed (exit 2) when the inventory disagrees with the upstream definitions
-or is malformed, when an ordinary entry point has no mirror, when DEFERRED names an unknown entry
-or one whose target has landed, and when an upstream body leaves the shapes it translates (an
-unknown modifier mask, a changed RDNA or gfx1150 prologue, a probe that differs from the forward,
-a changed inline body, a changed `execute` template, an operand that is not passed on, an alias
-of another operand role, a wrong argument count).
+the generator fails closed (exit 2, also under `python3 -O`) when the inventory disagrees with the
+upstream definitions or is malformed, when an entry's NaN freedom is outside its allowed set or
+its mode 1 freedom differs from the ordinary entry's, when an ordinary entry point has no mirror,
+when DEFERRED names an unknown entry or one whose target has landed, and when an upstream body
+leaves the shapes it translates (an unknown modifier mask, a changed RDNA or gfx1150 prologue, a
+probe that differs from the forward, a changed inline body, a changed `execute` template, an
+operand that is not passed on, an alias of another operand role, a wrong argument count).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout).
 Usage: test_dual_mirrors.py   (from anywhere)
@@ -222,5 +223,29 @@ with tempfile.TemporaryDirectory() as tmp:
             'execute<rj_arith_v_max_i32_w32>(flags, exec_mask, instruction_flags, 0, d, a);',
             'rj_arith_v_dual_max_i32_w32: 2 arguments for the 3 operands of rj_arith_v_max_i32_w32',
             'a forwarded call with too few arguments')
+
+# Fail closed on a doctored or malformed inventory.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_cli  # noqa: E402
+cli = gen_cli.Generator(TOOL, OUT, RJ, needs=(os.path.join('inventory', 'db', 'entry_points.jsonl'),
+                                              os.path.join('RjArith', 'Api')))
+cli.fail_closed('rj_arith_v_dual_add_f32_w32', drops=('modes', 'defined_at', 'entry'))
+
+
+def mode1(entry, value):
+    def edit(name, row):
+        if name == entry:
+            row['modes']['1']['nan_freedom'] = value
+        return row
+    return edit
+
+
+cli.check('mode 1 loose, the ordinary entry exact', mode1('rj_arith_v_dual_add_f32_w32', 'loose'),
+          needle='rj_arith_v_add_f32_w32 (whose mirror it runs) has None')
+cli.check('mode 1 per-call', mode1('rj_arith_v_dual_add_f32_w32', 'per-call'),
+          needle="rj_arith_v_dual_add_f32_w32: mode 1 nan_freedom 'per-call'")
+cli.check('mode 7 loose', lambda name, row: (
+    row['modes']['7'].update(nan_freedom='loose') if name == 'rj_arith_v_dual_add_f32_w32'
+    else None) or row, needle="rj_arith_v_dual_add_f32_w32: mode 7 nan_freedom 'loose'")
 
 print('test_dual_mirrors: ok')

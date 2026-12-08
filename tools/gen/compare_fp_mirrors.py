@@ -18,12 +18,17 @@ entry's definition lines), the per-entry `_eq` theorems and the registry, in sou
 class, constant). Entry names must agree with the arguments (wave, width, predicate, value,
 integer or floating). The pinned short commit comes from inventory/upstream.lock.json.
 
+The mirrors write exact integer words in every semantics mode, so each entry's row of
+inventory/db/semantic_mapping.jsonl must have exactly the modes 0, 1, 2, 3 and 7 with the
+`nan_freedom` of NAN_FREEDOM; a missing or extra mode or any other value is an error.
+
 Usage: compare_fp_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/CompareFp.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
-  --root   repository root (default: this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+  --root   repository root (default: this repository); the inventory is read from it
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
+errors.
 """
 import difflib
 import json
@@ -59,6 +64,11 @@ PROLOGUE = ('flags = rocjitsu::arith::resolve_compatibility(flags, '
             'rocjitsu::arith::validate_semantics(flags)) { return error; } ')
 NO_STATUS = ('if (rocjitsu::arith::reports_fp_status(flags)) { return '
              'RJ_ARITH_ERROR_UNSUPPORTED_FP_STATUS; } ')
+# The inventory `nan_freedom` of each semantics mode (None: absent). The outputs are exact integer
+# words (masks, status words), so no mode frees anything: mode 0 `loose` frees no integer word, and
+# a missing or extra mode or any other value is an inventory change to review.
+NAN_FREEDOM = {'0': ('loose',), '1': ('none', None), '2': ('none', None), '3': ('none', None),
+               '7': ('none', None)}
 
 # Everything before the per-entry mirrors. @...@ placeholders are filled in by generate().
 HEADER = '''-- SPDX-License-Identifier: MIT
@@ -412,6 +422,38 @@ def parse(rj):
     return entries
 
 
+def nan_freedom(name, row):
+    """Check the `nan_freedom` of every semantics mode of an inventory row against NAN_FREEDOM."""
+    modes = row.get('modes')
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        fail(f'{name}: inventory modes {sorted(modes) if isinstance(modes, dict) else modes!r}, '
+             f'expected {sorted(NAN_FREEDOM)}')
+    for m, allowed in NAN_FREEDOM.items():
+        v = modes[m].get('nan_freedom') if isinstance(modes[m], dict) else modes[m]
+        if not isinstance(modes[m], dict) or v not in allowed:
+            fail(f'{name}: mode {m} nan_freedom {v!r}, expected one of '
+                 f'{", ".join("absent" if a is None else a for a in allowed)} (the mirrors '
+                 'write exact integer words)')
+
+
+def check_inventory(repo, entries):
+    """Every entry has an inventory row whose NaN freedom the mirrors model."""
+    path = os.path.join(repo, 'inventory', 'db', 'semantic_mapping.jsonl')
+    wanted, rows = {e[0] for e in entries}, {}
+    try:
+        with open(path) as f:
+            for line in f:
+                r = json.loads(line)
+                if r.get('entry') in wanted:
+                    rows[r['entry']] = r
+    except (OSError, ValueError) as e:
+        fail(f'cannot read {path}: {e}')
+    for e in entries:
+        if e[0] not in rows:
+            fail(f'{e[0]}: missing from {path}')
+        nan_freedom(e[0], rows[e[0]])
+
+
 def pinned(repo):
     lock = os.path.join(repo, 'inventory', 'upstream.lock.json')
     try:
@@ -539,7 +581,9 @@ def main(argv):
     if len(args) != 1 or args[0].startswith('-'):
         print(__doc__, file=sys.stderr)
         return 2
-    text = generate(parse(args[0]), pinned(repo))
+    entries = parse(args[0])
+    check_inventory(repo, entries)
+    text = generate(entries, pinned(repo))
     out = os.path.join(repo, OUT)
     if not check:
         with open(out, 'w') as f:
@@ -565,4 +609,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        fail(f'{type(e).__name__}: {e}')

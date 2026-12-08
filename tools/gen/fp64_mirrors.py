@@ -15,15 +15,17 @@ writes one mirror per entry (an `Fp64.mirror1`/`mirror2`/`mirror3`/`mirrorLitera
 kernel of `RjArith.Amdgpu.Fp.F64`), the per-entry `_eq` theorems and the registry. An output is
 NaN-free in the modes whose inventory `nan_freedom` is `loose`, and in mode 1 of an entry marked
 `per-call` when the same call fails in strict semantics (`Fp64.nanFree`); absent, `none` and
-`unknown` are bit-exact; any other value (or `per-call` outside mode 1) is an error. The pinned
-short commit comes from inventory/upstream.lock.json.
+`unknown` are bit-exact. Each mode allows only its values of NAN_FREEDOM (mode 0 `loose`, modes 2
+and 3 exact, `per-call` only in mode 1) and the modes must be exactly 0, 1, 2, 3 and 7; anything
+else is an error. The pinned short commit comes from inventory/upstream.lock.json.
 
 Usage: fp64_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/Fp64.lean instead of writing it;
            print a unified diff and exit 1 when they differ (or the file is missing)
   --root   repository root (default: this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or
+upstream errors.
 """
 import difflib
 import json
@@ -432,34 +434,37 @@ def classify(name, body, defs):
     fail(f'{name}: unexpected definition: {body[:200]}')
 
 
-EXACT_FREEDOM = (None, 'none', 'unknown')
+# The `nan_freedom` values each mode may have (None: absent; `none` and `unknown` are exact).
+NAN_FREEDOM = {'0': ('loose',), '1': ('loose', 'per-call', 'none', 'unknown', None),
+               '2': ('none', None), '3': ('none', None),
+               '7': ('loose', 'none', 'unknown', None)}
+
+
+def row_freedom(modes):
+    """(modes whose nan_freedom is loose, whether mode 1 is per-call) of an inventory row's
+    `modes`, or the reason it is unsupported."""
+    if not isinstance(modes, dict) or sorted(modes) != sorted(NAN_FREEDOM):
+        return (f'inventory modes {sorted(modes) if isinstance(modes, dict) else modes!r}, '
+                f'expected {", ".join(sorted(NAN_FREEDOM))}')
+    for k, allowed in NAN_FREEDOM.items():
+        value = modes[k].get('nan_freedom') if isinstance(modes[k], dict) else modes[k]
+        if not isinstance(modes[k], dict) or value not in allowed:
+            return (f'mode {k} nan_freedom {value!r} (expected one of '
+                    f'{", ".join(str(a) for a in allowed)})')
+    loose = [k for k in NAN_FREEDOM if modes[k].get('nan_freedom') == 'loose']
+    return loose, modes['1'].get('nan_freedom') == 'per-call'
 
 
 def nan_freedom(repo):
-    """entry -> (modes whose nan_freedom is loose, whether mode 1 is per-call), from
-    inventory/db/semantic_mapping.jsonl. Absent, `none` and `unknown` are bit-exact; `per-call`
-    outside mode 1 and any other value are errors."""
+    """entry -> (modes whose nan_freedom is loose, whether mode 1 is per-call), or the reason it
+    is unsupported (`row_freedom`), from inventory/db/semantic_mapping.jsonl."""
     path = os.path.join(repo, 'inventory', 'db', 'semantic_mapping.jsonl')
-    out = {}
     try:
         with open(path) as f:
             rows = [json.loads(line) for line in f]
-        for r in rows:
-            loose, per_call = [], False
-            for k, v in r['modes'].items():
-                value = v.get('nan_freedom')
-                if value == 'loose':
-                    loose.append(k)
-                elif value == 'per-call' and k == '1':
-                    per_call = True
-                elif value not in EXACT_FREEDOM:
-                    out[r['entry']] = f'mode {k} nan_freedom {value!r}'
-                    break
-            else:
-                out[r['entry']] = (sorted(loose, key=int), per_call)
-    except (OSError, KeyError, ValueError, AttributeError) as e:
-        fail(f'cannot read the NaN-freedom modes from {path}: {e}')
-    return out
+        return {r['entry']: row_freedom(r['modes']) for r in rows}
+    except (OSError, KeyError, ValueError, AttributeError, TypeError) as e:
+        fail(f'cannot read the NaN-freedom modes from {path}: {type(e).__name__}: {e}')
 
 
 def parse(rj, repo):
@@ -641,4 +646,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        fail(f'{type(e).__name__}: {e}')

@@ -6,23 +6,29 @@ The entries are every arithmetic entry of inventory/db/semantic_mapping.jsonl de
 src/wmma/{wmma_gfx1250_f32,wmma_gfx1251_f64,wmma_gfx1250_half,wmma_gfx1250_fp8,wmma_gfx1250_mixed,
 swmmac_gfx1250_float}.cpp. The FP32 16x16x4 and FP64 entries are kernels of their own (a fixed
 mirror each); every other entry forwards to its file's `evaluate<...>` template. Per entry the
-generator binds the forwarding call's template arguments to the parameter names and defaults of
-that file's `evaluate` declaration (`template <int M, int Block = 0>`), checks them against the
-entry name, picks the mirror template of the file, and checks against the inventory: the
-parameters (a `controls` word or `instruction_flags`), the operand read extents (M8) against the
-shape formulas of the upstream sources, the write extent and format of `d` (`nan_layout`), and the
-NaN-free modes (`nan_freedom`): modes 0 and 1, plus mode 7 exactly for the files whose template
-passes `compatLoose = true` to `nanFree`. It emits the module header with the templates (citing
-each file's `evaluate` line range), one mirror per entry with its `_eq` theorem (citing the
-definition's line range), and the registry (citing the header declarations).
+generator requires the whole body (white space normalised, `//` comments dropped) to be that one
+call, `return evaluate<...>(...)` with the entry's own parameters in order, binds the call's
+template arguments to the parameter names and defaults of that file's `evaluate` declaration
+(`template <int M, int Block = 0>`), checks them against the entry name, picks the mirror template
+of the file, and checks against the inventory: the parameters (a `controls` word or
+`instruction_flags`), the operand read extents (M8) against the shape formulas of the upstream
+sources, the write extent and format of `d` (`nan_layout`), and the NaN-free modes (`nan_freedom`,
+exactly the modes 0, 1, 2, 3 and 7): `loose` in modes 0 and 1, `none` or absent in modes 2 and 3,
+and in mode 7 `loose` exactly for the files whose template passes `compatLoose = true` to `nanFree`
+(else `none` or absent); any other value is an error. The direct FP32 and FP64 kernels are not
+parsed; their cited definitions are pinned by tools/check_lean_citations.py. It emits the module
+header with the templates (citing each file's `evaluate` line range), one mirror per entry with its
+`_eq` theorem (citing the definition's line range), and the registry (citing the header
+declarations).
 
 Usage: wmma1250_mirrors.py RJ_DIR [--check] [--root REPO]
   RJ_DIR   emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
   --check  regenerate and compare with REPO/RjArith/Api/Wmma1250.lean instead of writing it;
            print a unified diff and exit 1 when it differs (or is missing)
-  --root   repository root of the output file (default: this repository; the inventory is
-           always read from this repository)
-Exit status: 0 written or identical, 1 --check found a difference, 2 usage or upstream errors.
+  --root   repository root (default: this repository): the output file, the inventory and the
+           upstream lock
+Exit status: 0 written or identical, 1 --check found a difference, 2 usage, inventory or upstream
+errors.
 """
 import difflib
 import json
@@ -32,7 +38,7 @@ import sys
 import textwrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SHA = 'e74d2436'
+SHA = None  # the pinned short commit (inventory/upstream.lock.json), set by generate
 PREFIX = 'emulation/rocjitsu/'
 WMMA = 'lib/arith/src/wmma/'
 # (file, kind, section heading); the FP32 and FP64 files share their section.
@@ -120,15 +126,28 @@ def evaluate_template(src, path):
     return found[0]
 
 
-def forward(rj, path, body):
-    """The forwarding call of an entry body: None (no call: the body is the kernel) or
-    {template parameter: argument} of its `evaluate<...>` call."""
-    calls = [m for line in body for m in re.finditer(r'return (\w+)(?:<([^>]*)>)?\(', line)]
-    if not calls:
+def normalise(lines):
+    """The text of `lines` without `//` comments, white space collapsed, no spaces inside
+    parentheses."""
+    text = re.sub(r'\s+', ' ', ' '.join(re.sub(r'//.*', '', line) for line in lines)).strip()
+    return text.replace('( ', '(').replace(' )', ')')
+
+
+def forward(rj, path, body, name):
+    """The forwarding call of an entry definition (`body`: its lines): None (no `evaluate` call:
+    the body is the kernel) or {template parameter: argument} of its `evaluate<...>` call, which
+    must be the whole body and pass the entry's parameters in order."""
+    sig, _, rest = normalise(body).partition('{')
+    if not re.search(r'\bevaluate\b', rest):
         return None
-    if len(calls) != 1 or calls[0].group(1) != 'evaluate' or calls[0].group(2) is None:
-        raise GenError(f'unexpected forwarding calls in {path}: {[c.group(0) for c in calls]}')
-    args = [a.strip() for a in calls[0].group(2).split(',')]
+    m = re.fullmatch(r'return evaluate<([^<>]*)>\(([^()]*)\); \}', rest.strip())
+    if not m:
+        raise GenError(f'{name}: unexpected forwarding body in {path}: {rest.strip()}')
+    params = [re.findall(r'\w+', p)[-1] for p in sig[sig.index('(') + 1:sig.rindex(')')].split(',')]
+    if m.group(2) != ', '.join(params):
+        raise GenError(f'{name}: evaluate gets ({m.group(2)}), not the parameters '
+                       f'({", ".join(params)})')
+    args = [a.strip() for a in m.group(1).split(',')]
     params, _, _ = evaluate_template(source(rj, path), path)
     if len(args) > len(params):
         raise GenError(f'evaluate<{args}>: too many arguments')
@@ -173,18 +192,22 @@ def decl_ranges(rj, recs):
     return cites
 
 
-def loose_modes(rec):
-    """The NaN-free modes of an entry. `nanFree` is free in modes 0 and 1 and, per template, in
-    mode 7, so any `nan_freedom` other than `loose` (free) or `none` (exact), e.g. `per-call` or
-    `unknown`, is an error."""
-    modes = []
-    for m in sorted(rec['modes'], key=int):
-        nf = rec['modes'][m].get('nan_freedom', 'none')
-        if nf not in ('loose', 'none'):
-            raise GenError(f'{rec["entry"]} mode {m}: unsupported nan_freedom {nf!r}')
-        if nf == 'loose':
-            modes.append(int(m))
-    return modes
+def nan_freedom(rec, compat):
+    """Check the inventory NaN freedom of an entry: `nanFree` is free in modes 0 and 1 and, per
+    template (`compat`), in mode 7, so each mode allows exactly that (`none` or absent: exact);
+    any other value (`per-call`, `unknown`, ...) and any other mode set is an error."""
+    allowed = {'0': ('loose',), '1': ('loose',), '2': ('none', None), '3': ('none', None),
+               '7': ('loose',) if compat else ('none', None)}
+    modes = rec['modes']
+    if not isinstance(modes, dict) or sorted(modes) != sorted(allowed):
+        raise GenError(f'{rec["entry"]}: inventory modes '
+                       f'{sorted(modes) if isinstance(modes, dict) else modes!r}, expected '
+                       f'{", ".join(sorted(allowed))}')
+    for m, values in allowed.items():
+        nf = modes[m].get('nan_freedom') if isinstance(modes[m], dict) else modes[m]
+        if not isinstance(modes[m], dict) or nf not in values:
+            raise GenError(f'{rec["entry"]} mode {m}: unsupported nan_freedom {nf!r} (expected '
+                           f'{" or ".join(str(v) for v in values)})')
 
 
 def extents(rec):
@@ -207,10 +230,9 @@ def plan(rec, rj, kind):
     mn = m.group(1).upper()
     params = [p[1] for p in rec['signature']['params']]
     ins, outs = extents(rec)
-    t = forward(rj, path, body)
-    modes = loose_modes(rec)
+    t = forward(rj, path, body, e)
     compat = COMPAT_LOOSE[kind]
-    check(modes == ([0, 1, 7] if compat else [0, 1]), (e, 'NaN-free modes', modes))
+    nan_freedom(rec, compat)
     check(set(outs) == {'d'}, (e, sorted(outs)))
     d = outs['d']
     p = {'entry': e, 'cite': f'{path}:{start}-{end} @ {SHA}', 'kind': kind, 'compat': compat}
@@ -659,9 +681,14 @@ def registry(names, cites):
             f'end Wmma1250\n\nend RjArith.Api\n')
 
 
-def records():
+def pinned(root):
+    with open(os.path.join(root, 'inventory', 'upstream.lock.json')) as f:
+        return json.load(f)['rocm_systems']['commit'][:8]
+
+
+def records(root):
     recs = []
-    with open(os.path.join(ROOT, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
+    with open(os.path.join(root, 'inventory', 'db', 'semantic_mapping.jsonl')) as f:
         for line in f:
             r = json.loads(line)
             if r['category'] != 'arithmetic':
@@ -673,8 +700,10 @@ def records():
     return recs
 
 
-def generate(rj):
-    recs = records()
+def generate(rj, root):
+    global SHA
+    SHA = pinned(root)
+    recs = records(root)
     plans = [plan(r, rj, FILES[i][1]) for i, _, r in recs]
     for name, kind, _ in FILES:
         check(any(p['kind'] == kind for p in plans), (name, 'no entries'))
@@ -725,8 +754,8 @@ def main(argv):
     if not os.path.isdir(os.path.join(rj, 'lib', 'arith')):
         usage(f'{rj} is not emulation/rocjitsu of a rocm-systems checkout')
     try:
-        text, count = generate(rj)
-    except (OSError, GenError, KeyError, ValueError, TypeError) as e:
+        text, count = generate(rj, root)
+    except (OSError, GenError, KeyError, IndexError, ValueError, TypeError, AttributeError) as e:
         print(f'wmma1250_mirrors: {e!r}', file=sys.stderr)
         sys.exit(2)
     target = os.path.join(root, OUT)
@@ -753,4 +782,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as e:  # fail closed: exit status 1 only means that --check found a difference
+        print(f'wmma1250_mirrors: {type(e).__name__}: {e}', file=sys.stderr)
+        sys.exit(2)
