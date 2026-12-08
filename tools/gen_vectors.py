@@ -48,6 +48,15 @@ word is instruction_flags, or the controls/mode parameter of matrix and CDNA FP8
                  mode 0 with partial and in mode 2 with all-ones EXEC (every pair of descriptor,
                  mode and EXEC kind once). This covers the instruction's validation of its low
                  controls, which execute_dpp runs on a zero-EXEC pass before routing
+  graphics_edge  graphics entries of GRAPHICS_EDGE only: the harness's graphics edge input sets
+                 16..24, whose struct inputs, node stride, fetch mask and cube sources one call
+                 draws together (oracle/gen/gen_vectors.cpp, "graphics edge input sets"):
+                 IMAGE_GET_LOD special and tie gradients, control range ends and mip boundaries
+                 (32 calls per set), IMAGE_BVH_INTERSECT_RAY strides, special rays, box and
+                 triangle edge geometry (32 per set), V_CUBE* magnitude ties (48); supported modes
+                 in rotation, EXEC all ones in two calls of three, else a random pattern; entries
+                 with modifiers add a random modifier subset to every third call and random FP
+                 fields to every other call
   random         the rest of the budget: random mode (supported 3:1), controls and FP flags
 The fixed categories come first (round-robin across them when they exceed the budget), then
 random calls up to --budget. EXEC (entries with exec_mask): all ones, random, zero,
@@ -59,7 +68,8 @@ the mnemonic's type tokens (a: first source type, b: second, c: the destination 
 multi-type mnemonics such as MAD/DOT/MFMA accumulators; FP8/BF8 are FNUZ on gfx942), outputs
 read before written (reads_output) use their nan_layout, other outputs get random pre-call
 contents, scalar value parameters keep the probe's domain shapes and struct inputs the probe's
-fills (oracle/probe/probe_inputs.h).
+fills (oracle/probe/probe_inputs.h); graphics_edge calls use the harness's graphics edge sets
+instead.
 
 --entries (a Python regular expression searched in each entry name, re.search, as
 scripts/run_vectors.sh --entries; anchor with ^...$ for exact names) and --family select
@@ -322,6 +332,32 @@ def operand_fill(ep, sm, probe, op):
     return fill
 
 
+# ---------------------------------------------------------------- graphics edge category
+# Graphics entries by name prefix: (prefix, harness input sets, calls per set). The input sets are
+# oracle/gen/gen_vectors.cpp GraphicsEdge: 16..19 lod_special, lod_ties, lod_controls, lod_mip;
+# 20..23 bvh_stride, bvh_rays, bvh_boxes, bvh_triangles; 24 cube_ties.
+GRAPHICS_EDGE = [('rj_arith_image_get_lod_', [16, 17, 18, 19], 32),
+                 ('rj_arith_image_bvh_intersect_ray_', [20, 21, 22, 23], 32),
+                 ('rj_arith_v_cube', [24], 48)]
+
+
+def graphics_edge_calls(info, r, call, subset, fp_combo):
+    """The graphics_edge category of one entry (module docstring); [] for entries outside
+    GRAPHICS_EDGE, which draw nothing from r."""
+    sets, per_set = next(((s, n) for p, s, n in GRAPHICS_EDGE
+                          if info.family == 'graphics' and info.name.startswith(p)), ([], 0))
+    S = info.supported
+    full = (1 << info.exec_bits) - 1
+    mods = [b for b in info.accepted if b < 32]
+    out = []
+    for k in range(per_set * len(sets)):
+        ctrl = subset(mods) if mods and k % 3 == 2 else 0
+        fp = fp_combo() if mods and info.fields and k % 2 else 0
+        out.append(call('graphics_edge', S[k // len(sets) % len(S)], ctrl, fp,
+                        exec_=full if k % 3 else None, density=sets[k % len(sets)]))
+    return out
+
+
 # ---------------------------------------------------------------- plan
 def exec_patterns(wave):
     full = (1 << wave) - 1
@@ -464,6 +500,7 @@ def plan_entry(info, budget, seed):
                 c.append(call('dpp_control_bit', mode, dpp_descriptor(kind) | 1 << b,
                               exec_=partial() if part else full))
     cats.append(c)
+    cats.append(graphics_edge_calls(info, r, call, subset, fp_combo))
 
     plan = []
     if sum(len(c) for c in cats) <= budget:
