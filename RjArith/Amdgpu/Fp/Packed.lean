@@ -66,7 +66,8 @@ def packedBf16 (op : PackedBf16Op) (flags : BitVec 64) (exec : BitVec 32) (mode 
   if semBestEffort < flags &&& semanticsMask then throw .unsupportedSemantics
   if exec == 0 then return .unchanged d
   let selection := op == .min || op == .max
-  let saturate := !selection && flags &&& fp16Ovfl != 0
+  let g := GuestFp.ofFlags flags
+  let saturate := !selection && g.fp16Ovfl
   let flags := flags &&& ~~~(fpRoundMask ||| fpFlushInputDenormals ||| fpFlushOutputDenormals |||
     fp16Ovfl)
   let half (high : Bool) : Except RjError (Vector (BitVec 16) 32) := do
@@ -138,7 +139,7 @@ def packedF32Prologue (op : PackedF32Op) (oldCdna gfx950 : Bool) (flags mode : B
   else if semStrict ≤ flags &&& semanticsMask then throw .unsupportedSemantics
   let flags := if gfx950 then flags
     else (flags &&& ~~~semanticsMask) ||| if compatibility then semStrict else semLoose
-  let flushOutput := flags &&& fpFlushOutputDenormals != 0
+  let flushOutput := (GuestFp.ofFlags flags).flushOut
   let flags := if op == .fma then flags
     else (flags &&& ~~~fpFlushOutputDenormals) ||| if gfx950 then 0 else fpIeeeMode
   return (flags, flushOutput)

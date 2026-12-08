@@ -554,7 +554,7 @@ def halfMadGfx950Prologue (flags mode : BitVec 64) : Except RjError (BitVec 64 Ã
   let flags := resolveCompatibility flags semStrict
   validate flags (mode &&& ~~~kFma16InstructionFlags) (kFmaGuestFpFlags ||| fpDx10ClampOff)
   if reportsFpStatus flags then throw .unsupportedFpStatus
-  return (flags, isExact flags || flags &&& fpRoundMask != 0)
+  return (flags, isExact flags || (GuestFp.ofFlags flags).rounding != .nearestEven)
 
 /-- `run_gfx950` on one Wave32: the prologue, an empty EXEC changes nothing, the RDNA3 OMOD gate,
 then `separatelyRoundedMadGfx950` or `mad`.
