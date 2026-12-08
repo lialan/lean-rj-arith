@@ -75,4 +75,8 @@ import RjArith.Scalar.Pack
 import RjArith.Scalar.GuestMode
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
+import RjArith.Scalar.FpCommon
+import RjArith.Scalar.FpCompare
+import RjArith.Scalar.HalfExpLog
+import RjArith.Api.ScalarFp
 import RjArith.Api.Registry
