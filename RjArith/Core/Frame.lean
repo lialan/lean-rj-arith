@@ -339,6 +339,18 @@ theorem readStruct_struct (fill : Option (String → Nat → Nat)) (name : Strin
     readStruct fill name (some (.struct fields)) =
       .ok { operands := fields, fill := fill.map fun g k i => g s!"{name}.{k}" i } := rfl
 
+/-- A struct array the record holds completely reads back as frames of its items' fields, on a
+frame without storage outside the record (`fill` is `none`, as for `Frame.complete`). -/
+theorem structs_structs {count : Nat} (f : Frame) (name : String)
+    (items : Vector (List (String × Operand)) count)
+    (h : f.find? name = some (.structs items.toArray)) (hf : f.fill = none) :
+    f.structs name count = .ok (items.map fun fields => ({ operands := fields } : Frame)) := by
+  simp only [structs, h, hf, bind, Except.bind, pure, Except.pure]
+  simp
+  apply Vector.ext
+  intro j hj
+  simp
+
 theorem ok_map {ε α β : Type} (x : α) (f : α → β) :
     (f <$> Except.ok x : Except ε β) = Except.ok (f x) := rfl
 

@@ -381,6 +381,10 @@ layout, status outputs) and the pinned upstream sources (entry spans; each body'
 kernel and its template arguments). The loose modes of every entry must match its body (strict
 resolving: mode 0; loose-only VOP3: modes 0 and 1; GET_LOD and BVH: 0, 1 and 7); the unqualified
 gfx10 `P1`/`P2` mode-1 value is the generator's cited `MODE1_OVERRIDES`.
+
+Each mirror has a frame equation on complete frames: the VOP3 mirrors through `frame_simp`, the
+GET_LOD and BVH mirrors through `lodMirror_eq` and `bvhMirror_eq` on the complete frames
+`lodFrame` and `bvhFrame` (the BVH equation needs a node array holding every node a lane reads).
 -/
 namespace RjArith.Api
 open RjArith RjArith.Amdgpu
@@ -523,6 +527,97 @@ def lodMirror (n : Nat) (gfx10 : Bool) : Mirror := fun f => do
   lodOut exec <$>
     Amdgpu.Graphics.getLod gfx10 f.flags inst exec d (fun q => quads.getD q .zero) control
 
+/-- `l.mapM f` of an `Except` function that succeeds with `g x` on every element.
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/image_lod.cpp:46-53 @ e74d2436 -/
+theorem mapM_ok {α β : Type} {f : α → Except RjError β} (g : α → β) :
+    ∀ (l : List α), (∀ x ∈ l, f x = .ok (g x)) → l.mapM f = .ok (l.map g)
+  | [], _ => rfl
+  | x :: xs, h => by
+    simp only [List.mapM_cons, h x (by simp), mapM_ok g xs (fun y hy => h y (by simp [hy]))]
+    rfl
+
+/-- The fields of a complete `rj_arith_image_gradients` record (`readGradients_fields`).
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/image_footprint.h:13-18 @ e74d2436 -/
+def gradientsFields (g : Amdgpu.Graphics.Gradients) : List (String × Operand) :=
+  [("dx", .ofElems g.dx), ("dy", .ofElems g.dy), ("rounding", .ofElems g.rounding),
+   ("unbounded", .ofWord g.unbounded)]
+
+theorem readGradients_fields (g : Amdgpu.Graphics.Gradients) :
+    readGradients { operands := gradientsFields g } = .ok g := by
+  cases g
+  frame_simp [readGradients, gradientsFields]
+
+/-- The fields of a complete `rj_arith_image_lod_controls` record (`readLodControls_fields`).
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:21-25 @ e74d2436 -/
+def lodControlsFields (c : Amdgpu.Graphics.LodControls) : List (String × Operand) :=
+  [("extents", .ofElems c.extents), ("dimensions", .ofWord c.dimensions),
+   ("max_anisotropy", .ofWord c.maxAnisotropy), ("bias", .ofWord c.bias),
+   ("min_lod", .ofWord c.minLod), ("max_lod", .ofWord c.maxLod),
+   ("resident_min_lod", .ofWord c.residentMinLod), ("first_level", .ofWord c.firstLevel),
+   ("last_level", .ofWord c.lastLevel), ("mip_filter", .ofWord c.mipFilter),
+   ("perf_mip", .ofWord c.perfMip), ("perf_mod", .ofWord c.perfMod)]
+
+theorem readLodControls_fields (c : Amdgpu.Graphics.LodControls) :
+    readLodControls { operands := lodControlsFields c } = .ok c := by
+  cases c
+  frame_simp [readLodControls, lodControlsFields]
+
+/-- The derivative records `getLod` sees for the records `quads`: those of the quads with an active
+lane, zero records for the others (`lodOperands`).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/image_lod.cpp:46-53 @ e74d2436 -/
+def lodQuads {n : Nat} (exec : BitVec n) (quads : Vector Amdgpu.Graphics.Gradients (n / 4))
+    (q : Nat) : Amdgpu.Graphics.Gradients :=
+  if h : q < n / 4 then (if Amdgpu.Graphics.quadActive exec q then quads[q] else .zero) else .zero
+
+/-- A complete GET_LOD frame of `n` lanes: D, one derivative record per quad, the controls.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:37-50 @ e74d2436 -/
+def lodFrame {n : Nat} (flags inst : BitVec 64) (exec : BitVec n) (d : Vector (Vgpr n) 2)
+    (quads : Vector Amdgpu.Graphics.Gradients (n / 4)) (control : Amdgpu.Graphics.LodControls) :
+    Frame :=
+  .complete flags (some inst) (some exec.toNat)
+    [("d", .ofVgprs d), ("quad_inputs", .structs (quads.map gradientsFields).toArray),
+     ("controls", .struct (lodControlsFields control))]
+
+/-- On a complete frame, a GET_LOD mirror is `getLod` on the frame's operands (inactive quads'
+records read as zero, `lodQuads`). -/
+theorem lodMirror_eq (n : Nat) (gfx10 : Bool) (flags inst : BitVec 64) (exec : BitVec n)
+    (d : Vector (Vgpr n) 2) (quads : Vector Amdgpu.Graphics.Gradients (n / 4))
+    (control : Amdgpu.Graphics.LodControls) :
+    lodMirror n gfx10 (lodFrame flags inst exec d quads control) =
+      lodOut exec <$> Amdgpu.Graphics.getLod gfx10 flags inst exec d (lodQuads exec quads)
+        control := by
+  have hs := Frame.structs_structs (lodFrame flags inst exec d quads control) "quad_inputs"
+    (quads.map gradientsFields) (by simp [lodFrame, Frame.complete, Frame.find?, List.lookup]) rfl
+  have he : (lodFrame flags inst exec d quads control).exec n = .ok exec :=
+    Frame.exec_complete _ _ _ _
+  have hi : (lodFrame flags inst exec d quads control).instructionFlags = .ok inst := rfl
+  have hd : (lodFrame flags inst exec d quads control).vgprs "d" n 2 = .ok d := by
+    simp [lodFrame, Frame.vgprs, Frame.complete, Frame.find?, Frame.readVgprs_ofVgprs]
+  have hc : (lodFrame flags inst exec d quads control).struct "controls" =
+      .ok { operands := lodControlsFields control } := by
+    simp [lodFrame, Frame.struct, Frame.complete, Frame.find?, List.lookup,
+      Frame.readStruct_struct]
+  have hq : (List.finRange (n / 4)).mapM (fun q =>
+      if Amdgpu.Graphics.quadActive exec q.val then
+        readGradients ((quads.map gradientsFields).map
+          fun fields => ({ operands := fields } : Frame))[q]
+      else pure .zero) =
+      .ok ((List.finRange (n / 4)).map fun q =>
+        if Amdgpu.Graphics.quadActive exec q.val then quads[q] else .zero) := by
+    apply mapM_ok
+    intro q _
+    split
+    · simp only [Fin.getElem_fin, Vector.getElem_map]; exact readGradients_fields _
+    · rfl
+  have hf : (lodFrame flags inst exec d quads control).flags = flags := rfl
+  simp only [lodMirror, lodOperands, he, hi, hd, hs, hc, Frame.ok_bind, hq,
+    readLodControls_fields, pure_bind, hf]
+  congr 2
+  funext q
+  by_cases hq : q < n / 4
+  · simp [lodQuads, Array.getD, hq]
+  · simp [lodQuads, Array.getD, hq]
+
 /-- Decode an `rj_arith_bvh_ray` record.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:55-59 @ e74d2436 -/
 def readBvhRay (r : Frame) : Except RjError Amdgpu.Graphics.BvhRay := do
@@ -572,8 +667,19 @@ def bvhOut {n : Nat} (exec live : BitVec n) (lanes : Array (Amdgpu.Graphics.BvhR
                 free := fun i e => exec[i.val] && Amdgpu.Graphics.bvhFloatWord live[i.val]
                   (lanes.getD i.val (.zero, #[])).1 controls e }]⟩
 
+/-- A BVH call on decoded operands: `bvhIntersect` on the lanes' rays and nodes (`lanes`, from
+`bvhLanes`; live lanes are `fetch &&& exec`), then `bvhOut`.
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh.cpp:13-57 @ e74d2436 -/
+def bvhResult {n : Nat} (flags inst : BitVec 64) (exec : BitVec n) (d : Vector (Vgpr n) 4)
+    (fetch : BitVec n) (controls : Amdgpu.Graphics.BvhControls)
+    (lanes : Array (Amdgpu.Graphics.BvhRay × Array (BitVec 32))) : Except RjError MirrorOut :=
+  bvhOut exec (fetch &&& exec) lanes controls <$>
+    Amdgpu.Graphics.bvhIntersect flags inst exec d fetch (fun i => (lanes.getD i (.zero, #[])).1)
+      (fun i => let words := (lanes.getD i (.zero, #[])).2; Vector.ofFn fun k => words.getD k.val 0)
+      controls
+
 /-- The mirror of a BVH entry of `n` lanes: decode D, the node stride, the fetch mask, the
-controls and the live lanes' rays and nodes (`bvhLanes`), then `bvhIntersect`.
+controls and the live lanes' rays and nodes (`bvhLanes`), then `bvhResult`.
 Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh.cpp:13-57 @ e74d2436 -/
 def bvhMirror (n : Nat) : Mirror := fun f => do
   let exec ← f.exec n
@@ -582,12 +688,145 @@ def bvhMirror (n : Nat) : Mirror := fun f => do
   let stride ← f.word "node_stride" 32
   let fetch ← f.word "fetch_mask" n
   let controls ← readBvhControls (← f.struct "controls")
-  let live := fetch &&& exec
-  let lanes ← bvhLanes n f live stride
-  bvhOut exec live lanes controls <$>
-    Amdgpu.Graphics.bvhIntersect f.flags inst exec d fetch (fun i => (lanes.getD i (.zero, #[])).1)
-      (fun i => let words := (lanes.getD i (.zero, #[])).2; Vector.ofFn fun k => words.getD k.val 0)
-      controls
+  let lanes ← bvhLanes n f (fetch &&& exec) stride
+  bvhResult f.flags inst exec d fetch controls lanes
+
+/-- The fields of a complete `rj_arith_bvh_ray` record (`readBvhRay_fields`).
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:55-59 @ e74d2436 -/
+def bvhRayFields (r : Amdgpu.Graphics.BvhRay) : List (String × Operand) :=
+  [("origin", .ofElems r.origin), ("direction", .ofElems r.direction),
+   ("inverse", .ofElems r.inverse), ("extent", .ofWord r.extent), ("flags", .ofWord r.flags),
+   ("node_type", .ofWord r.nodeType)]
+
+theorem readBvhRay_fields (r : Amdgpu.Graphics.BvhRay) :
+    readBvhRay { operands := bvhRayFields r } = .ok r := by
+  cases r
+  frame_simp [readBvhRay, bvhRayFields]
+
+/-- The fields of a complete `rj_arith_bvh_controls` record (`readBvhControls_fields`).
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:61-63 @ e74d2436 -/
+def bvhControlsFields (c : Amdgpu.Graphics.BvhControls) : List (String × Operand) :=
+  [("grow", .ofWord c.grow), ("sort", .ofWord c.sort), ("sort_enabled", .ofWord c.sortEnabled),
+   ("barycentrics", .ofWord c.barycentrics), ("pointer_flags", .ofWord c.pointerFlags)]
+
+theorem readBvhControls_fields (c : Amdgpu.Graphics.BvhControls) :
+    readBvhControls { operands := bvhControlsFields c } = .ok c := by
+  cases c
+  frame_simp [readBvhControls, bvhControlsFields]
+
+/-- `readNodeWord` on a complete node array `nodes` (`readNodeWord_eq`; words past its end read as
+zero here, where `readNodeWord` fails).
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh_kernel.h:316-319 @ e74d2436 -/
+def nodeWord {m : Nat} (nodes : Vector (BitVec 32) m) (offset : Nat) : BitVec 32 :=
+  let elem (i : Nat) : BitVec 32 := nodes.toArray.getD i 0
+  if offset % 4 == 0 then elem (offset / 4)
+  else
+    let byte (b : Nat) : BitVec 32 := (elem (b / 4) >>> (8 * (b % 4))) &&& 0xff
+    byte offset ||| (byte (offset + 1) <<< 8) ||| (byte (offset + 2) <<< 16) |||
+      (byte (offset + 3) <<< 24)
+
+theorem readNodeWord_eq {m : Nat} (f : Frame) (nodes : Vector (BitVec 32) m) (offset : Nat)
+    (h : f.find? "nodes" = some (.ofElems nodes)) (ho : offset + 3 < 4 * m) :
+    readNodeWord f offset = .ok (nodeWord nodes offset) := by
+  have hr : ∀ i, i < m → f.elem "nodes" 32 i = .ok (nodes.toArray.getD i 0) := by
+    intro i hi
+    simp [Frame.elem, h, Frame.readElem_ofElems _ _ _ _ hi, Array.getD, hi]
+  by_cases hc : offset % 4 == 0
+  · simp (disch := omega) only [readNodeWord, nodeWord, hc, ite_true, hr]
+  · simp (disch := omega) only [readNodeWord, nodeWord, hc, Bool.false_eq_true, ite_false, hr,
+      Frame.ok_bind, pure_bind]
+    rfl
+
+theorem bvhNodeBytes_le (ray : Amdgpu.Graphics.BvhRay) :
+    Amdgpu.Graphics.bvhNodeBytes ray ≤ 128 := by
+  unfold Amdgpu.Graphics.bvhNodeBytes
+  dsimp only
+  split <;> (try split) <;> omega
+
+/-- The lanes `bvhLanes` decodes, from the rays `ray` and the node words `word` (by byte offset):
+each live lane's ray and its `bvhNodeBytes / 4` node words at byte `lane * stride`; a zero ray
+and no node for the other lanes.
+Upstream: emulation/rocjitsu/lib/arith/src/graphics/bvh_kernel.h:303-321 @ e74d2436 -/
+def bvhLaneTable (n : Nat) (live : BitVec n) (stride : BitVec 32)
+    (ray : Fin n → Amdgpu.Graphics.BvhRay) (word : Nat → BitVec 32) :
+    Array (Amdgpu.Graphics.BvhRay × Array (BitVec 32)) :=
+  ((List.finRange n).map fun i =>
+    if live[i.val] then
+      (ray i, ((List.range (Amdgpu.Graphics.bvhNodeBytes (ray i) / 4)).map fun k =>
+        word (i.val * stride.toNat + 4 * k)).toArray)
+    else (.zero, #[])).toArray
+
+/-- On a frame with complete rays and nodes, `bvhLanes` is `bvhLaneTable`, when every node a lane
+can read lies in `nodes` (`hm`: a lane reads at most 128 bytes at `lane * stride`). -/
+theorem bvhLanes_eq {m : Nat} (n : Nat) (f : Frame) (live : BitVec n) (stride : BitVec 32)
+    (rays : Vector Amdgpu.Graphics.BvhRay n) (nodes : Vector (BitVec 32) m)
+    (hr : f.find? "rays" = some (.structs (rays.map bvhRayFields).toArray)) (hf : f.fill = none)
+    (hn : f.find? "nodes" = some (.ofElems nodes)) (hm : n * stride.toNat + 128 ≤ 4 * m) :
+    bvhLanes n f live stride =
+      .ok (bvhLaneTable n live stride (fun i => rays[i]) (nodeWord nodes)) := by
+  have hs := Frame.structs_structs f "rays" (rays.map bvhRayFields) hr hf
+  unfold bvhLanes bvhLaneTable
+  rw [hs]
+  simp only [Frame.ok_bind]
+  rw [mapM_ok _ _ ?_]
+  · rfl
+  intro i _
+  split
+  · simp only [Fin.getElem_fin, Vector.getElem_map, readBvhRay_fields, Frame.ok_bind]
+    rw [mapM_ok (fun k => nodeWord nodes (i.val * stride.toNat + 4 * k)) _ ?_]
+    · rfl
+    intro k hk
+    apply readNodeWord_eq f nodes _ hn
+    have hb := bvhNodeBytes_le rays[i.val]
+    have hk' := List.mem_range.mp hk
+    have hi := Nat.mul_le_mul_right stride.toNat (Nat.succ_le_of_lt i.isLt)
+    rw [Nat.succ_mul] at hi
+    omega
+  · rfl
+
+/-- A complete BVH frame of `n` lanes: D, the node array, the node stride, the fetch mask, one
+ray per lane and the controls.
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_graphics.h:74-82 @ e74d2436 -/
+def bvhFrame {n m : Nat} (flags inst : BitVec 64) (exec : BitVec n) (d : Vector (Vgpr n) 4)
+    (nodes : Vector (BitVec 32) m) (stride : BitVec 32) (fetch : BitVec n)
+    (rays : Vector Amdgpu.Graphics.BvhRay n) (controls : Amdgpu.Graphics.BvhControls) : Frame :=
+  .complete flags (some inst) (some exec.toNat)
+    [("d", .ofVgprs d), ("nodes", .ofElems nodes), ("node_stride", .ofWord stride),
+     ("fetch_mask", .ofWord fetch), ("rays", .structs (rays.map bvhRayFields).toArray),
+     ("controls", .struct (bvhControlsFields controls))]
+
+/-- On a complete frame whose node array holds every node a lane can read (`hm`), a BVH mirror is
+`bvhResult` on the frame's operands (`bvhLaneTable` of the rays and `nodeWord nodes`). -/
+theorem bvhMirror_eq {m : Nat} (n : Nat) (flags inst : BitVec 64) (exec : BitVec n)
+    (d : Vector (Vgpr n) 4) (nodes : Vector (BitVec 32) m) (stride : BitVec 32)
+    (fetch : BitVec n) (rays : Vector Amdgpu.Graphics.BvhRay n)
+    (controls : Amdgpu.Graphics.BvhControls) (hm : n * stride.toNat + 128 ≤ 4 * m) :
+    bvhMirror n (bvhFrame flags inst exec d nodes stride fetch rays controls) =
+      bvhResult flags inst exec d fetch controls
+        (bvhLaneTable n (fetch &&& exec) stride (fun i => rays[i]) (nodeWord nodes)) := by
+  have hl := bvhLanes_eq n (bvhFrame flags inst exec d nodes stride fetch rays controls)
+    (fetch &&& exec) stride rays nodes
+    (by simp [bvhFrame, Frame.complete, Frame.find?, List.lookup]) rfl
+    (by simp [bvhFrame, Frame.complete, Frame.find?, List.lookup]) hm
+  have he : (bvhFrame flags inst exec d nodes stride fetch rays controls).exec n = .ok exec :=
+    Frame.exec_complete _ _ _ _
+  have hi : (bvhFrame flags inst exec d nodes stride fetch rays controls).instructionFlags =
+      .ok inst := rfl
+  have hd : (bvhFrame flags inst exec d nodes stride fetch rays controls).vgprs "d" n 4 =
+      .ok d := by
+    simp [bvhFrame, Frame.vgprs, Frame.complete, Frame.find?, Frame.readVgprs_ofVgprs]
+  have hst : (bvhFrame flags inst exec d nodes stride fetch rays controls).word "node_stride" 32 =
+      .ok stride := by
+    simp [bvhFrame, Frame.word, Frame.complete, Frame.find?, List.lookup, Frame.readWord_ofWord]
+  have hfe : (bvhFrame flags inst exec d nodes stride fetch rays controls).word "fetch_mask" n =
+      .ok fetch := by
+    simp [bvhFrame, Frame.word, Frame.complete, Frame.find?, List.lookup, Frame.readWord_ofWord]
+  have hc : (bvhFrame flags inst exec d nodes stride fetch rays controls).struct "controls" =
+      .ok { operands := bvhControlsFields controls } := by
+    simp [bvhFrame, Frame.struct, Frame.complete, Frame.find?, List.lookup,
+      Frame.readStruct_struct]
+  simp only [bvhMirror, he, hi, hd, hst, hfe, hc, readBvhControls_fields, hl, Frame.ok_bind]
+  rfl
 '''
 
 
@@ -666,9 +905,30 @@ def emit(name, info):
 
 def theorem(name, info):
     w, k, kind = info['wave'], info['kernel'], info['kind']
-    if kind in ('lod', 'bvh'):
-        return pack(0, 4, [f'theorem {name}_eq :', f'{name} =',
-                           ' '.join(mirror_term(name, info)) + ' := rfl']) + '\n'
+    if kind == 'lod':
+        gfx10 = lean_bool(info['gfx10'])
+        head = pack(0, 4, [f'theorem {name}_eq', '(flags inst : BitVec 64)', f'(exec : BitVec {w})',
+                           f'(d : Vector (Vgpr {w}) 2)',
+                           f'(quads : Vector Amdgpu.Graphics.Gradients ({w} / 4))',
+                           '(control : Amdgpu.Graphics.LodControls) :'])
+        return (f'{head}\n    {name} (lodFrame flags inst exec d quads control) =\n' +
+                pack(6, 8, ['lodOut exec <$>', f'{k} flags inst exec d (lodQuads exec quads)',
+                            'control :=']) +
+                f'\n  lodMirror_eq {w} {gfx10} flags inst exec d quads control\n')
+    if kind == 'bvh':
+        head = pack(0, 4, [f'theorem {name}_eq', '{m : Nat}', '(flags inst : BitVec 64)',
+                           f'(exec : BitVec {w})', f'(d : Vector (Vgpr {w}) 4)',
+                           '(nodes : Vector (BitVec 32) m)', '(stride : BitVec 32)',
+                           f'(fetch : BitVec {w})',
+                           f'(rays : Vector Amdgpu.Graphics.BvhRay {w})',
+                           '(controls : Amdgpu.Graphics.BvhControls)',
+                           f'(hm : {w} * stride.toNat + 128 ≤ 4 * m) :'])
+        return (f'{head}\n    {name}\n' +
+                '        (bvhFrame flags inst exec d nodes stride fetch rays controls) =\n' +
+                '      bvhResult flags inst exec d fetch controls\n' +
+                f'        (bvhLaneTable {w} (fetch &&& exec) stride (fun i => rays[i]) '
+                '(nodeWord nodes)) :=\n' +
+                f'  bvhMirror_eq {w} flags inst exec d nodes stride fetch rays controls hm\n')
     binders = ['(flags inst : BitVec 64)', f'(exec : BitVec {w})']
     ops = [('d', 'd'), ('a', 'a')]
     if kind == 'interpMov':
