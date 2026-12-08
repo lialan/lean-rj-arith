@@ -247,5 +247,9 @@ cli.check('mode 1 per-call', mode1('rj_arith_v_dual_add_f32_w32', 'per-call'),
 cli.check('mode 7 loose', lambda name, row: (
     row['modes']['7'].update(nan_freedom='loose') if name == 'rj_arith_v_dual_add_f32_w32'
     else None) or row, needle="rj_arith_v_dual_add_f32_w32: mode 7 nan_freedom 'loose'")
+cli.check('gfx1250 mode 7 exact, the ordinary entry loose', lambda name, row: (
+    row['modes']['7'].update(nan_freedom='none')
+    if name == 'rj_arith_v_dual_mul_dx9_zero_f32_w32_gfx1250' else None) or row,
+    needle="rj_arith_v_mul_dx9_zero_f32_w32_gfx1250 (whose mirror it runs) has 'loose'")
 
 print('test_dual_mirrors: ok')
