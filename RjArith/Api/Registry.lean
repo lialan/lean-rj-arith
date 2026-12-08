@@ -8,6 +8,10 @@ import RjArith.Api.IntegerWide
 import RjArith.Api.Register
 import RjArith.Api.ScalarInt
 import RjArith.Api.IntegerMatrix
+import RjArith.Api.MathUnary
+import RjArith.Api.CompareFp
+import RjArith.Api.CompareFpArch
+import RjArith.Api.FpMisc
 import RjArith.Api.Wmma1250
 import RjArith.Api.DotFp
 import RjArith.Api.MatrixOlder
@@ -20,6 +24,7 @@ registered is not translated.
 Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/rj_arith.h:7-21 @ e74d2436 -/
 def registry : List (String × Mirror) :=
   Integer.registry ++ IntegerBits.registry ++ CompareInt.registry ++ IntegerArith.registry ++ IntegerWide.registry ++ Register.registry ++ ScalarInt.registry ++ IntegerMatrix.registry ++ FpBinary.registry ++
+    MathUnary.registry ++ CompareFp.registry ++ CompareFpArch.registry ++ FpMisc.registry ++
     Wmma1250.registry ++ DotFp.registry ++ MatrixOlder.registry
 
 end RjArith.Api
