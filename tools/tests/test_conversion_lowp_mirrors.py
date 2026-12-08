@@ -63,19 +63,43 @@ with tempfile.TemporaryDirectory() as tmp:
     assert rc == 1 and '-  ConversionLowp.widenWave32 1 false false false .gfx950' in out, out
     assert 'differs' in out, out
 
-    # An inventory NaN freedom that disagrees with the entry's Compatibility target is an error.
+    # The inventory's NaN freedom must be the mirror's in every mode (absence means "none"), and
+    # `unknown` is accepted only as the NaN layout of a CLAMP (E5M3) entry: anything else is an
+    # error.
     sem = os.path.join(tmp, 'inventory', 'db', 'semantic_mapping.jsonl')
     with open(sem) as f:
-        lines = f.read().split('\n')
-    for i, line in enumerate(lines):
-        if '"rj_arith_v_cvt_f32_fp8_w32"' in line:
-            r = json.loads(line)
-            r['modes']['7']['nan_freedom'] = 'loose'
-            lines[i] = json.dumps(r)
-    with open(sem, 'w') as f:
-        f.write('\n'.join(lines))
-    rc, out = run('--root', tmp)
-    assert rc == 2 and 'rj_arith_v_cvt_f32_fp8_w32: inventory NaN freedom' in out, out
+        pristine = f.read()
+
+    def inventory_error(entry, mutate, message):
+        lines = pristine.split('\n')
+        hits = 0
+        for i, line in enumerate(lines):
+            if line and json.loads(line)['entry'] == entry:
+                r = json.loads(line)
+                mutate(r)
+                lines[i] = json.dumps(r)
+                hits += 1
+        assert hits == 1, entry
+        with open(sem, 'w') as f:
+            f.write('\n'.join(lines))
+        rc, out = run('--root', tmp)
+        assert rc == 2 and f'{entry}: {message}' in out, (entry, out)
+
+    def set_freedom(mode, value):
+        return lambda r: r['modes'][mode].__setitem__('nan_freedom', value)
+
+    strict, loose = 'rj_arith_v_cvt_f32_fp8_w32', 'rj_arith_v_cvt_f32_bf8_w32_gfx1250'
+    for entry, mode, value in ((strict, '7', 'loose'), (strict, '1', 'per-call'),
+                               (loose, '1', 'per-call'), (strict, '7', 'unknown'),
+                               (loose, '7', 'unknown'), (strict, '2', 'unknown'),
+                               (loose, '2', 'unknown'), (strict, '1', 'bogus'),
+                               (loose, '1', 'bogus')):
+        inventory_error(entry, set_freedom(mode, value), 'inventory NaN freedom')
+    for entry in (strict, loose):
+        inventory_error(entry, lambda r: r['modes'].pop('1'), 'inventory NaN freedom')
+    inventory_error(loose, lambda r: r['modes']['1'].pop('nan_freedom'), 'inventory NaN freedom')
+    inventory_error(strict, lambda r: r['operands']['outputs'][0]['nan_layout'].update(
+        format='unknown'), 'inventory NaN layout unknown')
 
 # An upstream definition of an unexpected shape is an error.
 with tempfile.TemporaryDirectory() as tmp:

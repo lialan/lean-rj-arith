@@ -441,6 +441,28 @@ def inventory(repo):
     return sem, eps
 
 
+# The per-mode NaN freedom the mirrors implement (`freeIn`), over every semantics mode of the
+# inventory (absence means "none", tools/build_mapping.py): entries resolving Compatibility to Loose
+# are free in modes 0, 1 and 7, the others in mode 0 only. Anything else is an error.
+STRICT_FREEDOM = {'0': 'loose', '1': 'none', '2': 'none', '3': 'none', '7': 'none'}
+LOOSE_FREEDOM = {**STRICT_FREEDOM, '1': 'loose', '7': 'loose'}
+
+
+def nan_freedoms(r):
+    """Mode -> nan_freedom of an inventory record (absent: "none"; malformed modes: None)."""
+    modes = r.get('modes')
+    if not isinstance(modes, dict):
+        return None
+    return {m: v.get('nan_freedom', 'none') if isinstance(v, dict) else None
+            for m, v in modes.items()}
+
+
+def show(freedoms):
+    if freedoms is None:
+        return 'no modes'
+    return '{' + ', '.join(f'{m}: {v}' for m, v in sorted(freedoms.items())) + '}'
+
+
 def check_inventory(name, e, sem, eps):
     """Cross-check the template reading with the inventory; returns the register counts."""
     if name not in sem or name not in eps:
@@ -460,10 +482,10 @@ def check_inventory(name, e, sem, eps):
         fail(f'{name}: wave size disagrees with the inventory')
     regs = outs[0]['write_extent'][0]
     layout = outs[0].get('nan_layout') or {}
-    loose_modes = sorted(m for m, v in r['modes'].items() if v.get('nan_freedom') == 'loose')
-    want = ['0', '1', '7'] if e['loose'] else ['0']
-    if loose_modes != want:
-        fail(f'{name}: inventory NaN freedom {loose_modes}, expected {want}')
+    got = nan_freedoms(r)
+    want = dict(LOOSE_FREEDOM if e['loose'] else STRICT_FREEDOM)
+    if got != want:
+        fail(f'{name}: inventory NaN freedom {show(got)}, expected {show(want)}')
     e['regs'] = regs
     e['ins'] = ins
     e['layout'] = layout.get('format')
