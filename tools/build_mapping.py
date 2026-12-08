@@ -34,8 +34,14 @@ together with a rule):
                   not 0), unsupported/crash masks when non-zero; other modes unknown.
   exec            semantics "masked" when the declaration has exec_mask, else "ignores EXEC", citing
                   rj_arith_common.h; details "unknown".
-  write_order     header-contract sentences that state an output write order (WRITE_ORDER), with
-                  file:line, applicable to the entry by the contract rule below; else "unknown".
+  write_order     header sentences that state an output write order (WRITE_ORDER), with
+                  file:line (TextIndex.write_order): those of the entry's contract that apply to it
+                  by the contract rule below; else those of the entry a `same ... contract as
+                  rj_arith_X` sentence names; else, for a spelling note (SPELLING), those of the
+                  declaration above the note; else, for an entry with two or more outputs, those of
+                  the nearest section block above it (a comment block followed by a blank line and
+                  another comment block). A sentence naming an output the entry lacks (OUTPUT_WORDS)
+                  is dropped. Else "unknown".
   modes[m]        the semantic modes 0, 1, 2, 3, 7: support (entry_probe.mode_support), any_success
                   (some M8 input set returns rc 0), data_dependent_rc, qualification (below);
                   for modes with any_success the M5b host FP ops (from the M5 fp_ops of the
@@ -518,6 +524,12 @@ WRITE_ORDER = re.compile(
     r"last store wins|later writes win|writes D\[0\] before D\[1\]|then D1, then carry are "
     r"written|writes low then high|high word (?:is written last|wins)|D\[?1\]? wins|"
     r"condition is written after", re.I)
+# A contract sentence that hands the entry another entry's contract, a contract block that only
+# respells the declarations above it, and the output words of write-order sentences (an entry
+# without that output parameter takes no such sentence).
+SAME_CONTRACT = re.compile(r"\bsame\b[^.;]*?\bcontract as (rj_arith_\w+)", re.I)
+SPELLING = re.compile(r"\bspellings?\b", re.I)
+OUTPUT_WORDS = {'carry': re.compile(r"\bcarry\b", re.I), 'scc': re.compile(r"\bSCC\b")}
 FORM_TYPE = {'FP8': 'fp8', 'BF8': 'bf8', 'FP6': 'fp6', 'BF6': 'bf6', 'FP4': 'fp4', 'FP16': 'f16',
              'F16': 'f16', 'BF16': 'bf16', 'FP32': 'f32', 'F32': 'f32', 'FP64': 'f64', 'F64': 'f64',
              'XF32': 'xf32', 'E8M0': 'e8m0', 'I8': 'i8', 'U8': 'u8', 'I16': 'i16', 'U16': 'u16',
@@ -711,6 +723,23 @@ def header_blocks(rj):
             else:
                 i += 1
         out[name] = blocks
+    return out
+
+
+def section_blocks(rj):
+    """header name -> [(first line, last line, pieces)] of the section blocks: comment blocks
+    followed by a blank line and then another comment block (a preamble, not a contract)."""
+    hdir = os.path.join(rj, 'lib/arith/include/rj_arith/detail')
+    out = {}
+    for name, blocks in header_blocks(rj).items():
+        lines = read_lines(os.path.join(hdir, name))
+        out[name] = []
+        for first, last, pieces in blocks:
+            k = last
+            while k < len(lines) and not lines[k].strip():
+                k += 1
+            if k > last and k < len(lines) and lines[k].strip().startswith('//'):
+                out[name].append((first, last, pieces))
     return out
 
 
@@ -972,6 +1001,52 @@ class TextIndex:
                 forms[(p.at_file, p.starts[0][1])].add((r['mnemonic'], r['arch_suffix']))
         self.multi = {e: isinstance(p, Passage) and len(forms[(p.at_file, p.starts[0][1])]) > 1
                       for e, p in self.passage.items()}
+        self.sections = section_blocks(rj)
+        self.recs = {r['entry']: r for r in entries}
+        self.by_header = collections.defaultdict(list)
+        for r in entries:
+            self.by_header[r['header']].append((int(r['declared_at'].rsplit(':', 1)[1]), r))
+        self.orders = {}
+
+    def write_order(self, rec, seen=()):
+        """The write-order statements of an entry (see `write_order` in the module docstring)."""
+        e = rec['entry']
+        if e in self.orders:
+            return self.orders[e]
+        names = {n for _, n, _ in rec['params']}
+        outputs = sum(1 for _, _, role in rec['params'] if role in ('vgpr_out', 'scalar_out'))
+
+        def fits(sentence):
+            return all(n in names or not word.search(sentence) for n, word in OUTPUT_WORDS.items())
+        stem = re.sub(r'_w(?:32|64)(?=_|$)', '', e[len('rj_arith_'):])
+        passage, order, refs = self.passage[e], [], []
+        if isinstance(passage, Passage):
+            for at, sentence in passage.sentences():
+                if WRITE_ORDER.search(sentence) and fits(sentence) and \
+                        self.contract_applies(rec, stem, sentence)[0]:
+                    order.append({'at': at, 'quote': sentence})
+                refs += [m.group(1) for m in SAME_CONTRACT.finditer(sentence)]
+        decl = int(rec['declared_at'].rsplit(':', 1)[1])
+        top = passage.starts[0][1] if isinstance(passage, Passage) else decl
+        if not order and refs:
+            order = [x for ref in refs if ref in self.recs and ref not in seen + (e,)
+                     for x in self.write_order(self.recs[ref], seen + (e,)) or []
+                     if fits(x['quote'])]
+        elif not order and isinstance(passage, Passage) and SPELLING.search(passage.text):
+            above = [r for line, r in self.by_header[rec['header']] if line < top]
+            if above:
+                prev = max(above, key=lambda r: int(r['declared_at'].rsplit(':', 1)[1]))
+                order = [x for x in self.write_order(prev, seen + (e,)) or [] if fits(x['quote'])]
+        if not order and outputs >= 2:
+            blocks = [b for b in self.sections.get(rec['header'], []) if b[1] < top]
+            if blocks:
+                first, _, pieces = blocks[-1]
+                section = Passage(f'{ARITH_REL}/include/rj_arith/detail/{rec["header"]}', first,
+                                  pieces)
+                order = [{'at': at, 'quote': sentence} for at, sentence in section.sentences()
+                         if WRITE_ORDER.search(sentence) and fits(sentence)]
+        self.orders[e] = order
+        return order
 
     def sentence_at(self, header, phrase):
         """file:line of the header comment line on which phrase starts."""
@@ -1007,7 +1082,7 @@ class TextIndex:
     def qualify(self, rec):
         """Entry-level text tier: {'tier', 'evidence', 'ambiguous'?, 'status_tier',
         'status_evidence_at', 'contract'?} and the write-order statements."""
-        suffix, hits, order = rec['arch_suffix'], [], []
+        suffix, hits = rec['arch_suffix'], []
         stem = re.sub(r'_w(?:32|64)(?=_|$)', '', rec['entry'][len('rj_arith_'):])
         passage = self.passage[rec['entry']]
         if passage == 'mismatch':
@@ -1015,8 +1090,6 @@ class TextIndex:
                     'contract': 'not located in header'}, 'unknown'
         if passage:
             for at, sentence in passage.sentences():
-                if WRITE_ORDER.search(sentence) and self.contract_applies(rec, stem, sentence)[0]:
-                    order.append({'at': at, 'quote': sentence})
                 for clause in split_clauses(sentence):
                     info = clause_info(clause)
                     if not (info['tier'] or info['feature']):
@@ -1093,7 +1166,7 @@ class TextIndex:
             out['status_evidence_at'] = sorted({x['at'] for x in status})
             if amb:
                 out['status_evidence'] = [{k: v for k, v in x.items() if k != 'tier'} for x in status]
-        return out, order or 'unknown'
+        return out, self.write_order(rec) or 'unknown'
 
 
 # ---------------------------------------------------------------- per-mode facts

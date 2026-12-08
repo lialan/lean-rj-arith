@@ -77,6 +77,28 @@ assert b['verification']['exhaustive_bits'] == 96 and not b['verification']['exh
 
 # rj_arith_integer.h: "The scalar output must always be writable and is written after VGPR D".
 assert any('written after VGPR D' in x['quote'] for x in mapping['rj_arith_v_add_co_u32_w32']['write_order'])
+
+
+def order_at(e):
+    wo = mapping[e]['write_order']
+    return 'unknown' if wo == 'unknown' else [x['at'].rsplit('/', 1)[1] for x in wo]
+
+
+# Section blocks: SCC after d (rj_arith_scalar.h:21, :670, :771, :913), for entries with d and SCC;
+# a one-output entry under the same block takes none.
+assert order_at('rj_arith_s_add_u32') == ['rj_arith_scalar.h:913'], order_at('rj_arith_s_add_u32')
+assert order_at('rj_arith_s_and_b64') == ['rj_arith_scalar.h:771']
+assert order_at('rj_arith_s_bcnt1_i32_b64') == ['rj_arith_scalar.h:670']
+assert order_at('rj_arith_s_wqm_b32') == ['rj_arith_scalar.h:21']
+assert order_at('rj_arith_s_mul_i32') == 'unknown'
+# A spelling note takes the order of the declaration above it (rj_arith_scalar.h:174 -> :100).
+assert order_at('rj_arith_s_andn2_wrexec_b64') == ['rj_arith_scalar.h:100']
+# `Same ... contract as rj_arith_v_mad_co_u64_u32_w32` (rj_arith_integer.h:85-86 -> :72).
+assert order_at('rj_arith_v_mad_u64_u32_w32') == ['rj_arith_integer.h:72']
+assert order_at('rj_arith_v_mad_i64_i32_w32') == ['rj_arith_integer.h:72']
+# A carry sentence (rj_arith_integer.h:585) skips the Wave64 MAD forms without a carry output.
+assert order_at('rj_arith_v_mad_u32_u16_w64') == 'unknown'
+assert order_at('rj_arith_v_mad_co_u64_u32_w64') == ['rj_arith_integer.h:585']
 # rj_arith_common.h:93: WMMA/SWMMAC/scalar entries ignore EXEC and omit exec_mask.
 assert mapping['rj_arith_v_wmma_f32_16x16x32_f16_w32']['exec']['semantics'] == 'ignores EXEC'
 
