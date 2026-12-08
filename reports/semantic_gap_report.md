@@ -108,7 +108,7 @@ A G4 row is covered when its (entry, mode) is NaN-free for its calls: `nan_freed
 | Mode | G4 observed covered | G4 observed open | G4 candidate covered | G4 candidate open |
 |---|---|---|---|---|
 | 0 | 107 / 107 (100.0%) | 0 / 107 (0.0%) | 1,321 / 1,321 (100.0%) | 0 / 1,321 (0.0%) |
-| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 425 / 1,143 (37.2%) | 718 / 1,143 (62.8%) |
+| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 419 / 1,143 (36.7%) | 724 / 1,143 (63.3%) |
 | 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) |
 | 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) |
 | 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 307 / 1,180 (26.0%) | 873 / 1,180 (74.0%) |
@@ -119,7 +119,7 @@ Host FP arithmetic on paths whose NaN bits are constrained: each open row needs 
 
 | Mode | Open rows | nan-observed by nan_freedom | nan-candidate by nan_freedom |
 |---|---|---|---|
-| 1 | 718 | - | per-call 43, none 650, unknown 25 |
+| 1 | 724 | - | per-call 49, none 650, unknown 25 |
 | 2 | 674 | - | none 674 |
 | 3 | 248 | - | none 248 |
 | 7 | 875 | none 2 | none 784, unknown 89 |

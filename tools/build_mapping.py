@@ -221,12 +221,15 @@ compat_resolution):
   mode 0     loose (SPEC 3: "mode 0").
   modes 2, 3 none (SPEC 3: bit-exact paths).
   mode 1     (SPEC 3: "mode 1 when strict semantics would reject that call (best-effort
-             fallback)".) Mode 1 never succeeds: none. Mode 2 succeeds on no input set: loose
+             fallback)".) Mode 1 never succeeds: none. Mode 2 succeeds on no input set: per-call
+             (strict-fallback, below) when a function of the mode-1 closure holds a best-effort
+             fallback (its guard holds for every probed call but not for other controls, e.g.
+             gfx950 V_MAD_MIX_F32 outside IEEE mode, mixed_mad.cpp:179-190); else loose
              (strict-rejects) when the mode-1 closure equals the mode-0 closure, i.e. the fallback
              executes the loose model's code; else none (exact-closure, the exact resolver sites
              as evidence) when mode 7 is exact by code (M4 static strict or strict+status, or
              helper-strict: only exact literals at the resolver sites of the mode-7 closure), the
-             mode-1 closure equals the mode-7 closure, holds no best-effort fallback, and mode 1
+             mode-1 closure equals the mode-7 closure and mode 1
              gives mode 7's rc and outputs on every input set (best effort runs the exact path
              that strict refuses to promise, e.g. the integer model of gfx1250 V_ADD_F32 or
              gfx908 FP16 RCP, half_unary.cpp:409-414); else unknown (closure-differs: best-effort
@@ -1224,10 +1227,12 @@ def nan_freedom_mode1(db, src, e):
         return 'none', None, None, None
     if not success(db, e, 2):
         c1 = dyn_functions(db, e, 1)
+        sites = src.fallback_sites(c1)
+        if sites:
+            return 'per-call', 'strict-fallback', None, sites
         if c1 == dyn_functions(db, e, 0):
             return 'loose', 'strict-rejects', None, None
-        if success(db, e, 7) and c1 == dyn_functions(db, e, 7) and same_outputs(db, e, 1, 7) \
-                and not src.fallback_sites(c1):
+        if success(db, e, 7) and c1 == dyn_functions(db, e, 7) and same_outputs(db, e, 1, 7):
             sites = exact_mode7_sites(db, src, e)
             if sites:
                 return 'none', 'exact-closure', None, sites

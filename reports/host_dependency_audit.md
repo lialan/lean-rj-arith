@@ -98,7 +98,7 @@ A call is NaN-free when it executes the loose model; its written floating-point 
 | Mode | loose | per-call | none | unknown |
 |---|---|---|---|---|
 | 0 | 4,064 / 4,064 (100.0%) | - | - | - |
-| 1 | 675 / 4,064 (16.6%) | 151 / 4,064 (3.7%) | 3,207 / 4,064 (78.9%) | 31 / 4,064 (0.8%) |
+| 1 | 669 / 4,064 (16.5%) | 157 / 4,064 (3.9%) | 3,207 / 4,064 (78.9%) | 31 / 4,064 (0.8%) |
 | 2 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 3 | - | - | 4,064 / 4,064 (100.0%) | - |
 | 7 | 512 / 4,064 (12.6%) | - | 3,447 / 4,064 (84.8%) | 105 / 4,064 (2.6%) |
@@ -107,11 +107,11 @@ Rules behind the written mode-1 and mode-7 values (none is written only with a r
 
 | Mode | nan_freedom | Rule | Entries |
 |---|---|---|---|
-| 1 | loose | `strict-rejects` | 675 / 4,064 (16.6%) |
+| 1 | loose | `strict-rejects` | 669 / 4,064 (16.5%) |
 | 1 | none | `exact-closure` | 56 / 4,064 (1.4%) |
 | 1 | per-call | `strict-controls` | 103 / 4,064 (2.5%) |
 | 1 | per-call | `strict-data` | 8 / 4,064 (0.2%) |
-| 1 | per-call | `strict-fallback` | 40 / 4,064 (1.0%) |
+| 1 | per-call | `strict-fallback` | 46 / 4,064 (1.1%) |
 | 1 | unknown | `closure-differs` | 31 / 4,064 (0.8%) |
 | 7 | loose | `probe-loose` | 64 / 4,064 (1.6%) |
 | 7 | loose | `static-best-effort` | 22 / 4,064 (0.5%) |
@@ -159,7 +159,7 @@ SPEC 3 "Effect on gaps": a G4 row is covered when its (entry, mode) is loose, or
 | Mode | G4 observed covered | G4 observed open | G4 candidate covered | G4 candidate open |
 |---|---|---|---|---|
 | 0 | 107 / 107 (100.0%) | 0 / 107 (0.0%) | 1,321 / 1,321 (100.0%) | 0 / 1,321 (0.0%) |
-| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 425 / 1,143 (37.2%) | 718 / 1,143 (62.8%) |
+| 1 | 73 / 73 (100.0%) | 0 / 73 (0.0%) | 419 / 1,143 (36.7%) | 724 / 1,143 (63.3%) |
 | 2 | - | - | 0 / 674 (0.0%) | 674 / 674 (100.0%) |
 | 3 | - | - | 0 / 248 (0.0%) | 248 / 248 (100.0%) |
 | 7 | 59 / 61 (96.7%) | 2 / 61 (3.3%) | 307 / 1,180 (26.0%) | 873 / 1,180 (74.0%) |

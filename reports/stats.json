@@ -3316,13 +3316,13 @@
   {
    "name": "host_dependency_audit:free.m1.loose",
    "report": "host_dependency_audit",
-   "numerator": 675,
+   "numerator": 669,
    "denominator": 4064
   },
   {
    "name": "host_dependency_audit:free.m1.per-call",
    "report": "host_dependency_audit",
-   "numerator": 151,
+   "numerator": 157,
    "denominator": 4064
   },
   {
@@ -3370,7 +3370,7 @@
   {
    "name": "host_dependency_audit:free.rule.m1.loose.strict-rejects",
    "report": "host_dependency_audit",
-   "numerator": 675,
+   "numerator": 669,
    "denominator": 4064
   },
   {
@@ -3394,7 +3394,7 @@
   {
    "name": "host_dependency_audit:free.rule.m1.per-call.strict-fallback",
    "report": "host_dependency_audit",
-   "numerator": 40,
+   "numerator": 46,
    "denominator": 4064
   },
   {
@@ -3580,13 +3580,13 @@
   {
    "name": "host_dependency_audit:g4.m1.candidate.covered",
    "report": "host_dependency_audit",
-   "numerator": 425,
+   "numerator": 419,
    "denominator": 1143
   },
   {
    "name": "host_dependency_audit:g4.m1.candidate.open",
    "report": "host_dependency_audit",
-   "numerator": 718,
+   "numerator": 724,
    "denominator": 1143
   },
   {
@@ -4888,13 +4888,13 @@
   {
    "name": "semantic_gap_report:G4.free.m1.candidate.covered",
    "report": "semantic_gap_report",
-   "numerator": 425,
+   "numerator": 419,
    "denominator": 1143
   },
   {
    "name": "semantic_gap_report:G4.free.m1.candidate.open",
    "report": "semantic_gap_report",
-   "numerator": 718,
+   "numerator": 724,
    "denominator": 1143
   },
   {

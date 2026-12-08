@@ -267,6 +267,12 @@ for e in ('rj_arith_v_rcp_f64_w32_gfx950', 'rj_arith_v_sqrt_f64_w64_gfx950'):
         ['src/fp/fp64.cpp:1608', 'src/fp/fp64.cpp:1611'], e
 # The unsuffixed (gfx11) entry it calls has no fallback: mode 1 stays bit-exact.
 assert free('rj_arith_v_rcp_f64_w32', 1) == 'none'
+# mixed_mad.cpp:179-190: gfx950 V_MAD_MIX_F32 rejects strict outside IEEE mode (every probed call)
+# and runs the MAD entry loose in best effort; in IEEE mode best effort runs the exact FMA entry.
+m1 = mapping['rj_arith_v_mad_mix_f32_w32_gfx950']['modes']['1']
+assert (m1['nan_freedom'], m1['nan_freedom_rule']) == ('per-call', 'strict-fallback'), m1
+assert [x['at'].split('arith/')[1] for x in m1['nan_freedom_evidence']] == \
+    ['src/fp/mixed_mad.cpp:186', 'src/fp/mixed_mad.cpp:189']
 # div_fixup.cpp:246: the Wave64 CDNA FP16 DIV_FIXUP resolves Compatibility only to decide status
 # reporting, so it is as loose in mode 7 as its Wave32 half.
 for e in ('rj_arith_v_div_fixup_legacy_f16_w32', 'rj_arith_v_div_fixup_legacy_f16_w64',
