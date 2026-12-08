@@ -2,9 +2,11 @@
 """Test of tools/gen/dual_mirrors.py: the committed RjArith/Api/Dual.lean is exactly what the
 generator produces (--check); --check reports a difference and a write restores the file; and
 the generator fails closed (exit 2) when the inventory disagrees with the upstream definitions
-or is malformed, when an ordinary entry point has no mirror, and when an upstream body leaves the shapes it
-translates (an unknown modifier mask, a changed forwarding prologue, a changed inline body, a
-changed `execute` template, an operand that is not passed on).
+or is malformed, when an ordinary entry point has no mirror, when DEFERRED names an unknown entry
+or one whose target has landed, and when an upstream body leaves the shapes it translates (an
+unknown modifier mask, a changed RDNA or gfx1150 prologue, a probe that differs from the forward,
+a changed inline body, a changed `execute` template, an operand that is not passed on, an alias
+of another operand role, a wrong argument count).
 
 Needs RJ (emulation/rocjitsu of the pinned rocm-systems checkout).
 Usage: test_dual_mirrors.py   (from anywhere)
@@ -131,6 +133,31 @@ with tempfile.TemporaryDirectory() as tmp:
     edited('entry_points.jsonl', 'rj_arith_v_bitop3_b32_w32',
            lambda r: r.update(params=r['params'][:2]), 'malformed inventory: IndexError',
            'a parameter list without controls')
+    # An inventory definition line that is not the upstream one.
+    edited('semantic_mapping.jsonl', 'rj_arith_v_dual_bitop2_b32_w32',
+           lambda r: r.update(defined_at=r['defined_at'].rsplit(':', 1)[0] + ':1'),
+           'rj_arith_v_dual_bitop2_b32_w32: inventory defined_at', 'a defined_at mismatch')
+
+    def deferring(line, message, what):
+        """Run --check with a copy of the generator whose DEFERRED also holds `line`."""
+        text = open(TOOL).read()
+        if 'DEFERRED = {\n' not in text:
+            fail('the generator has no DEFERRED = { line')
+        copy = os.path.join(tmp, 'dual_mirrors_deferred.py')
+        with open(copy, 'w') as f:
+            f.write(text.replace('DEFERRED = {\n', 'DEFERRED = {\n' + line + '\n', 1))
+        p = subprocess.run([sys.executable, '-I', copy, RJ, '--check', '--root', root],
+                           capture_output=True, text=True)
+        expect(p.returncode == 2 and message in p.stdout + p.stderr, what, p.stdout + p.stderr)
+
+    # DEFERRED may name only existing entries, and only entries whose target has no mirror yet.
+    deferring("    'rj_arith_v_dual_nonexistent_w32': 'b0-test',",
+              "DEFERRED names entries that do not exist: ['rj_arith_v_dual_nonexistent_w32']",
+              'an unknown name in DEFERRED')
+    deferring("    'rj_arith_v_dual_add_f32_w32': 'b0-test',",
+              'DEFERRED entries whose target now has a mirror (remove them from DEFERRED): '
+              'rj_arith_v_dual_add_f32_w32 (rj_arith_v_add_f32_w32 in RjArith.Api.',
+              'a deferred entry whose target has landed')
 
     # Upstream bodies outside the translated shapes are input errors.
     rj = os.path.join(tmp, 'rocjitsu')
@@ -150,9 +177,11 @@ with tempfile.TemporaryDirectory() as tmp:
 
     mutated('dual_gfx1250.cpp',
             'execute<rj_arith_v_add_f32_w32_gfx12>(flags, exec_mask, instruction_flags,\n'
-            '                                               RJ_ARITH_ALU_NEG_A | RJ_ARITH_ALU_NEG_B,',
+            '                                               '
+            'RJ_ARITH_ALU_NEG_A | RJ_ARITH_ALU_NEG_B,',
             'execute<rj_arith_v_add_f32_w32_gfx12>(flags, exec_mask, instruction_flags,\n'
-            '                                               RJ_ARITH_ALU_NEG_A | RJ_ARITH_ALU_ABS_A,',
+            '                                               '
+            'RJ_ARITH_ALU_NEG_A | RJ_ARITH_ALU_ABS_A,',
             'unknown modifier mask', 'an unknown modifier mask')
     mutated('dual.cpp', 'int error = rj_arith_v_add_f32_w32(flags, 0, 0, d, a, b, trapsts);',
             'int error = rj_arith_v_sub_f32_w32(flags, 0, 0, d, a, b, trapsts);',
@@ -164,8 +193,34 @@ with tempfile.TemporaryDirectory() as tmp:
     mutated('dual_gfx1250.cpp', 'return error ? error : RJ_ARITH_ERROR_INVALID_FLAGS;',
             'return error;', 'the execute template changed', 'a changed execute template')
     mutated('dual_gfx1150.cpp',
-            'return rj_arith_v_fma_f32_w32_gfx1150(flags, exec_mask, 0, d, a, b, &source, trapsts);',
+            'return rj_arith_v_fma_f32_w32_gfx1150(flags, exec_mask, 0, d, a, b, &source, '
+            'trapsts);',
             'return rj_arith_v_fma_f32_w32_gfx1150(flags, exec_mask, 0, d, a, b, b, trapsts);',
             "operands ['literal'] are not passed", 'an operand that is not passed on')
+    mutated('dual.cpp', 'int error = rj_arith_v_fmac_f32_w32(flags, 0, 0, d, a, b, trapsts);',
+            'int error = rj_arith_v_fmac_f32_w32(flags, 0, 0, d, b, a, trapsts);',
+            'rj_arith_v_dual_fmac_f32_w32: not the dual.cpp forwarding shape',
+            'a probe with other arguments than the forward')
+    mutated('dual_gfx1150.cpp',
+            'if (instruction_flags) {\n    return RJ_ARITH_ERROR_INVALID_FLAGS;\n  }\n'
+            '  return rj_arith_v_add_f32_w32_gfx1150(',
+            'if (instruction_flags & 1) {\n    return RJ_ARITH_ERROR_INVALID_FLAGS;\n  }\n'
+            '  return rj_arith_v_add_f32_w32_gfx1150(',
+            'rj_arith_v_dual_add_f32_w32_gfx1150: not the dual_gfx1150.cpp forwarding shape',
+            'a changed gfx1150 prologue')
+    mutated('dual_gfx1150.cpp', 'value = literal;', 'value = literal + 1;',
+            'rj_arith_v_dual_fmaak_f32_w32_gfx1150: not the dual_gfx1150.cpp forwarding shape',
+            'a changed gfx1150 literal staging')
+    mutated('dual_gfx1150.cpp',
+            'return rj_arith_v_fma_f32_w32_gfx1150(flags, exec_mask, 0, d, a, b, d, trapsts);',
+            'return rj_arith_v_fma_f32_w32_gfx1150(flags, exec_mask, 0, d, a, b, trapsts, '
+            'trapsts);',
+            'rj_arith_v_dual_fmac_f32_w32_gfx1150: trapsts (status_out) cannot be c (vgpr_in) of '
+            'rj_arith_v_fma_f32_w32_gfx1150', 'an alias of another operand role')
+    mutated('dual_gfx1250.cpp',
+            'execute<rj_arith_v_max_i32_w32>(flags, exec_mask, instruction_flags, 0, d, a, b);',
+            'execute<rj_arith_v_max_i32_w32>(flags, exec_mask, instruction_flags, 0, d, a);',
+            'rj_arith_v_dual_max_i32_w32: 2 arguments for the 3 operands of rj_arith_v_max_i32_w32',
+            'a forwarded call with too few arguments')
 
 print('test_dual_mirrors: ok')
