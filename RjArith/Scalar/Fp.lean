@@ -62,6 +62,14 @@ operand, give `fusedValue`; otherwise the host `float` operation (FP16 widened b
 arithmetic under FLUSH_OUTPUT_DENORMALS a zero-exponent result keeps its sign, and a MUL whose
 exact product of finite operands has a magnitude below `belowFlushThreshold` flushes too.
 Returns `d` (FP16 zero-extended).
+
+Binary-observed NaN rule (docs/SPEC.md §10 G4): `x + y` and `x * y` compile to an SSE
+`addss`/`mulss` whose first source is `y` in the FP16 instantiations (`addss %xmm0,%xmm1`) and `x`
+in the FP32 ones (`addss %xmm1,%xmm0`), so with two NaN operands FP16 ADD and MUL return the
+quieted NaN of B: `s_add_f16(0x7e01, 0xfe02)` and `s_mul_f16(0x7e01, 0xfe02)` give `0xfe02` in
+mode 0, as do the gfx1150 forms in mode 0 and the gfx1250 forms in modes 0 and 7 (oracle build
+`build-e74d2436`, every pair of quiet and signaling NaNs). The model swaps the operands of the
+commutative FP16 ADD and MUL (`Host.addF32 y x`, `Host.mulF32 y x`); SUB and FP32 keep `x` first.
 Upstream: emulation/rocjitsu/lib/arith/src/scalar/scalar_fp.cpp:48-136 @ e74d2436 -/
 def runG (op : Op) (half gfx1150 : Bool) (flags : BitVec 64) (g : GuestFp) (inst : BitVec 64)
     (a b : BitVec 32) : Except RjError (BitVec 32) := do
@@ -79,9 +87,9 @@ def runG (op : Op) (half gfx1150 : Bool) (flags : BitVec 64) (g : GuestFp) (inst
   let x := if half then wordF16ToF32 a else a
   let y := if half then wordF16ToF32 b else b
   let value := match op with
-    | .add => Host.addF32 x y
+    | .add => if half then Host.addF32 y x else Host.addF32 x y
     | .sub => Host.subF32 x y
-    | .mul => Host.mulF32 x y
+    | .mul => if half then Host.mulF32 y x else Host.mulF32 x y
     | .minNum => if gfx1150 then Amdgpu.Fp.minmaxLegacy false true x y g.ieee
         else Amdgpu.Fp.minmax false false x y
     | .maxNum => if gfx1150 then Amdgpu.Fp.minmaxLegacy true true x y g.ieee
