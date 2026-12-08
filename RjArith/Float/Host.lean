@@ -136,6 +136,25 @@ def fma (f : Format) (x y z : BitVec f.width) : BitVec f.width :=
         | some a, some b, some c => roundRne f (Exact.fma .nearestEven a b c)
         | _, _, _ => defaultNaN f
 
+/-- `ldexpf(x, e)`/`ldexp(x, e)` (`__builtin_ldexpf`/`__builtin_ldexp`, glibc `scalbnf`/`scalbn`
+on the oracle host): a NaN gives its quiet copy (glibc returns `x + x`), infinities and zeros are
+unchanged, and a finite `x` gives `x * 2^e` correctly rounded to nearest even with gradual
+underflow and overflow to infinity. `e` is clamped to `±4 * (bias + manBits)`: beyond that every
+nonzero finite `x` already overflows or rounds to zero, so the clamp changes no result and keeps
+the arithmetic small. Checked on the oracle host by `oracle/host_ieee` (`ldexp32`, `ldexp64`).
+Upstream: emulation/rocjitsu/lib/arith/src/common/math.h:11-13 @ e74d2436 -/
+def ldexp (f : Format) (x : BitVec f.width) (e : Int) : BitVec f.width :=
+  match (sse f).select [x] with
+  | some r => r
+  | none =>
+    match f.decode x with
+    | .finite a =>
+      if a.sig = 0 then x
+      else
+        let bound : Int := 4 * (f.bias + f.manBits : Nat)
+        roundRne f (a.scale (max (-bound) (min bound e)))
+    | _ => x
+
 /-- Format conversion (`float` ↔ `double`, `cvtss2sd`/`cvtsd2ss`): values rounded to nearest
 even; NaNs quieted, keeping the sign and the payload's top bits. -/
 def convert (src dst : Format) (x : BitVec src.width) : BitVec dst.width :=
@@ -219,6 +238,26 @@ theorem nan_examples :
     fma .f32 0x00000000 0x7f800000 0x7fc00009 = 0x7fc00009 ∧
     fma .f32 0x00000000 0x7f800000 0x3f800000 = 0xffc00000 ∧
     fma .f32 0x3f800000 0x3f800000 0x7f800009 = 0x7fc00009 := by
+  decide +kernel
+
+/-- `ldexp`: exact scaling, subnormal results rounded once (ties to even), overflow, zeros and
+infinities unchanged, NaNs quieted, exponents far outside the range. -/
+theorem ldexp_examples :
+    ldexp .f32 0x3f800000 1 = 0x40000000 ∧
+    ldexp .f32 0x00000001 149 = 0x3f800000 ∧
+    ldexp .f32 0x3fc00000 (-149) = 0x00000002 ∧
+    ldexp .f32 0x3fc00000 (-150) = 0x00000001 ∧
+    ldexp .f32 0x3f800000 (-150) = 0x00000000 ∧
+    ldexp .f32 0xbf800000 (-150) = 0x80000000 ∧
+    ldexp .f32 0x7f7fffff 1 = 0x7f800000 ∧
+    ldexp .f32 0x80000000 100 = 0x80000000 ∧
+    ldexp .f32 0xff800000 (-100) = 0xff800000 ∧
+    ldexp .f32 0x7f800001 3 = 0x7fc00001 ∧
+    ldexp .f32 0x00000001 2147483647 = 0x7f800000 ∧
+    ldexp .f32 0x7f7fffff (-2147483648) = 0x00000000 ∧
+    ldexp .f64 0x3ff0000000000000 (-1074) = 0x0000000000000001 ∧
+    ldexp .f64 0x3ff0000000000000 (-1075) = 0x0000000000000000 ∧
+    ldexp .f64 0xfff0000000000001 0 = 0xfff8000000000001 := by
   decide +kernel
 
 theorem convert_examples :
