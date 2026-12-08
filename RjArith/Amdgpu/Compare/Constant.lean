@@ -75,4 +75,46 @@ def constantEntryWave64 (value : Bool) (w : Width) (floating : Bool) (flags mode
   let flags ← resolveAndValidate flags semStrict
   constantCompareWave64 value w floating flags mode exec
 
+/-! ## Lemmas -/
+
+/-- DPP16 filtering never adds lanes to EXEC. -/
+theorem dpp16FilterExec_le (mode : BitVec 64) (exec : BitVec 32) (h : Nat) :
+    dpp16FilterExec mode exec h &&& ~~~exec = 0 :=
+  Dpp.dpp16Source_exec_le ..
+
+/-- `V_CMPX_{F,T}`, Wave32: the replacement EXEC is a subset of EXEC. -/
+theorem constantCompareWave32_le_exec (value : Bool) (w : Width) (floating : Bool)
+    (flags mode : BitVec 64) (exec r : BitVec 32)
+    (h : constantCompareWave32 value w floating flags mode exec = .ok r) : r &&& ~~~exec = 0 := by
+  unfold constantCompareWave32 at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  split at h
+  · cases h
+    simp
+  split at h
+  · cases h
+    exact dpp16FilterExec_le ..
+  · cases h
+    simp
+
+/-- `V_CMPX_{F,T}`, Wave64: the replacement EXEC is a subset of EXEC. -/
+theorem constantCompareWave64_le_exec (value : Bool) (w : Width) (floating : Bool)
+    (flags mode exec r : BitVec 64)
+    (h : constantCompareWave64 value w floating flags mode exec = .ok r) : r &&& ~~~exec = 0 := by
+  unfold constantCompareWave64 at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  split at h
+  · cases h
+    simp
+  split at h
+  · cases h
+    have l := dpp16FilterExec_le mode (execHalf exec 0) 0
+    have k := dpp16FilterExec_le mode (execHalf exec 1) 1
+    generalize dpp16FilterExec mode (execHalf exec 0) 0 = lo at l ⊢
+    generalize dpp16FilterExec mode (execHalf exec 1) 1 = hi at k ⊢
+    simp only [execHalf] at l k
+    bv_decide
+  · cases h
+    simp
+
 end RjArith.Amdgpu.Compare

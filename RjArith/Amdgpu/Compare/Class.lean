@@ -157,4 +157,102 @@ def classEntryWave64 (w : Width) (flags mode exec : BitVec 64) (a : Vector (Vgpr
   if reportsFpStatus flags then throw .unsupportedFpStatus
   classifyWave64 w flags mode exec a b
 
+/-! ## Lemmas -/
+
+/-- `V_CMP_CLASS_F32 x, SNAN|QNAN` is `V_CMP_U_F32 x, x`, lane by lane. -/
+theorem classifyLane_nan_b32 (x : BitVec 32) :
+    classifyLane .b32 0 x 0 3 =
+      !(laneCompare .b32 0 false (x.setWidth 64) (x.setWidth 64)).2.2 := by
+  simp (config := { decide := true }) only [classifyLane, classIndex, laneCompare, sourceModifiers,
+    flushInput, orderKey, magnitude, infinity, fractionBits, exponentMask, classSign,
+    Width.signBit]
+  bv_decide
+
+/-- `V_CMP_CLASS_F16 x, SNAN|QNAN` is `V_CMP_U_F16 x, x` on the low half. -/
+theorem classifyLane_nan_b16 (x : BitVec 32) :
+    classifyLane .b16 0 x 0 3 =
+      !(laneCompare .b16 0 false (Int.laneOperand .b16 false x 0)
+        (Int.laneOperand .b16 false x 0)).2.2 := by
+  simp (config := { decide := true }) only [classifyLane, classIndex, laneCompare, sourceModifiers,
+    flushInput, orderKey, magnitude, infinity, fractionBits, exponentMask, classSign,
+    Width.signBit, Int.laneOperand]
+  bv_decide
+
+/-- `V_CMP_CLASS_F64 x, SNAN|QNAN` is `V_CMP_U_F64 x, x`. -/
+theorem classifyLane_nan_b64 (lo hi : BitVec 32) :
+    classifyLane .b64 0 hi lo 3 =
+      !(laneCompare .b64 0 false (Int.laneOperand .b64 false lo hi)
+        (Int.laneOperand .b64 false lo hi)).2.2 := by
+  simp (config := { decide := true }) only [classifyLane, classIndex, laneCompare, sourceModifiers,
+    flushInput, orderKey, magnitude, infinity, fractionBits, exponentMask, classSign,
+    Width.signBit, Int.laneOperand]
+  bv_decide
+
+/-- The class index is always one of the ten classes: with all ten class bits (in both halves,
+for FP16 with HIGH_B) every lane holds. -/
+theorem classifyLane_all (w : Width) (mode : BitVec 64) (hi lo : BitVec 32) :
+    classifyLane w mode hi lo 0x03ff03ff = true := by
+  simp only [classifyLane, classIndex]
+  generalize (mode &&& aluHighA != 0) = ha
+  generalize (mode &&& aluHighB != 0) = hb
+  generalize (mode &&& aluAbsA != 0) = sa
+  generalize (mode &&& aluNegA != 0) = na
+  cases w <;> cases ha <;> cases hb <;> cases sa <;> cases na <;>
+    simp (config := { decide := true }) only [fractionBits, exponentMask, classSign, ite_true,
+      ite_false] <;>
+    bv_decide
+
+/-- The class loop sets only EXEC lanes. -/
+theorem classifyLanes_le_exec (w : Width) (mode : BitVec 64) (exec : BitVec 32)
+    (a : Vector (Vgpr 32) w.words) (b : Vgpr 32) :
+    classifyLanes w mode exec a b &&& ~~~exec = 0 := by
+  simp only [classifyLanes]
+  generalize laneMask _ = x
+  bv_decide
+
+/-- `classifyWave32Body` stays within EXEC. -/
+theorem classifyWave32Body_le_exec (w : Width) (flags mode : BitVec 64) (exec : BitVec 32)
+    (a : Vector (Vgpr 32) w.words) (b : Vgpr 32) (r : BitVec 32)
+    (h : classifyWave32Body w flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
+  unfold classifyWave32Body at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  split at h
+  · cases h
+    simp
+  · cases h
+    exact classifyLanes_le_exec ..
+
+/-- CMPX class, Wave32: the replacement EXEC is a subset of EXEC. -/
+theorem classifyWave32_le_exec (w : Width) (flags mode : BitVec 64) (exec : BitVec 32)
+    (a : Vector (Vgpr 32) w.words) (b : Vgpr 32) (r : BitVec 32)
+    (h : classifyWave32 w flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
+  unfold classifyWave32 at h
+  split at h
+  · exact classifyWave32Body_le_exec _ _ _ _ _ _ _ h
+  · obtain ⟨_, _, h⟩ := bind_eq_ok h
+    split at h
+    · cases h
+      simp
+    · have hb := classifyWave32Body_le_exec _ _ _ _ _ _ _ h
+      have hr := route_exec_le exec mode (a[0]'w.words_pos)
+      generalize (Dpp.route exec mode (a[0]'w.words_pos)).2 = e at hb hr
+      bv_decide
+
+/-- CMPX class, Wave64: the replacement EXEC is a subset of EXEC. -/
+theorem classifyWave64_le_exec (w : Width) (flags mode exec : BitVec 64)
+    (a : Vector (Vgpr 64) w.words) (b : Vgpr 64) (r : BitVec 64)
+    (h : classifyWave64 w flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
+  unfold classifyWave64 Dpp.wave64Halves at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  split at h
+  · cases h
+    simp
+  · obtain ⟨lo, hlo, h⟩ := bind_eq_ok h
+    obtain ⟨hi, hhi, h⟩ := bind_eq_ok h
+    cases h
+    have l := classifyWave32_le_exec _ _ _ _ _ _ _ hlo
+    have k := classifyWave32_le_exec _ _ _ _ _ _ _ hhi
+    simp only [execHalf] at l k
+    bv_decide
+
 end RjArith.Amdgpu.Compare

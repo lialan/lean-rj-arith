@@ -64,6 +64,15 @@ def floatCompareResult {w : Nat} (p : ComparePredicate) (less equal ordered : Bi
   let holds := if base == .ordered then ordered else integerCompareResult base less equal &&& ordered
   if 8 ≤ p.code then ~~~holds else holds
 
+/-- Predicates 8..15 are the complements of their ordered bases (before the EXEC mask): the
+`s_not`/`s_andn2` identities between `V_CMP_U` and `V_CMP_O`, `V_CMP_NGE` and `V_CMP_GE`, and so
+on. -/
+theorem floatCompareResult_complement {w : Nat} (p : ComparePredicate) (h : 8 ≤ p.code)
+    (less equal ordered : BitVec w) :
+    floatCompareResult p less equal ordered =
+      ~~~floatCompareResult p.floatBase less equal ordered := by
+  cases p <;> simp_all [floatCompareResult, ComparePredicate.floatBase, ComparePredicate.code]
+
 namespace Amdgpu.Compare
 open RjArith.Int (Width)
 
@@ -310,6 +319,161 @@ def compareEntryWave64 (w : Width) (p : ComparePredicate) (flags mode exec : Bit
   let flags ← resolveAndValidate flags semStrict
   if reportsFpStatus flags then throw .unsupportedFpStatus
   return (← compareWave64 w p flags mode exec a b).1
+
+/-! ## Lemmas -/
+
+/-- Peel one `Except` bind that succeeded. -/
+theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {r : β}
+    (h : (x >>= f) = .ok r) : ∃ y, x = .ok y ∧ f y = .ok r := by
+  cases x with
+  | error e => cases h
+  | ok y => exact ⟨y, rfl, h⟩
+
+/-- DPP routing never adds lanes to EXEC. -/
+theorem route_exec_le (exec : BitVec 32) (inst : BitVec 64) (a : Vgpr 32) :
+    (Dpp.route exec inst a).2 &&& ~~~exec = 0 := by
+  unfold Dpp.route
+  split
+  · simp
+  · exact Dpp.dpp16Source_exec_le exec inst a
+
+/-- The Wave32 loop sets only EXEC lanes. -/
+theorem evaluateWave32Body_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
+    (evaluateWave32Body w p flags mode exec a b compat).d &&& ~~~exec = 0 := by
+  unfold evaluateWave32Body
+  split
+  · simp
+  · simp only
+    generalize floatCompareResult p _ _ _ = x
+    bv_decide
+
+/-- Within EXEC, predicates 8..15 are the complements of their ordered bases, lane by lane
+(`V_CMP_NGE = EXEC & ~V_CMP_GE`, `V_CMP_U = EXEC & ~V_CMP_O`, ...): signaling and quiet NaN
+lanes both land on the unordered side. -/
+theorem evaluateWave32Body_complement (w : Width) (p : ComparePredicate) (h : 8 ≤ p.code)
+    (flags mode : BitVec 64) (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
+    (evaluateWave32Body w p flags mode exec a b compat).d =
+      exec &&& ~~~(evaluateWave32Body w p.floatBase flags mode exec a b compat).d := by
+  unfold evaluateWave32Body
+  split
+  · rename_i he
+    simp only [beq_iff_eq] at he
+    subst he
+    simp
+  · simp only [floatCompareResult_complement p h]
+    generalize floatCompareResult p.floatBase _ _ _ = x
+    bv_decide
+
+/-- DPP routing keeps the mask within EXEC. -/
+theorem evaluateWave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (compat : Bool) :
+    (evaluateWave32 w p flags mode exec a b compat).d &&& ~~~exec = 0 := by
+  unfold evaluateWave32
+  split
+  · simp
+  split
+  · have h1 := route_exec_le exec mode (a[0]'w.words_pos)
+    generalize Dpp.route exec mode (a[0]'w.words_pos) = r at h1 ⊢
+    have hb := evaluateWave32Body_le_exec w p flags (mode &&& 0xffffffff) r.2
+      (a.set 0 r.1 w.words_pos) b compat
+    generalize (evaluateWave32Body _ _ _ _ r.2 _ _ _).d = x at hb ⊢
+    generalize r.2 = e at h1 hb ⊢
+    bv_decide
+  · exact evaluateWave32Body_le_exec ..
+
+/-- CMPX, Wave32: the replacement EXEC is a subset of EXEC (and so is every CMP mask). -/
+theorem compareWave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32 × BitVec 32)
+    (h : compareWave32 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 := by
+  unfold compareWave32 at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  cases h
+  exact evaluateWave32_le_exec ..
+
+/-- CMPX, Wave64: the replacement EXEC is a subset of EXEC. -/
+theorem compareWave64_le_exec (w : Width) (p : ComparePredicate) (flags mode exec : BitVec 64)
+    (a b : Vector (Vgpr 64) w.words) (r : BitVec 64 × BitVec 32)
+    (h : compareWave64 w p flags mode exec a b = .ok r) : r.1 &&& ~~~exec = 0 := by
+  unfold compareWave64 at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  split at h
+  · cases h
+    simp
+  · cases h
+    have l := evaluateWave32_le_exec w p (resolveCompatibility flags semStrict)
+      (Dpp.halfWaveFlags mode 0) (execHalf exec 0) (a.map fun v => v.half 0)
+      (b.map fun v => v.half 0)
+      ((flags &&& semanticsMask == semCompatibility) && mode &&& aluClamp != 0)
+    have k := evaluateWave32_le_exec w p (resolveCompatibility flags semStrict)
+      (Dpp.halfWaveFlags mode 1) (execHalf exec 1) (a.map fun v => v.half 1)
+      (b.map fun v => v.half 1)
+      ((flags &&& semanticsMask == semCompatibility) && mode &&& aluClamp != 0)
+    generalize (evaluateWave32 w p _ _ (execHalf exec 0) _ _ _).d = lo at l ⊢
+    generalize (evaluateWave32 w p _ _ (execHalf exec 1) _ _ _).d = hi at k ⊢
+    simp only [execHalf] at l k
+    bv_decide
+
+/-- CMPX through the unsuffixed Wave32 entry points stays within EXEC. -/
+theorem compareEntryWave32_le_exec (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32)
+    (h : compareEntryWave32 w p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
+  unfold compareEntryWave32 at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  split at h
+  · cases h
+  · obtain ⟨_, hy, h⟩ := bind_eq_ok h
+    cases h
+    exact compareWave32_le_exec _ _ _ _ _ _ _ _ hy
+
+/-- CMPX through the unsuffixed Wave64 entry points stays within EXEC. -/
+theorem compareEntryWave64_le_exec (w : Width) (p : ComparePredicate) (flags mode exec : BitVec 64)
+    (a b : Vector (Vgpr 64) w.words) (r : BitVec 64)
+    (h : compareEntryWave64 w p flags mode exec a b = .ok r) : r &&& ~~~exec = 0 := by
+  unfold compareEntryWave64 at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  split at h
+  · cases h
+  · obtain ⟨_, hy, h⟩ := bind_eq_ok h
+    cases h
+    exact compareWave64_le_exec _ _ _ _ _ _ _ _ hy
+
+/-- Without status reporting and Compatibility reporting the loop reports nothing. -/
+theorem evaluateWave32Body_quiet (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (hr : reportsFpStatus flags = false) :
+    (evaluateWave32Body w p flags mode exec a b false).exceptions = 0 ∧
+      (evaluateWave32Body w p flags mode exec a b false).compat = {} := by
+  unfold evaluateWave32Body
+  split <;> simp [hr]
+
+/-- `evaluateWave32_quiet`: as `evaluateWave32Body_quiet`, through DPP routing. -/
+theorem evaluateWave32_quiet (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (hr : reportsFpStatus flags = false) :
+    (evaluateWave32 w p flags mode exec a b false).exceptions = 0 ∧
+      (evaluateWave32 w p flags mode exec a b false).compat = {} := by
+  unfold evaluateWave32
+  split
+  · simp
+  split
+  · exact evaluateWave32Body_quiet _ _ _ _ _ _ _ hr
+  · exact evaluateWave32Body_quiet _ _ _ _ _ _ _ hr
+
+/-- Only strict-with-status (mode 3) and Compatibility (mode 7) can write `excp_flag_user`: in
+the other modes a Wave32 compare reports no causes. -/
+theorem compareWave32_causes_zero (w : Width) (p : ComparePredicate) (flags mode : BitVec 64)
+    (exec : BitVec 32) (a b : Vector (Vgpr 32) w.words) (r : BitVec 32 × BitVec 32)
+    (h3 : flags &&& semanticsMask ≠ semStrictWithFpStatus)
+    (h7 : flags &&& semanticsMask ≠ semCompatibility)
+    (h : compareWave32 w p flags mode exec a b = .ok r) : r.2 = 0 := by
+  have hc : (flags &&& semanticsMask == semCompatibility) = false := by simpa using h7
+  have hres : resolveCompatibility flags semStrict = flags := by simp [resolveCompatibility, h7]
+  have hrep : reportsFpStatus flags = false := by simp [reportsFpStatus, h3]
+  unfold compareWave32 at h
+  rw [hc, hres] at h
+  obtain ⟨_, _, h⟩ := bind_eq_ok h
+  cases h
+  obtain ⟨he, hs⟩ := evaluateWave32_quiet w p flags mode exec a b hrep
+  simp [Bool.false_and, he, hs, CompatibilityStatus.reported]
 
 end Amdgpu.Compare
 end RjArith
