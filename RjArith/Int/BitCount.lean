@@ -12,10 +12,10 @@ import RjArith.Core.Dpp
 `bit_count<Op, 64>`, which runs all 64 lanes at once and has its own DPP flow (both halves are
 routed before the counting kernel runs on the physical lanes 0..63).
 
-The counting helpers follow `common/bits.h`: `bitPopulation` is the SWAR `bit_population`
-(`bitPopulation_eq_cpop`), `bitCountZero` is `bit_count_zero` (a zero word gives `0xffffffff`)
-over `BitVec.clz`/`BitVec.ctz`, the semantics of `__builtin_clzll`/`__builtin_ctzll` on nonzero
-words.
+The counting helpers of `common/bits.h`, shared with the scalar counts (`RjArith.Scalar`):
+`bitPopulation`/`bitPopulation64` are the SWAR `bit_population` (`bitPopulation_eq_cpop`),
+`bitCountZero` is `bit_count_zero` (a zero word gives `0xffffffff`) over
+`BitVec.clz`/`BitVec.ctz`, the semantics of `__builtin_clzll`/`__builtin_ctzll` on nonzero words.
 Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_integer.h:1038-1079 @ e74d2436
 -/
 namespace RjArith.Int
@@ -48,11 +48,25 @@ def bitPopulation (x : BitVec 32) : BitVec 32 :=
   let x := x + (x >>> 16)
   x &&& 63
 
-/-- `bit_count_zero<Trailing>` on a 32-bit word: `0xffffffff` for zero, otherwise the number of
-leading (`trailing = false`, `countl_zero`) or trailing (`__builtin_ctzll`) zero bits.
+/-- `bit_population<uint64_t>`: SWAR population count with the extra `x += x >> 32` step,
+`uint32_t(x) & 127`.
+Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:67-77 @ e74d2436 -/
+def bitPopulation64 (x : BitVec 64) : BitVec 32 :=
+  let x := x - ((x >>> 1) &&& 0x5555555555555555)
+  let x := (x &&& 0x3333333333333333) + ((x >>> 2) &&& 0x3333333333333333)
+  let x := (x + (x >>> 4)) &&& 0x0f0f0f0f0f0f0f0f
+  let x := x + (x >>> 8)
+  let x := x + (x >>> 16)
+  let x := x + (x >>> 32)
+  x.setWidth 32 &&& 127
+
+/-- `bit_count_zero<Trailing>`: `UINT32_MAX` for a zero word, else the number of trailing
+(`__builtin_ctzll`) or leading (`countl_zero`, i.e. `__builtin_clzll` less the bits above the
+word) zero bits of the `w`-bit word. The compiler builtins are modelled by `BitVec.ctz` and
+`BitVec.clz`.
 Upstream: emulation/rocjitsu/lib/arith/src/common/bits.h:18-24,79-85 @ e74d2436 -/
-def bitCountZero (trailing : Bool) (a : BitVec 32) : BitVec 32 :=
-  if a == 0 then 0xffffffff else if trailing then a.ctz else a.clz
+def bitCountZero (trailing : Bool) {w : Nat} (a : BitVec w) : BitVec 32 :=
+  if a == 0 then 0xffffffff else (if trailing then a.ctz else a.clz).setWidth 32
 
 /-- `prefix_masks[w]`: the low `w` bits set, for widths 0 through 32 (`prefixMask_table` checks
 the 33 upstream table words).
@@ -68,7 +82,7 @@ def bitCountLane (op : BitCountOp) (a b : BitVec 32) (lane : Nat) : BitVec 32 :=
   match op with
   | .leading => bitCountZero false a
   | .trailing => bitCountZero true a
-  | .sign => bitCountZero false (a ^^^ (0 - (a >>> 31)))
+  | .sign => bitCountZero false (a ^^^ ((0 : BitVec 32) - (a >>> 31)))
   | .population => bitPopulation a + b
   | .maskedLow => bitPopulation (a &&& prefixMask (if lane < 32 then lane else 32)) + b
   | .maskedHigh => bitPopulation (a &&& prefixMask (if lane < 32 then 0 else lane - 32)) + b

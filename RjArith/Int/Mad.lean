@@ -14,7 +14,7 @@ Upstream contract: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith
 -/
 namespace RjArith.Int
 
-open Wide in
+open Wide ArithBits in
 /-- One lane of `mad<Bits, Signed>`: the `int64_t` value `ext(a >> sa) * ext(b >> sb) + ext(c)`
 (`extend_integer`, with 32 bits for `c`); CLAMP saturates it to the signed or unsigned 32-bit
 range; the result is its low word.
