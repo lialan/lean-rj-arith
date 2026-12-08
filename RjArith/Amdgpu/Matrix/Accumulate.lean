@@ -22,8 +22,9 @@ a property of the pinned binary. For a `fmaf`/`fma` call the compiler may likewi
 factors (the multiplication is commutative), and libm then picks the NaN among the call's
 arguments (`Host.fma`: `y`, `x`, `z`). `FmaOrder` and `MulAddOrder` name the compiled order; each
 kernel module defines its own named rules, marked "binary-observed", read from the disassembly of
-the pinned CPU-level-0 objects. On NaN-free calls (docs/SPEC.md §3) the choice is irrelevant;
-it decides the NaN bits only on the bit-exact compatibility paths. Every rule must be re-read on a
+the pinned CPU-level-0 objects. On NaN-free calls (docs/SPEC.md §3) the choice is irrelevant
+(`FmaOrder.step_comm`, `fmaChain_comm`, `MulAddOrder.step_comm`); it decides the NaN bits only on
+the bit-exact compatibility paths. Every rule must be re-read on a
 re-pin.
 Spec: docs/SPEC.md §3 "NaN freedom (decision 6)", §10 G4
 Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:18-125 @ e74d2436
@@ -209,6 +210,118 @@ def mulAddChain (f : Format) (o : MulAddOrder) (n : Nat) (x y : Nat → BitVec f
 Upstream: emulation/rocjitsu/lib/arith/src/mfma/sparse_float.h:121-126 @ e74d2436 -/
 def nanFmaChain (n : Nat) (x y : Nat → BitVec 32) (init : BitVec 32) : BitVec 32 :=
   Nat.fold n (fun k _ acc => matrixNanFma (x k) (y k) acc) init
+
+/-! ## Order independence
+
+The compiled operand order of a step decides only which of two NaN operands survives. -/
+
+/-- `Exact.mul` is commutative. -/
+theorem exact_mul_comm (a b : Exact) : a.mul b = b.mul a := by
+  simp only [Exact.mul, Nat.mul_comm, Int.add_comm, bne_comm]
+
+/-- `Exact.add` is commutative (also the sign of an exact zero sum). -/
+theorem exact_add_comm (rm : RoundingMode) (a b : Exact) : a.add rm b = b.add rm a := by
+  unfold Exact.add Exact.align
+  simp only [Int.min_comm b.exp a.exp]
+  generalize a.sig <<< (a.exp - min a.exp b.exp).toNat = p
+  generalize b.sig <<< (b.exp - min a.exp b.exp).toNat = q
+  by_cases hs : a.neg = b.neg
+  · simp [hs, Nat.add_comm]
+  · have h1 : (b.neg == a.neg) = false := by simp; exact fun h => hs h.symm
+    have h2 : (a.neg == b.neg) = false := by simp [hs]
+    simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
+    by_cases hpq : p < q <;> by_cases hqp : q < p <;> simp [hpq, hqp] <;> omega
+
+/-- The first NaN of `y :: x :: rest` and of `x :: y :: rest` agree unless both `x` and `y` are
+NaNs. -/
+theorem select_swap {f : Format} (r : NaNRule f) (x y : BitVec f.width) (rest : List (BitVec f.width))
+    (h : ¬(f.isNaN x = true ∧ f.isNaN y = true)) :
+    r.select (y :: x :: rest) = r.select (x :: y :: rest) := by
+  unfold NaNRule.select
+  cases hx : f.isNaN x <;> cases hy : f.isNaN y <;> simp_all [List.find?]
+
+/-- `Host.fma` is symmetric in its factors unless both are NaNs. -/
+theorem host_fma_swap (f : Format) (x y z : BitVec f.width)
+    (h : ¬(f.isNaN x = true ∧ f.isNaN y = true)) : Host.fma f y x z = Host.fma f x y z := by
+  unfold Host.fma
+  rw [select_swap _ y x _ (fun h2 => h ⟨h2.2, h2.1⟩), select_swap _ x y _ h]
+  split
+  · rfl
+  · cases f.isInf x <;> cases f.isInf y <;> cases f.isZero x <;> cases f.isZero y <;>
+      simp only [Bool.or_false, Bool.and_true, Bool.and_false, Bool.or_true,
+        bne_comm (a := f.neg y)] <;>
+      cases f.toExact? x <;> cases f.toExact? y <;> cases f.toExact? z <;>
+      simp [Exact.fma, exact_mul_comm]
+
+/-- `Host.mul` is commutative unless both operands are NaNs. -/
+theorem host_mul_swap (f : Format) (x y : BitVec f.width)
+    (h : ¬(f.isNaN x = true ∧ f.isNaN y = true)) : Host.mul f y x = Host.mul f x y := by
+  unfold Host.mul
+  rw [select_swap _ x y _ h]
+  split
+  · rfl
+  · cases f.decode x <;> cases f.decode y <;> simp [exact_mul_comm, bne_comm]
+
+/-- An FP32 infinity of a given sign has one encoding. -/
+theorem f32_inf_eq {x y : BitVec Format.f32.width} {s t : Bool}
+    (hx : Format.f32.decode x = .inf s) (hy : Format.f32.decode y = .inf t) (hst : s = t) : x = y := by
+  have hxl := x.isLt
+  have hyl := y.isLt
+  simp only [Format.decode] at hx hy
+  split at hx <;> (try contradiction)
+  split at hx <;> (try contradiction)
+  split at hy <;> (try contradiction)
+  split at hy <;> (try contradiction)
+  rename_i _ hix _ hiy
+  simp only [Value.inf.injEq] at hx hy
+  subst hst
+  simp [Format.isInf, Format.expField, Format.fracField, Format.mag, Format.expAllOnes, Format.f32,
+    Format.neg, Format.width, Format.signBits] at hix hiy hx hy hxl hyl
+  apply BitVec.eq_of_toNat_eq
+  simp only [Bool.cond_true, Nat.reduceAdd, Format.width, Format.f32, Format.signBits] at *
+  cases s <;> simp only [decide_eq_true_eq, decide_eq_false_iff_not] at hx hy <;> omega
+
+/-- FP32 `Host.add` is commutative unless both operands are NaNs. -/
+theorem host_add_swap_f32 (x y : BitVec Format.f32.width)
+    (h : ¬(Format.f32.isNaN x = true ∧ Format.f32.isNaN y = true)) :
+    Host.add .f32 y x = Host.add .f32 x y := by
+  unfold Host.add
+  rw [select_swap _ x y _ h]
+  split
+  · rfl
+  · cases hx : Format.f32.decode x <;> cases hy : Format.f32.decode y <;> simp [exact_add_comm]
+    rename_i s t
+    by_cases hst : s = t
+    · subst hst; simp; exact f32_inf_eq hy hx rfl
+    · simp [hst, Ne.symm hst]
+
+/-- The factor order of an FMA step matters only when both factors are NaNs. -/
+theorem FmaOrder.step_comm (o o' : FmaOrder) (f : Format) (x y acc : BitVec f.width)
+    (h : ¬(f.isNaN x = true ∧ f.isNaN y = true)) : o.step f x y acc = o'.step f x y acc := by
+  have := host_fma_swap f x y acc h
+  cases o <;> cases o' <;> simp [FmaOrder.step, this]
+
+/-- An FMA chain is independent of the factor order when no step has two NaN factors. -/
+theorem fmaChain_comm (f : Format) (o o' : FmaOrder) (n : Nat) (x y : Nat → BitVec f.width)
+    (init : BitVec f.width) (h : ∀ k < n, ¬(f.isNaN (x k) = true ∧ f.isNaN (y k) = true)) :
+    fmaChain f o n x y init = fmaChain f o' n x y init := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp only [fmaChain, Nat.fold_succ] at *
+    rw [ih (fun k hk => h k (by omega))]
+    exact FmaOrder.step_comm o o' f _ _ _ (h n (by omega))
+
+/-- The operand orders of an FP32 multiply-add step (`acc += x * y`) matter only when both factors
+are NaNs or both the product and the accumulator are NaNs. -/
+theorem MulAddOrder.step_comm (o o' : MulAddOrder) (k : Nat) (x y acc : BitVec Format.f32.width)
+    (hxy : ¬(Format.f32.isNaN x = true ∧ Format.f32.isNaN y = true))
+    (hpa : ¬(Format.f32.isNaN (Host.mul .f32 x y) = true ∧ Format.f32.isNaN acc = true)) :
+    o.step .f32 k x y acc = o'.step .f32 k x y acc := by
+  have hm := host_mul_swap .f32 x y hxy
+  have ha := host_add_swap_f32 (Host.mul .f32 x y) acc hpa
+  unfold MulAddOrder.step
+  simp only [hm, ha, ite_self]
 
 /-! ## Checks -/
 
