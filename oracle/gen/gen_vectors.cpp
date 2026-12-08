@@ -179,7 +179,7 @@ template <size_t N> uint64_t pick(const uint64_t (&t)[N]) { return t[next32() % 
 // Quiet and signalling NaNs alternate (q, s, q, s, ...) with varied signs and payloads, so step
 // 1 pairs a quiet with a signalling NaN and step 2 two of a kind. The FP32 NaNs' 16-bit halves
 // are FP16 NaNs (the low halves alternate in kind as well). OCP E4M3 has two NaNs (S.1111.111),
-// FNUZ one (0x80).
+// which differ in sign only, so step 2 gives two FP8 operands the same NaN; FNUZ has one (0x80).
 const uint64_t NAN_F16[] = {0x7e01, 0xfc01, 0xfe55, 0x7d5a, 0x7fff, 0xfdff, 0xfe00, 0x7c01};
 const uint64_t NAN_BF16[] = {0x7fc1, 0xff81, 0xffd5, 0x7fa5, 0x7fff, 0xffbf, 0xffc0, 0x7f81};
 const uint64_t NAN_F32[] = {0x7fc07e01, 0xff80fc01, 0xffd5fd55, 0x7fa57e5a,

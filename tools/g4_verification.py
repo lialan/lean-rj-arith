@@ -36,8 +36,9 @@ and writes inventory/g4_verification.json:
    "summary": {"rows", "verified", "by_mode": {m: {"rows", "verified"}}, "by_basis": {...}},
    "rows": {entry: {mode: {fp_inputs, records, nan_input, nan_pair, nan_output, pass, basis,
                            verified}}}}   (entries in inventory order)
-tools/build_mapping.py copies verified into the G4 rows of gaps.jsonl, and tools/report.py
-counts verified rows as covered for the pinned build.
+tools/build_mapping.py copies verified and basis into the G4 rows of gaps.jsonl
+(oracle_verified, oracle_basis), and tools/report.py counts verified rows as verified for the
+pinned build instead of open.
 
 Fails closed (exit 2, nothing written): a missing or unreadable input; a manifest that is not the
 full set (selection null) or names another upstream commit; a family file whose uncompressed

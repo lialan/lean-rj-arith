@@ -95,7 +95,9 @@ controls.accepted["2"]; NEG and MIX need the instruction_flags word). Patterns
 and payloads): element k of the subset's s-th operand holds NaN[(k + base + s * step) mod n],
 (base, step) = (0, 1), (1, 1), (2, 2), (3, 2); scalar entries use all four, entries with lanes
 (0, 1) and (2, 2), whose lanes alternate the quiet/signalling combinations. The FP32 NaNs'
-16-bit halves are FP16 NaNs, so MIX_F16 sources hold distinct NaNs too.
+16-bit halves are FP16 NaNs, so MIX_F16 sources hold distinct NaNs too. OCP E4M3 has two NaNs,
+so step 2 gives two FP8 operands the same NaN (step 1 gives them distinct ones), and FNUZ FP8/BF8
+has a single NaN for every operand.
 
 --entries (a Python regular expression searched in each entry name, re.search, as
 scripts/run_vectors.sh --entries; anchor with ^...$ for exact names) and --family select

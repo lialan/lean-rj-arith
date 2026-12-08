@@ -33,14 +33,22 @@
    infinite and FP64 subnormal gradients, nonzero tie directions and min_lod = max_lod; the BVH
    records hold a stride of 64, an unaligned stride, a stride over 256 and NaN ray components;
    no other sample entry plans the category.
-6. Spot checks of three shapes: rj_arith_s_add_u32 (scalar: d = a + b mod 2^32, SCC = carry),
+6. The nan_pair category (records mapped to it through src.index after the budgeted plan): the
+   sample entries plan it exactly when they have a bit-exact G4 candidate row, and the planned
+   calls sum to the manifest's planned_by_category nan_pair; each record carries its planned
+   flags, and in every rc-0 record each operand of the call's subset holds a NaN of its format
+   in every element. Under the step-1 patterns the subset's NaNs differ at every element
+   position they share (FNUZ has one NaN, so it is exempt). rj_arith_v_fma_f32_w64 writes a NaN
+   in every lane, with the payload of one of that lane's NaN inputs (an operand outside the
+   subset keeps its random fill, which can be a NaN).
+7. Spot checks of three shapes: rj_arith_s_add_u32 (scalar: d = a + b mod 2^32, SCC = carry),
    rj_arith_v_fma_f32_w64 (Wave64 VALU with trapsts: strict mode without modifiers computes a
    single-rounding FMA in active lanes and keeps the old d in inactive lanes; the status operand
    is recorded in modes 3 and 7 only, and accumulates), rj_arith_v_mfma_i32_16x16x16_i8_w64_gfx908
    (controls word: D = A x B + C in the GFX9 layout with wrapping arithmetic, A/B one VGPR, C/D
    four; CBSZ/ABID broadcast A across Wave64 on gfx908 and BLGP permutes the B lanes, checked
    on records with each field nonzero).
-7. Unless --no-full: when vectors/oracle and inventory/oracle_vectors.manifest.json exist (the
+8. Unless --no-full: when vectors/oracle and inventory/oracle_vectors.manifest.json exist (the
    full run, selection null), every file's content hash and record count and every entry's
    records by mode and rc agree with the manifest, every record has CPU level 0, mode 4 gives
    rc 2, and the sample entries' records equal the full run's (an entry's records do not depend
@@ -68,6 +76,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'tests'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import test_record_tests as V1  # noqa: E402  (format v1 operand checks, FMA reference)
 import gen_vectors  # noqa: E402  (content_sha256, content_view)
+import g4_verification  # noqa: E402  (nans: NaN elements of an operand value)
 
 BITOP3 = 'rj_arith_v_bitop3_b32_w32'
 SADD = 'rj_arith_s_add_u32'
@@ -359,7 +368,8 @@ def check_graphics_edge(by, seed):
         sets = collections.Counter(c[4] for c in plan if c[0] == 'graphics_edge')
         want = {LOD: range(16, 20), BVH: range(20, 24)}.get(info.name, [])
         assert sets == {k: 32 for k in want}, (info.name, sets)
-        rs = [r for _, r in by[info.name] if plan[r['src']['index']][0] == 'graphics_edge']
+        rs = [r for _, r in by[info.name]
+              if r['src']['index'] < len(plan) and plan[r['src']['index']][0] == 'graphics_edge']
         assert len(rs) == 32 * len(want) and all(r['out']['rc'] == 0 for r in rs), info.name
         for r in rs:
             if info.name == LOD:
@@ -381,6 +391,54 @@ def check_graphics_edge(by, seed):
     missing = {'min=max', 'nan', 'inf', 'subnormal', 'direction', 'stride 64', 'unaligned', 'wide',
                'ray nan'} - {k for k, n in seen.items() if n}
     assert not missing, missing
+    return dict(seen)
+
+
+def check_nan_pair(by, seed, man):
+    """The nan_pair records of the sample entries (docstring item 6)."""
+    seen, planned = collections.Counter(), 0
+    for info in gen_vectors.load_infos('^(' + '|'.join(map(re.escape, SAMPLE)) + ')$', None):
+        base = len(gen_vectors.plan_entry(info, 400, gen_vectors.entry_seed(info.name, seed)))
+        calls = gen_vectors.plan_nan_pair(info)
+        planned += len(calls)
+        rs = [r for _, r in by[info.name] if r['src']['index'] >= base]
+        assert bool(calls) == bool(rs) == (info.nan_pair is not None), info.name
+        assert len(rs) <= len(calls), info.name
+        lanes = info.wave or 1
+        for r in rs:
+            _, flags, _, _, (pattern, subset, _) = calls[r['src']['index'] - base]
+            assert int(r['flags'], 16) == flags, (info.name, r['src'])
+            if r['out']['rc'] != 0:
+                continue
+            per_operand = []
+            for k, fmt in subset:
+                name, size = info.ops[k][0], info.ops[k][3]
+                v, w = r['in'][name], g4_verification.WIDTH[fmt]
+                if isinstance(v, str):
+                    count = max(1, size * 8 // w) * lanes
+                elif v and isinstance(v[0], list):
+                    count = (len(v) // 2 if w == 64 else len(v) * (32 // w)) * lanes
+                else:
+                    count = len(v) * max(1, size * 8 // w) * lanes
+                got = g4_verification.nans(v, fmt, size, lanes, range(lanes), name)
+                assert len(got) == count > 0, (info.name, r['src'], name, len(got), count)
+                per_operand.append({p: (w, x) for p, x in got.items()})
+            if pattern in (0, 1) and not any(f.endswith('n') for _, f in subset):
+                common = set.intersection(*(set(d) for d in per_operand))
+                assert all(len({d[p] for d in per_operand}) == len(subset) for p in common), \
+                    (info.name, r['src'])
+                seen['distinct'] += len(subset) > 1
+            if info.name == FMA:
+                srcs = [words(r['in'][n][0]) for n in ('a', 'b', 'c')]
+                for lane, d in enumerate(words(r['out']['d'][0])):
+                    payloads = {x[lane] & 0x3fffff for x in srcs
+                                if x[lane] & 0x7f800000 == 0x7f800000 and x[lane] & 0x7fffff}
+                    assert d & 0x7f800000 == 0x7f800000 and d & 0x3fffff in payloads, \
+                        (r['src'], lane, hex(d))
+                seen['fma lanes'] += lanes
+            seen[info.name] += 1
+    assert planned == man['planned_by_category'].get('nan_pair', 0), planned
+    assert seen['distinct'] and seen['fma lanes'], seen
     return dict(seen)
 
 
@@ -551,6 +609,8 @@ def main():
         n5 = check_graphics_edge(by, 1)
         assert man_a['planned_by_category']['graphics_edge'] == 2 * 4 * 32
         print(f'test_gen_vectors: graphics_edge of {LOD} and {BVH}: {n5}')
+        n6 = check_nan_pair(by, 1, man_a)
+        print(f'test_gen_vectors: nan_pair: {n6}')
         check_atomic_write(tmp)
         check_cli(dirs[0], man_a)
         print('test_gen_vectors: --check accepts, regenerates and rejects as expected')
