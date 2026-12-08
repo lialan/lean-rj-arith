@@ -63,12 +63,27 @@ def divWrite {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r) (value : Fi
     Vector (Vgpr n) r :=
   Vector.ofFn fun k => Vgpr.mapExec exec old[k] fun i => BitVec.ofNat 32 (value i / 2 ^ (32 * k.val))
 
-/-- `divWrite` evaluating `value` once per lane of EXEC (`divWrite` evaluates it once per VGPR);
-compiled code uses it (`divWrite_csimp`). -/
+/-- Word `k < 2` of `v` from `v` as `UInt64` (no big `Nat` division for `v ≥ 2^63`). -/
+theorem divWord_uint64 (v k : Nat) (hk : k < 2) :
+    BitVec.ofNat 32 (v / 2 ^ (32 * k)) =
+      BitVec.ofNat 32 ((v.toUInt64 >>> (32 * k).toUInt64).toUInt32.toNat) := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_ofNat, UInt64.toNat_toUInt32, UInt64.toNat_shiftRight, Nat.toUInt64_eq,
+    UInt64.toNat_ofNat', Nat.shiftRight_eq_div_pow]
+  rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl <;> simp <;> omega
+
+/-- `divWrite` evaluating `value` once per lane of EXEC (`divWrite` evaluates it once per VGPR),
+FP64 words taken from the value as `UInt64`; compiled code uses it (`divWrite_csimp`). -/
 def divWriteOnce {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r) (value : Fin n → Nat) :
     Vector (Vgpr n) r :=
   let vals : Vector Nat n := Vector.ofFn fun i => if exec[i.val] then value i else 0
-  Vector.ofFn fun k => Vgpr.mapExec exec old[k] fun i => BitVec.ofNat 32 (vals[i] / 2 ^ (32 * k.val))
+  if r = 2 then
+    let words : Vector UInt64 n := vals.map Nat.toUInt64
+    Vector.ofFn fun k => Vgpr.mapExec exec old[k] fun i =>
+      BitVec.ofNat 32 ((words[i] >>> (32 * k.val).toUInt64).toUInt32.toNat)
+  else
+    Vector.ofFn fun k => Vgpr.mapExec exec old[k] fun i =>
+      BitVec.ofNat 32 (vals[i] / 2 ^ (32 * k.val))
 
 /-- `divWrite` reads `value` only on the lanes of EXEC. -/
 theorem divWrite_congr {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r)
@@ -87,12 +102,42 @@ theorem divWrite_congr {n r : Nat} (exec : BitVec n) (old : Vector (Vgpr n) r)
 
 @[csimp] theorem divWrite_csimp : @divWrite = @divWriteOnce := by
   funext n r exec old value
-  show divWrite exec old value = divWrite exec old (fun i =>
-    (Vector.ofFn fun i : Fin n => if exec[i.val] then value i else 0)[i])
-  exact divWrite_congr exec old _ _ (fun i h => by simp [h])
+  rw [divWrite_congr exec old value (fun i =>
+    (Vector.ofFn fun i : Fin n => if exec[i.val] then value i else 0)[i]) (fun i h => by simp [h])]
+  unfold divWriteOnce
+  split
+  · next hr =>
+    unfold divWrite
+    apply Vector.ext
+    intro k hk
+    simp only [Vector.getElem_ofFn]
+    congr 1
+    funext i
+    simp only [Fin.getElem_fin, Vector.getElem_map]
+    rw [divWord_uint64 _ _ (by omega)]
+  · rfl
 
 /-- Lanes `32h .. 32h + 31` of every VGPR of a Wave64 operand (`d[reg] + half * 32`). -/
 def divHalf {r : Nat} (v : Vector (Vgpr 64) r) (h : Nat) : Vector (Vgpr 32) r := v.map (·.half h)
+
+/-- `divHalf` slicing each VGPR with `Vector.extract` (`Vgpr.half` builds it lane by lane through a
+closure); compiled code uses it (`divHalf_csimp`). -/
+def divHalfSlice {r : Nat} (v : Vector (Vgpr 64) r) (h : Nat) : Vector (Vgpr 32) r :=
+  if hh : h < 2 then v.map fun a => (a.extract (32 * h) (32 * h + 32)).cast (by omega)
+  else divHalf v h
+
+@[csimp] theorem divHalf_csimp : @divHalf = @divHalfSlice := by
+  funext r v h
+  unfold divHalfSlice
+  split
+  · apply Vector.ext
+    intro k hk
+    apply Vector.ext
+    intro i hi
+    simp only [divHalf, Vector.getElem_map, Vgpr.half, Vgpr.lane, Vector.getElem_ofFn,
+      Vector.getElem_cast, Vector.getElem_extract]
+    simp [show 32 * h + i < 64 by omega]
+  · rfl
 
 /-- A Wave64 operand from its two Wave32 halves. -/
 def divOfHalves {r : Nat} (lo hi : Vector (Vgpr 32) r) : Vector (Vgpr 64) r :=
