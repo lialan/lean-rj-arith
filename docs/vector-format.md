@@ -5,12 +5,13 @@ generated oracle vectors (`tools/gen_vectors.py` → `vectors/oracle/<family>.js
 arithmetic entry, manifest `inventory/oracle_vectors.manifest.json`; the BITOP3 smoke vectors
 `oracle/gen_bitop3.c` → `vectors/bitop3.jsonl`), the recorded upstream test calls
 (`tools/record_tests/` → `vectors/upstream/<family>.jsonl.gz`), and the vectors of later tasks.
-`lake exe rjtest [--list] [--per-entry] [--max-failures N] [FILE|-]...` replays files, or
+`lake exe rjtest [--list] [--per-entry] [--max-failures N] [--exact-nan] [FILE|-]...` replays files, or
 standard input for `-` (`zcat vectors/upstream/integer.jsonl.gz | lake exe rjtest -`), against the
 mirror registry (`RjArithTest/Vectors.lean`; `docs/lean_library_design.md`, "Mirror calling
 convention"). `--list` prints the registered entry points; `--per-entry` prints
 `{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary
-`pass N, fail N, notTranslated N`; `--max-failures N` (default 5) bounds the failures printed. The
+`pass N, fail N, notTranslated N`; `--max-failures N` (default 5) bounds the failures printed;
+`--exact-nan` turns NaN freedom off (see "Exact NaN comparison" below). The
 exit code is 0 only when there were records and none failed or was untranslated.
 `scripts/run_vectors.sh` streams the compressed upstream and oracle files through it per entry,
 splitting large files into record shards replayed in parallel, and keeps each shard's output in a
@@ -103,6 +104,29 @@ lanes), `in.format` its element format (`f16`, `bf16`, `f32`, `f64`, `fp8_e4m3`,
 `e` written, and elements written in lanes active in `exec` are free. `out.d` is checked
 against it; `flags` and `out.rc` are 0. `rjtest` rejects the entry unless `src.test` is
 `"nan_freedom"`.
+
+### Exact NaN comparison
+
+`rjtest --exact-nan` compares every output bit for bit, NaN or not: the mirror's freedom map is
+ignored (`ExactNan.mirrorOut` in `RjArithTest/Vectors.lean`; its allowed set is the representative
+alone, `ExactNan.allowed_iff`). It is a diagnostic for re-pins and NaN investigations, not the
+acceptance criterion: NaN-free records whose oracle picked another NaN fail under it. A record
+that fails the exact comparison but passes the default one differs from the mirror only in the
+NaN bits of free elements. It counts as a failure (the exit code is 1) and is also reported on
+its own: printed as `FAIL (nan-free mismatch) ...` (the element is shown as `exact`), counted in a
+line `nan-free mismatch N` before the unchanged summary line, and, with `--per-entry`, as
+`"nanFreeMismatch":n` in each entry's line (the key is absent without the flag).
+
+```
+FAIL (nan-free mismatch) operand d lane 7 element 0 (f32, exact): Lean 0xffda655c, oracle 0xffda655d
+nan-free mismatch 1
+pass 0, fail 1, notTranslated 0
+```
+
+`tools/tests/test_rjtest_exact_nan.py` (vectors in `tools/tests/rjtest_exact_nan/`, oracle records
+of `rj_arith_v_add_f32_w32`) checks that a mode-0 record with one flipped NaN payload bit passes by
+default and is a nan-free mismatch with `--exact-nan`, and that the same flip in a mode-2
+(bit-exact) record fails both ways.
 
 ## Values
 

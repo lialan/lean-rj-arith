@@ -342,7 +342,7 @@ comparison of a free f32 output (`compareOut`, including the JSON-to-word conver
 
 ### Test runner (`lake exe rjtest`)
 
-`rjtest [--list] [--per-entry] [--max-failures N] [FILE|-]...` replays v1 records (`-` is standard input, e.g.
+`rjtest [--list] [--per-entry] [--max-failures N] [--exact-nan] [FILE|-]...` replays v1 records (`-` is standard input, e.g.
 `zcat integer.jsonl.gz | lake exe rjtest -`). Per record: format checks; the mirror from the
 registry (none: `notTranslated`); checks against the entry's declaration in
 `inventory/db/entry_points.jsonl` (`in` holds exactly its operands, status storage optional; `out`
@@ -361,7 +361,9 @@ with a shorter extent than the mirror's are compared on the recorded prefix, and
 equal the pre-call value the mirror read (unchanged). A null pointer in `out` (upstream tests pass
 null status pointers where a call must not report) passes only when the mirror leaves that storage
 unchanged. `--per-entry` prints
-`{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary. Throughput on
+`{"entry":...,"pass":n,"fail":n,"notTranslated":n}` per entry before the summary. `--exact-nan`
+compares without NaN freedom (`ExactNan.mirrorOut`, every output exact) and reports a failure the
+loose comparison accepts as a nan-free mismatch (`docs/vector-format.md`). Throughput on
 nod: about 36,000 generated BITOP3 records per second, 23,000 for the upstream BITOP3 records (a
 sixth of them need the stand-in runs).
 
