@@ -98,7 +98,7 @@ Module declaring the registered mirror of each entry (`lean.mirror_module`; none
 | `RjArith.Api.CompareFpArch` | 672 / 4,067 (16.5%) |
 | `RjArith.Api.CompareFp` | 432 / 4,067 (10.6%) |
 | `RjArith.Api.ConversionBasic` | 390 / 4,067 (9.6%) |
-| none | 280 / 4,067 (6.9%) |
+| `RjArith.Api.ConversionLowp` | 277 / 4,067 (6.8%) |
 | `RjArith.Api.ScalarFp` | 204 / 4,067 (5.0%) |
 | `RjArith.Api.FpHalf` | 196 / 4,067 (4.8%) |
 | `RjArith.Api.MathUnary` | 170 / 4,067 (4.2%) |
@@ -121,10 +121,11 @@ Module declaring the registered mirror of each entry (`lean.mirror_module`; none
 | `RjArith.Api.Wmma1250` | 42 / 4,067 (1.0%) |
 | `RjArith.Api.DotFp` | 38 / 4,067 (0.9%) |
 | `RjArith.Api.Integer` | 4 / 4,067 (0.1%) |
+| none | 3 / 4,067 (0.1%) |
 
 | Lean status | Entries |
 |---|---|
-| passing | 3,732 / 4,067 (91.8%) |
-| not-started | 280 / 4,067 (6.9%) |
+| passing | 4,009 / 4,067 (98.6%) |
 | partial | 47 / 4,067 (1.2%) |
 | failing | 8 / 4,067 (0.2%) |
+| not-started | 3 / 4,067 (0.1%) |

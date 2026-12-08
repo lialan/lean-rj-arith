@@ -1,0 +1,94 @@
+-- SPDX-License-Identifier: MIT
+import RjArith.Core.Flags
+import RjArith.Float.Half
+import RjArith.Float.Host
+import RjArith.Float.Narrow
+import RjArith.Amdgpu.Conversion.Basic
+
+/-!
+# Encodings shared by the low-precision conversions
+
+The FP32/FP16/BF16 and FP8/BF8/FP6/FP4 encoding conversions of `common/float_encoding.h` that the
+low-precision conversion kernels (`RjArith.Amdgpu.Conversion.Lowp.Fp8`, `.Scaled`,
+`.WideScaled`) use, in specification form on the Float layer:
+
+- widening is exact: a finite source value is decoded (`Format.decode`) and rounded to the wider
+  format (`round`, which is exact there, `widenFinite`); infinities and NaNs get upstream's
+  encodings (`toF32`: `fp8_to_float`, the FP4/FP6 tables and the E5M3 path). `f16_to_float`,
+  whose NaN keeps its payload unquieted, is `RjArith.Float.Convert.widen .f16 .f32 false`;
+- narrowing to FP16 (`float_to_f16`) is `RjArith.Float.Half.floatToF16`; narrowing to BF16
+  (`float_to_bf16`: the bit pattern rounded to nearest even, NaNs quieted keeping sign and top
+  payload bits) is `RjArith.Float.Narrow.narrowBf16Gfx950 .nearestEven` without saturation or
+  input flushing, the same integer code.
+
+The FP8/BF8/FP6/FP4 *narrowing* procedures are bit-level translations in `RjArith.Float.Narrow`.
+The kernels return `RjArith.Amdgpu.Conversion.Result` (destination VGPRs and the lanes written,
+for NaN freedom) and write lanes with `Vgpr.mapExec`. The helpers and the kernels live under
+`RjArith.Amdgpu.Conversion.Lowp`, not in the parent namespace of the basic conversions: Lean
+resolves a name of an enclosing namespace before one of an opened namespace, so a parent
+definition of the same name would capture these.
+Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:18-125 @ e74d2436
+-/
+namespace RjArith.Amdgpu.Conversion.Lowp
+open RjArith RjArith.Float
+
+/-- `RJ_ARITH_CVT_BYTE_3`: the byte-select field (bits 16..17) of single-byte conversions
+(`RJ_ARITH_CVT_BYTE_0..3`).
+Upstream: emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_conversion.h:673-676 @ e74d2436 -/
+def cvtByte3 : BitVec 64 := 0x30000
+
+/-- The selected byte, `(mode >> 16) & 3`.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_conversion.cpp:50 @ e74d2436 -/
+def cvtByte (mode : BitVec 64) : Nat := ((mode >>> 16) &&& 3).toNat
+
+/-- The unsigned E5M3 scale format of the gfx1250 FP8 conversions under CLAMP: 5 exponent and 3
+fraction bits, bias 15, subnormals, `0xff` the only NaN, no infinity.
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_conversion.cpp:71-78 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/fp8_narrow_impl.h:25-36 @ e74d2436 -/
+def e5m3 : Format :=
+  { signed := false, expBits := 5, manBits := 3, bias := 15, specials := .nanAllOnes }
+
+/-- Decode the low `f.width` bits of `x` in format `f` (the `code & mask` / `uint8_t(code)` of the
+upstream decoders). -/
+def decodeAt (f : Format) {w : Nat} (x : BitVec w) : Value :=
+  f.decode (BitVec.ofNat f.width x.toNat)
+
+/-- Exact widening of a finite value: every value of the narrow formats is an FP32 (or FP16 for
+the 8-bit sources) value, so rounding does not change it. -/
+def widenFinite (dst : Format) (x : Exact) : BitVec dst.width := (round dst {} x).bits
+
+/-- A narrow encoding (the low `f.width` bits of `x`) widened to FP32: finite values exactly,
+infinities as infinities, every NaN as the quiet NaN of its sign (`sign | 0x7fc00000`). This is
+`fp8_to_float<Bf8, Fnuz>` for the OCP and FNUZ FP8/BF8 formats (FNUZ `0x80` gives `0xffc00000`),
+the FP4 E2M1 and FP6/BF6 decoders of the scaled conversions (finite formats) and the E5M3 path of
+`Fp8WidenPolicy::E5M3`.
+Upstream: emulation/rocjitsu/lib/arith/src/common/float_encoding.h:88-125 @ e74d2436
+Upstream: emulation/rocjitsu/lib/arith/src/conversion/wide_scaled_widen.cpp:21-36 @ e74d2436 -/
+def toF32 (f : Format) {w : Nat} (x : BitVec w) : BitVec 32 :=
+  match decodeAt f x with
+  | .nan neg _ _ => Format.f32.nanBits neg
+  | .inf neg => Format.f32.infBits neg
+  | .finite v => widenFinite .f32 v
+
+/-! ## Examples -/
+
+/-- FP8/BF8 widening (OCP E4M3 448 and NaN, BF8 infinity and NaN, FNUZ NaN and largest value,
+E5M3 smallest subnormal and NaN), FP4/FP6 decoding (6.0, −0), `f16_to_float` keeps a signaling
+NaN, `float_to_bf16` ties to even (subnormals included), overflows to infinity, keeps infinities
+and quiets NaNs of either sign. -/
+theorem encoding_examples :
+    let bf16 (x : BitVec 32) : BitVec 16 := Narrow.narrowBf16Gfx950 .nearestEven x false false
+    toF32 .fp8E4M3 (0x7e : BitVec 8) = 0x43e00000 ∧ toF32 .fp8E4M3 (0xff : BitVec 8) = 0xffc00000 ∧
+    toF32 .bf8E5M2 (0x7c : BitVec 8) = 0x7f800000 ∧ toF32 .bf8E5M2 (0x7d : BitVec 8) = 0x7fc00000 ∧
+    toF32 .fp8E4M3Fnuz (0x80 : BitVec 8) = 0xffc00000 ∧
+    toF32 .fp8E4M3Fnuz (0x7f : BitVec 8) = 0x43700000 ∧
+    toF32 e5m3 (0x01 : BitVec 8) = 0x37000000 ∧ toF32 e5m3 (0xff : BitVec 8) = 0x7fc00000 ∧
+    toF32 .fp4E2M1 (0x7 : BitVec 4) = 0x40c00000 ∧ toF32 .fp6E2M3 (0x20 : BitVec 6) = 0x80000000 ∧
+    Convert.widen .f16 .f32 false 0x7c01 = 0x7f802000 ∧
+    Convert.widen .f16 .f32 false 0x0001 = 0x33800000 ∧
+    bf16 0x3f808000 = 0x3f80 ∧ bf16 0x3f818000 = 0x3f82 ∧ bf16 0x7f800001 = 0x7fc0 ∧
+    bf16 0xff812345 = 0xffc1 ∧ bf16 0x7f7fffff = 0x7f80 ∧ bf16 0xff800000 = 0xff80 ∧
+    bf16 0x00018000 = 0x0002 ∧ bf16 0x80008000 = 0x8000 := by
+  decide +kernel
+
+end RjArith.Amdgpu.Conversion.Lowp
