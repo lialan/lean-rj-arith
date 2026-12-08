@@ -3316,13 +3316,13 @@
   {
    "name": "host_dependency_audit:free.m1.per-call",
    "report": "host_dependency_audit",
-   "numerator": 111,
+   "numerator": 151,
    "denominator": 4064
   },
   {
    "name": "host_dependency_audit:free.m1.none",
    "report": "host_dependency_audit",
-   "numerator": 3191,
+   "numerator": 3151,
    "denominator": 4064
   },
   {
@@ -3377,6 +3377,12 @@
    "name": "host_dependency_audit:free.rule.m1.per-call.strict-data",
    "report": "host_dependency_audit",
    "numerator": 8,
+   "denominator": 4064
+  },
+  {
+   "name": "host_dependency_audit:free.rule.m1.per-call.strict-fallback",
+   "report": "host_dependency_audit",
+   "numerator": 40,
    "denominator": 4064
   },
   {
