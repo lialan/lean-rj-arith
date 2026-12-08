@@ -112,4 +112,7 @@ import RjArith.Api.MathBMirror
 import RjArith.Api.MathB
 import RjArith.Api.FpFmaDiv
 import RjArith.Api.ConversionBasic
+import RjArith.Amdgpu.Dual
+import RjArith.Api.DualMirror
+import RjArith.Api.Dual
 import RjArith.Api.Registry
