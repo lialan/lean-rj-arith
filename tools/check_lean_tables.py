@@ -6,10 +6,14 @@ docs/SPEC.md section 5, requirement 3: a lookup table of the core library is all
 copied verbatim from upstream, with a check that regenerates or hashes it from the pinned source.
 Each entry of TABLES names a Lean definition (file, `def` name) whose value is one literal list
 (`#v[...]` or `[...]`) of integers, and the upstream C array (file relative to RJ_DIR, array name)
-it copies; the integer literals of both, in order, must be equal. A C name `name[k]` selects row
-`k` of a multi-dimensional array (its k-th brace group; comments are dropped first), so a Lean
-definition can copy one row; an element written as an expression (`65462U | (1925U << 16)`)
-compares literal by literal with the same expression in Lean (`65462 ||| (1925 <<< 16)`).
+it copies; the integer literals of both, in order, must be equal. Multi-dimensional C arrays and
+arrays of structures are flattened in source order (the Lean copy is one flat list), C comments
+are ignored, a minus sign directly after `[`, `{`, `(` or `,` belongs to its literal, and an
+initializer written as an expression (`65462U | (1925U << 16)`) is copied as the same
+expression, so its literals compare in order. A name with no C array is a scalar initializer
+(`NAME = ...;`), whose literals are the table in order (`c1 = upper ? 12102221u : 12102203u`
+is the two-element table `{upper, lower}`). A C name `name[k]` selects row `k` of a
+multi-dimensional array (its k-th top-level brace group), so a Lean definition can copy one row.
 
 Usage: check_lean_tables.py RJ_DIR [--root REPO]
   RJ_DIR  emulation/rocjitsu of the pinned rocm-systems checkout ($RJ)
@@ -20,22 +24,45 @@ import os
 import re
 import sys
 
+MATH = 'lib/arith/src/math/'
+MATH_TABLES = 'RjArith/Amdgpu/Math/Tables.lean'
 TABLES = [
     ('RjArith/Lane/ScreenPartition.lean', 'screenPartitionTable',
      'lib/arith/src/register/screen_partition.cpp', 'screen_partition_table'),
+    (MATH_TABLES, 'expCoefficients', MATH + 'exp_model.h', 'coefficients'),
+    (MATH_TABLES, 'logCoefficients', MATH + 'log_model.h', 'coefficients'),
+    (MATH_TABLES, 'rcpCoefficients', MATH + 'rcp_model.h', 'rcp_coefficients'),
+    (MATH_TABLES, 'rcpCorrectionOffsets', MATH + 'rcp_model.h', 'kAmdgpuRcpCorrectionOffsets'),
+    (MATH_TABLES, 'rcpCorrections', MATH + 'rcp_model.h', 'kAmdgpuRcpCorrections'),
+    (MATH_TABLES, 'rsqCoefficients', MATH + 'rsq_model.h', 'coefficients'),
+    (MATH_TABLES, 'rsqCorrectionOffsets', MATH + 'rsq_model.h', 'kAmdgpuRsqCorrectionOffsets'),
+    (MATH_TABLES, 'rsqCorrections', MATH + 'rsq_model.h', 'kAmdgpuRsqCorrections'),
+    (MATH_TABLES, 'sqrtCoefficients', MATH + 'sqrt_model.h', 'coefficients'),
+    (MATH_TABLES, 'sqrtCorrections', MATH + 'sqrt_model.h', 'corrections'),
+    (MATH_TABLES, 'logNearOneNegativeC1', MATH + 'log_model.h', 'c1'),
+    (MATH_TABLES, 'logNearOneNegativeC2', MATH + 'log_model.h', 'c2'),
+    (MATH_TABLES, 'logNearOneNegativeC3', MATH + 'log_model.h', 'c3'),
+    (MATH_TABLES, 'logNearOnePositiveConstants', MATH + 'log_model.h', 'constants'),
+    (MATH_TABLES, 'logNearOnePositiveLinears', MATH + 'log_model.h', 'linears'),
+    (MATH_TABLES, 'logNearOnePositiveQuadratics', MATH + 'log_model.h', 'quadratics'),
+    (MATH_TABLES, 'logNearOnePositiveCubics', MATH + 'log_model.h', 'cubics'),
+    ('RjArith/Amdgpu/Math/Trig.lean', 'trigCoefficients', MATH + 'trig_coefficients.h',
+     'coefficients'),
+    ('RjArith/Amdgpu/Math/TrigPreop.lean', 'twoOverPiChunks', MATH + 'trig_preop.cpp', 'chunks'),
+    ('RjArith/Amdgpu/Math/TrigPreop.lean', 'twoOverPiChunks', MATH + 'cdna_trig_preop.cpp',
+     'chunks'),
 ] + [
-    ('RjArith/Amdgpu/Fp/Fp64Trans.lean', f'{op}C{k}', f'lib/arith/src/math/{op}_model.h',
-     f'{array}[{k}]')
+    ('RjArith/Amdgpu/Fp/Fp64Trans.lean', f'{op}C{k}', f'{MATH}{op}_model.h', f'{array}[{k}]')
     for op, array in (('rcp', 'rcp_coefficients'), ('rsq', 'coefficients'),
                       ('sqrt', 'coefficients'))
     for k in range(3)
 ]
 
-INT = re.compile(r'0[xX][0-9a-fA-F]+|[0-9]+')
+INT = re.compile(r'(?:(?:\A|[\[{,(])\s*(-)\s*)?(0[xX][0-9a-fA-F]+|[0-9]+)')
 
 
 def ints(text):
-    return [int(t, 0) for t in INT.findall(text)]
+    return [-int(t, 0) if neg else int(t, 0) for neg, t in INT.findall(text)]
 
 
 def lean_table(path, name):
@@ -47,41 +74,44 @@ def lean_table(path, name):
     return ints(text[m.end():end])
 
 
-def c_rows(text, start):
-    '''The top-level brace groups after the opening brace at text[start - 1].'''
+def c_rows(text):
+    """The top-level brace groups of an array body."""
     rows, depth, first = [], 0, None
-    for i in range(start, len(text)):
-        if text[i] == '{':
+    for i, ch in enumerate(text):
+        if ch == '{':
             depth += 1
             if depth == 1:
                 first = i + 1
-        elif text[i] == '}':
-            if depth == 0:
-                return rows
+        elif ch == '}':
             depth -= 1
             if depth == 0:
                 rows.append(text[first:i])
-    raise ValueError('unbalanced braces')
+    return rows
 
 
 def c_table(path, name):
     text = open(path).read()
     row = re.fullmatch(r'(\w+)\[(\d+)\]', name)
-    if row:
-        text = re.sub(r'/\*.*?\*/|//[^\n]*', '', text, flags=re.S)
-        m = re.search(r'(?<![\w:])' + re.escape(row.group(1)) + r'\s*(\[[^\]]*\]\s*){2,}=\s*\{', text)
-        if not m:
-            raise ValueError(f'{path}: no multi-dimensional array {row.group(1)}')
-        rows = c_rows(text, m.end())
-        k = int(row.group(2))
-        if k >= len(rows):
-            raise ValueError(f'{path}: {row.group(1)} has {len(rows)} rows')
-        return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', rows[k]))
-    m = re.search(re.escape(name) + r'\s*\[[^\]]*\]\s*=\s*\{', text)
+    name, k = (row.group(1), int(row.group(2))) if row else (name, None)
+    m = re.search(r'(?<![A-Za-z0-9_])' + re.escape(name) + r'\s*(\[[^\]]*\]\s*)+=\s*\{', text)
     if not m:
-        raise ValueError(f'{path}: no array {name}')
-    end = text.index('}', m.end())
-    return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', text[m.end():end]))
+        m = re.search(r'(?<![A-Za-z0-9_])' + re.escape(name) + r'\s*=(?!=)\s*([^;{]*);', text)
+        if not m:
+            raise ValueError(f'{path}: no array {name}')
+        return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', m.group(1)))
+    depth, end = 1, m.end()
+    while depth:
+        if end == len(text):
+            raise ValueError(f'{path}: unterminated array {name}')
+        depth += {'{': 1, '}': -1}.get(text[end], 0)
+        end += 1
+    body = re.sub(r'/\*.*?\*/', '', re.sub(r'//[^\n]*', '', text[m.end():end - 1]), flags=re.S)
+    if k is not None:
+        rows = c_rows(body)
+        if k >= len(rows):
+            raise ValueError(f'{path}: {name} has {len(rows)} rows')
+        body = rows[k]
+    return ints(re.sub(r'(?<=[0-9a-fA-F])[uUlL]+\b', '', body))
 
 
 def main(argv):

@@ -155,9 +155,9 @@ No generated rows.
 
 ## G6: latent UB guarded by callers
 
-- Where: `src/math/trig_model.h:30` (`round_even(shift)` is UB at shift 0; callers keep shift at least 21)
+- Where: `src/math/trig_model.h:30` (`round_even(shift)` is UB at shift 0; reachable shifts are 17 to 24: small sine at least 21, the zero-origin quadratic 17, 21 or 23, the others 17, 21 or 22)
 - Affects: none if the invariant holds
-- Resolution path: the Lean definition is total; add a lemma that the reachable shift is at least 21
+- Resolution path: the Lean definition is total; add lemmas bounding the data-dependent shifts away from 0
 
 No generated rows.
 
