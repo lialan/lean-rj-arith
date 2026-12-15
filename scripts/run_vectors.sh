@@ -14,8 +14,8 @@
 #
 # Each (source, pass, file) job is split into n shards, run in parallel (--jobs,
 # largest first); shard k streams the whole file through
-# `zcat | grep | awk 'NR % n == k' | rjtest --per-entry -` (no awk when n is 1): grep keeps the
-# records of the selected entries, awk every n-th of those. n is min(32, ceil(S / 16 MiB)), S
+# `zcat | select_vectors.py | rjtest --per-entry -`. The selector parses every n-th JSON record
+# and keeps matching entries. n is min(32, ceil(S / 16 MiB)), S
 # estimating the selected uncompressed bytes: the file's uncompressed size (gzip trailer) times
 # the fraction of the family's inventory entries that are selected (pass "gap": that have a
 # decided-gap pair), so small files and small selections stay one shard. Every shard decompresses
@@ -24,7 +24,7 @@
 # uses N for every file. The per-entry lines of all shards are summed into $RESULTS (default
 # build/vector_results.jsonl; the sums, so the file, do not depend on n), after a provenance line,
 # one line per selected entry in inventory order (written only when every shard succeeded: a file
-# that does not decompress, a grep or awk error, a runner exit status other than 0 or 1, a
+# that does not decompress, a selector error, a runner exit status other than 0 or 1, a
 # malformed per-entry line, or a runner summary that disagrees with the shard's per-entry lines
 # exits 2 and removes $RESULTS):
 #   {"provenance": {"format": 2, "runner", "exact_nan", "inventory_sha256", "decided_gaps_sha256",
@@ -49,7 +49,7 @@
 # or an interpreter and its script) and the runner arguments (--exact-nan); the sha256 of the
 # entry_points.jsonl that rjtest reads at run time ($RJTEST_INVENTORY, else
 # inventory/db/entry_points.jsonl); the sha256 of the vector file; the sha256 of the pass's
-# selection (the grep patterns: every selected entry, or every decided-gap pair); the pass; and the
+# selection (the selection files: every selected entry, or every decided-gap pair); the pass; and the
 # shard index and count. A failed shard is not kept. --no-cache, or an RJTEST run through lake (the
 # key would not see the runner lake runs; the provenance does not name it either, so the consumers
 # refuse such results), neither reads nor writes the cache. After each run the least recently used
@@ -136,10 +136,16 @@ if [ -z "${RJTEST:-}" ]; then
 fi
 RUNNER_ARGS='--per-entry -'
 [ "$EXACT_NAN" = 0 ] || RUNNER_ARGS='--per-entry --exact-nan -'
+# Only repository manifests attest the guard-page measurements of short operands.
+if [ "$MANIFEST_CHECK" = 1 ] &&
+   { [[ "$SOURCES" != *upstream* ]] || [ "$UPSTREAM_MANIFEST" = "$ROOT/inventory/upstream_vectors.manifest.json" ]; } &&
+   { [[ "$SOURCES" != *oracle* ]] || [ "$ORACLE_MANIFEST" = "$ROOT/inventory/oracle_vectors.manifest.json" ]; }; then
+  RUNNER_ARGS="--recorded-extents $RUNNER_ARGS"
+fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
-# Selected entries, their grep patterns, and the decided-gap (entry, mode) patterns.
+# Selected entries and decided-gap (entry, mode) pairs.
 REGISTERED_LIST=/dev/null
 if [ "$REGISTERED" = 1 ]; then
   REGISTERED_LIST=$WORK/registered.txt
@@ -170,24 +176,18 @@ with open(f'{work}/entries.tsv', 'w') as f:
     f.writelines(f'{e}\t{fam}\n' for e, fam in entries)
 with open(f'{work}/families.txt', 'w') as f:
     f.writelines(f'{fam}\n' for fam in sorted({fam for _, fam in entries}))
-with open(f'{work}/patterns.txt', 'w') as f:
-    f.writelines(f'{{"v":1,"entry":"{e}",\n' for e, _ in entries)
-# flags: semantics mode in bits 18..16, i.e. the low 3 bits of the fifth hex digit from the right.
-gap_families, gaps, gap_entries = set(), [], set()
+with open(f'{work}/all.json', 'w') as f:
+    json.dump(dict.fromkeys(sorted(names)), f)
+gaps = collections.defaultdict(list)
 fam_of = dict(entries)
 for line in open('inventory/db/gaps.jsonl'):
     g = json.loads(line)
     if g.get('gap') in ('G1', 'G3') and g.get('entry') in names:
-        m = g['mode']
-        digits = f'[{m}{m + 8:x}]'
-        flags = f'[0-9a-f]*{digits}[0-9a-f]{{4}}' + ('|[0-9a-f]{1,4}' if m == 0 else '')
-        # Only records whose reference succeeded (out.rc 0): a mirror that answers notTranslated
-        # before validating rejected inputs is not in a decided gap.
-        gaps.append(f'^\\{{"v":1,"entry":"{g["entry"]}","flags":"0x({flags})".*"out":\\{{"rc":0[,}}]')
-        gap_families.add(fam_of[g['entry']])
-        gap_entries.add(g['entry'])
-with open(f'{work}/gaps.txt', 'w') as f:
-    f.writelines(p + '\n' for p in sorted(set(gaps)))
+        gaps[g['entry']].append(g['mode'])
+gap_entries = set(gaps)
+gap_families = {fam_of[e] for e in gaps}
+with open(f'{work}/gap.json', 'w') as f:
+    json.dump(gaps, f, sort_keys=True)
 with open(f'{work}/gap_families.txt', 'w') as f:
     f.writelines(x + '\n' for x in sorted(gap_families))
 # Per selected family: selected entries, entries with a decided-gap pair, inventory entries.
@@ -196,7 +196,7 @@ with open(f'{work}/family_sizes.tsv', 'w') as f:
         sel = sum(1 for _, x in entries if x == fam)
         gsel = sum(1 for e in gap_entries if fam_of[e] == fam)
         f.write(f'{fam}\t{sel}\t{gsel}\t{family_size[fam]}\n')
-print(f'run_vectors: {len(entries)} entries selected, {len(set(gaps))} decided-gap (entry, mode) pairs',
+print(f'run_vectors: {len(entries)} entries selected, {sum(map(len, gaps.values()))} decided-gap (entry, mode) pairs',
       file=sys.stderr)
 PY
 [ -s "$WORK/entries.tsv" ] || { echo "run_vectors: no entry selected" >&2; exit 2; }
@@ -308,7 +308,7 @@ python3 -I - "$WORK" "$RJTEST" "$RUNNER_ARGS" "$SHARDS" "$CACHE" <<'PY' || exit 
 import hashlib, json, math, os, struct, sys
 work, rjtest, runner_args, shards_opt, cache = sys.argv[1:]
 SHARD_BYTES, MAX_SHARDS = 16 << 20, 32
-VERSION = 'run_vectors shard cache 1'
+VERSION = 'run_vectors shard cache 3'
 
 
 def sha256(path):
@@ -333,7 +333,7 @@ if cache:
     # irrelevant), then the runner arguments.
     fixed = [VERSION, 'runner ' + ' '.join(prov['runner']), 'args ' + runner_args,
              'inventory ' + (prov['inventory_sha256'] or '-')]
-    selection = {'all': sha256(f'{work}/patterns.txt'), 'gap': sha256(f'{work}/gaps.txt')}
+    selection = {'all': sha256(f'{work}/all.json'), 'gap': sha256(f'{work}/gap.json')}
     file_hash = json.load(open(f'{work}/sha256.json'))
     try:
         os.makedirs(cache, exist_ok=True)
@@ -372,7 +372,7 @@ for j, (src, pas, file) in enumerate(jobs, 1):
                 if c['key'] != s['keytext']:
                     raise ValueError('key mismatch')
                 base = f'{work}/out.{j}.{k}'
-                for ext, text in (('jsonl', c['stdout']), ('log', c['stderr']),
+                for ext, text in (('jsonl', c['stdout']), ('log', c['stderr']), ('counts', c['counts']),
                                   ('status', ' '.join(map(str, c['status'])) + '\n')):
                     with open(f'{base}.{ext}', 'w') as f:
                         f.write(text)
@@ -394,24 +394,16 @@ print(f'run_vectors: {len(jobs)} jobs in {len(shards)} shards: {len(runs)} to re
       + ('' if cache else ' (cache off)'), file=sys.stderr)
 PY
 
-# Shard s (line s of shards.tsv) writes out.<job>.<k>.{jsonl,log,zlog,status}; status holds the
-# exit codes of zcat, grep, awk (0 without awk) and the runner.
+# Save the selector counts with the runner output, including on cache hits.
 replay() {
-  local job k n src pass file out sel
+  local job k n src pass file out
   IFS=$'\t' read -r job k n < <(sed -n "${1}p" "$WORK/shards.tsv")
   IFS=$'\t' read -r src pass file < <(sed -n "${job}p" "$WORK/jobs.txt")
   out="$WORK/out.$job.$k"
-  if [ "$pass" = all ]; then sel=(-F -f "$WORK/patterns.txt"); else sel=(-E -f "$WORK/gaps.txt"); fi
-  if [ "$n" = 1 ]; then
-    zcat -- "$file" 2> "$out.zlog" | grep "${sel[@]}" \
-      | $RJTEST $RUNNER_ARGS > "$out.jsonl" 2> "$out.log"
-    local st=("${PIPESTATUS[@]}")
-    echo "${st[0]} ${st[1]} 0 ${st[2]}" > "$out.status"
-  else
-    zcat -- "$file" 2> "$out.zlog" | grep "${sel[@]}" | awk -v k="$k" -v n="$n" 'NR % n == k' \
-      | $RJTEST $RUNNER_ARGS > "$out.jsonl" 2> "$out.log"
-    echo "${PIPESTATUS[*]}" > "$out.status"
-  fi
+  zcat -- "$file" 2> "$out.zlog" \
+    | python3 -I tools/select_vectors.py "$WORK/$pass.json" "$pass" "$k" "$n" "$out.counts" \
+    | $RJTEST $RUNNER_ARGS > "$out.jsonl" 2> "$out.log"
+  echo "${PIPESTATUS[*]}" > "$out.status"
 }
 export -f replay
 export WORK RJTEST RUNNER_ARGS
@@ -441,7 +433,7 @@ def store(s, base, status):
     try:
         with open(f'{path}.{os.getpid()}.tmp', 'w') as f:
             json.dump({'key': s['keytext'], 'status': status, 'stdout': open(base + '.jsonl').read(),
-                       'stderr': open(base + '.log').read()}, f)
+                       'counts': open(base + '.counts').read(), 'stderr': open(base + '.log').read()}, f)
         os.replace(f'{path}.{os.getpid()}.tmp', path)
     except OSError as e:
         cache_errors.append(str(e))
@@ -458,14 +450,15 @@ for s in shards:
         continue
     try:
         status = [int(x) for x in open(base + '.status').read().split()]
-        zst, gst, ast, rst = status
+        zst, sel, rst = status
     except ValueError:
         errors.append(f'{what}: malformed exit statuses {open(base + ".status").read()!r}')
         continue
-    if zst or gst > 1 or ast or rst > 1:
-        errors.append(f'{what}: {file}: exit status zcat {zst}, grep {gst}, awk {ast}, runner '
+    if zst or sel or rst > 1:
+        errors.append(f'{what}: {file}: exit status zcat {zst}, selector {sel}, runner '
                       f'{rst}\n{tail(base + ".zlog")}{tail(base + ".log")}')
         continue
+    expected = json.load(open(base + '.counts'))
     lines = open(base + '.jsonl').read().splitlines()
     total = [0, 0, 0]
     summary = None
@@ -480,6 +473,10 @@ for s in shards:
             if r['entry'] not in res:
                 errors.append(f'{what}: unexpected entry {r["entry"]}')
                 continue
+            if any(type(r[key]) is not int or r[key] < 0 for key in keys[:3]) or \
+                    sum(r[key] for key in keys[:3]) != expected.pop(r['entry'], 0):
+                errors.append(f'{what}: counts differ from selected records for {r["entry"]}')
+                continue
             c = res[r['entry']][src]
             if pas == 'all':
                 for k in ('pass', 'fail', 'notTranslated'):
@@ -489,7 +486,9 @@ for s in shards:
             total = [total[0] + r['pass'], total[1] + r['fail'], total[2] + r['notTranslated']]
         elif SUMMARY.match(line):
             summary = [int(x) for x in SUMMARY.match(line).groups()]
-    if summary is None or summary != total:
+    if expected:
+        errors.append(f'{what}: missing results for {len(expected)} selected entries')
+    if len(errors) == nerr and (summary is None or summary != total):
         errors.append(f'{what}: runner summary {summary}, per-entry total {total}\n'
                       f'{tail(base + ".log")}')
     if s['key'] and not s['cached'] and len(errors) == nerr:

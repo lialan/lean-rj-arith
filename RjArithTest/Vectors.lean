@@ -16,7 +16,9 @@ wave size); then a `Frame` of the record and the mirror's result:
 
 1. The mirror runs on the frame with strict extents. Unless that fails with `badFrame`, its result
    is compared with the record.
-2. Otherwise the record lacks storage the mirror reads (exact extents: `[]` for unaccessed
+2. For successful active calls, require recorded extents or a separate check of the read set
+   before relying on stand-ins. Agreement of two samples alone cannot justify an omission.
+3. Otherwise the record lacks storage the mirror reads (exact extents: `[]` for unaccessed
    operands, `null` pointers, prefixes). The mirror runs twice with stand-in storage, zeros and a
    pattern. Both results must agree on everything the record observes, since the reference did
    not read that storage; otherwise the operand whose stand-in changes the result is named
@@ -602,7 +604,7 @@ def patternOnly (k : String) (name : String) (i : Nat) : Nat :=
 
 /-- Run a mirror on a frame; see the module docstring for the strict and stand-in runs. `exact`
 compares without NaN freedom (`judge`). -/
-def runMirror (mirror : Mirror) (frame : Frame) (rc : Nat) (out : JV) (exact : Bool := false) :
+def runMirror (mirror : Mirror) (frame : Frame) (strict? : Option Sig) (rc : Nat) (out : JV) (exact : Bool := false) :
     Except String Outcome := do
   match mirror frame with
   | .error (.badFrame _) =>
@@ -625,6 +627,13 @@ def runMirror (mirror : Mirror) (frame : Frame) (rc : Nat) (out : JV) (exact : B
           return .fail s!"operand {k}: only {ext} recorded although the Lean result depends on more"
       return .fail ("the Lean result depends on storage outside the record " ++
         "(an operand missing from `in`?)")
+    if let some sig := strict? then
+      -- Retry with only the optional status words supplied. Any remaining missing
+      -- storage needs independent evidence of the reference access extent.
+      let status := sig.params.toList.filterMap fun p =>
+        if p.isStatus && !frame.has p.name then some (p.name, Operand.word 0) else none
+      if let .error (.badFrame msg) := mirror { frame with operands := status ++ frame.operands } then
+        throw s!"{msg} (unverified extent)"
     match ← judge f0 r0 rc out exact with
     | .pass => judge fp rp rc out exact
     | o => return o
@@ -639,6 +648,7 @@ structure Ctx where
   sigs : Std.HashMap String Sig
   testOnly : List (String × String)
   exactNan : Bool := false
+  recordedExtents : Bool := false
 
 def topKeys : List String :=
   ["v", "entry", "flags", "instruction_flags", "exec", "in", "out", "src"]
@@ -653,6 +663,42 @@ def arrayParam (entry : String) (p : Param) : Bool :=
       entry == "rj_arith_v_add_lshl_u32_s_v_2_w32" ||
       entry == "rj_arith_v_cndmask_b32_inplace_ones_w32"))
 
+/-- Fields of the graphics structs in vector format v1. Count zero denotes a scalar. -/
+def structFields : String → List (String × Nat × Nat)
+  | "const rj_arith_image_gradients *" =>
+    [("dx",64,3), ("dy",64,3), ("rounding",32,4), ("unbounded",32,0)]
+  | "const rj_arith_image_lod_controls *" =>
+    [("extents",32,3), ("dimensions",32,0), ("max_anisotropy",32,0), ("bias",64,0),
+     ("min_lod",64,0), ("max_lod",64,0), ("resident_min_lod",64,0), ("first_level",32,0),
+     ("last_level",32,0), ("mip_filter",32,0), ("perf_mip",32,0), ("perf_mod",32,0)]
+  | "const rj_arith_bvh_ray *" =>
+    [("origin",32,3), ("direction",32,3), ("inverse",32,3), ("extent",32,0),
+     ("flags",32,0), ("node_type",32,0)]
+  | "const rj_arith_bvh_controls *" =>
+    [("grow",32,0), ("sort",32,0), ("sort_enabled",32,0), ("barycentrics",32,0),
+     ("pointer_flags",32,0)]
+  | "rj_arith_image_footprint *" => [("fixed",32,6), ("norms",32,2), ("lods",32,2)]
+  | _ => []
+
+def checkStruct (p : Param) (x : JV) : Except String Unit := do
+  let fields := structFields p.ctype
+  let xs ← if p.name == "quad_inputs" || p.name == "rays" then
+      match x with
+      | .arr xs => pure xs
+      | _ => throw s!"operand {p.name}: expected a struct array"
+    else pure #[x]
+  for item in xs do
+    let .obj kvs := item | throw s!"operand {p.name}: expected a struct"
+    for (name, bits, count) in fields do
+      let what := s!"operand {p.name}.{name}"
+      let some v := item.get? name | throw s!"{what}: missing field"
+      if count == 0 then discard <| hexOf bits what v
+      else
+        let some vs := v.elems? | throw s!"{what}: expected an array"
+        unless vs.size == count do throw s!"{what}: expected {count} words"
+        for w in vs do discard <| hexOf bits what w
+    unless kvs.size == fields.length do throw s!"operand {p.name}: unexpected field"
+
 /-- Validate the declared width before mirror selection, even for untouched storage and
 calls returning an error. A value parameter cannot be a null pointer. -/
 def checkScalar (entry : String) (p : Param) (x : JV) : Except String Unit := do
@@ -666,7 +712,8 @@ def checkScalar (entry : String) (p : Param) (x : JV) : Except String Unit := do
     | .arr xs =>
       for v in xs do discard <| hexOf 32 what v
     | _ => throw s!"{what}: expected a word array"
-  else if !p.ctype.startsWith "const " then
+  else if p.ctype.contains "rj_arith_" then checkStruct p x
+  else
     let bits := if p.ctype == "uint16_t" then 16
                 else if p.ctype.startsWith "uint64_t" then 64 else 32
     discard <| hexOf bits what x
@@ -684,8 +731,24 @@ def checkSig (entry : String) (sig : Sig) (j inp out : JV) (rc : Nat) : Except S
   for k in inp.keys do
     unless sig.params.any (·.name == k) do throw s!"in: unexpected key '{k}'"
   for p in sig.params do
-    if let some x := out.get? p.name then checkScalar entry p x
-    if let some x := inp.get? p.name then checkScalar entry p x
+    let output := outputRoles.contains p.role && !p.ctype.startsWith "const "
+    if let some x := out.get? p.name then
+      unless output do throw s!"out: unexpected key '{p.name}'"
+      if p.role == "vgpr_out" && !x.isNull then
+        let .arr xs := x | throw s!"out.{p.name}: expected a VGPR list"
+        discard <| vgprsOf sig.wave p.name xs
+      else checkScalar entry p x
+    else if rc == 0 && output && !p.isStatus then
+      throw s!"out: missing key '{p.name}'"
+    if let some x := inp.get? p.name then
+      if p.role == "vgpr_in" || p.role == "vgpr_out" then
+        match x with
+        | .null | .arr #[] => pure ()
+        | .arr xs => match xs[0]? with
+          | some (.hexArr _) | some (.arr _) => pure ()
+          | _ => throw s!"operand {p.name}: expected a VGPR list"
+        | _ => throw s!"operand {p.name}: expected a VGPR list"
+      else checkScalar entry p x
     else unless p.isStatus do
       throw s!"in: missing key '{p.name}'"
   if rc == 0 then
@@ -731,6 +794,43 @@ def checkSrcExtents (src inp : JV) (exec : Nat) : Except String Unit := do
         throw s!"operand {k}: absent although src.extents records {e}"
       throw s!"operand {k}: extent {held} differs from src.extents {e}"
 
+/-- Route a marker through DPP to distinguish reads of A from a constant zero.
+Two sampled fills cannot establish this, e.g. AND can mask all differing bits. -/
+def checkRoutedStorage (entry : String) (frame : Frame) : Except String Bool := do
+  let some exec := frame.exec? | return false
+  if exec == 0 then return true
+  let relative := entry.startsWith "rj_arith_v_movrel"
+  unless relative || ["and", "or", "xor", "xnor", "not", "prng"].any
+      (fun op => entry.startsWith s!"rj_arith_v_{op}_b") do return false
+  let inst := frame.instructionFlags?.getD 0
+  let mut writes := false
+  for h in [0, 1] do
+    let mask := BitVec.ofNat 32 (exec >>> (32 * h))
+    if mask == 0 then continue
+    let .ok (src, active) := Dpp.dispatch mask (Dpp.halfWaveFlags inst h)
+      (Vector.replicate 32 1) (fun _ lanes a => .ok (a, lanes)) | return false
+    if active == 0 then continue
+    writes := true
+    let readsA := (List.finRange 32).any fun i => active.getLsbD i.val && src[i] != 0
+    if relative then
+      -- The strict mirror already checks the selected source and destination indices.
+      if readsA then return false
+    else
+      for (name, op) in frame.operands do
+        if name == "a" && !readsA then continue
+        if extentOf (some op) == 0 then throw s!"operand {name}: absent although lanes are active"
+  if relative && writes then
+    -- A is unused in both halves. The destination prefix is still required.
+    let .ok count := frame.word "d_count" 32 | return false
+    let .ok base := frame.word "d_base" 32 | return false
+    let .ok m0 := frame.word "m0" 32 | return false
+    let form : Lane.RelMoveForm :=
+      if entry.contains "movrelsd_2" then .relsd2
+      else if entry.contains "movrels_" then .rels else .reld
+    if let some dst := Lane.relMoveDst count base (form.offsets m0).1 then
+      if extentOf (frame.find? "d") ≤ dst then throw s!"operand d: missing VGPR {dst}"
+  return true
+
 /-- Outcome of one record; malformed records throw. -/
 def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do
   let .obj top := j | throw "vector: not a JSON object"
@@ -766,22 +866,22 @@ def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do
   let lanes? := sig?.bind (·.wave)
   let operands ← inp.keys.toList.mapM fun k => do
     return (k, ← operandOf lanes? sig?.isSome k ((inp.get? k).getD .null))
+  checkExtents inp out
   let some mirror := ctx.registry[entry]? | return .notTranslated s!"no mirror for {entry}"
   let frame : Frame := { flags := BitVec.ofNat 64 flags,
                          instructionFlags? := inst.map (BitVec.ofNat 64), exec? := exec, operands }
-  let outcome ← runMirror mirror frame rc out ctx.exactNan
+  let checked ← if rc == 0 then checkRoutedStorage entry frame else pure true
+  let strict? := if checked || ctx.recordedExtents then none else sig?
+  let outcome ← runMirror mirror frame strict? rc out ctx.exactNan
   -- Under `--exact-nan`, a failure that the loose comparison accepts differs only in NaN bits.
   let outcome ← match outcome with
     | .fail why =>
       if ctx.exactNan then
-        match ← runMirror mirror frame rc out with
+        match ← runMirror mirror frame strict? rc out with
         | .pass => pure (.nanFree why)
         | _ => pure outcome
       else pure outcome
     | o => pure o
-  match outcome with
-  | .pass | .nanFree _ => checkExtents inp out
-  | _ => pure ()
   return outcome
 
 end RjArithTest

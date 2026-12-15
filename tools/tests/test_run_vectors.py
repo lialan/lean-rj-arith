@@ -110,6 +110,8 @@ for line in sys.stdin:
         if os.environ.get('STUB_CRASH') in seen:
             print('stub: crash', file=sys.stderr)
             sys.exit(3)
+        if os.environ.get('STUB_SKIP') == f"{r['entry']}:{r['src']['index']}":
+            continue
         c = counts.setdefault(r['entry'], {'pass': 0, 'fail': 0, 'notTranslated': 0})
         c[verdict(r)] += 1
 for e, c in counts.items():
@@ -163,7 +165,7 @@ def write_sources(tmp):
                         r = record(e, fl, ins, {'generator': 'test', 'seed': 0, 'index': k},
                                    2 if k % 5 == 4 else 0)
                         recs.setdefault((src, e), []).append(r)
-                        f.write(json.dumps(r, separators=(',', ':')) + '\n')
+                        f.write(json.dumps(r, separators=None if k % 2 else (',', ':')) + '\n')
         write_manifest(tmp, src, src)
     return recs
 
@@ -306,6 +308,7 @@ def test_shards_and_cache(tmp):
     # cached, the failed one is not. Record 27 of GAP (mode 2) is in oracle/math "all" only.
     for env, msg in ((dict(STUB_CRASH=f'{GAP}:27'), 'runner 3\nstub: crash'),
                      (dict(STUB_BAD_SUMMARY=f'{GAP}:27'), 'runner summary ['),
+                     (dict(STUB_SKIP=f'{GAP}:27'), 'counts differ from selected records'),
                      (dict(STUB_BAD_LINE=f'{GAP}:27'), 'malformed per-entry line')):
         shutil.rmtree(f'{tmp}/cache')
         open(f'{tmp}/results.jsonl', 'w').write('stale\n')
@@ -420,11 +423,30 @@ class LeanStatus:
     the stub runner, entry_points.jsonl and gaps.jsonl (prov(...) changes it)."""
 
     def __init__(self, tmp):
+        # Exercise the consumer against the small source files it is asked to count.
+        os.makedirs(f'{tmp}/tools')
+        os.makedirs(f'{tmp}/inventory')
+        os.symlink(f'{ROOT}/inventory/db', f'{tmp}/inventory/db')
+        os.symlink(f'{ROOT}/inventory/upstream.lock.json', f'{tmp}/inventory/upstream.lock.json')
+        os.makedirs(f'{tmp}/vectors')
+        for src in vp.SOURCES:
+            os.symlink(f'{tmp}/{src}', f'{tmp}/vectors/{src}')
+        for tool in ('vector_provenance.py', 'lean_status.py'):
+            shutil.copy(f'{ROOT}/tools/{tool}', f'{tmp}/tools/')
         self.tmp = tmp
         self.env = dict(os.environ, RJTEST=f'{sys.executable} {tmp}/stub.py')
+        for src in vp.SOURCES:
+            self.env.pop(src.upper() + "_VECTORS", None)
         files, man = {}, {}
         for src in vp.SOURCES:
-            mpath = os.path.join(ROOT, vp.MANIFESTS[src])
+            mpath = os.path.join(tmp, vp.MANIFESTS[src])
+            manifest = json.load(open(f'{tmp}/{src}.manifest.json'))
+            totals = {}
+            for name in manifest['files']:
+                with gzip.open(f'{tmp}/{src}/{name}') as f:
+                    for record in map(json.loads, f):
+                        totals.setdefault(record['entry'], {'total': 0})['total'] += 1
+            json.dump(dict(manifest, records_by_entry=totals), open(mpath, 'w'))
             man[src] = vp.sha256_file(mpath)
             for name, f in json.load(open(mpath))['files'].items():
                 files[f'{src}/{name}'] = {'records': f['records'],
@@ -441,6 +463,10 @@ class LeanStatus:
 
     def write(self, rows, prov=None, sources=None):
         prov = copy.deepcopy(self.base if prov is None else prov)
+        rows = list(rows)
+        if prov and all(isinstance(r, dict) for r in rows):
+            names = ''.join(r['entry'] + '\n' for r in rows)
+            prov['selection'].update(count=len(rows), entries_sha256=hashlib.sha256(names.encode()).hexdigest())
         if sources:
             prov['selection']['sources'] = sources
         with open(f'{self.tmp}/results.jsonl', 'w') as f:
@@ -453,7 +479,7 @@ class LeanStatus:
         out = f'{self.tmp}/status.json'
         if os.path.exists(out):
             os.remove(out)
-        p = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'lean_status.py'),
+        p = subprocess.run([sys.executable, '-I', os.path.join(self.tmp, 'tools', 'lean_status.py'),
                             '--results', f'{self.tmp}/results.jsonl', '--out', out],
                            cwd=ROOT, env=self.env, capture_output=True, text=True)
         p.doc = json.load(open(out)) if os.path.exists(out) else None
@@ -499,12 +525,18 @@ def test_lean_status_refuses(ls, rows):
     refused('decided gaps', 'decided gaps', prov=changed('decided_gaps_sha256', '0' * 64))
     refused('inventory', 'differs from the one rjtest read',
             prov=changed('inventory_sha256', '0' * 64))
-    refused('source not replayed', 'a source not replayed', sources=['upstream'])
+    refused('source not replayed', 'expected entry and sources', sources=['upstream'])
     refused('malformed provenance', 'malformed provenance', prov=changed('files', []))
     refused('malformed line', 'not a run_vectors.sh result line',
             rows=['{"oracle": {"pass": 1}}'])
-    refused('malformed counts', 'not a run_vectors.sh result line',
+    refused('malformed counts', 'expected entry and sources',
             rows=[{'entry': PASS, 'oracle': {'pass': 1}}])
+    bad = copy.deepcopy(rows)
+    c = next(r for r in bad if r['entry'] == PASS)['oracle']
+    c['pass'] -= 1
+    refused('missing record', 'records, expected', rows=bad)
+    c.update(notTranslated=1, notTranslatedDecided=1)
+    refused('undeclared gap', 'eligible oracle calls', rows=bad)
     # A changed runner script: the same results are stale.
     ls.write(rows)
     assert ls.call().returncode == 0

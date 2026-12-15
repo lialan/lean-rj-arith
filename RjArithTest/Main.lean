@@ -3,7 +3,7 @@ import RjArithTest.NameResolution
 import RjArithTest.NanFreedom
 
 /-!
-`rjtest [--list] [--per-entry] [--max-failures N] [--exact-nan] [FILE|-]...`
+`rjtest [--list] [--per-entry] [--max-failures N] [--exact-nan] [--recorded-extents] [FILE|-]...`
 
 Replays vector format v1 records (`docs/vector-format.md`) from each FILE, or from standard input
 for `-`, against the mirror registry (`RjArithTest/Vectors.lean`) and prints
@@ -18,6 +18,9 @@ accepts it: its outputs differ from the mirror's only in the NaN bits of free el
 "nan-free mismatch": it counts as a failure, is printed as `FAIL (nan-free mismatch) ...`, and is
 also counted on its own, in a line `nan-free mismatch N` before the summary and, with
 `--per-entry`, as `"nanFreeMismatch":n` in each entry's line. The summary line is unchanged.
+
+`--recorded-extents` trusts the reference recorder's measurements for short operands.
+Use only with vectors checked against the repository manifests by scripts/run_vectors.sh.
 
 Entry declarations come from `inventory/db/entry_points.jsonl`: `$RJTEST_INVENTORY` if set,
 else relative to the working directory, else relative to the executable
@@ -56,12 +59,14 @@ structure Options where
   perEntry : Bool := false
   maxFailures : Nat := 5
   exactNan : Bool := false
+  recordedExtents : Bool := false
   files : Array String := #[]
 
 def parseArgs : List String → Options → Except String Options
   | [], o => .ok o
   | "--list" :: rest, o => parseArgs rest { o with list := true }
   | "--per-entry" :: rest, o => parseArgs rest { o with perEntry := true }
+  | "--recorded-extents" :: rest, o => parseArgs rest { o with recordedExtents := true }
   | "--exact-nan" :: rest, o => parseArgs rest { o with exactNan := true }
   | "--max-failures" :: n :: rest, o => match n.toNat? with
     | some k => parseArgs rest { o with maxFailures := k }
@@ -85,7 +90,7 @@ def main (args : List String) : IO UInt32 := do
   let inv ← if files.isEmpty then pure none else some <$> Inventory.load (← findInventory)
   let sigs ← IO.mkRef ({} : Std.HashMap String Sig)
   let base : Ctx := { registry := Std.HashMap.ofList testRegistry, sigs := {}, testOnly,
-                      exactNan := opts.exactNan }
+                      exactNan := opts.exactNan, recordedExtents := opts.recordedExtents }
   let total ← IO.mkRef ({} : Counts)
   let byEntry ← IO.mkRef ({} : Std.HashMap String Counts)
   let shown ← IO.mkRef 0

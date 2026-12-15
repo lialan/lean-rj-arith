@@ -38,6 +38,8 @@ entry ({"entry", source: counts}):
 The vector file digest binds every record to (file, line): a consumer that finds the same
 digest in the file it reads knows which records the counts are of.
 """
+import collections
+import gzip
 import hashlib
 import json
 import os
@@ -108,7 +110,7 @@ def inventory_sha256(root, env=None):
     return sha256_or_none(os.path.join(root, env.get('RJTEST_INVENTORY') or INVENTORY))
 
 
-def decided_gaps_sha256(path):
+def decided_gaps(path):
     pairs = set()
     with open(path) as f:
         for line in f:
@@ -116,7 +118,11 @@ def decided_gaps_sha256(path):
                 g = json.loads(line)
                 if g.get('gap') in ('G1', 'G3') and g.get('entry'):
                     pairs.add((g['entry'], g['mode']))
-    return hashlib.sha256(json.dumps(sorted(pairs)).encode()).hexdigest()
+    return pairs
+
+
+def decided_gaps_sha256(path):
+    return hashlib.sha256(json.dumps(sorted(decided_gaps(path))).encode()).hexdigest()
 
 
 def file_digest(path):
@@ -279,6 +285,49 @@ def check_results(prov, rows, root, argv, path='results'):
     if problems:
         raise ProvenanceError(f'{path}: stale results: ' + '; '.join(problems[:8]) +
                               (' (and more)' if len(problems) > 8 else '') + f': {RERUN}')
+
+
+def check_counts(prov, rows, root, path):
+    """Reconcile totals against the manifests. Only successful calls in a declared
+    gap mode can contribute to the decided subset. Scan just the files claiming gaps."""
+    pairs = decided_gaps(os.path.join(root, GAPS))
+    with open(os.path.join(root, INVENTORY)) as f:
+        family = {r['entry']: r['family'] for r in map(json.loads, f)}
+    for src in prov['selection']['sources']:
+        with open(os.path.join(root, MANIFESTS[src])) as f:
+            manifest = json.load(f)
+        claims = collections.defaultdict(dict)
+        for r in rows:
+            entry, c = r['entry'], r[src]
+            total = c['pass'] + c['fail'] + c['notTranslated']
+            expected = manifest['records_by_entry'].get(entry, {}).get('total', 0)
+            if total != expected:
+                raise ProvenanceError(f'{path}: {entry}: {total} {src} records, expected {expected}')
+            if c['notTranslatedDecided']:
+                claims[family[entry]][entry] = c['notTranslatedDecided']
+        for fam, counts in claims.items():
+            name = fam + '.jsonl.gz'
+            directory = os.environ.get(src.upper() + '_VECTORS') or os.path.join(root, 'vectors', src)
+            file = os.path.join(directory, name)
+            eligible = collections.Counter()
+            content = hashlib.sha256()
+            try:
+                with gzip.open(file, 'rb') as f:
+                    for line in f:
+                        content.update(line)
+                        r = json.loads(line)
+                        if r['entry'] in counts and r['out']['rc'] == 0 and \
+                                (r['entry'], int(r['flags'], 16) >> 16 & 7) in pairs:
+                            eligible[r['entry']] += 1
+                digest = sha256_file(file) if src == 'upstream' else content.hexdigest()
+            except (OSError, EOFError, ValueError, KeyError, TypeError) as e:
+                raise ProvenanceError(f'{file}: {e}') from None
+            if digest != manifest['files'][name][PINNED[src]]:
+                raise ProvenanceError(f'{file}: differs from the {src} manifest')
+            for entry, n in counts.items():
+                if n > eligible[entry]:
+                    raise ProvenanceError(f'{path}: {entry}: {n} decided gaps exceed '
+                                          f'{eligible[entry]} eligible {src} calls')
 
 
 def exhaustive_provenance(argv, harness, root, env=None):

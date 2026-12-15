@@ -99,6 +99,7 @@ def main():
         try:
             prov, rows = vp.read_results(args.results)
             vp.check_results(prov, rows, ROOT, argv, args.results)
+            vp.check_counts(prov, rows, ROOT, args.results)
         except vp.ProvenanceError as e:
             print(f'lean_status: {e}', file=sys.stderr)
             return 2

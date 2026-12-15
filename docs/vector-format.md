@@ -71,7 +71,16 @@ must leave at its pre-call value, and a null output pointer (`null` in `out`) th
 not return because upstream does not write through it (optional outputs such as `exec` of the
 scalar EXEC updates and `mode` of `S_ROUND_MODE`/`S_DENORM_MODE`).
 
-Mirrors read whole declared operands, while records hold exact extents. When the mirror reads
+Mirrors read whole declared operands, while records hold exact extents. For successful
+active calls, a short operand that prevents strict evaluation needs independent support.
+For Boolean instructions and relative moves the runner checks active reads after DPP routing, including
+whether source A supplies a constant zero. Otherwise a standalone replay rejects
+unresolved short reads, even if two stand-ins agree. Optional status words can be
+absent. `scripts/run_vectors.sh` uses `--recorded-extents` only when checking against
+the repository manifests, trusting the recorder's guard-page measurements for those
+files. Custom manifests and unchecked replays do not supply that evidence.
+
+The following comparison is an additional consistency check. When the mirror reads
 storage the record does not hold (`[]`, `null`, a prefix, status storage absent in modes 0..2),
 `rjtest` runs it twice with different stand-ins for that storage, zeros and a pattern. The
 reference did not read that storage, so the two results must agree on everything the record

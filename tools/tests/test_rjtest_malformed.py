@@ -10,6 +10,7 @@ with them and reaches the mirror's operand check.)
 
 Usage: test_rjtest_malformed.py   (from the repository root, after `lake build rjtest`)
 """
+import json
 import os
 import subprocess
 
@@ -17,6 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 PROBES = os.path.join(ROOT, 'tools', 'tests', 'rjtest_malformed')
 EXPECT = {
     'mal_ok': None,
+    'mal_lod_dimensions': 'operand controls.dimensions: missing field',
     'scalar_valid': None,
     'scalar_rejected': None,
     'mal_scalar_read': 'exceeds 32 bits',
@@ -55,4 +57,70 @@ for name in names:
     else:
         assert p.returncode == 1 and 'pass 0, fail 1, notTranslated 0' in text, (name, text)
         assert EXPECT[name] in text, (name, text)
+
+
+def replay(record, verdict, message):
+    p = subprocess.run(['.lake/build/bin/rjtest', '-'], cwd=ROOT, capture_output=True,
+                       text=True, input=json.dumps(record) + '\n')
+    text = p.stdout + p.stderr
+    assert p.returncode == (0 if verdict == 'pass' else 1), text
+    assert message in text and f'{verdict} 1' in text, text
+
+
+# Both original fills have bit zero clear. No mask can justify omitting an active source.
+zero = ['0x0'] * 32
+r = dict(v=1, entry='rj_arith_v_and_b32_w32', flags='0x0', instruction_flags='0x0',
+         exec='0x1', out=dict(rc=0, d=[zero]), src=dict(generator='test', seed=0, index=0))
+r['in'] = dict(d=[zero], a=[], b=[zero.copy()])
+for bit in range(32):
+    r['in']['b'][0][0] = hex(1 << bit)
+    replay(r, 'fail', 'operand a: absent')
+# DPP8 routes every lane to lane zero. With FI clear, lane one reads zero.
+r['exec'] = '0x2'
+r['instruction_flags'] = '0x100000000'
+replay(r, 'pass', 'fail 0')
+r['instruction_flags'] = '0x300000000'
+replay(r, 'fail', 'operand a: absent')
+r['instruction_flags'] = '0x0'
+r['exec'] = '0x0'
+replay(r, 'pass', 'fail 0')
+r['exec'] = '0x1'
+r['in']['a'] = [zero]
+replay(r, 'pass', 'fail 0')
+
+# Relative moves may select a VGPR that no lane actually reads. Even then the
+# destination prefix through d_base + M0 is required.
+rel = dict(r, entry='rj_arith_v_movreld_b32_w32', instruction_flags='0x100000000', exec='0x2',
+           out=dict(rc=0, d=[zero, zero]))
+rel['in'] = dict(d=[zero, zero], a=[], d_count='0x2', a_count='0x1',
+                 d_base='0x0', a_base='0x0', m0='0x1')
+replay(rel, 'pass', 'fail 0')
+rel['instruction_flags'] = '0x300000000'
+replay(rel, 'fail', 'operand a:')
+rel['instruction_flags'] = '0x100000000'
+rel['in']['d'] = rel['out']['d'] = [zero]
+replay(rel, 'fail', 'missing VGPR 1')
+# With every DPP16 row masked, no destination lane is written either.
+rel['instruction_flags'] = '0x400000000'
+rel['in']['d'] = rel['out']['d'] = []
+replay(rel, 'pass', 'fail 0')
+
+# Multiplying by zero also hides a missing active source from both samples.
+r['entry'] = 'rj_arith_v_mul_lo_u32_w32'
+r['in'].update(a=[], b=[zero])
+r['src']['extents'] = {'a': 0}
+replay(r, 'fail', 'unverified extent')
+del r['src']['extents']
+
+# A valid mode-0 LOG is a gap. Malformed output must never count towards that gap.
+r['entry'] = 'rj_arith_v_log_f32_w32'
+del r['in']['b']
+r['in']['a'] = [['0x40000000'] * 32]
+replay(r, 'notTranslated', 'fail 0')
+for value, error in ((None, 'null although'), ([], 'extent 0'), ({}, 'VGPR list'),
+                     ([['0x0']], 'expected 32 lanes'), ([['0x100000000'] * 32], 'exceeds 32 bits')):
+    r['out']['d'] = value
+    replay(r, 'fail', error)
+del r['out']['d']
+replay(r, 'fail', "out: missing key 'd'")
 print(f'test_rjtest_malformed: ok ({sum(v is not None for v in EXPECT.values())} malformed vectors rejected)')
