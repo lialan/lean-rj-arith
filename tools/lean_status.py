@@ -42,8 +42,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import vector_provenance as vp  # noqa: E402
 STATUSES = ('not-started', 'failing', 'partial', 'passing')
-SOURCES = ('upstream', 'oracle')
-COUNTS = ('pass', 'fail', 'notTranslated', 'notTranslatedDecided')
 
 
 def path(*parts):
@@ -104,14 +102,7 @@ def main():
         except vp.ProvenanceError as e:
             print(f'lean_status: {e}', file=sys.stderr)
             return 2
-        for n, r in enumerate(rows, 2):
-            try:
-                results[r['entry']] = {s: {k: int(r[s][k]) for k in COUNTS}
-                                       for s in SOURCES if s in r}
-            except (ValueError, KeyError, TypeError) as e:
-                print(f'lean_status: {args.results}:{n}: not a run_vectors.sh result line ({e!r})',
-                      file=sys.stderr)
-                return 2
+        results = {r['entry']: {s: r[s] for s in prov['selection']['sources']} for r in rows}
     else:
         print(f'lean_status: {args.results} absent: no vector results', file=sys.stderr)
     arith = [json.loads(l) for l in open(path('inventory', 'db', 'entry_points.jsonl'))]

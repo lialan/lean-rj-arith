@@ -196,9 +196,11 @@ def classify(r, spec):
 
 def scan_family(job):
     """(file name, sha256 of its uncompressed records, its record count, {(entry, mode):
-    [records, nan_input, nan_pair, nan_output]}, {row entry: its records of every mode}) of one
+    [records, nan_input, nan_pair, nan_output]}, {row entry: its records of every mode},
+    eligible successful G1/G3 records per entry) of one
     family file."""
-    path, specs = job
+    path, specs, decided = job
+    eligible = collections.Counter()
     h = hashlib.sha256()
     counts, per_entry, lines = {}, collections.Counter(), 0
     try:
@@ -213,12 +215,19 @@ def scan_family(job):
                 if spec is not None:
                     per_entry[spec['entry']] += 1
                 mode = int(m.group(2), 16) >> 16 & 7
-                if spec is None or mode not in spec['modes']:
+                if spec is None:
+                    continue
+                gap = (spec['entry'], mode) in decided
+                if not gap and mode not in spec['modes']:
                     continue
                 r = json.loads(raw)
-                c = counts.setdefault((spec['entry'], mode), [0, 0, 0, 0])
                 if (r.get('out') or {}).get('rc') != 0:
                     continue
+                if gap:
+                    eligible[spec['entry']] += 1
+                if mode not in spec['modes']:
+                    continue
+                c = counts.setdefault((spec['entry'], mode), [0, 0, 0, 0])
                 ni, np_, no = classify(r, spec)
                 c[0] += 1
                 c[1] += ni
@@ -226,7 +235,7 @@ def scan_family(job):
                 c[3] += no
     except (OSError, EOFError, ValueError) as e:
         raise Fail(f'{path}: {e}') from e
-    return os.path.basename(path), h.hexdigest(), lines, counts, dict(per_entry)
+    return os.path.basename(path), h.hexdigest(), lines, counts, dict(per_entry), eligible
 
 
 def jsonl(p):
@@ -314,11 +323,7 @@ def derive(root, entries_re, jobs):
         o = (results.get(e) or {}).get('oracle')
         if not o:
             raise Fail(f'{rpath}: no oracle results of {e}')
-        try:
-            replayed = int(o['pass']) + int(o['fail']) + int(o['notTranslated'])
-            int(o.get('notTranslatedDecided', 0))
-        except (KeyError, TypeError, ValueError) as ex:
-            raise Fail(f'{rpath}: malformed oracle results of {e}') from ex
+        replayed = o['pass'] + o['fail'] + o['notTranslated']
         want = (by_entry.get(e) or {}).get('total')
         if replayed != want:
             raise Fail(f'{rpath}: {replayed} oracle records of {e} replayed, the manifest has '
@@ -332,12 +337,12 @@ def derive(root, entries_re, jobs):
         p = os.path.join(vdir, name)
         if not os.path.isfile(p):
             raise Fail(f'{p} is missing')
-        work.append((p, {e: s for e, s in specs.items() if family[e] == fam}))
+        work.append((p, {e: s for e, s in specs.items() if family[e] == fam}, decided))
     work.sort(key=lambda w: -os.path.getsize(w[0]))
     with multiprocessing.Pool(max(1, min(jobs, len(work)))) as pool:
         scanned = pool.map(scan_family, work)
     counts = {}
-    for name, sha, lines, c, per_entry in scanned:
+    for name, sha, lines, c, per_entry, eligible in scanned:
         if sha != man['files'][name]['content_sha256']:
             raise Fail(f'{os.path.join(vdir, name)}: records differ from {mpath} (content_sha256)')
         got = (prov.get('files') or {}).get(f'oracle/{name}') or {}
@@ -349,7 +354,10 @@ def derive(root, entries_re, jobs):
         for e in (e for e in specs if f'{family[e]}.jsonl.gz' == name):
             n = per_entry.get(e, 0)
             o = results[e]['oracle']
-            replayed = int(o['pass']) + int(o['fail']) + int(o['notTranslated'])
+            if o['notTranslatedDecided'] > eligible[e]:
+                raise Fail(f'{rpath}: {e} claims more decided gaps than the {eligible[e]} '
+                           f'eligible successful oracle records')
+            replayed = o['pass'] + o['fail'] + o['notTranslated']
             if replayed != n:
                 raise Fail(f'{rpath}: {replayed} oracle records of {e} replayed, '
                            f'{os.path.join(vdir, name)} holds {n}')
@@ -360,12 +368,13 @@ def derive(root, entries_re, jobs):
         if e not in specs:
             continue
         s, o = specs[e], results[e]['oracle']
-        nt, dec = int(o['notTranslated']), int(o.get('notTranslatedDecided', 0))
+        nt, dec = o['notTranslated'], o['notTranslatedDecided']
         k = len(s['inputs'])
         basis = 'nan-pair' if k >= 2 else 'nan-input' if k == 1 else 'no-fp-input'
         for m in s['modes']:
             rec, ni, np_, no = counts.get((e, m), [0, 0, 0, 0])
-            passed = int(o['fail']) == 0 and (nt == 0 or (nt == dec and (e, m) not in decided))
+            passed = (o['fail'] == 0 and o['pass'] >= rec and nt == dec and
+                      (nt == 0 or (e, m) not in decided))
             ok = passed and (np_ > 0 if k >= 2 else ni > 0 if k == 1 else rec > 0 and no == 0)
             out_rows.setdefault(e, {})[str(m)] = {
                 'fp_inputs': [[n, f] for n, f, _ in s['inputs']], 'records': rec,

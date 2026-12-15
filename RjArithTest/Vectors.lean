@@ -643,8 +643,36 @@ structure Ctx where
 def topKeys : List String :=
   ["v", "entry", "flags", "instruction_flags", "exec", "in", "out", "src"]
 
+/-- Integer pointer arrays in the v1 recorder (`gen_wrappers.describe`). Other mutable
+integer pointers hold one scalar, including status storage. -/
+def arrayParam (entry : String) (p : Param) : Bool :=
+  p.ctype == "const uint32_t *" || p.ctype == "const void *" ||
+    (p.name == "d" && (entry.startsWith "rj_arith_s_movreld" ||
+      entry.startsWith "rj_arith_s_movrelsd" ||
+      entry.startsWith "rj_arith_v_perm_b32_uniform_" ||
+      entry == "rj_arith_v_add_lshl_u32_s_v_2_w32" ||
+      entry == "rj_arith_v_cndmask_b32_inplace_ones_w32"))
+
+/-- Validate the declared width before mirror selection, even for untouched storage and
+calls returning an error. A value parameter cannot be a null pointer. -/
+def checkScalar (entry : String) (p : Param) (x : JV) : Except String Unit := do
+  unless p.role == "scalar_in" || outputRoles.contains p.role && p.role != "vgpr_out" do return
+  if x.isNull && p.role != "scalar_in" then return
+  let what := s!"operand {p.name}"
+  if arrayParam entry p then
+    match x with
+    | .hexArr xs =>
+      for n in xs do discard <| hexOf 32 what (.hex n)
+    | .arr xs =>
+      for v in xs do discard <| hexOf 32 what v
+    | _ => throw s!"{what}: expected a word array"
+  else if !p.ctype.startsWith "const " then
+    let bits := if p.ctype == "uint16_t" then 16
+                else if p.ctype.startsWith "uint64_t" then 64 else 32
+    discard <| hexOf bits what x
+
 /-- Check `in`, `out` and the top-level control keys against the entry's declaration. -/
-def checkSig (sig : Sig) (j inp out : JV) (rc : Nat) : Except String Unit := do
+def checkSig (entry : String) (sig : Sig) (j inp out : JV) (rc : Nat) : Except String Unit := do
   match sig.exec, (j.get? "exec").isSome with
   | some _, false => throw "vector: missing key 'exec'"
   | none, true => throw "vector: unexpected key 'exec'"
@@ -656,7 +684,9 @@ def checkSig (sig : Sig) (j inp out : JV) (rc : Nat) : Except String Unit := do
   for k in inp.keys do
     unless sig.params.any (·.name == k) do throw s!"in: unexpected key '{k}'"
   for p in sig.params do
-    unless p.isStatus || (inp.get? p.name).isSome do
+    if let some x := out.get? p.name then checkScalar entry p x
+    if let some x := inp.get? p.name then checkScalar entry p x
+    else unless p.isStatus do
       throw s!"in: missing key '{p.name}'"
   if rc == 0 then
     for k in out.keys do
@@ -727,7 +757,7 @@ def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do
     | _ => throw s!"{entry} is test-only: src.test must be \"{tag}\""
   -- Format checks against the declaration, for every record, translated or not.
   let sig? := ctx.sigs[entry]?
-  if let some sig := sig? then checkSig sig j inp out rc
+  if let some sig := sig? then checkSig entry sig j inp out rc
   else if testTag.isNone then throw s!"{entry}: not declared in inventory/db/entry_points.jsonl"
   let execBits := (sig?.bind (·.exec)).getD 64
   let exec ← (j.get? "exec").mapM (hexOf execBits "exec")

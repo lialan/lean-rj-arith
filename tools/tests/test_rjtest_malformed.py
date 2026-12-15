@@ -17,6 +17,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 PROBES = os.path.join(ROOT, 'tools', 'tests', 'rjtest_malformed')
 EXPECT = {
     'mal_ok': None,
+    'scalar_valid': None,
+    'scalar_rejected': None,
+    'mal_scalar_read': 'exceeds 32 bits',
+    'mal_scalar_pre': 'exceeds 32 bits',
+    'mal_scalar_rejected': 'exceeds 32 bits',
+    'mal_scalar_object': 'expected a hex string',
     'mal_31_lanes': 'operand a: expected 32 lanes, got 31',
     'mal_exec_33bit': "exec: '0x155555555' exceeds 32 bits",
     'mal_extra_in_key': "in: unexpected key 'zzz'",
@@ -49,4 +55,4 @@ for name in names:
     else:
         assert p.returncode == 1 and 'pass 0, fail 1, notTranslated 0' in text, (name, text)
         assert EXPECT[name] in text, (name, text)
-print(f'test_rjtest_malformed: ok ({len(names) - 1} malformed vectors rejected)')
+print(f'test_rjtest_malformed: ok ({sum(v is not None for v in EXPECT.values())} malformed vectors rejected)')

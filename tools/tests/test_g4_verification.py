@@ -143,7 +143,9 @@ class Fixture:
                 'decided_gaps_sha256': vp.decided_gaps_sha256(os.path.join(self.root, vp.GAPS)),
                 'manifest_check': True, 'manifests': {'oracle': vp.sha256_file(man_path)},
                 'selection': {'entries': '.*', 'family': None, 'registered': True,
-                              'sources': ['oracle']},
+                              'sources': ['oracle'], 'count': len(ENTRIES),
+                              'entries_sha256': hashlib.sha256(
+                                  ''.join(e + '\n' for e in ENTRIES).encode()).hexdigest()},
                 'files': {f'oracle/{n}': f for n, f in files.items()}}
 
     def write(self, skip_family=None, corrupt=None, results=True):
@@ -265,12 +267,12 @@ def main():
         check(rc == 0 and not r['pass'] and not r['verified'], f'failed record: {r}')
         # notTranslated records in decided gaps: the row's own pair clears pass, another mode's
         # pair does not.
-        for mode, ok in ((2, False), (0, True)):
+        for mode, ok in ((2, False), (3, True)):
             gap = {'id': f'G3:test:{VEC}:{mode}', 'gap': 'G3', 'kind': 'libm-noncr',
                    'entry': VEC, 'mode': mode}
             fx = Fixture(base, extra_gaps=[gap])
-            fx.results[VEC]['oracle'].update({'pass': 1, 'notTranslated': 2,
-                                              'notTranslatedDecided': 2})
+            fx.results[VEC]['oracle'].update({'pass': 2, 'notTranslated': 1,
+                                              'notTranslatedDecided': 1})
             fx.write()
             rc, out = fx.run()
             r = fx.doc()['rows'][VEC]['2']
@@ -289,12 +291,30 @@ def main():
             check(rc == 2 and message in out and not os.path.exists(fx.out) and
                   'Traceback' not in out, f'{what}: exit {rc}, {out}')
 
+        for key, val in [('pass', -1), ('pass', True), ('fail', '0'), ('notTranslatedDecided', 1)]:
+            fx = Fixture(base)
+            fx.results[PAIR]['oracle'][key] = val
+            closed(f'bad {key}', fx.write(), 'invalid oracle counts')
+        fx = Fixture(base)
+        del fx.results[PAIR]['oracle']
+        closed('missing source', fx.write(), 'expected entry and sources')
+        fx = Fixture(base).write()
+        with open(os.path.join(fx.root, 'build', 'vector_results.jsonl'), 'a') as f:
+            f.write(json.dumps(fx.results[PAIR]) + '\n')
+        closed('duplicate entry', fx, 'duplicate entry')
+        for mode, n in [(None, 4), (2, 3)]:
+            gaps = [] if mode is None else [{'gap': 'G3', 'entry': PAIR, 'mode': mode}]
+            fx = Fixture(base, extra_gaps=gaps)
+            fx.results[PAIR]['oracle'].update({'pass': 4 - n, 'notTranslated': n,
+                                               'notTranslatedDecided': n})
+            closed('impossible decided count', fx.write(), 'eligible successful')
+
         fx = Fixture(base).write()
         os.remove(os.path.join(fx.root, 'build', 'vector_results.jsonl'))
         closed('missing results', fx, 'vector_results.jsonl')
         fx = Fixture(base)
         del fx.results[ONE]
-        closed('entry missing from the results', fx.write(), 'no oracle results of')
+        closed('entry missing from the results', fx.write(), 'differ from selected entries')
         fx = Fixture(base)
         fx.results[ONE]['oracle']['pass'] += 1
         closed('replayed total differs from the manifest', fx.write(), 'the manifest has')

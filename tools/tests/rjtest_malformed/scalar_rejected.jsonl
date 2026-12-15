@@ -1,0 +1,1 @@
+{"v":1,"entry":"rj_arith_s_and_b32","flags":"0x0","instruction_flags":"0x1","in":{"d":"0x0","scc":"0x0","a":"0x1","b":"0x1"},"out":{"rc":2},"src":{"test":"audit"}}

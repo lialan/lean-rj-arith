@@ -49,6 +49,7 @@ import sys
 FORMAT = 2
 EXHAUSTIVE_FORMAT = 1
 SOURCES = ('upstream', 'oracle')
+COUNTS = ('pass', 'fail', 'notTranslated', 'notTranslatedDecided')
 MANIFESTS = {'upstream': os.path.join('inventory', 'upstream_vectors.manifest.json'),
              'oracle': os.path.join('inventory', 'oracle_vectors.manifest.json')}
 # The field of a manifest's file entry that pins the file's contents, per source.
@@ -155,6 +156,13 @@ def manifest_problems(source, path, digest, manifest, manifest_path):
     return out
 
 
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError('duplicate JSON key')
+    return obj
+
+
 def read_results(path):
     """(provenance, entry lines) of a scripts/run_vectors.sh results file; ProvenanceError when
     it has no provenance line of FORMAT, or a malformed line."""
@@ -164,7 +172,7 @@ def read_results(path):
     except OSError as e:
         raise ProvenanceError(f'{path}: {e}') from None
     try:
-        head = json.loads(lines[0]) if lines else None
+        head = json.loads(lines[0], object_pairs_hook=unique_fields) if lines else None
     except ValueError:
         head = None
     if not isinstance(head, dict) or not isinstance(head.get('provenance'), dict):
@@ -177,7 +185,7 @@ def read_results(path):
     rows = []
     for n, line in enumerate(lines[1:], 2):
         try:
-            r = json.loads(line)
+            r = json.loads(line, object_pairs_hook=unique_fields)
             if not isinstance(r, dict) or not isinstance(r.get('entry'), str):
                 raise ValueError('no entry')
         except ValueError as e:
@@ -226,10 +234,16 @@ def check_results(prov, rows, root, argv, path='results'):
             not isinstance(prov.get('manifests'), dict):
         raise ProvenanceError(f'{path}: malformed provenance (selection.sources, files, '
                               f'manifests): {RERUN}')
+    if not sources or any(src not in SOURCES for src in sources) or len(set(sources)) != len(sources):
+        raise ProvenanceError(f'{path}: invalid replay sources {sources!r}')
+    names = [r['entry'] for r in rows]
+    if len(set(names)) != len(names):
+        raise ProvenanceError(f'{path}: duplicate entry in replay results')
+    digest = hashlib.sha256(''.join(e + '\n' for e in names).encode()).hexdigest()
+    if type(sel.get('count')) is not int or sel['count'] != len(rows) or \
+            sel.get('entries_sha256') != digest:
+        raise ProvenanceError(f'{path}: replay rows differ from selected entries')
     for src in sources:
-        if src not in SOURCES:
-            problems.append(f'unknown source {src!r}')
-            continue
         mpath = os.path.join(root, MANIFESTS[src])
         try:
             msha = sha256_file(mpath)
@@ -248,14 +262,18 @@ def check_results(prov, rows, root, argv, path='results'):
                         d.get(field) != want.get(field) or d.get('records') != want.get('records'):
                     problems.append(f'{key} differs from {mpath}')
     for r in rows:
-        for src in SOURCES:
-            if src not in r:
-                continue
-            key = f'{src}/{family.get(r["entry"], "?")}.jsonl.gz'
-            if src not in sources:
-                problems.append(f'{r["entry"]} has {src} results, a source not replayed')
-            elif key not in files:
-                problems.append(f'{r["entry"]}: no digest of {key}')
+        e = r['entry']
+        if e not in family or set(r) != {'entry', *sources}:
+            raise ProvenanceError(f'{path}: {e}: expected entry and sources {sources}')
+        for src in sources:
+            c = r[src]
+            if not isinstance(c, dict) or set(c) != set(COUNTS) or \
+                    any(type(v) is not int or v < 0 for v in c.values()) or \
+                    c['notTranslatedDecided'] > c['notTranslated']:
+                raise ProvenanceError(f'{path}: {e}: invalid {src} counts')
+            key = f'{src}/{family[e]}.jsonl.gz'
+            if key not in files:
+                problems.append(f'{e}: no digest of {key}')
         if len(problems) > 8:
             break
     if problems:
