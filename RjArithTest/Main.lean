@@ -3,7 +3,7 @@ import RjArithTest.NameResolution
 import RjArithTest.NanFreedom
 
 /-!
-`rjtest [--list] [--per-entry] [--max-failures N] [--exact-nan] [--recorded-extents] [FILE|-]...`
+`rjtest [--list] [--per-entry | --verdicts] [--max-failures N] [--exact-nan] [--recorded-extents] [FILE|-]...`
 
 Replays vector format v1 records (`docs/vector-format.md`) from each FILE, or from standard input
 for `-`, against the mirror registry (`RjArithTest/Vectors.lean`) and prints
@@ -11,6 +11,7 @@ for `-`, against the mirror registry (`RjArithTest/Vectors.lean`) and prints
 failed or was untranslated. The first `N` failures (default 5) are printed with their record. `--list` prints the registered entry names (`RjArith.Api.registry`, without the
 test-only entries), one per line, and exits 0. `--per-entry` first prints one JSON line per entry,
 `{"entry":"...","pass":n,"fail":n,"notTranslated":n}`, sorted by name.
+`--verdicts` adds a `verdicts` string to each per-entry line (P/F/N in input order).
 
 `--exact-nan` compares every output bit for bit, without NaN freedom (docs/SPEC.md §3), for
 re-pin checks and diagnostics. A record that fails only because of it (the loose comparison
@@ -35,6 +36,7 @@ structure Counts where
   notTranslated : Nat := 0
   /-- Failures under `--exact-nan` that the loose comparison accepts (also in `fail`). -/
   nanFree : Nat := 0
+  verdicts : List Char := []
 
 def findInventory : IO System.FilePath := do
   if let some p ← IO.getEnv "RJTEST_INVENTORY" then return p
@@ -57,6 +59,7 @@ def lineText (buf : ByteArray) (s e : Nat) : String :=
 structure Options where
   list : Bool := false
   perEntry : Bool := false
+  verdicts : Bool := false
   maxFailures : Nat := 5
   exactNan : Bool := false
   recordedExtents : Bool := false
@@ -66,6 +69,7 @@ def parseArgs : List String → Options → Except String Options
   | [], o => .ok o
   | "--list" :: rest, o => parseArgs rest { o with list := true }
   | "--per-entry" :: rest, o => parseArgs rest { o with perEntry := true }
+  | "--verdicts" :: rest, o => parseArgs rest { o with perEntry := true, verdicts := true }
   | "--recorded-extents" :: rest, o => parseArgs rest { o with recordedExtents := true }
   | "--exact-nan" :: rest, o => parseArgs rest { o with exactNan := true }
   | "--max-failures" :: n :: rest, o => match n.toNat? with
@@ -94,9 +98,12 @@ def main (args : List String) : IO UInt32 := do
   let total ← IO.mkRef ({} : Counts)
   let byEntry ← IO.mkRef ({} : Std.HashMap String Counts)
   let shown ← IO.mkRef 0
-  let record (entry : String) (k : Counts → Counts) : IO Unit := do
+  let record (entry : String) (code : Char) (k : Counts → Counts) : IO Unit := do
     total.modify k
-    byEntry.modify fun m => m.insert entry (k (m.getD entry {}))
+    if perEntry then
+      byEntry.modify fun m =>
+        let c := k (m.getD entry {})
+        m.insert entry (if opts.verdicts then { c with verdicts := code :: c.verdicts } else c)
   for path in files do
     let stream ← if path == "-" then IO.getStdin
       else IO.FS.Stream.ofHandle <$> IO.FS.Handle.mk path .read
@@ -112,26 +119,27 @@ def main (args : List String) : IO UInt32 := do
         if let .ok j := j? then inv.require sigs j
       let ctx := { base with sigs := ← sigs.get }
       match j? >>= runRecord ctx with
-      | .ok .pass => record entry fun c => { c with pass := c.pass + 1 }
-      | .ok (.notTranslated _) => record entry fun c => { c with notTranslated := c.notTranslated + 1 }
+      | .ok .pass => record entry 'P' fun c => { c with pass := c.pass + 1 }
+      | .ok (.notTranslated _) => record entry 'N' fun c => { c with notTranslated := c.notTranslated + 1 }
       | .ok (.fail why) =>
-        record entry fun c => { c with fail := c.fail + 1 }
+        record entry 'F' fun c => { c with fail := c.fail + 1 }
         shown.modify (· + 1)
         if (← shown.get) ≤ opts.maxFailures then IO.eprintln s!"FAIL {why}\n  {lineText buf s e}"
       | .ok (.nanFree why) =>
-        record entry fun c => { c with fail := c.fail + 1, nanFree := c.nanFree + 1 }
+        record entry 'F' fun c => { c with fail := c.fail + 1, nanFree := c.nanFree + 1 }
         shown.modify (· + 1)
         if (← shown.get) ≤ opts.maxFailures then
           IO.eprintln s!"FAIL (nan-free mismatch) {why}\n  {lineText buf s e}"
       | .error err =>
-        record entry fun c => { c with fail := c.fail + 1 }
+        record entry 'F' fun c => { c with fail := c.fail + 1 }
         shown.modify (· + 1)
         if (← shown.get) ≤ opts.maxFailures then IO.eprintln s!"ERROR {err}\n  {lineText buf s e}"
   if perEntry then
     let rows := (← byEntry.get).toArray.qsort (fun a b => a.1 < b.1)
     for (entry, c) in rows do
+      let trace := if opts.verdicts then s!",\"verdicts\":\"{String.ofList c.verdicts.reverse}\"" else ""
       let nanFree := if opts.exactNan then s!",\"nanFreeMismatch\":{c.nanFree}" else ""
-      IO.println s!"\{\"entry\":{jsonString entry},\"pass\":{c.pass},\"fail\":{c.fail},\"notTranslated\":{c.notTranslated}{nanFree}}"
+      IO.println s!"\{\"entry\":{jsonString entry},\"pass\":{c.pass},\"fail\":{c.fail},\"notTranslated\":{c.notTranslated}{trace}{nanFree}}"
   let c ← total.get
   if opts.exactNan then IO.println s!"nan-free mismatch {c.nanFree}"
   IO.println s!"pass {c.pass}, fail {c.fail}, notTranslated {c.notTranslated}"

@@ -125,6 +125,7 @@ class Fixture:
         with open(os.path.join(inv, 'upstream.lock.json')) as f:
             self.commit = json.load(f)['rocm_systems']['commit']
         self.records = records()
+        self.traces = {}
         self.results = {e: {'entry': e, 'oracle': {'pass': len(self.records[e]), 'fail': 0,
                                                    'notTranslated': 0,
                                                    'notTranslatedDecided': 0}}
@@ -180,6 +181,16 @@ class Fixture:
         # A replay checks the files against the manifest: the results name its digests.
         prov = self.provenance(man_path, {n: {'sha256': '0' * 64, **f}
                                           for n, f in man['files'].items()})
+        traces = {}
+        for e, row in self.results.items():
+            c = row.get('oracle', {})
+            if not all(type(v) is int for v in c.values()):
+                continue
+            d = c.get('notTranslatedDecided', 0)
+            traces[e] = ('P' * c.get('pass', 0) + 'F' * c.get('fail', 0) +
+                         'N' * (c.get('notTranslated', 0) - d) + 'D' * d)
+        prov['verdicts'] = {'oracle': {**traces, **self.traces}}
+        prov['results_sha256'] = vp.results_digest(prov, list(self.results.values()))
         if self.prov:
             prov = self.prov(prov)
         os.makedirs(os.path.join(self.root, 'build'), exist_ok=True)
@@ -273,6 +284,7 @@ def main():
             fx = Fixture(base, extra_gaps=[gap])
             fx.results[VEC]['oracle'].update({'pass': 2, 'notTranslated': 1,
                                               'notTranslatedDecided': 1})
+            fx.traces[VEC] = 'DPP' if mode == 2 else 'PPD'
             fx.write()
             rc, out = fx.run()
             r = fx.doc()['rows'][VEC]['2']
@@ -302,7 +314,7 @@ def main():
         with open(os.path.join(fx.root, 'build', 'vector_results.jsonl'), 'a') as f:
             f.write(json.dumps(fx.results[PAIR]) + '\n')
         closed('duplicate entry', fx, 'duplicate entry')
-        for mode, n in [(None, 4), (2, 3)]:
+        for mode, n in [(None, 4), (2, 3), (2, 1)]:
             gaps = [] if mode is None else [{'gap': 'G3', 'entry': PAIR, 'mode': mode}]
             fx = Fixture(base, extra_gaps=gaps)
             fx.results[PAIR]['oracle'].update({'pass': 4 - n, 'notTranslated': n,

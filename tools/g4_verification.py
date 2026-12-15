@@ -44,11 +44,9 @@ The replay is joined record by record. A record is (family file, line); the resu
 (tools/vector_provenance.py) binds the oracle file their counts are of by its record count and
 content_sha256, which must equal the file this tool scans (and the manifest), and run_vectors.sh
 replays every record of a selected entry, so the row entry's replayed oracle records must equal
-its records in that file. The runner names no failing record, so a record counts as passed only
-when its entry has no failure and no notTranslated record of its (entry, mode) can exist (pass,
-above: notTranslated only in decided-gap pairs, which the row's is not): the records counted in
-records, nan_input, nan_pair and nan_output of a passing row are each one that passed in this
-replay, and a failure anywhere in the entry leaves every row of it unverified.
+its records in that file. The scan checks each decided gap against the
+corresponding successful call and its mode. A failure anywhere in the entry leaves every row
+of it unverified.
 
 Fails closed (exit 2, nothing written): a missing or unreadable input; results without
 provenance, unverified (run_vectors.sh --no-manifest-check), or stale: another rjtest than the
@@ -196,11 +194,8 @@ def classify(r, spec):
 
 def scan_family(job):
     """(file name, sha256 of its uncompressed records, its record count, {(entry, mode):
-    [records, nan_input, nan_pair, nan_output]}, {row entry: its records of every mode},
-    eligible successful G1/G3 records per entry) of one
-    family file."""
+    [records, nan_input, nan_pair, nan_output]}, {row entry: its records of every mode})."""
     path, specs, decided = job
-    eligible = collections.Counter()
     h = hashlib.sha256()
     counts, per_entry, lines = {}, collections.Counter(), 0
     try:
@@ -212,20 +207,20 @@ def scan_family(job):
                 if not m:
                     raise Fail(f'{path}: not a format v1 record: {raw[:80]!r}')
                 spec = specs.get(m.group(1).decode())
-                if spec is not None:
-                    per_entry[spec['entry']] += 1
-                mode = int(m.group(2), 16) >> 16 & 7
                 if spec is None:
                     continue
-                gap = (spec['entry'], mode) in decided
+                entry = spec['entry']
+                i = per_entry[entry]
+                per_entry[entry] += 1
+                mode = int(m.group(2), 16) >> 16 & 7
+                gap = spec['verdicts'][i:i + 1] == 'D'
                 if not gap and mode not in spec['modes']:
                     continue
                 r = json.loads(raw)
-                if (r.get('out') or {}).get('rc') != 0:
-                    continue
-                if gap:
-                    eligible[spec['entry']] += 1
-                if mode not in spec['modes']:
+                success = (r.get('out') or {}).get('rc') == 0
+                if gap and (not success or (entry, mode) not in decided):
+                    raise Fail(f'{path}:{lines}: decided gaps require eligible successful oracle records')
+                if not success or mode not in spec['modes']:
                     continue
                 c = counts.setdefault((spec['entry'], mode), [0, 0, 0, 0])
                 ni, np_, no = classify(r, spec)
@@ -235,7 +230,7 @@ def scan_family(job):
                 c[3] += no
     except (OSError, EOFError, ValueError) as e:
         raise Fail(f'{path}: {e}') from e
-    return os.path.basename(path), h.hexdigest(), lines, counts, dict(per_entry), eligible
+    return os.path.basename(path), h.hexdigest(), lines, counts, dict(per_entry)
 
 
 def jsonl(p):
@@ -323,6 +318,7 @@ def derive(root, entries_re, jobs):
         o = (results.get(e) or {}).get('oracle')
         if not o:
             raise Fail(f'{rpath}: no oracle results of {e}')
+        specs[e]['verdicts'] = prov['verdicts']['oracle'][e]
         replayed = o['pass'] + o['fail'] + o['notTranslated']
         want = (by_entry.get(e) or {}).get('total')
         if replayed != want:
@@ -342,7 +338,7 @@ def derive(root, entries_re, jobs):
     with multiprocessing.Pool(max(1, min(jobs, len(work)))) as pool:
         scanned = pool.map(scan_family, work)
     counts = {}
-    for name, sha, lines, c, per_entry, eligible in scanned:
+    for name, sha, lines, c, per_entry in scanned:
         if sha != man['files'][name]['content_sha256']:
             raise Fail(f'{os.path.join(vdir, name)}: records differ from {mpath} (content_sha256)')
         got = (prov.get('files') or {}).get(f'oracle/{name}') or {}
@@ -354,9 +350,6 @@ def derive(root, entries_re, jobs):
         for e in (e for e in specs if f'{family[e]}.jsonl.gz' == name):
             n = per_entry.get(e, 0)
             o = results[e]['oracle']
-            if o['notTranslatedDecided'] > eligible[e]:
-                raise Fail(f'{rpath}: {e} claims more decided gaps than the {eligible[e]} '
-                           f'eligible successful oracle records')
             replayed = o['pass'] + o['fail'] + o['notTranslated']
             if replayed != n:
                 raise Fail(f'{rpath}: {replayed} oracle records of {e} replayed, '

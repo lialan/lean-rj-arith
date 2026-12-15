@@ -37,7 +37,7 @@ MIT (`LICENSE`). Material derived from rocjitsu keeps AMD's MIT notice (`NOTICE`
 |---|---|
 | `RjArith/` | core library: Lean `Init`/`Std` only, no `Float`, no FFI |
 | `RjArithLint/` | `rjlint`: rejects axioms, opaque/partial/unsafe/extern definitions, `Float`, `sorry` |
-| `RjArithTest/` | `rjtest [--list] [--per-entry] [--max-failures N] [--exact-nan] [FILE\|-]...`: replays format-v1 vectors against the mirror registry |
+| `RjArithTest/` | `rjtest [--list] [--per-entry \| --verdicts] [--max-failures N] [--exact-nan] [FILE\|-]...`: replays format-v1 vectors against the mirror registry |
 | `oracle/` | C/C++ harnesses linking the pinned `librj_arith.a` (M8 probe, oracle vector generator, BITOP3 smoke generator) |
 | `tools/` | inventory tools (Python stdlib); `tools/prototypes/` holds survey scripts |
 | `inventory/` | `upstream.lock.json`, the Phase 0 database (`db/`), generated views |
@@ -79,5 +79,5 @@ replays everything; the cache keeps at most `VECTOR_CACHE_MAX_MB` (default 1024)
 `inventory/upstream_vectors.manifest.json` or `inventory/oracle_vectors.manifest.json` (exit 2
 naming the file otherwise); `--no-manifest-check` replays ad-hoc vector sets as unverified results.
 The results start with a provenance line (`tools/vector_provenance.py`: rjtest, manifests, vector
-file digests, selection), and `tools/lean_status.py` and `tools/g4_verification.py` refuse
+file digests, selection, ordered verdicts and a results digest), and `tools/lean_status.py` and `tools/g4_verification.py` refuse
 results that are unverified or do not match the current tree. `--exact-nan` is passed to rjtest.

@@ -631,7 +631,7 @@ def runMirror (mirror : Mirror) (frame : Frame) (strict? : Option Sig) (rc : Nat
       -- Retry with only the optional status words supplied. Any remaining missing
       -- storage needs independent evidence of the reference access extent.
       let status := sig.params.toList.filterMap fun p =>
-        if p.isStatus && !frame.has p.name then some (p.name, Operand.word 0) else none
+        if p.isStatus && extentOf (frame.find? p.name) == 0 then some (p.name, Operand.word 0) else none
       if let .error (.badFrame msg) := mirror { frame with operands := status ++ frame.operands } then
         throw s!"{msg} (unverified extent)"
     match ← judge f0 r0 rc out exact with
@@ -719,7 +719,7 @@ def checkScalar (entry : String) (p : Param) (x : JV) : Except String Unit := do
     discard <| hexOf bits what x
 
 /-- Check `in`, `out` and the top-level control keys against the entry's declaration. -/
-def checkSig (entry : String) (sig : Sig) (j inp out : JV) (rc : Nat) : Except String Unit := do
+def checkSig (entry : String) (sig : Sig) (j inp out : JV) (flags rc : Nat) : Except String Unit := do
   match sig.exec, (j.get? "exec").isSome with
   | some _, false => throw "vector: missing key 'exec'"
   | none, true => throw "vector: unexpected key 'exec'"
@@ -732,13 +732,17 @@ def checkSig (entry : String) (sig : Sig) (j inp out : JV) (rc : Nat) : Except S
     unless sig.params.any (·.name == k) do throw s!"in: unexpected key '{k}'"
   for p in sig.params do
     let output := outputRoles.contains p.role && !p.ctype.startsWith "const "
+    if rc == 0 && p.isStatus then
+      let mode := flags >>> 16 &&& 7
+      if (mode == 3 || mode == 7 || (out.get? p.name).isSome) && (inp.get? p.name).isNone then
+        throw s!"in: missing key '{p.name}'"
     if let some x := out.get? p.name then
       unless output do throw s!"out: unexpected key '{p.name}'"
       if p.role == "vgpr_out" && !x.isNull then
         let .arr xs := x | throw s!"out.{p.name}: expected a VGPR list"
         discard <| vgprsOf sig.wave p.name xs
       else checkScalar entry p x
-    else if rc == 0 && output && !p.isStatus then
+    else if rc == 0 && output && (!p.isStatus || (inp.get? p.name).isSome) then
       throw s!"out: missing key '{p.name}'"
     if let some x := inp.get? p.name then
       if p.role == "vgpr_in" || p.role == "vgpr_out" then
@@ -800,7 +804,11 @@ def checkRoutedStorage (entry : String) (frame : Frame) : Except String Bool := 
   let some exec := frame.exec? | return false
   if exec == 0 then return true
   let relative := entry.startsWith "rj_arith_v_movrel"
-  unless relative || ["and", "or", "xor", "xnor", "not", "prng"].any
+  -- The RDNA unary F32 kernels dispatch DPP on A and write one register.
+  let unary := ["trunc", "ceil", "rndne", "floor", "sqrt", "rcp", "rsq", "exp", "log", "fract"].any
+    fun op => ["w32", "w64", "w32_gfx12", "w64_gfx12"].any
+      fun wave => entry == s!"rj_arith_v_{op}_f32_{wave}"
+  unless relative || unary || ["and", "or", "xor", "xnor", "not", "prng"].any
       (fun op => entry.startsWith s!"rj_arith_v_{op}_b") do return false
   let inst := frame.instructionFlags?.getD 0
   let mut writes := false
@@ -817,6 +825,7 @@ def checkRoutedStorage (entry : String) (frame : Frame) : Except String Bool := 
       if readsA then return false
     else
       for (name, op) in frame.operands do
+        if unary && name != "a" && name != "d" then continue
         if name == "a" && !readsA then continue
         if extentOf (some op) == 0 then throw s!"operand {name}: absent although lanes are active"
   if relative && writes then
@@ -857,7 +866,7 @@ def runRecord (ctx : Ctx) (j : JV) : Except String Outcome := do
     | _ => throw s!"{entry} is test-only: src.test must be \"{tag}\""
   -- Format checks against the declaration, for every record, translated or not.
   let sig? := ctx.sigs[entry]?
-  if let some sig := sig? then checkSig entry sig j inp out rc
+  if let some sig := sig? then checkSig entry sig j inp out flags rc
   else if testTag.isNone then throw s!"{entry}: not declared in inventory/db/entry_points.jsonl"
   let execBits := (sig?.bind (·.exec)).getD 64
   let exec ← (j.get? "exec").mapM (hexOf execBits "exec")

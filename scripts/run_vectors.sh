@@ -14,7 +14,7 @@
 #
 # Each (source, pass, file) job is split into n shards, run in parallel (--jobs,
 # largest first); shard k streams the whole file through
-# `zcat | select_vectors.py | rjtest --per-entry -`. The selector parses every n-th JSON record
+# `zcat | select_vectors.py | rjtest --verdicts -`. The selector parses every n-th JSON record
 # and keeps matching entries. n is min(32, ceil(S / 16 MiB)), S
 # estimating the selected uncompressed bytes: the file's uncompressed size (gzip trailer) times
 # the fraction of the family's inventory entries that are selected (pass "gap": that have a
@@ -27,8 +27,8 @@
 # that does not decompress, a selector error, a runner exit status other than 0 or 1, a
 # malformed per-entry line, or a runner summary that disagrees with the shard's per-entry lines
 # exits 2 and removes $RESULTS):
-#   {"provenance": {"format": 2, "runner", "exact_nan", "inventory_sha256", "decided_gaps_sha256",
-#                   "manifest_check", "manifests", "selection", "files"}}
+#   {"provenance": {"format": 3, "runner", "exact_nan", "inventory_sha256", "decided_gaps_sha256",
+#                   "manifest_check", "manifests", "selection", "files", "verdicts", "results_sha256"}}
 #   {"entry": E, "upstream": {"pass", "fail", "notTranslated", "notTranslatedDecided"},
 #    "oracle": {...}}
 # The provenance (tools/vector_provenance.py) names the rjtest binary that ran (its sha256), the
@@ -39,6 +39,8 @@
 # entry). notTranslatedDecided counts the notTranslated records of decided-gap (entry, mode) pairs
 # (docs/SPEC.md section 11, decision 3: the G1 and G3 rows of inventory/db/gaps.jsonl) whose
 # reference succeeded (out.rc 0), from a second pass ("gap") over just those records.
+# Verdict strings are interleaved back into input order by source and entry. A decided gap
+# is marked D only when both passes agree. results_sha256 covers the provenance and counts.
 # tools/lean_status.py and tools/g4_verification.py read the results, and refuse them unless the
 # provenance matches the current rjtest, inventory, gaps, manifests and vector files.
 #
@@ -134,8 +136,8 @@ if [ -z "${RJTEST:-}" ]; then
   lake build rjtest >&2
   RJTEST="$ROOT/.lake/build/bin/rjtest"
 fi
-RUNNER_ARGS='--per-entry -'
-[ "$EXACT_NAN" = 0 ] || RUNNER_ARGS='--per-entry --exact-nan -'
+RUNNER_ARGS='--verdicts -'
+[ "$EXACT_NAN" = 0 ] || RUNNER_ARGS='--verdicts --exact-nan -'
 # Only repository manifests attest the guard-page measurements of short operands.
 if [ "$MANIFEST_CHECK" = 1 ] &&
    { [[ "$SOURCES" != *upstream* ]] || [ "$UPSTREAM_MANIFEST" = "$ROOT/inventory/upstream_vectors.manifest.json" ]; } &&
@@ -151,7 +153,7 @@ if [ "$REGISTERED" = 1 ]; then
   REGISTERED_LIST=$WORK/registered.txt
   if ! $RJTEST --list > "$REGISTERED_LIST" 2> "$WORK/list.log"; then
     cat "$WORK/list.log" >&2
-    echo "run_vectors: '$RJTEST --list' failed (the runner must implement --list and --per-entry)" >&2
+    echo "run_vectors: '$RJTEST --list' failed (the runner must implement --list and --verdicts)" >&2
     exit 2
   fi
 fi
@@ -308,7 +310,7 @@ python3 -I - "$WORK" "$RJTEST" "$RUNNER_ARGS" "$SHARDS" "$CACHE" <<'PY' || exit 
 import hashlib, json, math, os, struct, sys
 work, rjtest, runner_args, shards_opt, cache = sys.argv[1:]
 SHARD_BYTES, MAX_SHARDS = 16 << 20, 32
-VERSION = 'run_vectors shard cache 3'
+VERSION = 'run_vectors shard cache 4'
 
 
 def sha256(path):
@@ -394,7 +396,7 @@ print(f'run_vectors: {len(jobs)} jobs in {len(shards)} shards: {len(runs)} to re
       + ('' if cache else ' (cache off)'), file=sys.stderr)
 PY
 
-# Save the selector counts with the runner output, including on cache hits.
+# Save the selected line numbers with the runner output, including on cache hits.
 replay() {
   local job k n src pass file out
   IFS=$'\t' read -r job k n < <(sed -n "${1}p" "$WORK/shards.tsv")
@@ -411,6 +413,8 @@ xargs -r -P "$JOBS" -n1 bash -c 'replay "$0"' < "$WORK/runs.txt"
 
 python3 -I - "$WORK" "$RESULTS" "$SOURCES" "$STRICT" "$CACHE" "$CACHE_MAX_MB" <<'PY'
 import json, os, re, sys
+sys.path.insert(0, 'tools')
+import vector_provenance as vp
 work, results, sources, strict = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4] == '1'
 cache, cache_max = sys.argv[5], int(sys.argv[6]) << 20
 SUMMARY = re.compile(r'pass (\d+), fail (\d+), notTranslated (\d+)\Z')
@@ -421,6 +425,8 @@ errors = []
 jobs = [l.split('\t') for l in open(f'{work}/jobs.txt').read().splitlines()]
 shards = json.load(open(f'{work}/shards.json'))
 cache_errors = []
+outcomes = {src: {e: {} for e in entries} for src in sources}
+gap_outcomes = {src: {e: {} for e in entries} for src in sources}
 
 
 def tail(p, n=1500):
@@ -465,7 +471,8 @@ for s in shards:
     for line in lines:
         if line.startswith('{'):
             try:
-                r = json.loads(line)
+                r = json.loads(line, object_pairs_hook=vp.unique_fields)
+                verdicts = r['verdicts']
                 r = {k: r[k] for k in ('entry', 'pass', 'fail', 'notTranslated')}
             except (ValueError, KeyError, TypeError):
                 errors.append(f'{what}: malformed per-entry line {line[:200]!r}')
@@ -473,10 +480,15 @@ for s in shards:
             if r['entry'] not in res:
                 errors.append(f'{what}: unexpected entry {r["entry"]}')
                 continue
+            indices = expected.pop(r['entry'], [])
             if any(type(r[key]) is not int or r[key] < 0 for key in keys[:3]) or \
-                    sum(r[key] for key in keys[:3]) != expected.pop(r['entry'], 0):
+                    not indices or not isinstance(verdicts, str) or len(indices) != len(verdicts) or \
+                    [r[key] for key in keys[:3]] != [verdicts.count(v) for v in 'PFN'] or \
+                    sum(r[key] for key in keys[:3]) != len(indices):
                 errors.append(f'{what}: counts differ from selected records for {r["entry"]}')
                 continue
+            target = outcomes if pas == 'all' else gap_outcomes
+            target[src][r['entry']].update(zip(indices, verdicts))
             c = res[r['entry']][src]
             if pas == 'all':
                 for k in ('pass', 'fail', 'notTranslated'):
@@ -515,6 +527,16 @@ if any(s['key'] for s in shards):
         except FileNotFoundError:
             pass
         size -= sz
+prov = json.load(open(f'{work}/provenance.json'))
+prov['verdicts'] = {src: {} for src in sources}
+for src in sources if not errors else []:
+    for e, trace in outcomes[src].items():
+        for i, v in gap_outcomes[src][e].items():
+            if trace.get(i) != v:
+                errors.append(f'{src}/{e}: gap replay disagrees at line {i}')
+            elif v == 'N':
+                trace[i] = 'D'
+        prov['verdicts'][src][e] = ''.join(trace[i] for i in sorted(trace))
 if errors:
     for e in errors:
         print(f'run_vectors: error: {e}', file=sys.stderr)
@@ -524,9 +546,11 @@ if errors:
     sys.exit(2)
 os.makedirs(os.path.dirname(results), exist_ok=True)
 with open(results + '.tmp', 'w') as f:
-    f.write(json.dumps({'provenance': json.load(open(f'{work}/provenance.json'))}) + '\n')
-    for e in entries:
-        f.write(json.dumps({'entry': e, **res[e]}) + '\n')
+    rows = [{'entry': e, **res[e]} for e in entries]
+    prov['results_sha256'] = vp.results_digest(prov, rows)
+    f.write(json.dumps({'provenance': prov}) + '\n')
+    for row in rows:
+        f.write(json.dumps(row) + '\n')
 os.replace(results + '.tmp', results)
 fails = nt = 0
 for s in sources:

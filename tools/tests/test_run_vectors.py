@@ -2,8 +2,8 @@
 """Runner test of scripts/run_vectors.sh and tools/lean_status.py against the rjtest contract.
 
 A stub runner stands in for `lake exe rjtest` (the contract: `--list` prints the registered
-entries; `--per-entry -` reads format v1 records from stdin and prints one
-{"entry", "pass", "fail", "notTranslated"} line per entry, then "pass N, fail N, notTranslated
+entries; `--verdicts -` reads format v1 records from stdin and prints one
+{"entry", "pass", "fail", "notTranslated", "verdicts"} line per entry, then "pass N, fail N, notTranslated
 N", exiting nonzero on any fail or notTranslated). Its verdicts follow fixed rules per entry, and
 synthetic upstream and oracle files hold records of eight entries whose flags cover every
 semantic mode, FP bits around the mode field (FP16_OVFL bit 19, rounding bits 24..25) and the
@@ -98,7 +98,7 @@ if sys.argv[1:] == ['--list']:
     print('\n'.join(REGISTERED))
     sys.exit(0)
 import os
-assert sys.argv[1:] in (['--per-entry', '-'], ['--per-entry', '--exact-nan', '-']), sys.argv
+assert sys.argv[1:] in (['--verdicts', '-'], ['--verdicts', '--exact-nan', '-']), sys.argv
 if os.environ.get('STUB_ARGV'):
     with open(os.environ['STUB_ARGV'], 'a') as f:
         f.write(' '.join(sys.argv[1:]) + '\n')
@@ -112,7 +112,9 @@ for line in sys.stdin:
             sys.exit(3)
         if os.environ.get('STUB_SKIP') == f"{r['entry']}:{r['src']['index']}":
             continue
-        c = counts.setdefault(r['entry'], {'pass': 0, 'fail': 0, 'notTranslated': 0})
+        c = counts.setdefault(r['entry'], {'pass': 0, 'fail': 0, 'notTranslated': 0,
+                                             'verdicts': ''})
+        c['verdicts'] += verdict(r)[0].upper()
         c[verdict(r)] += 1
 for e, c in counts.items():
     print(json.dumps({'entry': e, **c}))
@@ -205,7 +207,7 @@ def run(tmp, *args, oracle='oracle', upstream='upstream', **extra_env):
 
 
 def replays(log):
-    """(runner --per-entry calls, records they read) since the last call; resets the log."""
+    """(runner --verdicts calls, records they read) since the last call; resets the log."""
     lines = open(log).read().split() if os.path.exists(log) else []
     if os.path.exists(log):
         os.remove(log)
@@ -231,6 +233,7 @@ def test_shards_and_cache(tmp):
                     (['--shards', '5', '--jobs', '2'], 30)):
         p, _ = run(tmp, '--registered', '--no-cache', *args, STUB_LOG=log)
         assert (p.returncode, p.results, p.stdout) == (1, base.results, base.stdout), (args, p.stderr)
+        assert p.prov['verdicts'] == base.prov['verdicts']
         assert replays(log) == (n, records), args  # every record replayed once
 
     # Cold, then warm: nothing replayed, same results; the cache key does not depend on paths.
@@ -281,7 +284,7 @@ def test_shards_and_cache(tmp):
                STUB_ARGV=argv_log)
     assert p.results == base.results and replays(log) == (18, records), p.stderr
     assert p.prov['exact_nan'] and base.prov['exact_nan'] is False, p.prov
-    assert open(argv_log).read() == '--per-entry --exact-nan -\n' * 18
+    assert open(argv_log).read() == '--verdicts --exact-nan -\n' * 18
     os.remove(argv_log)
     p, _ = run(tmp, '--registered', '--shards', '3', '--exact-nan', STUB_LOG=log)
     assert p.results == base.results and replays(log) == (0, 0), p.stderr
@@ -289,7 +292,7 @@ def test_shards_and_cache(tmp):
     assert p.results == base.results and replays(log) == (0, 0) and not p.prov['exact_nan']
     p, _ = run(tmp, '--registered', '--shards', '3', '--no-cache', STUB_LOG=log,
                STUB_ARGV=argv_log)
-    assert open(argv_log).read() == '--per-entry -\n' * 18
+    assert open(argv_log).read() == '--verdicts -\n' * 18
     replays(log)
 
     # A changed vector file replays its shards only (oracle math: the "all" and "gap" passes).
@@ -343,7 +346,7 @@ def test_manifest_check(tmp):
     p, res = run(tmp, '--registered', STUB_LOG=log)
     assert p.returncode == 1 and replays(log)[0] > 0, p.stderr
     prov = p.prov
-    assert prov['format'] == 2 and prov['manifest_check'] is True and prov['exact_nan'] is False
+    assert prov['format'] == vp.FORMAT and prov['manifest_check'] is True and prov['exact_nan'] is False
     assert prov['runner'] == vp.runner_digest([sys.executable, f'{tmp}/stub.py']), prov
     assert prov['manifests'] == {s: vp.sha256_file(f'{tmp}/{s}.manifest.json')
                                  for s in ('upstream', 'oracle')}, prov
@@ -422,7 +425,7 @@ class LeanStatus:
     """lean_status.py on hand-written results whose provenance matches the committed manifests,
     the stub runner, entry_points.jsonl and gaps.jsonl (prov(...) changes it)."""
 
-    def __init__(self, tmp):
+    def __init__(self, tmp, verdicts):
         # Exercise the consumer against the small source files it is asked to count.
         os.makedirs(f'{tmp}/tools')
         os.makedirs(f'{tmp}/inventory')
@@ -452,14 +455,14 @@ class LeanStatus:
                 files[f'{src}/{name}'] = {'records': f['records'],
                                           vp.PINNED[src]: f[vp.PINNED[src]]}
         self.base = {
-            'format': 2, 'runner': vp.runner_digest([sys.executable, f'{tmp}/stub.py']),
+            'format': vp.FORMAT, 'runner': vp.runner_digest([sys.executable, f'{tmp}/stub.py']),
             'exact_nan': False,
             'inventory_sha256': vp.sha256_file(os.path.join(ROOT, vp.INVENTORY)),
             'decided_gaps_sha256': vp.decided_gaps_sha256(os.path.join(ROOT, vp.GAPS)),
             'manifest_check': True, 'manifests': man,
             'selection': {'entries': '.*', 'family': None, 'registered': True,
                           'sources': list(vp.SOURCES)},
-            'files': files}
+            'files': files, 'verdicts': verdicts}
 
     def write(self, rows, prov=None, sources=None):
         prov = copy.deepcopy(self.base if prov is None else prov)
@@ -469,6 +472,9 @@ class LeanStatus:
             prov['selection'].update(count=len(rows), entries_sha256=hashlib.sha256(names.encode()).hexdigest())
         if sources:
             prov['selection']['sources'] = sources
+            prov['verdicts'] = {s: prov['verdicts'][s] for s in sources}
+        if prov:
+            prov['results_sha256'] = vp.results_digest(prov, rows)
         with open(f'{self.tmp}/results.jsonl', 'w') as f:
             if prov is not False:
                 f.write(json.dumps({'provenance': prov}) + '\n')
@@ -509,7 +515,8 @@ def test_lean_status_refuses(ls, rows):
         return prov
 
     refused('no provenance', 'no provenance line', prov=False)
-    refused('older format', 'results format 1', prov=changed('format', 1))
+    for version in (1, 2):
+        refused('older format', f'results format {version}', prov=changed('format', version))
     refused('unverified', 'unverified results', prov=changed('manifest_check', False))
     refused('another runner', 'rjtest differs', prov=changed('runner', ['file:' + '0' * 64]))
     refused('lake', 'not identified', prov=changed('runner', None))
@@ -534,9 +541,25 @@ def test_lean_status_refuses(ls, rows):
     bad = copy.deepcopy(rows)
     c = next(r for r in bad if r['entry'] == PASS)['oracle']
     c['pass'] -= 1
-    refused('missing record', 'records, expected', rows=bad)
+    refused('missing count', 'totals differ from replay verdicts', rows=bad)
+    refused('missing record', 'records, expected', rows=bad,
+            prov=changed(('verdicts', 'oracle', PASS), 'P' * c['pass']))
     c.update(notTranslated=1, notTranslatedDecided=1)
-    refused('undeclared gap', 'eligible oracle calls', rows=bad)
+    refused('undeclared gap', 'eligible oracle calls', rows=bad,
+            prov=changed(('verdicts', 'oracle', PASS), 'D' + 'P' * c['pass']))
+    bad = copy.deepcopy(rows)
+    c = next(r for r in bad if r['entry'] == GAP)['oracle']
+    c['pass'] += c['notTranslated']
+    c.update(notTranslated=0, notTranslatedDecided=0)
+    refused('gap promoted to pass', 'totals differ from replay verdicts', rows=bad)
+    ls.write(rows)
+    path = f'{ls.tmp}/results.jsonl'
+    head, rest = open(path).read().split('\n', 1)
+    doc = json.loads(head)
+    trace = doc['provenance']['verdicts']['oracle'][GAP]
+    doc['provenance']['verdicts']['oracle'][GAP] = trace[1:] + trace[:1]
+    open(path, 'w').write(json.dumps(doc) + '\n' + rest)
+    assert 'replay digest mismatch' in ls.call().stderr
     # A changed runner script: the same results are stale.
     ls.write(rows)
     assert ls.call().returncode == 0
@@ -567,6 +590,7 @@ def main():
         assert 0 < res[GAP_PART]['oracle']['notTranslatedDecided'] < res[GAP_PART]['oracle']['notTranslated']
         assert 0 < res[GAP_EARLY]['oracle']['notTranslatedDecided'] < res[GAP_EARLY]['oracle']['notTranslated']
         keep = dict(res)
+        verdicts = p.prov['verdicts']
         test_shards_and_cache(tmp)
 
         p, res = run(tmp, '--entries', 'rj_arith_v_bitop3_b16_w32|rj_arith_v_or_b32_w(32)')
@@ -622,7 +646,7 @@ def main():
         assert p.returncode == 0 and set(res) == {GAP, GAP_PART, GAP_EARLY}, (p.returncode, p.stderr)
         test_manifest_check(tmp)
 
-        lean_status = LeanStatus(tmp)
+        lean_status = LeanStatus(tmp, verdicts)
         st = lean_status.run(keep[e] for e in REGISTERED)
         got = {e: st['entries'][e]['status'] for e in REGISTERED + [UNREG]}
         assert got == {PASS: 'passing', FAIL: 'failing', NT: 'failing', GAP: 'partial',

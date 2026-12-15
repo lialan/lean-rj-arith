@@ -25,10 +25,12 @@ Digests (sha256, hex):
 
 scripts/run_vectors.sh results: the first line is {"provenance": P}, then one line per selected
 entry ({"entry", source: counts}):
-  P = {"format": 2,
+  P = {"format": 3,
        "runner": [word digests] | null,  "exact_nan": rjtest ran with --exact-nan,
        "inventory_sha256", "decided_gaps_sha256",
        "manifest_check": false under --no-manifest-check (the results are unverified),
+       "verdicts": {source: {entry: P/F/N/D in file order, D for decided notTranslated}},
+       "results_sha256": digest of the other provenance fields and all result rows,
        "manifests": {source: sha256 of the manifest the files matched} (when checked),
        "selection": {"entries": REGEX, "family": NAME | null, "registered": bool,
                      "sources": [source], "count": selected entries,
@@ -48,7 +50,7 @@ import shutil
 import subprocess
 import sys
 
-FORMAT = 2
+FORMAT = 3
 EXHAUSTIVE_FORMAT = 1
 SOURCES = ('upstream', 'oracle')
 COUNTS = ('pass', 'fail', 'notTranslated', 'notTranslatedDecided')
@@ -200,6 +202,14 @@ def read_results(path):
     return prov, rows
 
 
+def results_digest(prov, rows):
+    """Bind ordered verdicts and summaries to the inputs and runner. Like the other
+    digests this detects edits, not a malicious producer reissuing the whole report."""
+    meta = {k: v for k, v in prov.items() if k != 'results_sha256'}
+    return hashlib.sha256(json.dumps([meta, rows], sort_keys=True,
+                                     separators=(',', ':')).encode()).hexdigest()
+
+
 def check_results(prov, rows, root, argv, path='results'):
     """Refuse (ProvenanceError) results that are unverified (--no-manifest-check), or whose
     runner, inventory, decided gaps, manifests or vector files differ from the current ones:
@@ -286,6 +296,23 @@ def check_results(prov, rows, root, argv, path='results'):
         raise ProvenanceError(f'{path}: stale results: ' + '; '.join(problems[:8]) +
                               (' (and more)' if len(problems) > 8 else '') + f': {RERUN}')
 
+    traces = prov.get('verdicts')
+    if not isinstance(traces, dict) or set(traces) != set(sources):
+        raise ProvenanceError(f'{path}: missing replay verdicts')
+    for src in sources:
+        if not isinstance(traces[src], dict) or set(traces[src]) != set(names):
+            raise ProvenanceError(f'{path}: {src} verdicts differ from selected entries')
+        for row in rows:
+            entry = row['entry']
+            trace = traces[src][entry]
+            if not isinstance(trace, str) or set(trace) - set('PFND'):
+                raise ProvenanceError(f'{path}: {entry}: invalid {src} verdicts')
+            p, f, n, d = (trace.count(code) for code in 'PFND')
+            if row[src] != dict(zip(COUNTS, (p, f, n + d, d))):
+                raise ProvenanceError(f'{path}: {entry}: {src} totals differ from replay verdicts')
+    if prov.get('results_sha256') != results_digest(prov, rows):
+        raise ProvenanceError(f'{path}: replay digest mismatch: {RERUN}')
+
 
 def check_counts(prov, rows, root, path):
     """Reconcile totals against the manifests. Only successful calls in a declared
@@ -296,38 +323,45 @@ def check_counts(prov, rows, root, path):
     for src in prov['selection']['sources']:
         with open(os.path.join(root, MANIFESTS[src])) as f:
             manifest = json.load(f)
-        claims = collections.defaultdict(dict)
+        claims = collections.defaultdict(set)
         for r in rows:
             entry, c = r['entry'], r[src]
             total = c['pass'] + c['fail'] + c['notTranslated']
             expected = manifest['records_by_entry'].get(entry, {}).get('total', 0)
             if total != expected:
                 raise ProvenanceError(f'{path}: {entry}: {total} {src} records, expected {expected}')
-            if c['notTranslatedDecided']:
-                claims[family[entry]][entry] = c['notTranslatedDecided']
-        for fam, counts in claims.items():
+            if c['notTranslated']:
+                claims[family[entry]].add(entry)
+        for fam, entries in claims.items():
             name = fam + '.jsonl.gz'
             directory = os.environ.get(src.upper() + '_VECTORS') or os.path.join(root, 'vectors', src)
             file = os.path.join(directory, name)
-            eligible = collections.Counter()
+            positions = collections.Counter()
             content = hashlib.sha256()
             try:
                 with gzip.open(file, 'rb') as f:
                     for line in f:
                         content.update(line)
                         r = json.loads(line)
-                        if r['entry'] in counts and r['out']['rc'] == 0 and \
-                                (r['entry'], int(r['flags'], 16) >> 16 & 7) in pairs:
-                            eligible[r['entry']] += 1
+                        entry = r['entry']
+                        if entry not in entries:
+                            continue
+                        i = positions[entry]
+                        positions[entry] += 1
+                        trace = prov['verdicts'][src][entry]
+                        if i >= len(trace):
+                            raise ProvenanceError(f'{entry}: too many {src} records')
+                        eligible = r['out']['rc'] == 0 and (entry, int(r['flags'], 16) >> 16 & 7) in pairs
+                        if trace[i] in 'ND' and (trace[i] == 'D') != eligible:
+                            raise ProvenanceError(f'{entry}: decided gaps differ from eligible {src} calls at {i}')
                 digest = sha256_file(file) if src == 'upstream' else content.hexdigest()
             except (OSError, EOFError, ValueError, KeyError, TypeError) as e:
                 raise ProvenanceError(f'{file}: {e}') from None
             if digest != manifest['files'][name][PINNED[src]]:
                 raise ProvenanceError(f'{file}: differs from the {src} manifest')
-            for entry, n in counts.items():
-                if n > eligible[entry]:
-                    raise ProvenanceError(f'{path}: {entry}: {n} decided gaps exceed '
-                                          f'{eligible[entry]} eligible {src} calls')
+            for entry in entries:
+                if positions[entry] != len(prov['verdicts'][src][entry]):
+                    raise ProvenanceError(f'{file}: wrong record count for {entry}')
 
 
 def exhaustive_provenance(argv, harness, root, env=None):

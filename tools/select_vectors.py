@@ -15,7 +15,7 @@ selection, replay, k, n, counts = sys.argv[1:]
 k, n = int(k), int(n)
 with open(selection) as f:
     selected = json.load(f)
-seen = collections.Counter()
+seen = collections.defaultdict(list)
 for line_no, line in enumerate(sys.stdin.buffer, 1):
     if line_no % n != k:
         continue
@@ -31,7 +31,7 @@ for line_no, line in enumerate(sys.stdin.buffer, 1):
             continue
     except (KeyError, TypeError, ValueError) as exc:
         sys.exit(f'line {line_no}: invalid vector: {exc}')
-    seen[entry] += 1
+    seen[entry].append(line_no)
     sys.stdout.buffer.write(line)
 with open(counts, 'w') as f:
     json.dump(seen, f)

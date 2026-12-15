@@ -5,7 +5,7 @@ generated oracle vectors (`tools/gen_vectors.py` → `vectors/oracle/<family>.js
 arithmetic entry, manifest `inventory/oracle_vectors.manifest.json`; the BITOP3 smoke vectors
 `oracle/gen_bitop3.c` → `vectors/bitop3.jsonl`), the recorded upstream test calls
 (`tools/record_tests/` → `vectors/upstream/<family>.jsonl.gz`), and the vectors of later tasks.
-`lake exe rjtest [--list] [--per-entry] [--max-failures N] [--exact-nan] [FILE|-]...` replays files, or
+`lake exe rjtest [--list] [--per-entry | --verdicts] [--max-failures N] [--exact-nan] [FILE|-]...` replays files, or
 standard input for `-` (`zcat vectors/upstream/integer.jsonl.gz | lake exe rjtest -`), against the
 mirror registry (`RjArithTest/Vectors.lean`; `docs/lean_library_design.md`, "Mirror calling
 convention"). `--list` prints the registered entry points; `--per-entry` prints
@@ -13,9 +13,15 @@ convention"). `--list` prints the registered entry points; `--per-entry` prints
 `pass N, fail N, notTranslated N`; `--max-failures N` (default 5) bounds the failures printed;
 `--exact-nan` turns NaN freedom off (see "Exact NaN comparison" below). The
 exit code is 0 only when there were records and none failed or was untranslated.
+`--verdicts` adds a string of per-record results in input order to each entry line.
+The letters `P`, `F` and `N` mean pass, fail and notTranslated.
 `scripts/run_vectors.sh` streams the compressed upstream and oracle files through it per entry,
 splitting large files into record shards replayed in parallel, and keeps each shard's output in a
 result cache (`build/vector_cache/`; the script's header comment has the shard rule and the key).
+Replay result format 3 restores each entry's file order across shards and marks a decided
+gap as `D` when both passes agree. A digest binds these strings, the replay inputs and the
+entry totals. This detects edits to saved results. Independent verification still requires
+replaying the pinned vectors. Regenerate older results with `scripts/run_vectors.sh --registered`.
 
 ## Line
 
@@ -70,11 +76,13 @@ vector; the exceptions are status storage the record does not hold (modes 0..2),
 must leave at its pre-call value, and a null output pointer (`null` in `out`) that the mirror does
 not return because upstream does not write through it (optional outputs such as `exec` of the
 scalar EXEC updates and `mode` of `S_ROUND_MODE`/`S_DENORM_MODE`).
+Successful calls in modes 3 and 7 require each declared status key in both `in` and `out`,
+even for a null pointer. In modes 0 through 2, both keys may be omitted together.
 
 Mirrors read whole declared operands, while records hold exact extents. For successful
 active calls, a short operand that prevents strict evaluation needs independent support.
-For Boolean instructions and relative moves the runner checks active reads after DPP routing, including
-whether source A supplies a constant zero. Otherwise a standalone replay rejects
+For Boolean instructions, relative moves and the supported RDNA unary F32 operations,
+the runner checks active reads after DPP routing, including whether source A supplies a constant zero. Otherwise a standalone replay rejects
 unresolved short reads, even if two stand-ins agree. Optional status words can be
 absent. `scripts/run_vectors.sh` uses `--recorded-extents` only when checking against
 the repository manifests, trusting the recorder's guard-page measurements for those

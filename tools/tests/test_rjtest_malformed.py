@@ -112,11 +112,52 @@ r['src']['extents'] = {'a': 0}
 replay(r, 'fail', 'unverified extent')
 del r['src']['extents']
 
+# A successful status-mode call must record the pointer (even when null) on both sides.
+st = dict(r, entry='rj_arith_v_sqrt_f32_w32', flags='0x70000',
+          out=dict(rc=0, d=[zero], trapsts='0x1'))
+st['in'] = dict(a=[zero], d=[zero], trapsts='0x1')
+for mode in (3, 7):
+    st['flags'] = hex(mode << 16)
+    for status in ('0x1', None):
+        st['in']['trapsts'] = st['out']['trapsts'] = status
+        replay(st, 'pass', 'fail 0')
+        del st['out']['trapsts']
+        replay(st, 'fail', "out: missing key 'trapsts'")
+        del st['in']['trapsts']
+        replay(st, 'fail', "in: missing key 'trapsts'")
+        st['out']['trapsts'] = status
+        replay(st, 'fail', "in: missing key 'trapsts'")
+        del st['out']['trapsts']
+for mode in (0, 1, 2):
+    st['flags'] = hex(mode << 16)
+    replay(st, 'pass', 'fail 0')
+
+# A null status word must not make a standalone MUL_LEGACY require recorded extents.
+mul = dict(st, entry='rj_arith_v_mul_legacy_f32_w32', flags='0x70000',
+           out=dict(rc=0, d=[zero], trapsts=None))
+mul['in'] = dict(a=[zero], b=[zero], d=[zero], trapsts=None)
+replay(mul, 'pass', 'fail 0')
+del mul['out']['trapsts']
+replay(mul, 'fail', "out: missing key 'trapsts'")
+
 # A valid mode-0 LOG is a gap. Malformed output must never count towards that gap.
 r['entry'] = 'rj_arith_v_log_f32_w32'
 del r['in']['b']
 r['in']['a'] = [['0x40000000'] * 32]
 replay(r, 'notTranslated', 'fail 0')
+records = [json.dumps(r)]
+r['instruction_flags'] = '0x400000000'
+r['in']['a'] = r['in']['d'] = r['out']['d'] = []
+replay(r, 'pass', 'fail 0')
+records.append(json.dumps(r))
+r['instruction_flags'] = '0x0'
+r['in']['d'] = r['out']['d'] = [zero]
+replay(r, 'fail', 'operand a: absent')
+records.append(json.dumps(r))
+p = subprocess.run(['.lake/build/bin/rjtest', '--verdicts', '-'], cwd=ROOT, capture_output=True,
+                   text=True, input='\n'.join(records) + '\n')
+assert p.returncode == 1 and json.loads(p.stdout.splitlines()[0])['verdicts'] == 'NPF', p
+r['in']['a'] = [['0x40000000'] * 32]
 for value, error in ((None, 'null although'), ([], 'extent 0'), ({}, 'VGPR list'),
                      ([['0x0']], 'expected 32 lanes'), ([['0x100000000'] * 32], 'exceeds 32 bits')):
     r['out']['d'] = value
