@@ -105,10 +105,12 @@ static void emit(uint64_t flags, uint64_t inst, uint32_t a) {
   if (index % nparts != part) return;
   if (want_class == 3 ? !exact_mode((flags >> 16) & 7) : classify(flags) != want_class) return;
   int rc = E->fn(flags, inst, &d, a, NULL);
+  // In status-reporting modes record the null pointer explicitly on both sides.
+  const char *status = ((flags >> 16) & 3) == 3 ? ",\"excp_flag_user\":null" : "";
   printf("{\"v\":1,\"entry\":\"%s\",\"flags\":\"0x%" PRIx64 "\",\"instruction_flags\":\"0x%" PRIx64
-         "\",\"in\":{\"d\":\"0x%" PRIx32 "\",\"a\":\"0x%" PRIx32 "\"},\"out\":{\"rc\":%d",
-         E->name, flags, inst, d0, a, rc);
-  if (rc == 0) printf(",\"d\":\"0x%" PRIx32 "\"", d);
+         "\",\"in\":{\"d\":\"0x%" PRIx32 "\",\"a\":\"0x%" PRIx32 "\"%s},\"out\":{\"rc\":%d",
+         E->name, flags, inst, d0, a, status, rc);
+  if (rc == 0) printf(",\"d\":\"0x%" PRIx32 "\"%s", d, status);
   printf("},\"src\":{\"generator\":\"oracle/gen_scalar_pseudo.c\",\"seed\":1,\"index\":%ld}}\n",
          index);
 }

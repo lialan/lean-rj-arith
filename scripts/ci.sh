@@ -15,6 +15,16 @@ set -euo pipefail
 : "${RJ:?set RJ to emulation/rocjitsu of the pinned rocm-systems checkout}"
 : "${BUILD:?set BUILD to the pinned upstream build directory}"
 cd "$(dirname "$0")/.."
+[[ $(cat lean-toolchain) == leanprover/lean4:v4.37.0 ]]
+[[ $(lean --githash) == 8ace68f13a4e75a6379035dc8cb6366221ca8c1d ]]
+python3 -I - <<'PYTHON'
+import json
+manifest = json.load(open("lake-manifest.json"))
+if manifest["name"].strip("«»") != "lean-rj-arith" or manifest["packages"] != []:
+    raise SystemExit("unexpected Lake manifest")
+if json.load(open("inventory/upstream.lock.json"))["toolchain"]["lean"] != open("lean-toolchain").read().strip():
+    raise SystemExit("upstream lock and lean-toolchain disagree")
+PYTHON
 UPSTREAM_VECTORS=$(realpath -m "${UPSTREAM_VECTORS:-vectors/upstream}")
 export UPSTREAM_VECTORS
 ls "$UPSTREAM_VECTORS"/*.jsonl.gz > /dev/null 2>&1 || {

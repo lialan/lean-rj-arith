@@ -102,7 +102,7 @@
     "cxx": "g++-13 (Ubuntu 13.4.0-6ubuntu1~22~ppa2) 13.4.0",
     "glibc": "ldd (Ubuntu GLIBC 2.35-0ubuntu3.18) 2.35",
     "ir_clang": "clang version 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)",
-    "lean": "leanprover/lean4:v4.36.0",
+    "lean": "leanprover/lean4:v4.37.0",
     "ninja": "1.13.0.git.kitware.jobserver-pipe-1"
   }
 }

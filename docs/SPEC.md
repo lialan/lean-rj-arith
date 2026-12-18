@@ -340,7 +340,7 @@ loose) that the ISA layer may use, with the choice recorded.
 
 ```
 lean-rj-arith/
-  lean-toolchain                leanprover/lean4:v4.36.0
+  lean-toolchain                leanprover/lean4:v4.37.0
   lakefile.toml
   RjArith/                      core library (Init/Std only)
     Core/Basic.lean             RjError (Lean-only notTranslated, badFrame), Semantics; BitVecRuntime.lean
@@ -674,5 +674,5 @@ All builds, tests, and commits happen on `nod@10.0.0.177`.
 | Upstream build (oracle) | `~/rj-arith-upstream/build-e74d2436` (sparse checkout also needs `runtimes/api-headers`) |
 | Instrumented build (M5b) | `~/rj-arith-upstream/build-e74d2436-instr` |
 | Upstream reference vectors | `vectors/upstream/*.jsonl.gz` (168 MB, gitignored; regenerate with `tools/record_tests/relink.sh && tools/record_tests/run.sh`) |
-| Lean toolchain | `~/.elan` (Lean 4.36.0) |
+| Lean toolchain | `~/.elan` (Lean 4.37.0) |
 | This repository | `~/lean-rj-arith` |

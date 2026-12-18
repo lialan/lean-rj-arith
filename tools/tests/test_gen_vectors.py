@@ -1059,7 +1059,22 @@ def main():
         with open(bit, 'w') as f:
             for _, r in by[BITOP3]:
                 f.write(json.dumps(r, separators=(',', ':')) + '\n')
-        p = subprocess.run(['lake', 'exe', 'rjtest', bit], cwd=ROOT, capture_output=True, text=True)
+        # Short DPP operands need the recorder's extent evidence. Require the exact
+        # ordered sample from the manifest-verified corpus before trusting those extents.
+        name = 'integer.jsonl.gz'
+        manifest = json.load(open(os.path.join(ROOT, 'inventory', 'oracle_vectors.manifest.json')))
+        digest = hashlib.sha256()
+        pinned = []
+        with gzip.open(os.path.join(ROOT, 'vectors', 'oracle', name), 'rb') as f:
+            for line in f:
+                digest.update(line)
+                if PREFIX.match(line)[1].decode() == BITOP3:
+                    pinned.append(line)
+        if (digest.hexdigest() != manifest['files'][name]['content_sha256'] or
+                open(bit, 'rb').read() != b''.join(pinned)):
+            raise ValueError('BITOP3 records do not match the pinned oracle corpus')
+        p = subprocess.run(['lake', 'exe', 'rjtest', '--recorded-extents', bit], cwd=ROOT,
+                           capture_output=True, text=True)
         m = re.search(r'pass (\d+), fail (\d+), notTranslated (\d+)', p.stdout)
         assert m, p.stdout + p.stderr
         passed, failed, nt = map(int, m.groups())
